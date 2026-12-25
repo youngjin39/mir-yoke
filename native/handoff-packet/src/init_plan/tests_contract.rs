@@ -83,10 +83,13 @@ fn draft(
                 claim: claim.into(),
                 command: Command::Kit { kit: key.into() },
                 cwd: ".".into(),
-                adapter: if key == "test" { "steps" } else { "validator" }.into(),
+                // The wrapper hides the framework, so its exit code is all that a run can read.
+                adapter: "validator".into(),
                 recipe,
                 timeout_s: 180,
-                admission: "approval".into(),
+                // The plan shows the draft before `apply` writes it, and nothing starts a check
+                // without a request that names it.
+                admission: "auto".into(),
             });
         }
     }

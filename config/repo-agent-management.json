@@ -33,8 +33,7 @@
         "absorbs": [
           "verification",
           "verify-against-spec",
-          "self-audit",
-          "review-code"
+          "self-audit"
         ],
         "scope": "universal",
         "status": "active",
@@ -42,7 +41,9 @@
       },
       "code-review": {
         "category": "code-review",
-        "absorbs": [],
+        "absorbs": [
+          "review-code"
+        ],
         "scope": "universal",
         "status": "active",
         "source_path": "plugins/mir-code/skills/code-review/"

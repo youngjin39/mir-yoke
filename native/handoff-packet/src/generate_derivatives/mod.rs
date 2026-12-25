@@ -623,6 +623,33 @@ fn quoted_args(args: Option<&Value>) -> Option<Vec<String>> {
     }
 }
 
+/// The environment of a server as the source states it: no variable is read and no value enters a message.
+fn server_env(name: &str, env: Option<&Value>) -> Result<Option<String>, String> {
+    let Some(env) = env.filter(|env| !env.is_null()) else {
+        return Ok(None);
+    };
+    let quoted = |text: &str| documents::basic_string(text).map_err(|e| e.message);
+    let server = format!("server {}", quoted(name)?);
+    let mut entries = vec![];
+    for (key, value) in env
+        .as_object()
+        .ok_or_else(|| format!("{server}: env must be an object"))?
+        .iter()
+    {
+        let key = key
+            .as_str()
+            .ok_or_else(|| format!("{server}: an env name must be valid Unicode"))
+            .and_then(quoted)?;
+        let text = value
+            .as_text()
+            .ok_or_else(|| format!("{server}: env {key} must be a string"))?
+            .as_str()
+            .ok_or_else(|| format!("{server}: env {key} must be valid Unicode"))?;
+        entries.push(format!("{key} = {}", quoted(text)?));
+    }
+    Ok((!entries.is_empty()).then(|| format!("env = {{ {} }}\n", entries.join(", "))))
+}
+
 fn decimal_parts(decimal: &str) -> (bool, String, i32) {
     let (negative, unsigned) = match decimal.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -706,6 +733,9 @@ fn mcp_config(inputs: &Inputs<'_>, composition: bool) -> Result<(bool, String), 
             documents::basic_string(&command.py_str())?,
             args.join(", ")
         );
+        if let Some(env) = server_env(name, server.get("env")).map_err(|e| failure(1, path, e))? {
+            text.push_str(&env);
+        }
         if composition && let Some(cwd) = server.get("cwd") {
             let cwd = cwd
                 .as_str()

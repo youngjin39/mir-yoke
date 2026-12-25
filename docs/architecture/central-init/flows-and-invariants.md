@@ -105,8 +105,8 @@ The plugin's hooks file registers the side job (section 1.7), so this caller run
 
 1. The plugin registers `runtime-continuity` on every `SessionStart` and `project-hooks plugin compact-resume` on `SessionStart` with matcher `^compact$`. `[built]` `hooks.json`.
 2. The plugin registers `project-hooks plugin session-start` on `SessionStart` without a matcher, as the second command of the first group, timeout 30, with a Windows command in the same form as the others. `[built]` `hooks.json`; test `tests/plugin_side_job_registration.rs` `registers_session_start_side_job_once`.
-3. When run: a Codex session (nonempty `CODEX_THREAD_ID` or `MIR_RUNTIME=codex`) of a project whose declaration serves `session-start` prints the read-only memory index block (8 KiB cap); then the receipt refresh (section 1.5). `[built]` `src/session_start_memory.rs` `plugin_block`, `compose`; `src/project_hooks.rs` `main`.
-4. How each runtime exposes the runtime label to hook commands is `[open]`: settled at the live check.
+3. When run: a Codex session (step 4) of a project whose declaration serves `session-start` prints the read-only memory index block (8 KiB cap); then the receipt refresh (section 1.5). `[built]` `src/session_start_memory.rs` `plugin_block`, `compose`; `src/project_hooks.rs` `main`.
+4. The runtime is the CLI whose plugin cache holds the running program: `CLAUDE_CONFIG_DIR` or `.claude`, `CODEX_HOME` or `.codex` of the account, through a linked `plugins` folder too. No variable decides it: a hook gets none that names its CLI, and it inherits those of a session that started this one. A program elsewhere, and every program on Windows, has no known runtime: no index block and no entry in `observed`. `[built]` `src/guard_record_facts.rs` `own_cli`; test `tests/project_hooks_plugin_session_start.rs` `the_place_of_the_program_names_the_client`.
 
 ### 1.8 Pre-merge gate
 

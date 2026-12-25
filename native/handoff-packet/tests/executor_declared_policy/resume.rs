@@ -105,6 +105,30 @@ fn a_resume_runs_with_what_was_saved() {
 }
 
 #[test]
+fn a_resume_refuses_saved_arguments_that_are_no_list_of_texts() {
+    for (saved, line) in [
+        (json!({"exec": 1}), "stored codex_args must be a list"),
+        (json!("exec"), "stored codex_args must be a list"),
+        (json!(["exec", 1]), "stored codex_args must contain strings"),
+    ] {
+        let run = Run::agent().resumed(|_, _| ());
+        // The registry writes only a list of texts, so the damage is done from outside.
+        rusqlite::Connection::open(run.home.root.join("tasks/jobs.db"))
+            .unwrap()
+            .execute("UPDATE jobs SET codex_args=?", [saved.to_string()])
+            .unwrap();
+        run.hooks("");
+        let left = run.start();
+        assert_eq!(
+            (left.code, &*left.stderr),
+            (1, &*format!("[mir_executor] {line}\n")),
+            "{saved}"
+        );
+        assert!(left.asked.is_empty(), "{saved}");
+    }
+}
+
+#[test]
 fn a_declared_resume_fills_what_the_job_lacks() {
     for saved in ["absent", "empty", "present"] {
         let run = Run::agent();

@@ -209,11 +209,12 @@ fn main() -> ExitCode {
         && mode == "plugin"
         && job == "session-start"
     {
-        use handoff_packet::session_start_memory::{codex_session, plugin_block};
-        let codex = codex_session(
-            env::var_os("CODEX_THREAD_ID").as_deref(),
-            env::var_os("MIR_RUNTIME").as_deref(),
-        );
+        use handoff_packet::{guard_supply_state::Cli, session_start_memory::plugin_block};
+        #[cfg(unix)]
+        let client = handoff_packet::guard_record_facts::own_cli();
+        #[cfg(not(unix))]
+        let client: Option<Cli> = None;
+        let codex = client == Some(Cli::Codex);
         let root = plugin_project();
         let block = root.as_deref().and_then(|root| plugin_block(root, codex));
         let status = match io::stdout().write_all(block.unwrap_or_default().as_bytes()) {
@@ -242,7 +243,7 @@ fn main() -> ExitCode {
         // this job; a refusal is one stderr line and never changes the status.
         if served && parsed.serves_session_start() {
             use handoff_packet::central_receipt::{Issue, issue};
-            let reason = match issue(&root, Some(if codex { "codex" } else { "claude" }), false) {
+            let reason = match issue(&root, client.map(Cli::name), false) {
                 Ok(Issue::Issued | Issue::Unchanged) => return status,
                 Ok(Issue::NotIssued(reason)) => reason.to_owned(),
                 Err(error) => error.to_string(),

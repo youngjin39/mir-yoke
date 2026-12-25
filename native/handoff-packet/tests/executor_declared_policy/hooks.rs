@@ -106,10 +106,10 @@ fn a_failure_of_a_declared_hook_is_final() {
         ("delegated", "dispatch_state", late, DELEGATED, "completed"),
         ("delegated", "writer_exit", named, DELEGATED, "completed"),
         ("resumed", "", "", &resumed, "completed"),
-        ("resumed", "writer_enter", refused, enter, "failed"),
+        ("resumed", "writer_enter", named, enter, "failed"),
         ("resumed", "job_resumed", dispatch, again, "failed"),
         ("resumed", "dispatch_state", late, &resumed, "completed"),
-        ("resumed", "writer_exit", refused, &resumed, "completed"),
+        ("resumed", "writer_exit", named, &resumed, "completed"),
     ] {
         let name = format!("{flow}, {failure}");
         let mut run = match flow {

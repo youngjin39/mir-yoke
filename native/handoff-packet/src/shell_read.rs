@@ -2,7 +2,8 @@
 //! The text is data: nothing here starts a program.
 //!
 //! The gates catch slips, they are no sandbox: `echo ... | bash`, `bash <(...)`, `find -exec`,
-//! `parallel` and `ssh` are not read.
+//! `parallel` and `ssh` are not read, and of the programs that take a command as a text only the
+//! ones of `shell_texts` are: not `tar --to-command` or `tmux new-session`.
 //!
 //! Two repositories hold this file with the same bytes; a change in one belongs in the other, too.
 use std::ops::Range;
@@ -289,18 +290,18 @@ impl<S: Clone, F: FnMut(&Start, &mut S) -> bool> Reader<S, F> {
             if (self.see)(&start(name, args, own, false), &mut self.state) {
                 return true;
             }
+            let texts = shell_texts(name, args);
+            if texts.iter().any(|text| self.runs_apart(text)) {
+                return true;
+            }
+            // Behind the text of `env -S` its words go on.
+            if !texts.is_empty() && name != "env" {
+                return false;
+            }
             if next.is_none() {
                 break (name, args);
             }
-            let (own, next) = args.split_at(own);
-            if name == "env"
-                && own.windows(2).any(|v| {
-                    ["-S", "--split-string"].contains(&v[0].as_str()) && self.runs_apart(&v[1])
-                })
-            {
-                return true;
-            }
-            clean = next;
+            clean = &args[own..];
         };
         let mut words = args
             .iter()
@@ -365,7 +366,10 @@ fn place_of_next(name: &str, args: &[String]) -> Option<usize> {
         }
         i += 1 + usize::from(options.contains(&option.as_str()));
     }
-    Some((i + operands).min(args.len()))
+    i = (i + operands).min(args.len());
+    // `flock x -c 'a; b'`: the name of a program has no dash in front.
+    let option = args.get(i).is_some_and(|v| v.starts_with('-'));
+    Some(if option { args.len() } else { i })
 }
 
 /// The words that stand before a program: the options of each that take a value, and how many
@@ -398,7 +402,7 @@ fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
             &["-w", "--wait", "--timeout", "-E", "--conflict-exit-code"],
             1,
         ),
-        "script" => (&["-t", "-T"], 1),
+        "script" => (&["-t", "-T", "-c", "--command"], 1),
         "taskpolicy" => (
             &["-c", "-d", "-g", "-j", "-l", "-m", "-P", "-p", "-S", "-t"],
             0,
@@ -423,6 +427,139 @@ fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
         "_" => (&[], 0),
         _ => return None,
     })
+}
+
+/// The texts that a program has a shell run: the value of an option as in `flock x -c 'a; b'`, or
+/// its words. The names of the options mean this for the programs here only.
+fn shell_texts(name: &str, args: &[String]) -> Vec<String> {
+    let git = git(name, args);
+    let (options, args) = match (name, args.first().map(String::as_str)) {
+        ("npm", Some("exec" | "x")) => ("npx", &args[1..]),
+        ("git", _) => (git.first().map_or("", String::as_str), git),
+        _ => (name, args),
+    };
+    let own = place_of_next(name, args).unwrap_or(args.len());
+    let has = |flag: &str| {
+        args[..own]
+            .iter()
+            .any(|v| v.starts_with('-') && !v.starts_with("--") && v.contains(flag))
+    };
+    let any = usize::MAX;
+    // The options with a text, the other ones with a value, and how many words can stand before
+    // an option.
+    let (texts, values, words): (&[&str], &[&str], usize) = match options {
+        "env" => (
+            &["-S", "--split-string"],
+            &["-u", "--unset", "-C", "--chdir", "-P"],
+            0,
+        ),
+        "flock" => (
+            &["-c", "--command"],
+            &["-w", "--wait", "--timeout", "-E", "--conflict-exit-code"],
+            1,
+        ),
+        "script" => (
+            &["-c", "--command"],
+            &["-B", "-E", "-I", "-m", "-O", "-o", "-T", "-t"],
+            1,
+        ),
+        "su" | "runuser" => {
+            let values: &[&str] = &["-G", "-g", "--group", "-s", "--shell", "-w"];
+            // With `-u` it starts a program without a shell.
+            if !option_values(args, &["-u", "--user"], values, 0).is_empty() {
+                return Vec::new();
+            }
+            (&["-c", "--command", "--session-command"], values, 1)
+        }
+        "csh" | "tcsh" | "ash" | "mksh" => (&["-c"], &[], 0),
+        "fish" => (&["-c", "--command", "-C", "--init-command"], &[], 0),
+        "nix-shell" => (&["--run", "--command"], &[], any),
+        "npx" => (
+            &["-c", "--call"],
+            &["-p", "--package", "-w", "--workspace"],
+            0,
+        ),
+        "rebase" => (&["-x", "--exec"], &["-C", "-S", "-s", "-X", "--onto"], any),
+        "difftool" => (&["-x", "--extcmd"], &["-t", "--tool"], any),
+        "filter-branch" => (
+            &[
+                "--setup",
+                "--env-filter",
+                "--tree-filter",
+                "--index-filter",
+                "--parent-filter",
+                "--msg-filter",
+                "--commit-filter",
+                "--tag-name-filter",
+            ],
+            &[],
+            any,
+        ),
+        "sg" => {
+            // `sg group text` is `sg group -c text`.
+            let words = args.iter().filter(|v| !matches!(v.as_str(), "-" | "-c"));
+            return words.skip(1).take(1).cloned().collect();
+        }
+        "entr" if has("s") => return args[own..].iter().take(1).cloned().collect(),
+        "watch" if !has("x") && !args[..own].iter().any(|v| v == "--exec") => {
+            return vec![args[own..].join(" ")];
+        }
+        _ => return Vec::new(),
+    };
+    // What stands behind the `--` of `su` is for the shell that it starts.
+    let ends = args.iter().position(|v| v == "--" && options != "su");
+    option_values(&args[..ends.unwrap_or(args.len())], texts, values, words)
+}
+
+/// The values of the options `wanted`: `-c x`, `-cx`, `-qc x`, `--command x`, `--command=x` and
+/// `--com x`. `values` are the other options that take one.
+fn option_values(
+    args: &[String],
+    wanted: &[&str],
+    values: &[&str],
+    mut words: usize,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut args = args.iter().peekable();
+    while let Some(word) = args.next() {
+        // What is known of an option, and the rest of its word when that can be the value.
+        let mut found = None;
+        if word == "--" {
+            continue;
+        } else if word.starts_with("--") {
+            let (option, value) = word
+                .split_once('=')
+                .map_or((word.as_str(), None), |(option, value)| {
+                    (option, Some(value))
+                });
+            if wanted.iter().any(|v| v.starts_with(option)) {
+                found = Some((true, value));
+            } else if values.contains(&option) {
+                found = Some((false, value));
+            }
+        } else if let Some(flags) = word.strip_prefix('-') {
+            found = flags.char_indices().find_map(|(at, flag)| {
+                let is = |v: &&str| v.strip_prefix('-').is_some_and(|v| v == flag.to_string());
+                let text = wanted.iter().any(is);
+                let rest = &flags[at + flag.len_utf8()..];
+                let value = Some(rest).filter(|v| !v.is_empty());
+                (text || values.iter().any(is)).then_some((text, value))
+            });
+        } else if words == 0 {
+            break;
+        } else {
+            words -= 1;
+        }
+        let Some((text, value)) = found else { continue };
+        let value = match value {
+            Some(value) => Some(value.to_owned()),
+            // Some of the other ones can stand without a value.
+            None if text => args.next().cloned(),
+            None => args.next_if(|v| !v.starts_with('-')).cloned(),
+        };
+        out.extend(value.filter(|_| text));
+    }
+    out
 }
 
 enum Code<'a> {
@@ -1053,6 +1190,110 @@ mod tests {
     }
 
     #[test]
+    fn an_option_can_hold_the_text_of_a_command() {
+        let rows = [
+            "flock x -c '%'",
+            "flock -n x --command '%'",
+            "flock -w 5 x -c 'true;%'",
+            "flock --timeout=5 x -c \"$(echo a) && %\"",
+            "su -c '%'",
+            "su -c'%'",
+            "su -lc '%' me",
+            "su me -c '%'",
+            "su - me -c '%'",
+            "su -s /bin/sh me -- -c '%'",
+            "su --command='%' me",
+            "su --comm '%' me",
+            "su --session-command '%' me",
+            "nice su me -c '%'",
+            "runuser -l me -c '%'",
+            "sg docker -c '%'",
+            "sg - docker '%'",
+            "script -c '%' /dev/null",
+            "script -qec '%' /dev/null",
+            "script -q /dev/null -c '%'",
+            "script -q -t 5 --command='%'",
+            "env -S'%'",
+            "env --split-string='%'",
+            "env -iS '%'",
+            "env -u X -S '%' a",
+            "ls | entr -s '%'",
+            "ls | entr -cs 'true;%' x",
+            "watch '%'",
+            "watch -n 1 'date;%'",
+            "watch -n 1 date ';' %",
+            "csh -c '%'",
+            "tcsh -fc '%'",
+            "fish -c '%'",
+            "fish --command='%'",
+            "fish -C '%' x.fish",
+            "nix-shell -p a b --run '%'",
+            "nix-shell --command '%'",
+            "npx -c '%'",
+            "npx -p a --call='%'",
+            "npm exec -c '%'",
+            "npm x --package a --call '%'",
+            "git rebase -x '%' b",
+            "git -C a rebase -S --exec='%' b",
+            "git rebase -i -x true --exec '%' b",
+            "git filter-branch --tree-filter '%' HEAD",
+            "git difftool -t a -x '%'",
+            "timeout 5 flock x -c 'su -c \"%\"'",
+        ];
+        all(&rows, Some(true));
+    }
+
+    // The same letters mean something else to another program or in another place.
+    #[test]
+    fn an_option_without_the_text_of_a_command_runs_nothing() {
+        let rows = [
+            "flock x -c 'echo \"%\"'",
+            "flock x grep -c '%' f",
+            "flock x -c",
+            "flock -c",
+            "su",
+            "su -c",
+            "su me -c 'echo \"%\"'",
+            "su -s '%' me",
+            "su me x.sh -c '%'",
+            "runuser -u me -- grep -c '%' f",
+            "sg docker",
+            "sg docker -c 'echo \"%\"'",
+            "script -c 'ls \"%\"' f",
+            "script -q /dev/null grep -c '%' f",
+            "script -t '%' f",
+            "env -u '%' ls",
+            "env A=-S ls '%'",
+            "env ls -S '%'",
+            "ls | entr echo '%'",
+            "ls | entr -c echo -s '%'",
+            "ls | entr -s 'echo $0' '%'",
+            "watch -x echo '%'",
+            "watch -n 1 --exec echo 'a;%'",
+            "watch -n 1 -x echo 'a;%'",
+            "runuser -g a -u me grep -c '%' f",
+            "watch grep '\"%\"' f",
+            "csh x.csh -c '%'",
+            "fish -c 'echo \"%\"'",
+            "nix-shell -p a --run 'echo \"%\"'",
+            "npx jest -c '%'",
+            "npx -- jest -c '%'",
+            "npm run a -- -c '%'",
+            "npm exec -- jest -c '%'",
+            "git grep -x '%'",
+            "git log --exec '%'",
+            "git commit -c '%'",
+            "git -c '%' status",
+            "git difftool -t '%'",
+            "grep -c '%' f",
+            "taskpolicy -c '%' ls",
+            "xargs -I '%' ls",
+            "sort -c '%'",
+        ];
+        all(&rows, Some(false));
+    }
+
+    #[test]
     fn the_program_in_other_text_does_not_run() {
         let rows = [
             "",
@@ -1291,6 +1532,13 @@ mod tests {
             ("perl -e x a", &["perl[-e, x, a][]"]),
             ("command -v a", &["command[-v, a][]"]),
             ("env -S 'a b' c", &["env[-S, a b][c]", "a[b][]", "c[][]"]),
+            ("env -S'a b' c", &["env[-Sa b][c]", "a[b][]", "c[][]"]),
+            ("flock x a", &["flock[x][a]", "a[][]"]),
+            ("flock x -c 'a b'", &["flock[x, -c, a b][]", "a[b][]"]),
+            ("script -c a f <b", &["script[-c, a, f][] <b", "a[][]"]),
+            ("su me -c a", &["su[me, -c, a][]", "a[][]"]),
+            ("watch -n 1 a b", &["watch[-n, 1][a, b]", "a[b][]"]),
+            ("watch -x a b", &["watch[-x][a, b]", "a[b][]"]),
             (
                 "bash -x x/y.sh a",
                 &["bash[-x][x/y.sh, a]", "y.sh[a][] script"],

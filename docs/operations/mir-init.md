@@ -685,10 +685,12 @@ The draft uses references to the Kit's root `commands` for `test`, `build`, `lin
 `generated_parity`. It ignores `common_harness.commands`. The
 [Kit schema](../../recipes/project-agent-kit/project-agent-kit.schema.json) defines
 the recognized argv. A changed command outside the selected pattern yields
-`stale-kit`. Each proposal uses the integration level and requests approval.
-Review those choices and the claims against the actual wrapper. `mir test run` starts none
-of them until a person sets `admission` to `auto`, and `test` also needs a declared argv
-with another adapter, because `steps` is not built. The draft uses
+`stale-kit`. Each proposal uses the integration level, the adapter `validator` and the
+admission `auto`, so `mir test run` can start it as it is, one check for each request.
+Review those choices and the claims against the actual wrapper in the plan. In the file, set
+`admission` to `approval` or `off` for a check that nothing may start. The wrapper hides the
+framework, so its exit code is all that a run reads; declare the argv of the framework with
+its own adapter to get counts and names of failed tests. The draft uses
 the Kit project slug or, without a Kit, the slug of `.mir/repo-profile.toml` and
 then the directory name. A project ID starts
 with a lowercase ASCII letter and contains up to 64 lowercase letters, digits,
@@ -697,8 +699,7 @@ declaration with a valid project ID. Without eligible commands the draft has
 `checks: []` and lists the gap `no-checks`. A project can declare argv directly.
 
 The draft gives `test` and `build` the claim `product`, `lint` the claim `safety`
-and `generated_parity` the claim `reader`. `test` uses the `steps` adapter and the
-other three use `validator`.
+and `generated_parity` the claim `reader`.
 
 When the declaration cannot be prepared, the plan is `blocked` and `tests` has
 `action: refuse` with one reason:
@@ -1225,7 +1226,8 @@ path and digest of the declaration and of `harness/project-policy.json` (`null` 
 account plugin's `commit` and the package digest of `mir-lifecycle-hooks` from the account
 release record `active.json` (`plugin` is `null` when those facts are unavailable), the account
 console's path and digest (`null` without a console), and `observed`, the runtimes seen with that
-plugin commit. `post-edit-memory-sync` runs the account console only when the receipt's recorded console path equals the account console this
+plugin commit. A session counts for the runtime whose plugin cache holds the hook program; on
+Windows, or with a program elsewhere, the runtime is unknown and `observed` gets no entry. `post-edit-memory-sync` runs the account console only when the receipt's recorded console path equals the account console this
 host resolves at that moment; the recorded console digest is not checked, so a console replaced
 at the same path keeps the sync running.
 

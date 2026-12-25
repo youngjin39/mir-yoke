@@ -1079,13 +1079,14 @@ fn check_decision_fixtures(cases: &[Value]) {
 }
 
 // Captured from the standalone binary at 813d653c, with each document moved from the lock to the
-// account file: `{ACCOUNT}` stands for its path. The plugin integration tests read the same JSON
+// account file: `{ACCOUNT}` stands for its path. The refusal names the command `mir executor execute`
+// of today in place of the Python module of that day. The plugin integration tests read the same JSON
 // table so both entrypoints use this frozen oracle.
 const SHARED_VECTORS: &str = r###"
 {
   "stderr": [
     "[mir BLOCKED] delegation.claude_sub_agent_codex_launch=forbidden: Codex work is never started through a Claude sub-agent (agent codex:codex-rescue, command /codex:rescue). Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...\n",
-    "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. Only the user can allow a Claude sub-agent for a session. The mode is set in {ACCOUNT} (delegation.mode); change it there.\n",
+    "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'mir executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. Only the user can allow a Claude sub-agent for a session. The mode is set in {ACCOUNT} (delegation.mode); change it there.\n",
     "[mir ADVISORY] force_codex Agent/Task escape via MIR_R3_FALLBACK=1\n",
     "",
     "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n",

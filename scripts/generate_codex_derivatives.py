@@ -469,8 +469,32 @@ def write_agent(output, source, metadata):
     )
     if tools:
         text += f"Do not use these tools in this generated Codex mirror: {tools}.\n"
-    text += "\n" + instructions(source, name).replace('"""', '\\"""').rstrip("\n") + '\n"""\n'
+    behavior = instructions(source, name).replace("\\", "\\\\").replace('"""', '\\"""')
+    text += "\n" + behavior.rstrip("\n") + '\n"""\n'
     write_text(output / ".codex/agents" / (name + ".toml"), text)
+
+
+def server_env(name, env):
+    """The environment of a server as the source states it; no value enters a message."""
+    def quoted(text, problem):
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError:
+            raise OwnershipError(f"{server}: {problem} must be valid Unicode") from None
+        return toml_basic_string(text)
+
+    if env is None:
+        return ""
+    server = f".mcp.json: server {toml_basic_string(name)}"
+    if not isinstance(env, dict):
+        raise OwnershipError(f"{server}: env must be an object")
+    entries = []
+    for key, value in env.items():
+        key = quoted(key, "an env name")
+        if not isinstance(value, str):
+            raise OwnershipError(f"{server}: env {key} must be a string")
+        entries.append(f"{key} = {quoted(value, f'env {key}')}")
+    return f"env = {{ {', '.join(entries)} }}\n" if entries else ""
 
 
 def write_config(output):
@@ -486,6 +510,7 @@ def write_config(output):
             args = ", ".join(toml_basic_string("" + arg) for arg in (server.get("args") or []))
             text += (f"\n[mcp_servers.{toml_basic_string(name)}]\n"
                      f'command = {toml_basic_string(str(server["command"]))}\nargs = [{args}]\n')
+            text += server_env(name, server.get("env"))
     write_text(output / ".codex/config.toml", text.rstrip("\n") + "\n")
 
 
@@ -614,7 +639,7 @@ def render_output(output, agents, nested, args, profile):
 
 
 class OwnershipError(ValueError):
-    """A refused role ownership or output-root admission."""
+    """A refused role ownership, output-root admission or server environment."""
 
 
 MANIFEST = ".codex-sync/manifest.json"

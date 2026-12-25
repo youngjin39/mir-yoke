@@ -44,6 +44,14 @@ fn argument_triples() {
 }
 
 #[test]
+fn the_text_in_an_option() {
+    hit("flock x -c \"gh pr merge 1\"");
+    hit("script -qec 'gh pr merge 1' /dev/null");
+    miss("flock x grep -c 'gh pr merge' f");
+    miss("script -q /dev/null grep -c 'gh pr merge' f");
+}
+
+#[test]
 fn quoting() {
     miss("echo \"gh pr merge\""); // c05
     hit("gh pr 'merge'"); // c07

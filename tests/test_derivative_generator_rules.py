@@ -46,6 +46,15 @@ def test_read_only_sandbox_uses_exact_denied_tools(rules_project):
         assert "sandbox_mode" not in mirror(root, name)
 
 
+def test_a_backslash_of_a_role_text_is_kept(rules_project):
+    root, run, _ = rules_project
+    body = ('Keep C:\\new\\path and \\d+ and \\\\ and """.\n'
+            'This line ends in one \\\n  and goes on.\n')
+    role(root, body=body)
+    success(run())
+    assert mirror(root)["developer_instructions"].endswith("\n\n" + body)
+
+
 def test_backend_metadata_corpus_remains_valid_toml(rules_project):
     root, run, _ = rules_project
     fields = ("backend", "model", "effort", "model_reasoning_effort", "claude_model",
@@ -90,6 +99,41 @@ def test_mcp_safe_values_keep_bytes(rules_project, value):
     success(run())
     assert (f'\n[mcp_servers."{value}"]\ncommand = "{value}"\nargs = ["{value}"]\n'
             in (root / ".codex/config.toml").read_text())
+
+
+def test_mcp_environment_is_written_as_it_stands(rules_project):
+    root, run, _ = rules_project
+    env = {"PLAIN": "one", "HOME": "${HOME}/.sample", "EMPTY": "",
+           'a"b\\': 'quote " slash \\ line\nend \x7f caf\u00e9'}
+    put(root, ".mcp.json", json.dumps({"mcpServers": {
+        "first": {"command": "one", "env": env},
+        "second": {"command": "two", "env": {}},
+        "third": {"command": "three", "env": None},
+    }}))
+    success(run())
+    servers = tomllib.loads((root / ".codex/config.toml").read_text())["mcp_servers"]
+    assert servers["first"]["env"] == env
+    assert "env" not in servers["second"]
+    assert "env" not in servers["third"]
+
+
+@pytest.mark.parametrize("env,expected", [
+    ("hidden", "env must be an object"),
+    (["hidden"], "env must be an object"),
+    (False, "env must be an object"),
+    ({"K": 8421}, 'env "K" must be a string'),
+    ({"K": None}, 'env "K" must be a string'),
+    ({"K": ["hidden"]}, 'env "K" must be a string'),
+    ({"K": "hidden\ud800"}, 'env "K" must be valid Unicode'),
+    ({"K\ud800": "hidden"}, "an env name must be valid Unicode"),
+])
+def test_mcp_environment_that_cannot_be_written_is_refused(rules_project, env, expected):
+    root, run, _ = rules_project
+    put(root, ".mcp.json", json.dumps({"mcpServers": {"demo": {"command": "demo", "env": env}}}))
+    result = run()
+    assert result.returncode == 1
+    assert result.stderr == f'ERROR: .mcp.json: server "demo": {expected}\n'
+    assert not (root / ".codex/config.toml").exists()
 
 
 def snapshot(root):

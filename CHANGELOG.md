@@ -46,7 +46,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   machine built for its own target (ADR-80, amendment 2026-12-24).
 - `mir test inspect` shows the checks a project declares in
   `harness/project-tests.json`; `mir-init plan|apply --tests` drafts that file. The
-  draft takes the project's name from the Kit, the Profile or the folder.
+  draft takes the project's name from the Kit, the Profile or the folder, and `mir test run`
+  can start each of its checks as it is.
 - `mir test run` runs one declared check in the working tree and answers with a verdict
   from the exit code and the framework's own report (pytest, cargo, unittest, Flutter, or a
   validator's exit code). `mir test show` reads that record again. Not on Windows yet.
@@ -213,6 +214,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   file), knows seven more programs that start another one (`arch`, `doas`, `entr`,
   `flock`, `script`, `taskpolicy`, `watch`), and drops a lone backslash at the end
   of a command, as Bash does.
+  It also reads the command that an option hands to a shell, as in
+  `flock x -c '...'`, `su me -c '...'` or `script -qc '...' f`.
 - Role names, descriptions and MCP values are written as TOML strings.
   Unsupported description forms are refused, and frontmatter never reaches a
   generated body.
@@ -268,6 +271,25 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The native derivative generator reads its records in every encoding that the Python one
   reads: UTF-16, UTF-32 and UTF-8 with a byte order mark. It refused such a record, and took
   such a manifest for none.
+- A Codex session gets its project's memory index at its start, and the project's receipt names
+  the runtime that ran. The hook looked for two variables that no hook gets, so it took every
+  Codex session for a Claude session. It takes the runtime from the plugin cache that holds its
+  program, and records none when it cannot tell.
+- The generated `.codex/config.toml` carries the `env` table of an MCP server from
+  `.mcp.json`. It was left out without a word. Each value is written as it stands in the
+  source, a `${NAME}` too, so state such a value in full. An `env` that is no object of
+  strings is refused with the names of the server and the variable.
+- A backslash in a role text stays a backslash in the generated `.codex/agents/<role>.toml`,
+  also without a composition record and with `"instructions": "sections"`. One at the end of
+  a line joined two lines; most others made a file that Codex cannot read.
+- `mir executor resume` puts `[mir_executor]` in front of every error that it reports.
+  An error of a hook, of the job database or of a saved option came without the mark.
+- The refusal of a Claude sub-agent under `force_codex` names `mir executor execute`. It
+  named the Python module `tools.mir_executor`, which a project no longer carries.
+- `/review-code` uses `mir-code:code-review`, the skill for diffs and code quality; where it
+  is off, `mir-core:verify`. A pack names only commands of its own plugins, so
+  `content_workspace`, which has no `mir-code`, no longer selects it: the next update of
+  such a project removes an unchanged copy and refuses at a changed one. The account copy stays.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 

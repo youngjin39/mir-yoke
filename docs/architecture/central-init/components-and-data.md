@@ -71,7 +71,7 @@ tag): the `use` lines and named functions of the file in the first column.
 | `src/guard_launcher.rs` (+ `guard_record_*`, `guard_reprobe`, `guard_supply_state`) | Supervises the worker under a time budget; records supply failures | `fn run_cli`, `fn supervise`, `const DEFAULT_BUDGET`, `const WRITER_ALLOWANCE` | `plugin_pre_tool_entry`, `guard_record_facts`, `guard_record_writer`, `guard_supply_state` |
 | `src/project_hooks.rs` (bin) | Dispatch of plugin and direct jobs | `fn main` | `plugin_declaration`, `plugin_pre_tool_entry`, `session_start_memory`, `central_receipt`, `pre_merge_gate`, `post_edit_memory_sync`, `checkpoint`, `stop_audit`, `prompt_submit`, `post_edit_check` |
 | `src/project_policy.rs` | Reads one family of the project policy, envelope first | `fn read_family`, `enum Family` | `plugin_declaration` |
-| `src/session_start_memory.rs` | Memory index block for the `session-start` side job (Codex sessions) | `fn plugin_block`, `fn codex_session`, `fn memory_block`, `fn session_memory_block` | `plugin_pre_tool_entry`, `plugin_declaration`, `adoption_fs`, `account_home` |
+| `src/session_start_memory.rs` | Memory index block for the `session-start` side job (Codex sessions) | `fn plugin_block`, `fn memory_block`, `fn session_memory_block` | `plugin_pre_tool_entry`, `plugin_declaration`, `adoption_fs`, `account_home` |
 | `src/pre_merge_gate.rs` (in `project-hooks`) | Merge gate for Bash merge commands | `fn run`, `fn run_for` | `project_policy`, `plugin_pre_tool_entry`, `pre_merge_classify`, `pre_merge_checks`, `tdd_ledger`, `mir_cli::check_docs` |
 | `src/post_edit_memory_sync.rs` | Indexes edited files through the account console | `fn run`, `fn policy`, `fn project_root`, `const MAX_PAYLOAD_BYTES` | `account_console`, `digest`, `executor_process_unix`, `python_json` |
 | `src/account_console.rs` | Resolves the account console as the Kit wrapper does | `fn resolve` | `account_home`, `executor_process_unix` |
@@ -336,8 +336,9 @@ same bytes give `unchanged`. Members are sorted by key and carry no time. [built
 
 The planner reads `plugin.commit` as channel revision; `post-edit-memory-sync` runs the live account console only when
 `console.executable` names it. [built] `src/init_plan.rs` `fn plan_with_options`; `src/post_edit_memory_sync.rs`
-`fn sync`. No reader uses `observed`. The runtime label (`claude` or `codex`) depends on what each runtime exports to
-hooks. [open] (live check: keep the environment rule, or change it)
+`fn sync`. No reader uses `observed`. The runtime label (`claude` or `codex`) is the CLI whose plugin cache holds the
+running program; a program elsewhere, and every program on Windows, records no runtime. [built]
+`src/guard_record_facts.rs` `fn own_cli`
 
 ### 4.8 Guard digest index and the caller's extra index
 
