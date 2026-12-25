@@ -177,6 +177,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The wheel no longer has the entry point group `mir.embedding_backends`, and eight schemas of
   `docs/templates/_schema` are gone: `agent_frontmatter`, `arch`, `phase`, `prd`,
   `review-rounds`, `s4_input`, `skill` and `tdd`. Nothing read them.
+- The documents describe Mir Yoke as the supply of Mir Central: one install for the account,
+  `mir-init`, and the project's declaration are the ordinary way. The Starter is the way without an
+  install, and the Project Agent Kit the way to a full foundation. Decisions that hold the same rule are
+  merged, and replaced decisions, guides, examples and records are in `docs/_archive/`. Nothing that an
+  install delivers has changed.
 
 ### Fixed
 
@@ -1286,8 +1291,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
   config carries `{}`.
 - A `mir` older than 0.13.37 cannot load this release's provider config. Update the `mir` code
   before the provider.
-- ADR-91 records two 2026-10-27 amendments (owner decisions, Discord 1564607534323732632 and
-  1564633173516755045).
+- ADR-91 records two 2026-10-27 amendments (owner decisions).
 - Bump release surfaces to 0.13.37 and regenerate the adopter payload.
 
 ## [v0.13.36] — 2026-10-27 — Codex 0.164 legacy MCP interoperability
@@ -1307,8 +1311,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 
 ### Changed
 
-- ADR-91 records a 2026-10-27 amendment to §4.7 (owner decision, Discord
-  1564465079863484509).
+- ADR-91 records a 2026-10-27 amendment to §4.7 (owner decision).
 - Bump release surfaces to 0.13.36, renew this checkout's own lifecycle acknowledgement, and
   regenerate the adopter payload.
 
@@ -1327,7 +1330,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 ### Changed
 
 - `skills-hooks` packages (`mir-lifecycle-hooks`) now follow the `mir-mcp` acknowledgement
-  rule (owner decision, Discord 1564336518967857153). Only the consumer-owned
+  rule (owner decision). Only the consumer-owned
   `config/capability-sources.json`, or the explicit `--config`, supplies the acknowledgement;
   a provider-only or bundled configuration's value does not count. A provider update that
   changes the hook bytes fails closed until the consumer renews

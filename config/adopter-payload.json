@@ -353,7 +353,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "a7aa308b431ad43f1207f1dd521afb1e3e33eb301c5782a1fa5864355ea7ce98"
+      "sha256": "0bb46c7079c5ae4a9bac864880add6d7d6c512381c7b3a129de140e793ad986c"
     },
     {
       "classification": "reference",
@@ -569,7 +569,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "e64289ce51063ebe22902af981e82b5ea1e1480ee4686c21c731e3d48ed1039d"
+      "sha256": "d657185abf8f2d9634e5d95d9fb03db2b00f81269f958187d0c996c9e180fe00"
     },
     {
       "classification": "historical",
@@ -2056,6 +2056,36 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/tasks/change-log-2026-12-25-historical.md",
+      "sha256": "e92ac0b9470dcc9dd12c83a1d999c81a1109eb838b2234d3d671212ac5aff250"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/tasks/checklist-2026-12-25-historical.md",
+      "sha256": "e03d33fbbc455178a0ea73ef22cc3066de81056b0b41f445e283c19bbfb6998d"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/tasks/intent-2026-12-25-historical.json",
+      "sha256": "c7b9204c980e2a12714447487c8112e3161c185fca7d09ff4822dc61f26dff7f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/tasks/intent-history-historical.json",
+      "sha256": "8cbc9f6df64e0cb395d2304295cb81d3bac93c18e01434115a7f4826b6645c0e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/tasks/plan-2026-12-25-historical.md",
+      "sha256": "1e28177f8e8e16d15ac01982839090fca07d73636a122702dce62c96aff08c65"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/tasks/reports/claude-codex-harness_harness_rollout_2026-05-28-historical.md",
       "sha256": "92cfc2536a015046836f52232eefc8ca268c754ac1675972bd3e85514c70ac9f"
     },
@@ -2064,6 +2094,12 @@
       "disposition": "remove",
       "path": "docs/_archive/tasks/reports/executor-common-fail-first-historical.md",
       "sha256": "4db0cc82cdb4d18068e430fe23466a497c79b30fe9ae8fdd2f19ae7f34f9f0aa"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/tasks/session-handoff-LATEST-2026-12-25-historical.md",
+      "sha256": "db7b15126c193c276fc2cc77b069a5a0a340c14906a3ebe24dda8ec53bb8d163"
     },
     {
       "classification": "historical",
@@ -2453,7 +2489,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-88-active-plugin-component-admission.md",
-      "sha256": "706d5d66248a5f26fd09e3bfbb98a8932e1bcef2dee9038b52f952533264daf3"
+      "sha256": "8d3de2271249b59783b8f6ea2e9c40f6452556a8cd37f3d9485f93cf02898505"
     },
     {
       "classification": "reference",
@@ -2471,7 +2507,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-91-stdio-mcp-package-admission.md",
-      "sha256": "9e06d1bb8c6c849e512fd6eb21b05ab1caead1c45b77a0a930cb0af794929d94"
+      "sha256": "a4c90b8131b222433f6ecda8bdcc18b3a397158da4d2b8b65b891b84cce52f89"
     },
     {
       "classification": "reference",
@@ -13318,20 +13354,14 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "tasks/archive/intent-history.json",
-      "sha256": "8cbc9f6df64e0cb395d2304295cb81d3bac93c18e01434115a7f4826b6645c0e"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "tasks/change_log.md",
-      "sha256": "e92ac0b9470dcc9dd12c83a1d999c81a1109eb838b2234d3d671212ac5aff250"
+      "sha256": "470d521b8f8f9232f4e9494096840b177e1fefba28d4210033f653179bac8abe"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/checklist.md",
-      "sha256": "e03d33fbbc455178a0ea73ef22cc3066de81056b0b41f445e283c19bbfb6998d"
+      "sha256": "fd92f3c4d57ee4d4ddf178fb4c1dcd4398c864592dd27af371202778a5834950"
     },
     {
       "classification": "reference",
@@ -13343,13 +13373,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/handoffs/session-handoff-LATEST.md",
-      "sha256": "db7b15126c193c276fc2cc77b069a5a0a340c14906a3ebe24dda8ec53bb8d163"
+      "sha256": "5b502072a87bff312c1da33587311ac20cbcb1d9baccc93211d3c789f4d6f4e0"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/intent.json",
-      "sha256": "78a04f2e6021d0aaea0b2ad927503dda426590a0cef82456546f5c4dbc0317b8"
+      "sha256": "b087de48282970a2f95b9f7b5fac46bc640767b9c86990ff73fc549f42a99b50"
     },
     {
       "classification": "reference",
@@ -13373,7 +13403,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "1e28177f8e8e16d15ac01982839090fca07d73636a122702dce62c96aff08c65"
+      "sha256": "b1defaaef4e2423b72a81cc86672eb27c61a090467c90d6d265168573f61731b"
     },
     {
       "classification": "reference",
@@ -14843,7 +14873,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_stop_hook_mktemp.py",
-      "sha256": "3bb027d757ea2a95e3cbf09567b420513d7cc90648f64df3ff59cc2560042d07"
+      "sha256": "164c94c26a7ef6ed5f43422daa89c3a329ff15ceafff9e41d034c0f9aaf1b195"
     },
     {
       "classification": "template-maintainer-tool",

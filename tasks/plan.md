@@ -1,24 +1,19 @@
 # Plan
 
-## Active task: release v0.18.0 (generated config and README fidelity)
+Mir Harness owns the direction of Mir Yoke and keeps the plan for it
+([ADR-86](../docs/decisions/adr-86-mir-harness-managed-repository-maintenance.md)). This file holds only
+what is open in this repository.
 
-The owner authorized the Mir Yoke minor release for generated config and README
-fidelity, extended-role sections refusal and the common main role wording.
+## Open work
 
-Prepare the source changes first. Build native artifacts from the source commit,
-then bind native artifacts, the CLI pin, lock source commit and agent digests
-separately. This source change updates versions, managed plugin and marketplace
-digests, release notes and the adopter payload. Codex derivatives remain unchanged.
+No open task.
 
-| Request | Required evidence |
-| --- | --- |
-| Version metadata | Exact package versions and test pins match 0.18.0 |
-| Managed trees | Changed plugin and marketplace digests match; bind-owned entries stay unchanged |
-| Release notes | Entries follow the release commits; historical text stays intact |
-| Verification | Required native checks, selected Python tests, cache count and Ruff results |
-| Adopter payload | Regenerated last; report any untracked job record |
+## How a task runs here
 
-The previous cursor is preserved verbatim in `tasks/change_log.md` under
-"2026-12-17 - v0.18.0 release: superseded plan cursor (verbatim)".
-The capability-lock agent digest check remains red until the bind.
-Behaviour scenarios are not applicable to this metadata and documentation change.
+1. The owner or Mir Harness names the target and the scope.
+2. While the task runs, its open steps stand under "Open work" as `- [ ]` items. The compaction hook puts
+   them into the handoff.
+3. When it is finished, [the change log](change_log.md) gets one entry with the evidence, and this file
+   goes back to "No open task".
+
+Commit, push, tag and release need the current word of the owner.

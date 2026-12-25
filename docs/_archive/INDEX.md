@@ -183,3 +183,9 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | docs/decisions/adr-77-existing-repository-bootstrap-adoption.md (former body) | docs/_archive/decisions/adr-77-existing-repository-bootstrap-adoption-2026-12-25-historical.md | decision | former body; the record holds the rules in force |
 | 2026-12-25 | docs/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md (former body) | docs/_archive/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene-2026-12-25-historical.md | decision | former body; the record holds the rules in force |
 | 2026-12-25 | docs/decisions/adr-90-role-plugins-and-common-hooks.md (former body) | docs/_archive/decisions/adr-90-role-plugins-and-common-hooks-2026-12-25-historical.md | decision | former body; the record holds the rules in force |
+| 2026-12-25 | tasks/plan.md (former body) | docs/_archive/tasks/plan-2026-12-25-historical.md | tasks | former body; the file at the original path is current |
+| 2026-12-25 | tasks/checklist.md (former body) | docs/_archive/tasks/checklist-2026-12-25-historical.md | tasks | former body; the file at the original path is current |
+| 2026-12-25 | tasks/handoffs/session-handoff-LATEST.md (former body) | docs/_archive/tasks/session-handoff-LATEST-2026-12-25-historical.md | tasks | former body; the file at the original path is current |
+| 2026-12-25 | tasks/intent.json (former body) | docs/_archive/tasks/intent-2026-12-25-historical.json | tasks | former body; the file at the original path is current |
+| 2026-12-25 | tasks/change_log.md | docs/_archive/tasks/change-log-2026-12-25-historical.md | tasks | log of finished work up to 2026-12-17 |
+| 2026-12-25 | tasks/archive/intent-history.json | docs/_archive/tasks/intent-history-historical.json | tasks | history of finished goals |

@@ -232,7 +232,7 @@ On macOS (primary), Linux and WSL (separate compatibility lanes), launch exactly
 with spaces. Only `${CLAUDE_PLUGIN_ROOT}` or `${PLUGIN_ROOT}`, respectively, substitutes that
 path [E7]. No shell, wrapper, `-c`, `-m`, interpreter fallback, or install command.
 
-Native Windows activation is refused in v1 per decision 1564223563987427390 and ADR-79.
+Native Windows activation is refused in v1 per owner decision and ADR-79.
 Later admission must specify native interpreter/path/null-device forms, Git/environment
 behavior, filesystem/protection tests, and address POSIX discovery such as
 `mir_ontology_runner.py:9`'s `pwd` import if that runner is used. Require a new reviewed
@@ -329,7 +329,7 @@ Out of scope:
 - generic MCP admission;
 - any change to the `skills-hooks` acknowledgement or update behaviour.
 
-Accepted at release 0.13.32 (owner Discord 1564297975755448493), after implementation
+Accepted at release 0.13.32 (owner decision), after implementation
 f715b19 and e38add3. Runtime attestation on both hosts remains a per-host gate (§4.8).
 
 ## 9. Verification
@@ -411,9 +411,9 @@ checks remain future gates, not current passes.
   compatibility manifests; its [local MCP guide](https://developers.openai.com/plugins/deploy/desktop-only#configure-a-local-mcp-server)
   documents stdio/`${PLUGIN_ROOT}`. Claude's [manifest reference](https://code.claude.com/docs/en/plugins-reference#mcpservers)
   documents JSON references/`${CLAUDE_PLUGIN_ROOT}`.
-- **E8, parent-supplied owner authority/evidence:** Discord 2026-10-26 decisions
-  `1564217596600131598` (Hub exclusion/public tools), `1564220383337517089` (public Yoke
-  source/tools only), `1564223563987427390` (five tools/platform order/ADR).
+- **E8, parent-supplied owner authority/evidence:** decisions of 2026-10-26 on
+  Hub exclusion and public tools, on public Yoke source and tools only, and on five tools, platform
+  order and ADR.
   Harness `tasks/reports/yoke-public-mcp-tool-inventory-2026-10-26.md` is planning evidence,
   not added authority; constraint 12's repository source is independently verified in E6.
 - **E9, official protocol docs retrieved 2026-10-26:** MCP
@@ -428,8 +428,7 @@ checks remain future gates, not current passes.
 
 ## Amendment: 2026-10-27 — Codex launcher form
 
-Design authority is the owner-approved Yoke release chain for this session (Discord
-`1564297975755448493`, `1564320227062186065`, parent-supplied). This amends §4.6 and the
+Design authority is the owner-approved Yoke release chain for this session (parent-supplied). This amends §4.6 and the
 §4.8 attestation launcher for Codex only.
 
 After 0.13.33 was installed, Codex did not start the server. Its log showed that Codex
@@ -451,7 +450,7 @@ consumer renews its own `mir-mcp` acknowledgement.
 
 ## Amendment: 2026-10-27 — Consumer-local hook acknowledgement
 
-Owner decision: Discord `1564336518967857153` (parent-supplied), applying the consumer-local
+Owner decision (parent-supplied), applying the consumer-local
 acknowledgement rule to the hook package. This amends the §8 exclusion of `skills-hooks`
 acknowledgement and update behaviour; §4.8 items 1–2 now apply to both `mcp-stdio` and
 `skills-hooks` packages.
@@ -469,7 +468,7 @@ hook approval from the current consumer configuration, never from a provider con
 
 ## Amendment: 2026-10-27 — Legacy version negotiation and request metadata
 
-Owner decision: Discord `1564465079863484509` (parent-supplied). This amends §4.7; the
+Owner decision (parent-supplied). This amends §4.7; the
 original "Reject unsupported versions" sentence above is kept as history.
 
 Codex CLI 0.164.0 sends a legacy `initialize` requesting `2025-06-18`, then sends
@@ -490,7 +489,7 @@ the key is still refused. The package digest changes, so each consumer renews it
 
 ## Amendment: 2026-10-27 — Caching hints, failure text and per-pin Git failures
 
-Owner decision: Discord `1564607534323732632` (parent-supplied; the recommended options of the
+Owner decision (parent-supplied; the recommended options of the
 Harness items 10 and 11 preparation, each designed against its behavioural intent). This amends
 §4.7 and the Git limits; the original sentences above are kept as history.
 
@@ -516,7 +515,7 @@ The package digest changes, so each consumer renews its own `mir-mcp` acknowledg
 
 ## Amendment: 2026-10-27 — Host-local consumer acknowledgements
 
-Owner decision: Discord `1564633173516755045` (parent-supplied), choosing a git-ignored local
+Owner decision (parent-supplied), choosing a git-ignored local
 file after a Main check showed the earlier recommendation broke opt-in. This amends the
 "Consumer-local hook acknowledgement" amendment and every rule above that names
 `config/capability-sources.json` as the consumer's approval.
@@ -545,8 +544,8 @@ the same way. An approval is host-local state of the consumer that made it.
 
 ## Amendment: 2026-10-28 — Cloud-synced roots and byte-stable checkouts
 
-Owner decisions: Discord `1564632417304838205` (answer 7: refuse OneDrive-like synced storage
-with a warning; answer 6: the same behaviour on every OS) and `1564710844560969759` (start
+Owner decisions (answer 7: refuse OneDrive-like synced storage
+with a warning; answer 6: the same behaviour on every OS; start
 0.13.39), parent-supplied. This is the first of three releases toward a native Windows lane;
 the lane itself (§4.4-§4.8 for `windows`) is a later amendment and stays refused until then.
 
@@ -577,8 +576,8 @@ consumer renews its `mir-lifecycle-hooks` and `mir-mcp` acknowledgements.
 
 ## Amendment: 2026-10-28 — Native Windows manager and hooks (0.13.40)
 
-Owner decisions: Discord `1564632417304838205` (answer 6: the manager and the hooks behave on
-Windows as on other OSes) and `1564744151088627924` (start 0.13.40), parent-supplied. Second of
+Owner decisions (answer 6: the manager and the hooks behave on
+Windows as on other OSes; start 0.13.40), parent-supplied. Second of
 three releases; `mir-mcp` activation on native Windows stays refused (§4.4-§4.8 for `windows`
 remain the next amendment).
 
@@ -702,8 +701,8 @@ of the PC's enrollment (provider, registry, receipt, consumer clone, isolated CL
 applied with `active_integrity: true` and `restart-required` registration.
 ## 2026-11-24 amendment: verified direct native registration
 
-The owner selected option 3-A and retained option 4-B in decision
-1574619779908509879 (2026-11-24 11:56 KST), replying to 1574612185106096202.
+The owner selected option 3-A and retained option 4-B on
+2026-11-24.
 Clients start the Rust binary directly where verified native placement exists.
 Per-call worker process isolation remains unchanged.
 

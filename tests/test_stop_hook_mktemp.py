@@ -1,4 +1,4 @@
-"""Stop hooks must use a randomised mktemp template (owner Discord 1555187641522331731)."""
+"""Stop hooks must use a randomised mktemp template (owner decision)."""
 
 from __future__ import annotations
 
