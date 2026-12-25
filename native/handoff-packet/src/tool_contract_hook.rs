@@ -52,7 +52,7 @@ fn payload(value: &Value, output: &mut String) -> u8 {
         return error(
             "precondition",
             &format!("tool {tool} requires _mir_contract field in tool_input"),
-            Some("docs/decisions/adr-44-13-state-sm-migration-2026-05-24.md"),
+            Some(CONTRACT_REF),
             output,
         );
     };

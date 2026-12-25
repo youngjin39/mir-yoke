@@ -173,6 +173,11 @@ fn compact_hook_json(message: &str) -> String {
     )
 }
 
+/// The answer of a check after an edit: `systemMessage` shows it to the person, the context to the model.
+fn post_edit_hook_json(message: &str) -> String {
+    plugin_pre_tool_entry::with_context(&compact_hook_json(message), "PostToolUse", message)
+}
+
 fn write_compact_output(stdout: &str) -> ExitCode {
     match io::stdout().write_all(stdout.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
@@ -336,7 +341,7 @@ fn main() -> ExitCode {
             root.and_then(|root| handoff_packet::post_edit_memory_sync::run(&root, &input, scope));
         return match result {
             Ok(bare) if bare.is_empty() => ExitCode::SUCCESS,
-            Ok(bare) => write_compact_output(&compact_hook_json(bare.trim_end())),
+            Ok(bare) => write_compact_output(&post_edit_hook_json(bare.trim_end())),
             Err(error) => {
                 let _ = io::stderr().write_all(error.as_bytes());
                 ExitCode::FAILURE
@@ -408,7 +413,7 @@ fn main() -> ExitCode {
         let _ = io::stdin().read_to_end(&mut input);
         let stdout = post_edit_check::scan(&project, &input, detail);
         let stdout = if plugin_delivery && !stdout.is_empty() {
-            compact_hook_json(stdout.strip_suffix('\n').unwrap_or(&stdout))
+            post_edit_hook_json(stdout.strip_suffix('\n').unwrap_or(&stdout))
         } else {
             stdout
         };

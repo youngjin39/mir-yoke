@@ -1087,6 +1087,51 @@ fn plugin_delegation_skips_bad_account_files() {
     );
 }
 
+/// Two JSON objects on one stdout would be a parse failure in the client, which drops both texts.
+#[test]
+fn plugin_joins_an_account_line_and_a_guard_notice_in_one_answer() {
+    let run = delegation_ready_project();
+    write(
+        &run.project.join("config/repos/sample.json"),
+        r#"{"enabled_phases":[{"phase":1}]}"#,
+    );
+    let account = AccountHome::new();
+    let notice =
+        "[PreToolUse WARN] phase 2 is not in enabled_phases for family sample (advisory only)";
+    let answer = |phase: &str| {
+        let mut command = command(&run.project, Some(&run.project), true);
+        command
+            .env("MIR_ENABLED_PHASES_CHECK", "1")
+            .env("MIR_FAMILY_SLUG", "sample")
+            .env("MIR_ACTIVE_PHASE", phase);
+        let output = invoke(account.apply(&mut command), &run.scratch, ORDINARY_EVENT);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        (String::from_utf8(output.stdout).unwrap(), stderr)
+    };
+    let context = serde_json::json!({"hookEventName": "PreToolUse", "additionalContext": notice});
+
+    account.set(None);
+    assert_eq!(answer("1"), (String::new(), String::new()));
+    let (stdout, stderr) = answer("2");
+    assert_eq!(stderr, format!("{notice}\n"));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stdout).unwrap(),
+        serde_json::json!({"hookSpecificOutput": context})
+    );
+
+    account.set(Some("[]"));
+    let (stdout, stderr) = answer("2");
+    assert_eq!(stderr, format!("{notice}\n"));
+    let joined: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(joined["continue"], true);
+    let line = joined["systemMessage"].as_str().unwrap();
+    assert!(line.contains(account.file().to_str().unwrap()), "{line}");
+    assert_eq!(joined["hookSpecificOutput"], context);
+    assert_eq!(joined.as_object().unwrap().len(), 3);
+    assert_eq!(stdout.lines().count(), 1);
+}
+
 #[test]
 fn plugin_delegation_precedes_bootstrap() {
     let run = delegation_ready_project();

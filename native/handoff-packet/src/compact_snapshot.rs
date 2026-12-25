@@ -4,7 +4,7 @@ use std::{fs, io, path::Path};
 
 pub const BEGIN: &str = "<!-- mir:runtime-snapshot:begin -->";
 pub const END: &str = "<!-- mir:runtime-snapshot:end -->";
-pub const HEADER: &str = "=== MIR COMPACTION RECOVERY CONTEXT ===\ncanonical_source: tasks/handoffs/session-handoff-LATEST.md\n\n";
+pub const HEADER: &str = "=== MIR COMPACTION RECOVERY CONTEXT ===\ncanonical_source: tasks/handoffs/session-handoff-LATEST.md\nThis file can be older than the summary above. Where they differ, check the repository.\n\n";
 pub const FOOTER: &str = "\n=== END MIR COMPACTION RECOVERY CONTEXT ===\n";
 pub const TRUNCATION: &str = "\n[mir] recovery context truncated at 8192 bytes\n";
 pub const MAX_CONTEXT_BYTES: usize = 8192;

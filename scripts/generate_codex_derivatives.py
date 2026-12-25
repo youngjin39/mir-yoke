@@ -958,8 +958,9 @@ CODEX_README = (
     '`PostCompact`, `Stop`, `SessionEnd`, and `UserPromptSubmit` are generated for Codex.\n'
     "Maintainer `SessionEnd` uses Codex's three-second limit. `UserPromptSubmit` emits the same\n"
     'advisory search-candidate hint as Claude; it never runs retrieval or blocks a prompt.\n'
-    "`StopFailure` remains Claude-only because Codex has no such event. ADR-84's 2026-09-24\n"
-    'amendment preserves the superseded exclusion policy. The compact-only Project Agent Kit\n'
+    '`StopFailure` remains Claude-only because Codex has no such event. '
+    'ADR-84 section 2.5 holds the\n'
+    'rule that `UserPromptSubmit` runs in both CLIs. The compact-only Project Agent Kit\n'
     'template intentionally ships only its compact lifecycle.\n'
     '\n'
     '## Wire format\n'

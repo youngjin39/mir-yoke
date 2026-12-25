@@ -1000,7 +1000,9 @@ fn new_plugin_jobs_take_policy_and_writes_from_the_git_root() {
     assert!(prompt.stderr.is_empty(), "{prompt:?}");
     assert_eq!(
         prompt_advisory(&prompt.stdout),
-        format!("[context-pull] Candidate retrieval: uv run mir context pull \"{PROMPT_TERMS}\"")
+        format!(
+            "[context-pull] Candidate retrieval: uv run mir context pull \"{PROMPT_REFERENCE}\""
+        )
     );
     assert_eq!(snapshot(&fixture.sandbox), before);
 
@@ -1104,6 +1106,8 @@ fn plugin_stop_jobs_never_start_the_review_adapter() {
 const PROMPT_INPUT: &[u8] =
     br#"{"prompt":"Review the caf\u00e9 migration ledger before the release window closes in tasks/plan.md"}"#;
 const PROMPT_TERMS: &str = "review caf\u{e9} migration ledger before release";
+/// The plugin asks for what `PROMPT_INPUT` names, not for its words.
+const PROMPT_REFERENCE: &str = "tasks/plan.md";
 
 fn prompt_object(stdout: &[u8]) -> Value {
     let stdout = std::str::from_utf8(stdout).unwrap();
@@ -1168,13 +1172,42 @@ fn plugin_prompt_requires_a_reference() {
         let output = plugin_prompt(&fixture, &format!("{PLAIN_PROMPT} {reference}"));
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         assert!(output.stderr.is_empty(), "{output:?}");
+        let query = reference.trim_matches('`');
         assert_eq!(
             prompt_advisory(&output.stdout),
-            format!(
-                "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{PROMPT_TERMS}\""
-            )
+            format!("[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{query}\"")
         );
         assert_silent_success(&plugin_prompt(&fixture, PLAIN_PROMPT), reference);
+    }
+}
+
+#[test]
+fn plugin_prompt_asks_for_the_named_references_only() {
+    let fixture = prompt_fixture();
+    for (named, query) in [
+        ("ADR-86 D-061 tasks/plan.md", "ADR-86 D-061 tasks/plan.md"),
+        ("README.md, then ADR-86 and README.md", "README.md ADR-86"),
+        (
+            "(see docs/decisions/adr-86-x.md)",
+            "docs/decisions/adr-86-x.md",
+        ),
+        ("--config.toml", "config.toml"),
+        (
+            "a.md b.md c.md d.md e.md f.md g.md",
+            "a.md b.md c.md d.md e.md f.md",
+        ),
+        (
+            "\u{c124}\u{ba85}.md \u{d30c}\u{c77c}",
+            "\u{c124}\u{ba85}.md",
+        ),
+    ] {
+        let output = plugin_prompt(&fixture, &format!("{PLAIN_PROMPT} {named}"));
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(
+            prompt_advisory(&output.stdout),
+            format!("[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{query}\""),
+            "{named}"
+        );
     }
 }
 
@@ -1270,7 +1303,7 @@ fn plugin_prompt_accepts_a_dangling_default_script_link() {
     assert_eq!(
         prompt_advisory(&output.stdout),
         format!(
-            "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{PROMPT_TERMS}\""
+            "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{PROMPT_REFERENCE}\""
         )
     );
 }
@@ -1298,7 +1331,7 @@ fn plugin_prompt_stdout_uses_only_the_user_prompt_submit_schema() {
     assert_eq!(
         context,
         format!(
-            "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{PROMPT_TERMS}\""
+            "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{PROMPT_REFERENCE}\""
         )
     );
     assert_eq!(
@@ -1445,13 +1478,10 @@ fn plugin_post_edit_check_uses_the_selected_root_and_post_tool_use_schema() {
             );
         }
         let message = advisory.strip_suffix('\n').unwrap();
-        assert_eq!(object, json!({"continue":true,"systemMessage":message}));
+        let context = json!({"hookEventName":"PostToolUse","additionalContext":message});
         assert_eq!(
-            stdout,
-            format!(
-                "{{\"continue\": true, \"systemMessage\": {}}}\n",
-                json!(message)
-            )
+            object,
+            json!({"continue":true,"systemMessage":message,"hookSpecificOutput":context})
         );
         for input in [b"!".as_slice(), b"[]", b"", SYNC_INPUT] {
             assert_silent_success(&run(input), "check without a finding");

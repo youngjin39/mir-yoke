@@ -160,6 +160,52 @@ fn stable(name: &str, mut entry: Value) -> Value {
     }
     entry
 }
+/// Two wordings that the native programs changed on 2026-12-25: the first line pair is the text of the
+/// frozen shell records, the second the native one. All other bytes of a record stay the reference.
+const WORDING: [[&str; 2]; 2] = [
+    [
+        "canonical_source: tasks/handoffs/session-handoff-LATEST.md\n\n",
+        "canonical_source: tasks/handoffs/session-handoff-LATEST.md\nThis file can be older than the summary above. Where they differ, check the repository.\n\n",
+    ],
+    [
+        "## Completed Work\n- Add only completed outcomes useful to the next session.\n\n## Decisions\n- Add only durable decisions needed by the next session.\n\n## Unresolved Issues\n- Add only unresolved work or blockers.\n\n## Next Actions\n- Add only the next actions needed to resume.\n\n## Modified Files\n- Add only files or groups needed to understand the handoff.\n\n## Verification Results\n- Add the checks run and their observed results.\n\n## Key Risks\n- Add only risks that remain relevant to the next session.\n",
+        "## Completed Work\n- (nothing recorded)\n\n## Decisions\n- (nothing recorded)\n\n## Unresolved Issues\n- (nothing recorded)\n\n## Next Actions\n- (nothing recorded)\n\n## Modified Files\n- (nothing recorded)\n\n## Verification Results\n- (nothing recorded)\n\n## Key Risks\n- (nothing recorded)\n",
+    ],
+];
+const CONTEXT_LIMIT: usize = 8192;
+const CONTEXT_CUT: &str = "\n[mir] recovery context truncated at 8192 bytes\n";
+
+fn native_wording(encoded: &Value) -> Value {
+    let Ok(mut text) = String::from_utf8(decode(encoded)) else {
+        return encoded.clone();
+    };
+    for [shell, native] in WORDING {
+        text = text.replace(shell, native);
+    }
+    // The block keeps its limit, so a longer header leaves less room for a cut body.
+    if text.len() > CONTEXT_LIMIT
+        && let Some(cut) = text.find(CONTEXT_CUT)
+    {
+        let mut end = cut - (text.len() - CONTEXT_LIMIT);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.replace_range(end..cut, "");
+    }
+    encode(text.as_bytes()).into()
+}
+
+fn native_expected(record: &Value) -> Value {
+    let mut expected = record.clone();
+    expected["stdout"] = native_wording(&expected["stdout"]);
+    for entry in expected["delta"].as_object_mut().unwrap().values_mut() {
+        if entry.get("base64").is_some() {
+            entry["base64"] = native_wording(&entry["base64"]);
+        }
+    }
+    expected
+}
+
 pub fn replay(family: &str, count: usize) {
     let records: Vec<Value> =
         serde_json::from_str(include_str!("../fixtures/w1/records.json")).unwrap();
@@ -216,7 +262,12 @@ pub fn replay(family: &str, count: usize) {
             .filter(|name| !after.contains_key(*name))
             .collect();
         let observed = json!({"exit":result.status.code(),"stdout":encode(&transform(result.stdout,root,false)),"stderr":encode(&transform(result.stderr,root,false)),"delta":delta,"deleted":deleted});
-        assert_eq!(observed, record["expected"], "{}", record["id"]);
+        assert_eq!(
+            observed,
+            native_expected(&record["expected"]),
+            "{}",
+            record["id"]
+        );
         seen += 1;
     }
     assert_eq!(seen, count, "{family}");

@@ -5876,7 +5876,7 @@
       "text": "@REPO@/plugins/mir-lifecycle-hooks/hooks/runtime_continuity.py"
     },
     "33d5f9c0c2745714ce5f75bc67cd0da50116d89ed2235dcf572b77f2146e980a": {
-      "text": "Mir lifecycle continuity: preserve the active task intent and verify state before continuing. Done only when every request-matrix cell has evidence checked now, otherwise report N/M and the open cells. Method, when it helps: runtime-continuity skill, references/default-work-method.md. Handoffs: see ontology Handoff.\n"
+      "text": "Done only when every request-matrix cell has evidence checked now, otherwise report N/M and the open cells. Method, when it helps: runtime-continuity skill, references/default-work-method.md. Handoffs: see ontology Handoff.\n"
     },
     "834639d087dc6cf19cc583ae77364091424ea6fe2fa5532376e8ff26f09e5e38": {
       "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\"}}\n"

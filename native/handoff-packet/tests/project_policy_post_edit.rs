@@ -72,6 +72,14 @@ fn hook_json(message: &str) -> String {
     )
 }
 
+/// A finding reaches the person and the model; a policy error only the person.
+fn finding_json(message: &str) -> String {
+    let message = json!(message);
+    format!(
+        "{{\"continue\": true, \"systemMessage\": {message}, \"hookSpecificOutput\": {{\"hookEventName\": \"PostToolUse\", \"additionalContext\": {message}}}}}\n"
+    )
+}
+
 fn assert_output(output: Output, expected: &str) {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
@@ -82,7 +90,7 @@ fn assert_check(root: &Path, plugin: bool, path: &str, advisory: &str) {
     let expected = if advisory.is_empty() {
         String::new()
     } else if plugin {
-        hook_json(advisory)
+        finding_json(advisory)
     } else {
         format!("{advisory}\n")
     };
@@ -139,7 +147,7 @@ fn check_shows_a_project_file_below_the_project_however_its_path_is_written() {
     ] {
         for (plugin, expected) in [
             (false, advisory.clone()),
-            (true, hook_json(advisory.trim_end())),
+            (true, finding_json(advisory.trim_end())),
         ] {
             let file = json!({"file_path": file});
             let output = invoke_at(&root, Path::new(&selected), plugin, CHECK, file);

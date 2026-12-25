@@ -681,6 +681,10 @@
       "env": {},
       "family": "invocation log",
       "id": "log-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -737,6 +741,10 @@
       "env": {},
       "family": "invocation log",
       "id": "log-unwritable-directory",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -1770,6 +1778,10 @@
       "env": {},
       "family": "destructive removal",
       "id": "removal-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path; any other deletion is the user's to run.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -1848,6 +1860,10 @@
       "env": {},
       "family": "protected force push",
       "id": "force-push-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -1926,6 +1942,10 @@
       "env": {},
       "family": "hook and signing flags",
       "id": "hook-flag-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Hook or signing bypass flag. Commit without it; if a hook fails, fix the cause or report it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2004,6 +2024,10 @@
       "env": {},
       "family": "shared history rewrite",
       "id": "history-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2082,6 +2106,10 @@
       "env": {},
       "family": "piped remote install",
       "id": "remote-pipe-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2160,6 +2188,10 @@
       "env": {},
       "family": "sudo",
       "id": "sudo-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2277,6 +2309,10 @@
       "env": {},
       "family": "destructive removal",
       "id": "removal-before-sudo",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path; any other deletion is the user's to run.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2316,6 +2352,10 @@
       "env": {},
       "family": "protected force push",
       "id": "force-push-plus",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2355,6 +2395,10 @@
       "env": {},
       "family": "protected force push",
       "id": "force-push-topic-warn",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] deny-list[git-push-force] bash: force push rewrites remote history \u2014 confirm the target branch is yours\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2398,6 +2442,10 @@
       "env": {},
       "family": "hook and signing flags",
       "id": "signing-flag-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Hook or signing bypass flag. Commit without it; if a hook fails, fix the cause or report it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2437,6 +2485,10 @@
       "env": {},
       "family": "sudo",
       "id": "sudo-large-late-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2839,6 +2891,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-lint-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] lint: printf 'lint stderr\\n' >&2; exit 1\nlint stderr\n[PreCommitVerification BLOCK] lint failed\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2892,6 +2948,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-typecheck-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] lint: printf 'lint\\n'\n[PreCommitVerification] typecheck: printf 'typecheck stderr\\n' >&2; exit 1\ntypecheck stderr\n[PreCommitVerification BLOCK] typecheck failed\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2945,6 +3005,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-test-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] lint: printf 'lint\\n'\n[PreCommitVerification] typecheck: printf 'typecheck\\n'\n[PreCommitVerification] test: printf 'test stderr\\n' >&2; exit 1\ntest stderr\n[PreCommitVerification BLOCK] test failed\n[hook SUGGEST block] pre-commit/test: test failed (set MIR_SUGGEST_TIER_CONFIRM=1 to bypass)\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2998,6 +3062,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-build-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] lint: printf 'lint\\n'\n[PreCommitVerification] typecheck: printf 'typecheck\\n'\n[PreCommitVerification] test: printf 'test\\n'\n[PreCommitVerification] build: printf 'build stderr\\n' >&2; exit 1\nbuild stderr\n[PreCommitVerification BLOCK] build failed\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -3117,6 +3185,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-tdd-missing",
+      "native": {
+        "stderr": "[TddGuard BLOCK] Missing tasks/tdd.json. Create the composite TDD ledger before editing code.\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -3175,9 +3247,9 @@
       "family": "pre-commit worker",
       "id": "commit-native-tdd-unavailable",
       "native": {
-        "stderr": "[TddGuard BLOCK] Missing tasks/tdd.json. Create the composite TDD ledger before editing code.\n[PreToolUse BLOCK] pre-commit verification failed for code changes\n"
+        "stderr": "[TddGuard BLOCK] Missing tasks/tdd.json. Create the composite TDD ledger before editing code.\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
       },
-      "native_differs": "The shell needs an installed TDD leaf. Native reaches the missing ledger diagnostic in process.",
+      "native_differs": "The shell needs an installed TDD leaf. Native reaches the missing ledger diagnostic in process. The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -3292,6 +3364,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-tdd-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] tdd[1]: exit 1\n[PreCommitVerification BLOCK] tdd[1] failed\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6187,6 +6263,10 @@
       "env": {},
       "family": "deny list",
       "id": "deny-suggest",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[hook SUGGEST] pre-tool-use/deny-list[sample]: deny-list[sample] bash: fixture rule\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6242,9 +6322,10 @@
           }
         },
         "exit": 0,
-        "stderr": "[hook SUGGEST] pre-tool-use/deny-list[sample]: deny-list[sample] bash: fixture rule\n"
+        "stderr": "[hook SUGGEST] pre-tool-use/deny-list[sample]: deny-list[sample] bash: fixture rule\n",
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[hook SUGGEST] pre-tool-use/deny-list[sample]: deny-list[sample] bash: fixture rule\"}}\n"
       },
-      "native_differs": "Native emits the suggestion and continues without the shell tier dispatcher.",
+      "native_differs": "Native emits the suggestion and continues without the shell tier dispatcher. The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [
         ".claude/hooks/_lib/tier_dispatch.sh"
       ],
@@ -6591,6 +6672,10 @@
       "env": {},
       "family": "bluebrick advisory",
       "id": "bluebrick-first-prefix",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing docs/nested/note.txt\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6634,6 +6719,10 @@
       "env": {},
       "family": "bluebrick advisory",
       "id": "bluebrick-pwd-match",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing @TMP@/project/docs/note.txt\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6720,6 +6809,10 @@
       "env": {},
       "family": "bluebrick advisory",
       "id": "bluebrick-invalid",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] bluebrick advisory inspection failed\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6809,9 +6902,10 @@
       "family": "bluebrick advisory",
       "id": "bluebrick-pwd-slash",
       "native": {
-        "stderr": "[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing @TMP@/project/docs/note.txt\n"
+        "stderr": "[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing @TMP@/project/docs/note.txt\n",
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing @TMP@/project/docs/note.txt\"}}\n"
       },
-      "native_differs": "The shell compares PWD as written. Native finds the file below a folder written with slashes at its end.",
+      "native_differs": "The shell compares PWD as written. Native finds the file below a folder written with slashes at its end. The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6953,6 +7047,10 @@
       },
       "family": "enabled phases",
       "id": "phase-disabled",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] phase 2 is not in enabled_phases for family sample (advisory only)\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -7090,6 +7188,10 @@
       },
       "family": "enabled phases",
       "id": "phase-invalid",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] enabled-phases advisory inspection failed\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -7137,6 +7239,10 @@
       },
       "family": "enabled phases",
       "id": "phase-default-family",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] phase 2 is not in enabled_phases for family your-harness (advisory only)\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -7683,6 +7789,10 @@
       },
       "family": "tool contract",
       "id": "contract-advisory-error",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] tool-contract advisory inspection failed\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -8639,6 +8749,10 @@
       },
       "family": "tool contract",
       "id": "contract-advisory-stream",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] tool-contract advisory inspection failed\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -8678,6 +8792,10 @@
       "env": {},
       "family": "destructive removal",
       "id": "removal-home",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path; any other deletion is the user's to run.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -8717,6 +8835,10 @@
       "env": {},
       "family": "protected force push",
       "id": "force-push-lease",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -8756,6 +8878,10 @@
       "env": {},
       "family": "protected force push",
       "id": "force-push-refspec",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -8951,6 +9077,10 @@
       "env": {},
       "family": "shared history rewrite",
       "id": "history-reset-shared",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -9029,6 +9159,10 @@
       "env": {},
       "family": "shared history rewrite",
       "id": "history-rebase-shared",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -9068,6 +9202,10 @@
       "env": {},
       "family": "shared history rewrite",
       "id": "history-filter-repo",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -9146,6 +9284,10 @@
       "env": {},
       "family": "sudo",
       "id": "sudo-after-separator",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {

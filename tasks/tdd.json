@@ -2,6 +2,49 @@
   "version": 1,
   "changes": [
     {
+      "id": "hook-texts-reach-the-model-2026-12-25",
+      "record_status": "complete",
+      "scope": "Owner-approved hook texts: findings and guard warnings as context for the model, clearer refusals, an advisory that names the references. Patterns, decisions, exit codes and events stay.",
+      "targets": [
+        "native/handoff-packet/src/pre_tool_use.rs",
+        "native/handoff-packet/src/plugin_pre_tool_entry.rs",
+        "native/handoff-packet/src/project_hooks.rs",
+        "native/handoff-packet/src/prompt_submit.rs",
+        "native/handoff-packet/src/compact_snapshot.rs",
+        "native/handoff-packet/src/checkpoint.rs",
+        "native/handoff-packet/src/delegation_policy.rs",
+        "native/handoff-packet/src/runtime_continuity.rs",
+        "native/handoff-packet/src/tool_contract_hook.rs"
+      ],
+      "bluebrick": "Portable Plugin Provider",
+      "fail_first": {
+        "command": "cargo test --offline --locked --no-fail-fast --test project_hooks_plugin --test project_hooks_plugin_pre_tool_use --test project_policy_post_edit --test delegation_gate --test project_policy_compact",
+        "result": "15 failed and 91 passed with the new expectations on the unchanged programs; all pass after the change."
+      },
+      "categories": {
+        "unit": {
+          "status": "covered_existing",
+          "command": "cargo test --offline --locked --lib --bins",
+          "notes": "700 existing tests of the programs pass; the new behaviour is tested through the programs."
+        },
+        "integration": {
+          "status": "pass",
+          "command": "cargo test --offline --locked --test project_hooks_plugin --test project_hooks_plugin_pre_tool_use --test project_policy_post_edit",
+          "notes": "One JSON object on standard output when a delegation line and a guard warning meet."
+        },
+        "security": {
+          "status": "pass",
+          "command": "cargo test --offline --locked --test project_hooks_pre_tool_use --test delegation_gate",
+          "notes": "Every changed fixture has the status, event and marks of the base; only wording and the context field differ. An answer never carries a permission decision."
+        },
+        "compatibility": {
+          "status": "pass",
+          "command": "cargo test --offline --locked --test project_hooks --test w5_tool_contract",
+          "notes": "The records of the shell reference are unchanged; the direct guard keeps standard error and adds the context."
+        }
+      }
+    },
+    {
       "id": "h4-provider-native-pins-0.13.56-2026-11-01",
       "record_status": "in_progress",
       "scope": "Owner Slice H4: provider required-commit native pins, portable validation, warning fallback, dry-run placement and 0.13.56. Main owns live lock binding and commits.",

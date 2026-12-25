@@ -410,7 +410,8 @@ fn post_compact_checks_recovery_markers_and_compact_resume_uses_curated_text() {
         invoke(root, "compact-resume", true),
         concat!(
             "=== MIR COMPACTION RECOVERY CONTEXT ===\n",
-            "canonical_source: tasks/handoffs/session-handoff-LATEST.md\n\n",
+            "canonical_source: tasks/handoffs/session-handoff-LATEST.md\n",
+            "This file can be older than the summary above. Where they differ, check the repository.\n\n",
             "# Curated handoff\n\nKeep this.",
             "\n=== END MIR COMPACTION RECOVERY CONTEXT ===\n"
         )
