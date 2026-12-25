@@ -46,7 +46,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   machine built for its own target (ADR-80, amendment 2026-12-24).
 - `mir test inspect` shows the checks a project declares in
   `harness/project-tests.json`; `mir-init plan|apply --tests` drafts that file. The
-  draft takes the project's name from the Kit, the Profile or the folder.
+  draft takes the project's name from the Kit, the Profile or the folder, and `mir test run`
+  can start each of its checks as it is.
 - `mir test run` runs one declared check in the working tree and answers with a verdict
   from the exit code and the framework's own report (pytest, cargo, unittest, Flutter, or a
   validator's exit code). `mir test show` reads that record again. Not on Windows yet.
