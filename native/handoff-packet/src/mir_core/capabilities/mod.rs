@@ -1,9 +1,13 @@
 #![forbid(unsafe_code)]
 #[cfg(unix)]
+pub mod attest;
+#[cfg(unix)]
 pub mod enrollment;
 pub mod files;
 #[cfg(unix)]
 mod git;
+#[cfg(unix)]
+mod guard;
 pub mod mcp;
 pub mod native;
 #[cfg(unix)]

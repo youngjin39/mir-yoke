@@ -1,7 +1,7 @@
 //! `mir capability status`: the state of the account and of one project in it. It writes nothing.
 #![forbid(unsafe_code)]
 use super::enrollment::{self, State};
-use super::files::{exact, hex, object, refused, rows, same, text, texts};
+use super::files::{exact, object, refused, rows, same, text, texts};
 use super::observation::{self, Expected};
 use super::reader::{Reader, Request, elsewhere};
 use super::{mcp, runtime::RUNTIMES};
@@ -17,8 +17,8 @@ use std::{
     path::Path,
 };
 
-const WITH_SERVER: &str = "operator-observed-runtime-catalog-hooks-and-mcp";
-const WITH_HOOKS: &str = "operator-observed-runtime-catalog-and-hooks";
+pub const WITH_SERVER: &str = "operator-observed-runtime-catalog-hooks-and-mcp";
+pub const WITH_HOOKS: &str = "operator-observed-runtime-catalog-and-hooks";
 
 pub fn read(
     request: &Request,
@@ -54,9 +54,8 @@ fn consumer(reader: &Reader, profile: Option<&str>, host: &mut impl Host) -> Res
     let lock = lock.as_ref();
     let (profile, pack) = reader.profile(profile, lock, None)?;
     let state = State::read(reader)?;
-    let second = Value::from(&json!(2));
-    if lock.is_some() && (config.schema < 3 || same(&state.registry["schema_version"], &second)) {
-        return Err(elsewhere()); // An enrollment of 0.8.0 or older.
+    if lock.is_some() && state.older() {
+        return Err(elsewhere());
     }
     let collisions = collisions(reader, &skills(reader, &pack)?);
     let row = state.row(&reader.key);
@@ -104,18 +103,15 @@ fn consumer(reader: &Reader, profile: Option<&str>, host: &mut impl Host) -> Res
         json!({"status": "not-enrolled"})
     };
     let unchanged = |states| rows(Some(states)).all(|row| row.1.as_str() == Some("unchanged"));
-    let ready = hex(required, 40)
-        && same(active, required)
+    let ready = same(active, required)
         && active_integrity
-        && row.is_some_and(|row| same(&row["commit"], required))
         && consumer_integrity
         && !collisions.truthy()
         && missing.is_empty()
         && unchanged(&agents)
         && unchanged(&commands)
         && activation["status"].as_str() == Some("active")
-        && discovery["status"].as_str() == Some("verified")
-        && integration != "detached";
+        && discovery["status"].as_str() == Some("verified");
     let registration = lock.map_or(&Value::Null, |lock| &lock["registration"]);
     Ok(object([
         ("operation", text("status")),
@@ -240,7 +236,6 @@ impl State<'_> {
         };
         let ready = (bound || older)
             && same(&receipt["schema_version"], &Value::from(&json!(2)))
-            && plugins.is_object()
             && same(&registry["active_commit"], &receipt["commit"])
             && same(&registry["active_plugins"], plugins)
             && self.provider_integrity(host)?
@@ -273,12 +268,8 @@ impl State<'_> {
     /// An active MCP server needs one project whose observations of it are complete.
     fn server_observed(&self, host: &mut impl Host) -> Result<bool, Error> {
         let (receipt, active) = (&self.receipt, &self.receipt["plugins"]);
-        let known = self.at.config.plugin(mcp::NAME).is_some();
-        if !known || active.get(mcp::NAME).is_none() {
+        if active.get(mcp::NAME).is_none() {
             return Ok(true);
-        }
-        if !receipt["discovery"].is_object() {
-            return Ok(false);
         }
         for (root, row) in rows(self.registry.get("consumers")) {
             let selected = &row["plugins"];
@@ -313,7 +304,7 @@ impl State<'_> {
         let (skills, hooks) = expected(config, lock)?;
         let plugins = rows(lock.get("plugins")).filter(|row| row.1.is_object());
         let plugins = object(plugins.map(|(name, row)| (name, row["sha256"].clone())));
-        let server = config.plugin(mcp::NAME).is_some() && lock["plugins"].get(mcp::NAME).is_some();
+        let server = lock["plugins"].get(mcp::NAME).is_some();
         let own = &receipt["discovery"][key];
         let mut found = Vec::new();
         for runtime in RUNTIMES {
@@ -370,14 +361,14 @@ impl State<'_> {
         let required = |runtime: &str| config.required_runtimes.iter().any(|r| r == runtime);
         let mut needed = found.iter().filter(|row| required(row.0));
         let mut verified = needed.all(|row| row.1 == "verified");
-        if verified && server {
+        if verified {
             // Both runtimes have to see the same list of tools.
             let list = |runtime: &str| &own[runtime]["observed_mcp"][mcp::NAME]["tools_list"];
             let lists = config.required_runtimes.iter().map(|runtime| list(runtime));
             let lists: Vec<_> = lists.collect();
             let equal = |key: &str| lists.iter().all(|list| same(&list[key], &lists[0][key]));
             verified = equal("sha256") && equal("bytes");
-            for row in found.iter_mut().filter(|row| !verified && required(row.0)) {
+            for row in found.iter_mut().filter(|_| !verified) {
                 row.1 = "mcp-schema-parity-mismatch";
             }
         }
@@ -406,9 +397,7 @@ impl State<'_> {
         evidence: Option<&Value>,
         host: &mut impl Host,
     ) -> Result<bool, Error> {
-        let config = &self.at.config;
-        let selected = lock["plugins"].get(mcp::NAME);
-        let Some(selected) = selected.filter(|_| config.plugin(mcp::NAME).is_some()) else {
+        let Some(selected) = lock["plugins"].get(mcp::NAME) else {
             return Ok(!observations.truthy());
         };
         let Some(session) = session.filter(|_| exact(observations, &[mcp::NAME])) else {
@@ -431,7 +420,7 @@ impl State<'_> {
             session,
             installed: Path::new(path),
             provider: &self.at.active,
-            records: &enrollment::records(lock, config, false)?,
+            records: &enrollment::records(lock, &self.at.config, false)?,
             target: &self.at.target,
         };
         Ok(evidence["verified"] == Value::Bool(true)

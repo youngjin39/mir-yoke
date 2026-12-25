@@ -145,6 +145,11 @@ impl<'a> State<'a> {
             registry: at.registry()?,
         })
     }
+    /// Is this an enrollment of 0.8.0 or older? The Python program knows those.
+    pub fn older(&self) -> bool {
+        let second = Value::from(&json!(2));
+        self.at.config.schema < 3 || same(&self.registry["schema_version"], &second)
+    }
     pub fn row(&self, key: &str) -> Option<&Value> {
         let row = self.registry["consumers"].get(key);
         row.filter(|row| row.is_object())
@@ -250,102 +255,65 @@ impl<'a> State<'a> {
         let Some(lock) = lock else { return Ok(false) };
         let config = &self.at.config;
         let second = |document: &Value| same(&document["schema_version"], &Value::from(&json!(2)));
-        if !lock["plugins"].is_object()
-            || !second(lock)
-            || !second(&self.receipt)
-            || plugins.iter().any(|name| config.plugin(name).is_none())
-        {
+        if !lock["plugins"].is_object() || !second(lock) || !second(&self.receipt) {
             return Ok(false);
         }
         let Some(contents) = self.proven(&self.at.approvals)? else {
             return Ok(false);
         };
         let pinned = plugins.iter().all(|name| {
-            let (row, digest) = (
-                &lock["plugins"][name.as_str()],
-                &contents.plugins[name.as_str()],
-            );
-            let plugin = config.plugin(name);
-            let whole = plugin.filter(|plugin| plugin.kind == Kind::McpStdio);
-            same(&row["sha256"], digest)
-                && whole.is_none_or(|plugin| same(row, &metadata(config, plugin, digest)))
+            let name = name.as_str();
+            let (row, digest) = (&lock["plugins"][name], &contents.plugins[name]);
+            config.plugin(name).is_some_and(|plugin| {
+                let whole = || same(row, &metadata(config, plugin, digest));
+                same(&row["sha256"], digest) && (plugin.kind != Kind::McpStdio || whole())
+            })
         });
         Ok(pinned && same(&lock["marketplaces"], &contents.markets) && self.union(&contents))
     }
     /// Is the set of active packages the union of what the registered projects select?
     fn union(&self, contents: &Contents) -> bool {
         let (registry, receipt) = (&self.registry, &self.receipt);
-        let consumers = rows(registry.get("consumers"));
-        let names = || {
-            let detached = consumers.into_iter().any(|row| self.detached(Some(row.1)));
-            let inventory = detached.then_some(&contents.plugins);
-            self.registered(&self.at.bindings()?, inventory)
-        };
+        let active = rows(receipt.get("plugins")).map(|row| row.0.to_owned());
         same(&registry["schema_version"], &Value::from(&json!(3)))
             && hex(&receipt["commit"], 40)
             && same(&registry["active_commit"], &receipt["commit"])
             && receipt["plugins"].truthy()
             && same(&registry["active_plugins"], &receipt["plugins"])
-            && names().is_ok_and(|names| {
-                names
-                    == rows(receipt.get("plugins"))
-                        .map(|row| row.0.to_owned())
-                        .collect()
-            })
+            && self.registered(&contents.plugins) == Some(active.collect())
     }
-    /// The packages that the rows of the registry select. The `inventory` admits detached rows.
-    pub fn registered(
-        &self,
-        bindings: &Value,
-        inventory: Option<&Value>,
-    ) -> Result<BTreeSet<String>, Error> {
-        let config = &self.at.config;
-        let invalid = || refused("global consumer registry is invalid");
-        let consumers = self
-            .registry
-            .get("consumers")
-            .filter(|rows| rows.is_object());
+    /// The packages that the rows of the registry select, when every row is sound.
+    fn registered(&self, inventory: &Value) -> Option<BTreeSet<String>> {
+        let bindings = self.at.bindings().ok()?;
         let mut names = BTreeSet::new();
-        for (root, row) in rows(Some(consumers.ok_or_else(invalid)?)) {
-            if self.detached(Some(row)) {
-                let inventory =
-                    inventory.ok_or_else(|| refused("unverified detached consumer row"))?;
-                self.detached_row(root, row, bindings)?;
-                let plugins = rows(row.get("plugins")).map(|row| row.0);
-                let known = plugins.filter(|name| inventory.get(name).is_some());
-                names.extend(known.map(str::to_owned));
-                continue;
-            }
+        for (root, row) in rows(self.registry.get("consumers")) {
             let plugins = row.get("plugins").filter(|plugins| plugins.is_object());
-            let profile = row["profile"].as_str();
-            let sound = hex(&row["commit"], 40)
-                && plugins.is_some()
-                && profile.is_some_and(|profile| config.resolve_profile(profile).is_ok())
+            let (detached, profile) = (self.detached(Some(row)), &row["profile"]);
+            let admitted = if detached {
+                profile.as_text().is_some() && self.apart(root, row)
+            } else {
+                let profile = profile.as_str();
+                profile.is_some_and(|profile| self.at.config.resolve_profile(profile).is_ok())
+            };
+            let sound = plugins.is_some()
+                && admitted
+                && hex(&row["commit"], 40)
                 && hex(&bindings[root], 64)
                 && row["binding"] == bindings[root]
-                && rows(plugins)
-                    .all(|(name, digest)| config.plugin(name).is_some() && hex(digest, 64));
+                && rows(plugins).all(|row| hex(row.1, 64));
             if !sound {
-                return Err(invalid());
+                return None;
             }
-            names.extend(rows(plugins).map(|row| row.0.to_owned()));
+            // A project that left may name a package that the provider no longer has.
+            let plugins = rows(plugins).map(|row| row.0);
+            let plugins = plugins.filter(|name| !detached || inventory.get(name).is_some());
+            names.extend(plugins.map(str::to_owned));
         }
-        Ok(names)
+        Some(names)
     }
     /// A project that left the account while others stayed. Its row must not name a folder that a
     /// reader or a writer uses.
-    fn detached_row(&self, root: &str, row: &Value, bindings: &Value) -> Result<(), Error> {
-        let plugins = row.get("plugins").filter(|plugins| plugins.is_object());
-        let texts = |keys: &[&str]| keys.iter().all(|key| row[*key].as_text().is_some());
-        if plugins.is_none()
-            || !rows(plugins).all(|(_, digest)| digest.as_text().is_some())
-            || !texts(&["commit", "profile"])
-            || row
-                .get("binding")
-                .is_some_and(|binding| binding.as_text().is_none())
-        {
-            return Err(refused("unverified prior state"));
-        }
+    fn apart(&self, root: &str, row: &Value) -> bool {
         let path = Path::new(root);
         let plain: PathBuf = path.components().collect();
         let anchors = [
@@ -354,24 +322,14 @@ impl<'a> State<'a> {
             &self.at.codex,
             &self.at.user.join(".claude"),
         ];
-        let sound = row["detached"] == Value::Bool(true)
-            && hex(&row["commit"], 40)
-            && rows(plugins).all(|row| hex(row.1, 64))
+        row["detached"] == Value::Bool(true)
             && path.is_absolute()
-            && path.parent().is_some()
             && plain.as_os_str() == path.as_os_str()
             && !path.iter().any(|part| part == "..")
             && !root.contains('\0')
             && !anchors
                 .iter()
-                .any(|a| path.starts_with(a) || a.starts_with(path));
-        if !sound {
-            return Err(refused("invalid detached consumer row"));
-        }
-        if !hex(&bindings[root], 64) || row["binding"] != bindings[root] {
-            return Err(refused("invalid detached consumer binding"));
-        }
-        Ok(())
+                .any(|a| path.starts_with(a) || a.starts_with(path))
     }
     /// Do the lock, the row and the binding of the project agree, on packages that are whole?
     pub fn enrolled(&self, lock: &Value, binding: &Value) -> bool {
@@ -469,7 +427,6 @@ pub fn consumer_integrity(lock: Option<&Value>, row: Option<&Value>, plugins: &[
     let (locked, required) = (&lock["plugins"], &row["plugins"]);
     lock["source"].is_object()
         && same(&row["commit"], commit(lock.get("source")))
-        && !names(required).is_empty()
         && names(locked) == plugins.iter().cloned().collect()
         && names(locked) == names(required)
         && rows(Some(locked)).all(|(name, metadata)| {

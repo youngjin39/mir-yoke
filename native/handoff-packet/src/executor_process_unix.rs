@@ -75,6 +75,28 @@ pub fn install_interrupts() {
         libc::signal(libc::SIGINT, interrupted as *const () as libc::sighandler_t);
     }
 }
+/// Notes an interrupt instead of ending, until `release_interrupt`. A program that was started with
+/// interrupts ignored keeps ignoring them.
+pub fn hold_interrupt() -> libc::sighandler_t {
+    // SAFETY: the handler only writes a lock-free atomic and has C ABI.
+    unsafe {
+        let before = libc::signal(libc::SIGINT, interrupted as *const () as libc::sighandler_t);
+        if before == libc::SIG_IGN {
+            libc::signal(libc::SIGINT, libc::SIG_IGN);
+        }
+        before
+    }
+}
+/// Gives the interrupt its action back. One that came meanwhile acts now.
+pub fn release_interrupt(before: libc::sighandler_t) {
+    // SAFETY: `before` is what `signal` returned for this signal; `raise` has no memory effect.
+    unsafe {
+        libc::signal(libc::SIGINT, before);
+        if interruption() != 0 {
+            libc::raise(libc::SIGINT);
+        }
+    }
+}
 pub fn interruption() -> i32 {
     #[cfg(test)]
     if let Some(number) = TEST_INTERRUPTION.get() {

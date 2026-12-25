@@ -21,8 +21,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const GUARD: &str = ".apply.lock";
-const MARKER: &str = ".capability-generation.json";
+pub const GUARD: &str = ".apply.lock";
+pub const MARKER: &str = ".capability-generation.json";
 /// How long a reader waits for a writer.
 const BOUND: Duration = Duration::from_secs(2);
 const STATE: [(&str, &str); 3] = [
@@ -54,7 +54,7 @@ pub struct Reader {
     pub user: PathBuf,
     pub codex: PathBuf,
     pub home: PathBuf,
-    identity: Option<Identity>,
+    pub identity: Option<Identity>,
     pub active: PathBuf,
     /// The configuration of Codex, and the folder that it has for the marketplace.
     pub settings: Option<serde_json::Value>,
@@ -69,7 +69,7 @@ pub struct Reader {
     declared: Vec<String>,
     pub target: String,
     /// The home was found while a writer published it.
-    busy: Option<&'static str>,
+    pub busy: Option<&'static str>,
 }
 
 impl Reader {
@@ -131,7 +131,7 @@ impl Reader {
             }
             reader.home = place(host, &reader.home)?;
             reader.active = reader.home.join("active");
-            if reader.home.exists() || reader.home.is_symlink() {
+            if reader.home.exists() {
                 if folder(&reader.home) != Some(true) {
                     return Err(refused("capability home is unsafe"));
                 }
@@ -206,8 +206,11 @@ impl Reader {
         };
         Ok((reader, candidate))
     }
+    pub fn receipt_path(&self) -> PathBuf {
+        self.home.join("active.json")
+    }
     pub fn receipt(&self) -> Result<Option<Value>, Error> {
-        read_json(&self.home.join("active.json"))
+        read_json(&self.receipt_path())
     }
     pub fn registry(&self) -> Result<Value, Error> {
         let registry = read_json(&self.home.join("consumers.json"))?;
@@ -220,8 +223,7 @@ impl Reader {
     pub fn bound(&self, receipt: &Value) -> Result<bool, Error> {
         let folder = self.active.join("config");
         let path = folder.join("capability-sources.json");
-        Ok(folder.is_dir()
-            && !folder.is_symlink()
+        Ok(!folder.is_symlink()
             && real_file(&path)
             && receipt["config_sha256"].as_str() == Some(&file_digest(&path)?))
     }
@@ -396,8 +398,7 @@ impl Reader {
         };
         let own = || {
             let info = found(&self.home)??;
-            (folder(&self.home)? && (info.dev(), info.ino()) == home && info.uid() == user()?)
-                .then_some(())
+            ((info.dev(), info.ino()) == home && info.uid() == user()?).then_some(())
         };
         let guard = own().and_then(|()| found(&self.home.join(GUARD)));
         let guard = guard.map(|info| info.is_some());
@@ -463,11 +464,7 @@ pub fn place(host: &mut impl Host, path: &Path) -> Result<PathBuf, Error> {
 }
 /// A configuration that cannot be read counts as none.
 fn settings(codex: &Path) -> Result<Option<serde_json::Value>, Error> {
-    let path = codex.join("config.toml");
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let text = match fs::read_to_string(path) {
+    let text = match fs::read_to_string(codex.join("config.toml")) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => return Err(elsewhere()),
         Err(_) => return Ok(None),
@@ -523,14 +520,14 @@ pub fn synchronised(path: &Path) -> Option<&'static str> {
 }
 
 /// What stands at the path itself; the outer `None` is a fault.
-fn found(path: &Path) -> Option<Option<fs::Metadata>> {
+pub fn found(path: &Path) -> Option<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(info) => Some(Some(info)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Some(None),
         Err(_) => None,
     }
 }
-fn identity(path: &Path) -> Option<Identity> {
+pub fn identity(path: &Path) -> Option<Identity> {
     let info = found(path)??;
     info.is_dir().then(|| (info.dev(), info.ino()))
 }
@@ -614,7 +611,7 @@ fn marker(home: &Path, identity: Identity) -> Option<Option<Value>> {
             && place(&marker["guard"])
             && keys(&marker["owner"], &["pid", "instance_id"])
             && matches!(&marker["owner"]["pid"], Value::Number(pid)
-                if pid.is_integer() && pid.token.parse::<u64>().is_ok_and(|pid| pid > 0))
+                if pid.token.parse::<u64>().is_ok_and(|pid| pid > 0))
             && token(&marker["owner"]["instance_id"])
     } else {
         let pins = marker.get("pins")?;

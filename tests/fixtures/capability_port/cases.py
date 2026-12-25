@@ -2646,3 +2646,186 @@ for name, keys, value in (
 preview(
     "server-that-is-null", CONTRACT, to_lock("plugins", "mir-mcp", "mcp", value=[]), state="mcp"
 )
+
+# --- The first native writer: attest and finalize -------------------------------------------------
+# The native console answers every case of this family without Python.
+ATTEST = "cli:attest_requires_expected_skills_and_new_session"
+FINALIZE = "cli:finalize_requires_runtime_path_hash_evidence"
+UNDER_GUARD = "cli:apply_attestation_and_finalization_revalidate_state_inside_apply_guard"
+SERIAL = "cli:should_serialize_concurrent_sync_before_preserving_both_consumers"
+UNSAFE = "security:project_mir_lock_parent_must_be_a_real_project_directory"
+ATTESTING = f"attest {AS_CLAUDE} --apply"
+FINALIZING = f"finalize {RESTARTED}"
+
+
+def writer(name: str, pinned_by: str, argv: str, *edits: Edit, **more: object) -> None:
+    first = argv.split()[0] == "attest"
+    CASES.append(
+        {
+            "name": f"writers/{name}",
+            "pinned_by": [f"tests/test_capability_{pinned_by.replace(':', '.py::test_')}"],
+            "state": more.pop("state", "synced" if first else "attested"),
+            "argv": [*argv.split(), "--json"],
+            "edit": both(*edits),
+            "env": {**(CLAUDE if first else {}), **more.pop("env", {})},
+            **more,
+        }
+    )
+
+
+for name, argv in {
+    "attest": f"attest {AS_CLAUDE}",
+    "attest-apply": ATTESTING,
+    "finalize": "finalize",
+    "finalize-apply": FINALIZING,
+}.items():
+    writer(f"clean-{name}", UNDER_GUARD, argv, state="clean")
+    writer(f"other-commit-{name}", UNDER_GUARD, argv, to_lock("source", "commit", value="0" * 40))
+    writer(f"no-commit-{name}", UNDER_GUARD, argv, to_lock("source", value=None))
+    writer(f"plugins-that-are-a-list-{name}", UNDER_GUARD, argv, to_lock("plugins", value=[]))
+    writer(f"changed-provider-{name}", UNDER_GUARD, argv, write(f"cap/active/{CORE}", MINE))
+    writer(f"below-a-link-{name}", UNSAFE, argv, link("project/.mir", "elsewhere"))
+    writer(f"lock-linked-{name}", UNSAFE, argv, link(f"project/{LOCK}", "elsewhere"))
+    writer(f"home-linked-{name}", UNSAFE, argv, link("cap", "elsewhere"))
+    writer(
+        f"home-held-by-name-{name}", SERIAL, argv, folder("cap/.apply.lock"), env=HOME, polls=True
+    )
+    writer(f"guard-that-is-a-file-{name}", SERIAL, argv, write("cap/.apply.lock", ""), polls=True)
+    writer(f"interrupted-{name}", UNDER_GUARD, argv, faults=["once|codex plugin list --json|INT|"])
+
+# What the operator saw.
+RUN_SKILL = "--observed-skill mir-core:run"
+for name, words, more in (
+    ("more-skills", f"{AS_CLAUDE} --observed-skill other:one --observed-hook other:two", {}),
+    ("no-hooks-and-no-skills", f"--runtime claude-code {RUN_SKILL}", {"state": "hooks"}),
+    ("no-hooks", HOOK_SKILLS, {"state": "hooks"}),
+    ("no-runtime", AS_CLAUDE, {"edits": [write("runtime/claude/installed", "")]}),
+    ("no-session", AS_CLAUDE, {"env": {"CLAUDE_SESSION_ID": None}}),
+    ("empty-session", AS_CLAUDE, {"env": {"CLAUDE_SESSION_ID": ""}}),
+    (
+        "second-session-name",
+        AS_CLAUDE,
+        {"env": {"CLAUDE_SESSION_ID": "", "CLAUDE_CODE_SESSION_ID": "second"}},
+    ),
+    ("both-session-names", AS_CLAUDE, {"env": {"CLAUDE_CODE_SESSION_ID": "second"}}),
+    ("bad-session", AS_CLAUDE, {"env": {"CLAUDE_SESSION_ID": "a b"}}),
+    ("codex-session", AS_CODEX, {"env": {"CODEX_SESSION_ID": "second"}}),
+    ("claude-session-for-codex", AS_CODEX, {}),
+    (
+        "unasked-server",
+        f"{AS_CLAUDE} --mcp-evidence <root>/tmp/evidence.json",
+        {"edits": [mcp_evidence("claude-code", "claude-session")]},
+    ),
+    ("installing-session", AS_CODEX, {"env": {"CODEX_THREAD_ID": "installing-session"}}),
+    (
+        "installing-session-and-no-runtime",
+        AS_CODEX,
+        {
+            "env": {"CODEX_THREAD_ID": "installing-session"},
+            "edits": [write("runtime/codex/installed", "")],
+        },
+    ),
+    (
+        "no-runtime-and-no-skills",
+        f"--runtime claude-code {RUN_SKILL}",
+        {"edits": [write("runtime/claude/installed", "")]},
+    ),
+    ("other-runtime-gone", AS_CLAUDE, {"without": ["codex"]}),
+    ("again", AS_CLAUDE, {"state": "attested", "env": {"CLAUDE_SESSION_ID": "third"}}),
+    ("other-project", AS_CLAUDE, {"state": "two"}),
+    ("no-discovery", AS_CLAUDE, {"edits": [patch(RECEIPT, "discovery", value={})]}),
+    ("bad-discovery", AS_CLAUDE, {"edits": [patch(RECEIPT, "discovery", value=[])]}),
+    (
+        "bad-own-discovery",
+        AS_CLAUDE,
+        {
+            "edits": [
+                patch(RECEIPT, "discovery", value={}),
+                lambda root: patch(RECEIPT, "discovery", f"{root}/project", value=[])(root),
+            ]
+        },
+    ),
+    ("no-installation", AS_CLAUDE, {"edits": [patch(RECEIPT, "installation_sessions", value=[])]}),
+    ("more-in-the-receipt", AS_CLAUDE, {"edits": [patch(RECEIPT, "x", value={"y": [1.5, None]})]}),
+    ("open-files", AS_CLAUDE, {"edits": [lambda root: (root / RECEIPT).chmod(0o644)]}),
+):
+    more = dict(more)
+    edits = more.pop("edits", [])
+    writer(f"seen-{name}", ATTEST, f"attest {words}", *edits, **more)
+    writer(f"seen-{name}-apply", ATTEST, f"attest {words} --apply", *edits, **more)
+writer("seen-with-spaces", ATTEST, ATTESTING, state="synced")
+CASES[-1]["argv"] = [
+    *("attest", "--runtime", "claude-code", "--apply", "--json", "--observed-hook", " "),
+    *(
+        word
+        for name in (" mir-core:run", "mir-core:keep\n", "\tmir-extra:review", " ")
+        for word in ("--observed-skill", name)
+    ),
+]
+
+# The end of the activation.
+for name, edits, more in (
+    ("not-restarted", (), {"argv": "finalize --apply"}),
+    (
+        "not-restarted-and-no-runtime",
+        (write("runtime/claude/installed", ""),),
+        {"argv": "finalize --apply"},
+    ),
+    ("restarted-preview", (), {"argv": "finalize --after-restart"}),
+    ("again", (), {"state": "active"}),
+    ("again-preview", (), {"state": "active", "argv": "finalize"}),
+    ("nothing-seen-and-no-runtime", (write("runtime/claude/installed", ""),), {"state": "synced"}),
+    ("no-registration", (to_lock("registration", value=[]),), {}),
+    (
+        "more-in-the-files",
+        (
+            patch(RECEIPT, "x", value=[1.5]),
+            to_lock("x", value="\u00e9"),
+            to_lock("registration", "x", value=1),
+        ),
+        {},
+    ),
+    ("after-a-stop-between-the-files", (to_lock("registration", "status", value="active"),), {}),
+):
+    more = {"argv": FINALIZING, **more}
+    writer(f"end-{name}", FINALIZE, more.pop("argv"), *edits, **more)
+enrolled(
+    "after-a-stop-between-the-files",
+    LOCKED,
+    to_lock("registration", "status", value="active"),
+    state="attested",
+)
+
+# The home or the guard changes while a runtime answers.
+DURING = """#!/bin/sh
+cd "$MIR_CASE_ROOT"
+"""
+for name, change in {
+    "guard-replaced": "rmdir cap/.apply.lock; mkdir first; mkdir cap/.apply.lock; rmdir first",
+    "guard-gone": "rmdir cap/.apply.lock",
+    "guard-that-became-a-link": "rmdir cap/.apply.lock; mkdir other/x; ln -s other/x "
+    "cap/.apply.lock",
+}.items():
+    script = f'{DURING}{change}\nexec "$MIR_CASE_ROOT/bin/claude" "$@"\n'
+    edit = write("other/claude", script, 0o755)
+    path = {"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"}
+    writer(f"{name}-during-attest", SERIAL, ATTESTING, edit, env=path)
+    writer(f"{name}-during-finalize", SERIAL, FINALIZING, edit, env=path)
+writer(
+    "guard-gone-beside-a-refusal",
+    SERIAL,
+    ATTESTING,
+    write(
+        "other/claude",
+        f'{DURING}rmdir cap/.apply.lock\nexec "$MIR_CASE_ROOT/bin/claude" "$@"\n',
+        0o755,
+    ),
+    write("runtime/claude/installed", ""),
+    env={"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"},
+)
+writer(
+    "attest-with-a-package-that-nobody-knows",
+    LOCKED,
+    ATTESTING,
+    to_lock("plugins", "x", value={}),
+)

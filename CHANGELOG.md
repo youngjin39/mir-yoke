@@ -132,9 +132,13 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
-- `mir capability status` and `check`, and `sync` and `update` without `--apply`, answer without
-  Python on macOS and Linux; so does `mir capability --help`. Python still starts for a project
-  that release 0.8.0 or an older one enrolled.
+- `mir capability status`, `check`, `attest` and `finalize`, and `sync` and `update` without
+  `--apply`, answer without Python on macOS and Linux; so does `mir capability --help`. Python
+  still starts for the applies, for a project that release 0.8.0 or an older one enrolled, and to
+  write a capability home that has a generation marker.
+- An interrupt ends `mir capability attest` and `finalize` by the signal and without a traceback;
+  the guard folder of the capability home is gone by then. When the disk refuses a state file,
+  or the home changes its place meanwhile, they answer with one line and exit 1.
 - `mir capability` names a package that the active provider has and the configuration of the
   project does not declare. It ended with a `KeyError` before.
 - The bootstrap refuses a capability configuration whose `repo_kinds` is not

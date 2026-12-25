@@ -39,8 +39,13 @@ type Tree = BTreeMap<String, Value>;
 ///   away.
 /// - The Python program ended with a `KeyError` when the receipt has a package that the
 ///   configuration does not declare. That is a refusal now, on purpose.
-const DIFFERS: [(&str, i64, &str); 3] = [
+/// - An interrupt ends both programs by the signal. The Python program also printed where it was.
+const DIFFERS: [(&str, i64, &str); 7] = [
     ("sync/interrupted", 1, "KeyboardInterrupt: \n"),
+    ("writers/interrupted-attest", -2, ""),
+    ("writers/interrupted-attest-apply", -2, ""),
+    ("writers/interrupted-finalize", -2, ""),
+    ("writers/interrupted-finalize-apply", -2, ""),
     ("unenrolled/undeclared-package", 1, UNDECLARED),
     ("enrolled/undeclared-package", 1, UNDECLARED),
 ];
@@ -76,13 +81,12 @@ fn sync() {
 fn update() {
     replay("update");
 }
+/// The first writers: the whole of `attest` and `finalize`.
 #[test]
-fn finalize() {
-    replay("finalize");
-}
-#[test]
-fn attest() {
-    replay("attest");
+fn attest_and_finalize() {
+    for family in ["attest", "finalize", "writers"] {
+        compare(family, &recorded(family), &Console::with_python(LOUD));
+    }
 }
 /// What the native reading leaves to it, Python answers.
 #[test]
@@ -135,6 +139,11 @@ fn what_python_still_answers() {
         ),
         ("an enrollment of an older release", json!(["check"]), older),
         ("a writer", json!(["sync", "--apply"]), json!({})),
+        (
+            "a writer on an older configuration",
+            json!(["finalize", "--apply"]),
+            json!({"project/config/capability-sources.json": sources}),
+        ),
     ] {
         let outcome = run(argv, edit);
         let shown = format!("{outcome}");
@@ -153,6 +162,128 @@ fn what_python_still_answers() {
             "{shown}"
         );
     }
+}
+/// A home with a generation marker has one kind of writer, the Python program. The native one asks
+/// under the guard, gives it back and changes nothing.
+#[test]
+fn a_marked_home_goes_to_python() {
+    for (phase, argv) in [
+        ("stable", json!(["finalize", "--apply", "--after-restart"])),
+        (
+            "interrupted",
+            json!(["attest", "--runtime", "claude-code", "--apply"]),
+        ),
+        ("busy", json!(["finalize", "--apply"])),
+    ] {
+        let case = json!({"name": "", "remote": "A", "state": "attested", "argv": argv,
+            "edit": {}, "generation": phase});
+        let outcome = Console::with_python(LOUD).run(&case);
+        let told = outcome["stderr"].as_str().unwrap();
+        assert!(told.starts_with("Python started\n"), "{phase}: {outcome}");
+        assert_eq!(outcome["changes"], json!({}), "{phase}");
+        assert_eq!(outcome["calls"], json!([]), "{phase}");
+    }
+}
+/// While one program writes, the other one hears so. The stand-in of Claude, which the first one
+/// asks under its guard, starts the second one.
+#[test]
+fn one_writer_at_a_time() {
+    let (native, python) = (Console::new(), Console::python());
+    let path = |console: &Console| {
+        console
+            .folder
+            .path()
+            .join("mir")
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
+    for (first, second) in [(&native, &python), (&python, &native), (&native, &native)] {
+        let script = format!(
+            "#!/bin/sh\nif [ -z \"$MIR_SECOND\" ]; then\n  MIR_SECOND=1 '{}' capability finalize \
+            --apply --after-restart --json > \"$MIR_CASE_ROOT/tmp/second\" 2>&1\n\
+            fi\nexec \"$MIR_CASE_ROOT/bin/claude\" \"$@\"\n",
+            path(second)
+        );
+        let case = json!({"name": "", "remote": "A", "state": "attested",
+            "argv": ["finalize", "--apply", "--after-restart", "--json"],
+            "edit": {"other": "dir 755", "other/claude": {"mode": "755", "text": script}},
+            "env": {"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"}});
+        let outcome = first.run(&case);
+        assert_eq!(outcome["exit"], 0, "{outcome}");
+        let heard = &outcome["changes"]["tmp/second"]["text"];
+        let active = "ERROR: another capability apply is active: <root>/cap/.apply.lock\n";
+        assert_eq!(*heard, active, "{outcome}");
+        assert!(outcome["changes"].get("cap/.apply.lock").is_none());
+    }
+}
+/// The home leaves its place while a runtime answers: the writer does not follow.
+#[test]
+fn a_home_that_moves_is_not_written() {
+    for (change, message) in [
+        ("ln -s moved cap", "capability home is unsafe"),
+        ("cp -R moved cap", "capability home identity changed"),
+        (":", "capability home is missing"),
+    ] {
+        let script = format!(
+            "#!/bin/sh\ncd \"$MIR_CASE_ROOT\"; [ -d moved ] || {{ mv cap moved; {change}; }}\n\
+            exec \"$MIR_CASE_ROOT/bin/claude\" \"$@\"\n"
+        );
+        let words = "attest --runtime claude-code --observed-skill mir-core:run --observed-skill \
+            mir-core:keep --observed-skill mir-extra:review --apply";
+        let case = json!({"name": "", "remote": "A", "state": "synced",
+            "argv": words.split(' ').collect::<Vec<_>>(),
+            "edit": {"other": "dir 755", "other/claude": {"mode": "755", "text": script}},
+            "env": {"PATH": "<root>/other:<root>/bin:/usr/bin:/bin", "CLAUDE_SESSION_ID": "new"}});
+        let outcome = Console::with_python(LOUD).run(&case);
+        assert_eq!(
+            outcome["stderr"],
+            format!("ERROR: {message}\n"),
+            "{outcome}"
+        );
+        let state = &remote().states["synced"]["cap/active.json"];
+        assert_eq!(outcome["changes"]["moved/active.json"], *state, "{message}");
+        // The guard stays with the home that it belongs to.
+        assert_eq!(
+            outcome["changes"]["moved/.apply.lock"], "dir 755",
+            "{message}"
+        );
+    }
+}
+/// The Python program must not start on what a native writer began, so a disk that refuses is a
+/// refusal with the words of the system. The Python program ended with a traceback.
+#[test]
+fn a_disk_that_refuses() {
+    let case = json!({"name": "", "remote": "A", "state": "attested",
+        "argv": ["finalize", "--apply", "--after-restart"],
+        "edit": {"project/.mir": "dir 555"}});
+    let outcome = Console::with_python(LOUD).run(&case);
+    let told = "ERROR: [Errno 13] Permission denied: '<root>/project/.mir'\n";
+    assert_eq!(outcome["stderr"], told, "{outcome}");
+    assert_eq!(outcome["changes"], json!({}));
+}
+/// An interrupt between the two files of `finalize`: the lock is active, the receipt is as before,
+/// the guard is gone and the program ends by the signal. The records `after-a-stop-between-the-
+/// files` hold what the next command says of that.
+#[test]
+fn a_stop_between_the_two_files() {
+    const NAME: &str = "a_stop_between_the_two_files";
+    if std::env::var_os("MIR_CASE_STOP").is_some() {
+        return stop::between_the_files();
+    }
+    let program = std::env::current_exe().unwrap();
+    let script = format!("exec '{}' --exact {NAME} --quiet\n", program.display());
+    let case = json!({"name": "", "remote": "A", "state": "attested", "argv": ["finalize"],
+        "edit": {}, "env": {"MIR_CASE_STOP": "1"}});
+    let outcome = Console::with_program(&script).run(&case);
+    assert_eq!(outcome["exit"], -2, "{outcome}");
+    let changes = outcome["changes"].as_object().unwrap();
+    assert_eq!(
+        changes.keys().collect::<Vec<_>>(),
+        ["project/.mir/capability-lock.json"]
+    );
+    let registration = &changes["project/.mir/capability-lock.json"]["json"]["registration"];
+    assert_eq!(registration["status"], "active");
 }
 /// The place of the home without a name differs by system, so no record can hold it.
 #[test]
@@ -665,6 +796,18 @@ impl Console {
         );
         Self::with_python(&format!("exec '{}' \"$@\"\n", python.display()))
     }
+    /// The Python program in place of the console.
+    fn python() -> Self {
+        let python = repository().join(".venv/bin/python");
+        Self::with_program(&format!("exec '{}' -m mir.cli \"$@\"\n", python.display()))
+    }
+    fn with_program(script: &str) -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("mir");
+        executable::write(&program, format!("#!/bin/sh\n{script}")).unwrap();
+        fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
+        Self { folder }
+    }
     fn with_python(script: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         shared_program::link(env!("CARGO_BIN_EXE_mir"), folder.path().join("mir"));
@@ -823,4 +966,60 @@ fn environment(root: &Path, extra: &Value) -> BTreeMap<String, String> {
         };
     }
     environment
+}
+
+/// `finalize` in this process, with a host that gets an interrupt with the first file in place.
+mod stop {
+    use handoff_packet::mir_cli::bootstrap::{
+        CommandOutput, CommandRequest, Error, Host, ProductionHost,
+    };
+    use handoff_packet::mir_core::capabilities::{attest, reader::Request};
+    use std::path::{Path, PathBuf};
+
+    pub fn between_the_files() {
+        let request = Request {
+            project: std::env::current_dir().unwrap().canonicalize().unwrap(),
+            ..Request::default()
+        };
+        let mut host = Stopped(ProductionHost::default());
+        let result = attest::finalize(&request, true, true, &mut host);
+        panic!("the interrupt did not end the program: {result:?}");
+    }
+    struct Stopped(ProductionHost);
+    impl Host for Stopped {
+        fn replace(&mut self, source: &Path, destination: &Path) -> Result<(), Error> {
+            self.0.replace(source, destination)?;
+            let pid = std::process::id().to_string();
+            let mut kill = std::process::Command::new("/bin/kill");
+            assert!(kill.args(["-INT", &pid]).status().unwrap().success());
+            Ok(())
+        }
+        fn env(&mut self, name: &str) -> Option<String> {
+            self.0.env(name)
+        }
+        fn which(&mut self, name: &str) -> Option<PathBuf> {
+            self.0.which(name)
+        }
+        fn resolve(&mut self, path: &Path) -> Result<PathBuf, Error> {
+            self.0.resolve(path)
+        }
+        fn expanduser(&mut self, path: &Path) -> Result<PathBuf, Error> {
+            self.0.expanduser(path)
+        }
+        fn is_dir(&mut self, path: &Path) -> bool {
+            self.0.is_dir(path)
+        }
+        fn writable(&mut self, path: &Path) -> bool {
+            self.0.writable(path)
+        }
+        fn device(&mut self, path: &Path) -> Result<u64, Error> {
+            self.0.device(path)
+        }
+        fn run(&mut self, request: &CommandRequest) -> Result<CommandOutput, Error> {
+            self.0.run(request)
+        }
+        fn platform_system(&mut self) -> String {
+            self.0.platform_system()
+        }
+    }
 }

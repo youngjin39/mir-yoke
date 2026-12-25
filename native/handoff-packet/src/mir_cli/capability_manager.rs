@@ -1,6 +1,6 @@
 use super::capability::Manager;
 #[cfg(unix)]
-use crate::mir_core::capabilities::{plan, reader::Request, status};
+use crate::mir_core::capabilities::{attest, plan, reader::Request, status};
 use crate::python_json::{self as py, Text, Value as PyValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -354,8 +354,8 @@ impl Drop for ProductionManager {
     }
 }
 
-/// `mir capability`: the commands that only read are native. The Python program starts for the
-/// others, and for what a reading leaves to it.
+/// `mir capability`: the commands that only read are native, and so are `attest` and `finalize`.
+/// The Python program starts for the others, and for what these leave to it.
 #[cfg(unix)]
 pub struct Console<'a> {
     host: &'a mut super::bootstrap::ProductionHost,
@@ -400,13 +400,35 @@ impl Manager for Console<'_> {
         kwargs: Map<String, Value>,
     ) -> Result<PyValue, super::capability::Error> {
         let (request, host) = (self.request.clone(), &mut *self.host);
-        let profile = args.first().and_then(Value::as_str);
+        // The first word is the profile, or the runtime of `attest`.
+        let first = args.first().and_then(Value::as_str);
         let server = kwargs.get("mcp").and_then(Value::as_bool);
         let apply = kwargs.get("apply").is_some_and(|apply| *apply == true);
         let answer = match method {
-            "status" => Some(status::read(&request, profile, host)),
+            "status" => Some(status::read(&request, first, host)),
             "check" | "sync" | "update" if !apply => {
-                Some(plan::preview(&request, method, (profile, server), host))
+                Some(plan::preview(&request, method, (first, server), host))
+            }
+            "attest" => {
+                let list = |at: usize| {
+                    let list = args.get(at).and_then(Value::as_array).into_iter().flatten();
+                    list.filter_map(Value::as_str).collect()
+                };
+                let seen = attest::Seen {
+                    runtime: first.unwrap_or_default(),
+                    skills: list(1),
+                    hooks: list(2),
+                    server: kwargs
+                        .get("observed_mcp")
+                        .map_or(PyValue::Null, PyValue::from),
+                };
+                Some(attest::attest(&request, &seen, apply, host))
+            }
+            "finalize" => {
+                let restarted = kwargs
+                    .get("after_restart")
+                    .is_some_and(|after| *after == true);
+                Some(attest::finalize(&request, restarted, apply, host))
             }
             _ => None,
         };
