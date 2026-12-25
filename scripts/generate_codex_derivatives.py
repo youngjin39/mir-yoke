@@ -469,7 +469,8 @@ def write_agent(output, source, metadata):
     )
     if tools:
         text += f"Do not use these tools in this generated Codex mirror: {tools}.\n"
-    text += "\n" + instructions(source, name).replace('"""', '\\"""').rstrip("\n") + '\n"""\n'
+    behavior = instructions(source, name).replace("\\", "\\\\").replace('"""', '\\"""')
+    text += "\n" + behavior.rstrip("\n") + '\n"""\n'
     write_text(output / ".codex/agents" / (name + ".toml"), text)
 
 

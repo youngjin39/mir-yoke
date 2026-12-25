@@ -2758,6 +2758,30 @@ mod mcp_strings {
     }
 }
 
+/// A role text reaches the mirror as it stands: a backslash is no escape and joins no lines.
+#[test]
+fn a_backslash_of_a_role_text_is_kept() {
+    let body = "Keep C:\\new\\path and \\d+ and \\\\ and \"\"\".\nThis line ends in one \\\n  and goes on.\n";
+    for form in ["plain", "sections", "full-body"] {
+        let c = form != "plain";
+        let root = project(c);
+        if c {
+            let path = root.path().join("config/mir-derivatives.json");
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            value.as_object_mut().unwrap().remove("digest");
+            value["derivatives"]["agents"]["instructions"] = json!(form);
+            value["digest"] = json!(digest::sha256(value.to_string().as_bytes()));
+            fs::write(&path, value.to_string()).unwrap();
+        }
+        role(root.path(), "sample", "", body);
+        ok(root.path(), c);
+        let value = mirror(root.path(), "sample");
+        let text = value["developer_instructions"].as_str().unwrap();
+        assert!(text.ends_with(&format!("\n\n{body}")), "{form}: {text}");
+    }
+}
+
 fn frontmatter_sources() -> Vec<String> {
     let lf = "---\nname: sample\ndescription: Sample role\n---\nOne\nTwo\n";
     vec![

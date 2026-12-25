@@ -46,6 +46,15 @@ def test_read_only_sandbox_uses_exact_denied_tools(rules_project):
         assert "sandbox_mode" not in mirror(root, name)
 
 
+def test_a_backslash_of_a_role_text_is_kept(rules_project):
+    root, run, _ = rules_project
+    body = ('Keep C:\\new\\path and \\d+ and \\\\ and """.\n'
+            'This line ends in one \\\n  and goes on.\n')
+    role(root, body=body)
+    success(run())
+    assert mirror(root)["developer_instructions"].endswith("\n\n" + body)
+
+
 def test_backend_metadata_corpus_remains_valid_toml(rules_project):
     root, run, _ = rules_project
     fields = ("backend", "model", "effort", "model_reasoning_effort", "claude_model",

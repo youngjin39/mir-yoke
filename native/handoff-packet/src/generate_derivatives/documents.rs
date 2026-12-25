@@ -637,11 +637,11 @@ pub(super) fn agent(
     }
     let instructions = if composition.is_some_and(|c| c.full_body) {
         body(&raw.replace("\r\n", "\n").replace('\r', "\n"))
-            .replace('\\', "\\\\")
-            .replace("\"\"\"", "\\\"\"\"")
     } else {
-        instructions(raw, name).replace("\"\"\"", "\\\"\"\"")
-    };
+        instructions(raw, name)
+    }
+    .replace('\\', "\\\\")
+    .replace("\"\"\"", "\\\"\"\"");
     let _ = write!(
         output,
         "\n{}\n\"\"\"\n",
