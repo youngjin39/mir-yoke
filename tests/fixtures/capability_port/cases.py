@@ -6,6 +6,7 @@ for the others the nearest test of the same rule.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +19,7 @@ from provider import (
     REVIEW,
     RUN,
     SOURCES,
+    TARGET,
     URL,
     revisions,
     sources,
@@ -220,6 +222,9 @@ STATES: dict[str, dict] = {
     "hooks": {"after": "sync/hooks-apply"},
     "native": {"after": "sync/native-apply"},
     "newer": {"after": "update/newer"},
+    "mcp-claude": {"after": "attest/mcp-claude"},
+    "mcp-attested": {"after": "attest/mcp-both"},
+    "mcp-active": {"after": "finalize/mcp"},
 }
 
 
@@ -1396,6 +1401,20 @@ alone(
     ),
 )
 alone(
+    "claude-row-of-a-package-that-is-off",
+    write(
+        "runtime/claude/rows",
+        f'{{"id": "mir-mcp@mir-yoke", "scope": "user", "enabled": false, {CLAUDE_CORE}}}\n',
+    ),
+)
+alone(
+    "codex-two-rows-of-one-package",
+    write(
+        "runtime/codex/rows",
+        '{"name": "mir-core", "version": "1.0.0", "enabled": true, "scope": "user"}\n',
+    ),
+)
+alone(
     "claude-installed-elsewhere",
     only_row(
         "claude",
@@ -1409,6 +1428,13 @@ alone(
         '{"name": "", "id": "mir-core@mir-yoke", "scope": "user", "enabled": true, '
         f'"installedPath": "", {CLAUDE_CORE}}}',
     ),
+)
+# The runtime is held against the receipt, not against the rules for a package of this release.
+MORE = {**REVISIONS["A"], "plugins/mir-core/agents/x.md": "x"}
+alone(
+    "claude-package-with-one-file-more-in-the-receipt",
+    write("user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/agents/x.md", "x"),
+    patch("cap/active.json", "plugins", "mir-core", value=tree_digest(MORE, "plugins/mir-core")),
 )
 alone("codex-cache-folder-link", link("codex/plugins/cache", "elsewhere"))
 alone("remote-provider-in-the-record", codex_settings('"local"', '"git"'), env=HOME)
@@ -1441,6 +1467,11 @@ alone(
     patch("cap/active.json", "consumer_digest_acknowledgements", "mir-core", value="0" * 64),
 )
 alone("receipt-without-configuration", patch("cap/active.json", "config_sha256", value=None))
+alone(
+    "skill-that-leads-nowhere",
+    folder("user/.claude/skills"),
+    lambda root: (root / "user/.claude/skills/run").symlink_to(root / "none"),
+)
 alone("registry-of-another-commit", patch("cap/consumers.json", "active_commit", value="0" * 40))
 alone("registry-of-other-plugins", patch("cap/consumers.json", "active_plugins", value={}))
 alone(
@@ -1507,4 +1538,687 @@ for name, state, edit, words in (
             "edit": edit,
             **own,
         }
+    )
+
+# --- Enrolled projects, each part of the state against the others ---------------------------------
+# The native console answers every case of this family without Python.
+case(
+    "attest/mcp-both",
+    "mcp:claude_attestation_keeps_symlinked_install_path",
+    f"{AS_CODEX} {EVIDENCE}",
+    state="mcp-claude",
+    env=CODEX,
+    edit=mcp_evidence("codex-cli-desktop", "codex-session"),
+)
+case("finalize/mcp", "mcp:drift_blocks_finalization_and_ready", RESTARTED, state="mcp-attested")
+FAKE = "security:fake_registry_consumer_blocks_status_apply_and_rollback_registration"
+LEDGER = "security:current_consumer_binding_ledger_mutation_blocks_status_apply_and_rollback"
+DETACHED = "peer_detach:detached_status_reports_persisted_row_without_borrowed_discovery"
+DISCOVERY = "cli:attest_requires_expected_skills_and_new_session"
+MARKED = "reader_consistency:reader_drift_with_guard_absent_is_unmarked_plus_field"
+SERVER = "mcp:mcp_attestation_rejects_incomplete_or_wrong_evidence"
+RECEIPT, ROWS, BINDINGS = "cap/active.json", "cap/consumers.json", "cap/consumer-bindings.json"
+OWN = ("consumers", "<root>/project")
+PEER = ("consumers", "<root>/peer")
+
+
+def enrolled(name: str, pinned_by: str, *edits: Edit, argv: str = "", **more: object) -> None:
+    CASES.append(
+        {
+            "name": f"enrolled/{name}",
+            "pinned_by": [f"tests/test_capability_{pinned_by.replace(':', '.py::test_')}"],
+            "state": more.pop("state", "active"),
+            "argv": ["status", "--json", *argv.split()],
+            "edit": both(*edits),
+            **more,
+        }
+    )
+
+
+def to_lock(*keys: object, value: object) -> Edit:
+    return patch(f"project/{LOCK}", *keys, value=value)
+
+
+def to_row(*keys: object, value: object) -> Edit:
+    return patch(ROWS, *OWN, *keys, value=value)
+
+
+def second_form() -> str:
+    """The configuration as an older release has it: no server, commands or integrations."""
+    held = sources()
+    del held["plugins"]["mir-mcp"], held["agents"]["provider_local"]
+    del held["commands"], held["project_integrations"]
+    for pack in held["profiles"]["packs"].values():
+        del pack["commands"]
+    return text({**held, "schema_version": 2})
+
+
+enrolled("lock-without-row", FAKE, patch(ROWS, *OWN, value=None))
+enrolled("row-without-lock", FAKE, remove(f"project/{LOCK}"))
+enrolled("row-that-is-text", FAKE, patch(ROWS, *OWN, value="x"))
+enrolled("rows-that-are-a-list", FAKE, patch(ROWS, "consumers", value=[]))
+enrolled("registry-of-another-commit", FAKE, patch(ROWS, "active_commit", value="0" * 40))
+enrolled(
+    "registry-and-receipt-of-another-commit",
+    FAKE,
+    patch(ROWS, "active_commit", value="0" * 40),
+    patch(RECEIPT, "commit", value="0" * 40),
+)
+enrolled(
+    "registry-of-an-older-form-without-a-lock",
+    FAKE,
+    remove(f"project/{LOCK}"),
+    patch(ROWS, "schema_version", value=2),
+)
+enrolled(
+    "row-of-another-commit-with-an-older-configuration",
+    FAKE,
+    remove(f"project/{LOCK}"),
+    write(f"project/{SOURCES}", second_form()),
+    patch(ROWS, "active_commit", value="0" * 40),
+)
+enrolled(
+    "registry-and-receipt-of-no-commit",
+    FAKE,
+    patch(ROWS, "active_commit", value="x"),
+    patch(RECEIPT, "commit", value="x"),
+)
+for name, value in {"without-packages": {}, "with-a-list-of-packages": ["x"]}.items():
+    enrolled(
+        f"account-{name}",
+        FAKE,
+        patch(RECEIPT, "plugins", value=value),
+        patch(ROWS, "active_plugins", value=value),
+        patch(ROWS, "consumers", value={}),
+    )
+enrolled(
+    "detached-row-of-an-older-form-without-a-lock",
+    FAKE,
+    remove(f"project/{LOCK}"),
+    write(f"project/{SOURCES}", second_form()),
+    patch(ROWS, "schema_version", value=2),
+    to_row("detached", value=True),
+)
+enrolled(
+    "peer-row-without-packages",
+    FAKE,
+    patch(ROWS, *PEER, "plugins", value=[]),
+    state="two",
+)
+enrolled(
+    "peer-row-without-a-binding",
+    FAKE,
+    patch(ROWS, *PEER, "binding", value=None),
+    patch(BINDINGS, *PEER, value=None),
+    state="two",
+)
+enrolled(
+    "digest-that-is-a-number",
+    FAKE,
+    to_row("plugins", "mir-core", value=1),
+    to_lock("plugins", "mir-core", "sha256", value=1),
+)
+enrolled("lock-with-more-of-a-package", FAKE, to_lock("plugins", "mir-core", "x", value=1))
+enrolled("row-with-one-package-more", FAKE, to_row("plugins", "mir-mcp", value="0" * 64))
+enrolled(
+    "no-commit-in-row-and-lock", FAKE, to_row("commit", value=None), to_lock("source", value="x")
+)
+enrolled(
+    "provider-configuration-that-is-gone",
+    FAKE,
+    link("cap/active/config", "elsewhere"),
+    remove("cap/active/config"),
+)
+enrolled(
+    "provider-configuration-that-leads-nowhere",
+    FAKE,
+    patch(RECEIPT, "config_sha256", value=None),
+    link("cap/active/config", "elsewhere"),
+    lambda root: (root / "elsewhere").rename(root / "none"),
+)
+enrolled("registry-of-a-newer-form", FAKE, patch(ROWS, "schema_version", value=4))
+enrolled("registry-of-other-plugins", FAKE, patch(ROWS, "active_plugins", value={}))
+for name, value in {
+    "commit": "x",
+    "plugins": {"mir-core": "x"},
+    "profile": "other",
+    "binding": "0" * 64,
+}.items():
+    enrolled(
+        f"peer-row-of-another-{name}", FAKE, patch(ROWS, *PEER, name, value=value), state="two"
+    )
+enrolled(
+    "peer-row-of-an-unknown-package",
+    FAKE,
+    patch(ROWS, *PEER, "plugins", "other", value="0" * 64),
+    state="two",
+)
+enrolled("row-of-another-commit", FAKE, to_row("commit", value="0" * 40))
+enrolled("row-of-another-digest", FAKE, to_row("plugins", "mir-core", value="0" * 64))
+enrolled("row-of-fewer-packages", FAKE, to_row("plugins", "mir-extra", value=None))
+enrolled("row-without-packages", FAKE, to_row("plugins", value={}))
+enrolled("row-of-another-binding", FAKE, to_row("binding", value="0" * 64))
+enrolled(
+    "evidence-of-an-unknown-kind",
+    FAKE,
+    patch(RECEIPT, "discovery", "<root>/project", "claude-code", "attestation_kind", value="x"),
+)
+enrolled("row-that-is-not-detached", DETACHED, to_row("detached", value=False))
+enrolled(
+    "ledger-that-is-a-folder",
+    LEDGER,
+    remove(BINDINGS),
+    lambda root: (root / BINDINGS).mkdir(0o600),
+)
+enrolled("ledger-of-a-newer-form", LEDGER, patch(BINDINGS, "schema_version", value=2))
+enrolled("ledger-without-rows", LEDGER, patch(BINDINGS, "consumers", value=[]))
+enrolled("ledger-of-another-digest", LEDGER, patch(BINDINGS, *OWN, value="x"))
+enrolled("ledger-gone", LEDGER, remove(BINDINGS))
+enrolled("ledger-link", LEDGER, link(BINDINGS, "elsewhere"), generation="stable")
+
+LOCKED = "security:adr89_should_advance_provider_and_leave_peer_local_integration_pending"
+for name, keys, value in (
+    ("lock-of-another-commit", ("source", "commit"), "0" * 40),
+    ("lock-without-commit", ("source", "commit"), None),
+    ("lock-without-source", ("source",), None),
+    ("lock-of-another-digest", ("plugins", "mir-core", "sha256"), "0" * 64),
+    ("lock-of-fewer-packages", ("plugins", "mir-extra"), None),
+    ("lock-of-a-foreign-package", ("plugins", "other"), {"sha256": "0" * 64}),
+    ("lock-of-an-older-form", ("schema_version",), 1),
+    ("lock-without-marketplaces", ("marketplaces",), None),
+    ("lock-of-another-marketplace", ("marketplaces", ".claude-plugin/marketplace.json"), {}),
+    ("lock-of-another-binding", ("consumer_binding",), "0" * 64),
+    ("lock-without-binding", ("consumer_binding",), None),
+    ("lock-without-registration", ("registration",), None),
+    ("lock-that-was-not-finalized", ("registration", "status"), "restart_required"),
+    ("lock-of-another-agent", ("agents", AGENTS[0], "sha256"), "0" * 64),
+    ("lock-without-agents", ("agents",), None),
+    ("lock-with-a-list-of-agents", ("agents",), []),
+    ("lock-with-a-list-of-commands", ("commands",), []),
+    ("lock-with-a-list-of-packages", ("plugins",), []),
+    ("lock-with-a-profile-number", ("profile",), 1),
+    ("lock-without-profile", ("profile",), None),
+    ("lock-with-the-server-only", ("plugins", "mir-mcp"), {}),
+):
+    enrolled(name, LOCKED, to_lock(*keys, value=value))
+enrolled("lock-of-another-command", LOCKED, to_lock("commands", RUN, "codex_skill", value="x"))
+enrolled("command-gone", LOCKED, remove(f"project/{RUN}"))
+enrolled("lock-link", LOCKED, link(f"project/{LOCK}", "elsewhere"))
+enrolled(
+    "lock-of-another-contract",
+    LOCKED,
+    to_lock("plugins", "mir-mcp", "mcp", "runtimes", value=[]),
+    state="mcp-active",
+)
+enrolled("collision", LOCKED, write("project/.agents/skills/run/SKILL.md", "# Mine\n"))
+enrolled("project-file-gone", LOCKED, remove("project/config/project-hooks.json"))
+enrolled("empty-profile", LOCKED, argv="--profile=")
+enrolled(
+    "server-that-the-configuration-does-not-know",
+    LOCKED,
+    patch(f"project/{SOURCES}", "schema_version", value=4),
+    patch(f"project/{SOURCES}", "plugins", "mir-mcp", value=None),
+    patch(
+        f"project/{SOURCES}",
+        "plugin_component_policy",
+        "admitted_package_kinds",
+        value=["skills", "skills-hooks"],
+    ),
+    state="mcp",
+)
+
+for name, keys, value in (
+    ("another-skill", ("claude-code", "observed_skills"), ["mir-core:run"]),
+    ("another-commit", ("claude-code", "commit"), "0" * 40),
+    ("other-packages", ("claude-code", "plugins"), {}),
+    ("no-session", ("claude-code", "session_id"), None),
+    ("a-session-with-a-space", ("claude-code", "session_id"), "a b"),
+    ("a-session-with-a-dash", ("claude-code", "session_id"), "-a"),
+    ("a-long-session", ("claude-code", "session_id"), "a" * 257),
+    ("the-installing-session", ("codex-cli-desktop", "session_id"), "installing-session"),
+    ("a-foreign-observation", ("claude-code", "observed_mcp"), {"x": 1}),
+    ("one-runtime", ("claude-code",), None),
+):
+    keys = ("discovery", "<root>/project", *keys)
+    enrolled(f"discovery-of-{name}", DISCOVERY, patch(RECEIPT, *keys, value=value))
+
+
+def hooks_seen(kind: str, events: list[str]) -> Edit:
+    """Claude Code attested the hook package, with this kind of proof."""
+
+    def edit(root: Path) -> None:
+        lock = json.loads((root / f"project/{LOCK}").read_text(encoding="utf-8"))
+        packages = {name: row["sha256"] for name, row in lock["plugins"].items()}
+        names = [word for word in HOOK_SKILLS.split() if ":" in word]
+        row = {
+            "commit": lock["source"]["commit"],
+            "plugins": packages,
+            "session_id": "a",
+            "observed_skills": names,
+            "observed_hooks": [f"mir-lifecycle-hooks:{event}" for event in events],
+            "attestation_kind": kind,
+        }
+        value = {"claude-code": row}
+        patch(RECEIPT, "discovery", "<root>/project", value=value)(root)
+
+    return edit
+
+
+SEEN = "cli:finalize_requires_fresh_observation_of_selected_plugin_hooks"
+enrolled(
+    "hooks-seen",
+    SEEN,
+    hooks_seen("operator-observed-runtime-catalog-and-hooks", HOOK_EVENTS),
+    state="hooks",
+)
+enrolled(
+    "hooks-seen-without-one",
+    SEEN,
+    hooks_seen("operator-observed-runtime-catalog-and-hooks", HOOK_EVENTS[1:]),
+    state="hooks",
+)
+enrolled("hooks-seen-otherwise", SEEN, hooks_seen("other", HOOK_EVENTS), state="hooks")
+
+for name, root, more in (
+    ("in-the-project", "<root>/project/x", {}),
+    ("above-the-project", "<root>", {}),
+    ("in-the-home", "<root>/cap/x", {}),
+    ("in-codex", "<root>/codex", {}),
+    ("in-claude", "<root>/user/.claude/x", {}),
+    ("of-the-root", "/", {}),
+    ("of-a-relative-path", "x", {}),
+    ("of-a-path-with-a-parent", "/srv/../x", {}),
+    ("of-a-path-with-a-slash", "/srv/x/", {}),
+    ("that-is-sound", "/srv/x", {}),
+    ("of-another-commit", "/srv/x", {"commit": "x"}),
+    ("of-another-digest", "/srv/x", {"plugins": {"mir-core": "x"}}),
+    ("without-packages", "/srv/x", {"plugins": []}),
+    ("without-a-profile", "/srv/x", {"profile": 1}),
+    ("of-another-binding", "/srv/x", {"binding": "0" * 64}),
+    ("of-no-binding", "/srv/x", {"binding": 1}),
+    ("that-is-not-detached", "/srv/x", {"detached": 1}),
+    ("of-a-package-that-left", "/srv/x", {"plugins": {"other": "0" * 64}}),
+    ("of-a-package-of-its-own", "/srv/x", {"plugins": {"mir-mcp": "0" * 64}}),
+    ("of-a-name-with-a-zero", "/srv/\0x", {}),
+):
+    row = {
+        "commit": "1" * 40,
+        "plugins": {"mir-core": "0" * 64},
+        "profile": "code_app",
+        "binding": "d" * 64,
+        "detached": True,
+        **more,
+    }
+    enrolled(
+        f"detached-row-{name}",
+        DETACHED,
+        patch(ROWS, "consumers", root, value=row),
+        patch(BINDINGS, "consumers", root, value="d" * 64),
+    )
+
+# --- What an operator saw of the server -----------------------------------------------------------
+# The provider is ready while one project proves the server in both runtimes.
+PROOF = ("discovery", "<root>/project", "codex-cli-desktop")
+alone("server-observed", state="mcp-active")
+enrolled("server-observed", SERVER, state="mcp-active")
+enrolled(
+    "server-observed-with-other-tools",
+    SERVER,
+    patch(RECEIPT, *PROOF, "observed_mcp", "mir-mcp", "tools_list", "sha256", value="c" * 64),
+    state="mcp-active",
+)
+alone("server-observed-once", patch(RECEIPT, *PROOF, value=None), state="mcp-active")
+alone("server-never-observed", patch(RECEIPT, "discovery", value=[]), state="mcp-active")
+alone(
+    "server-observed-by-an-older-kind",
+    patch(RECEIPT, *PROOF, "attestation_kind", value="operator-observed-runtime-catalog-and-hooks"),
+    state="mcp-active",
+)
+alone("server-of-another-commit", to_row("commit", value="0" * 40), state="mcp-active")
+alone("server-of-another-digest", to_row("plugins", "mir-core", value="0" * 64), state="mcp-active")
+alone(
+    "server-that-no-project-selects", to_row("plugins", "mir-mcp", value=None), state="mcp-active"
+)
+alone("server-of-a-detached-project", to_row("detached", value=True), state="mcp-active")
+for name, keys, value in (
+    ("nothing", (), None),
+    ("another-digest", ("installed_sha256",), "0" * 64),
+    ("another-client", ("client",), "claude-code"),
+    ("no-client-version", ("client_version",), " "),
+    ("a-long-client-version", ("client_version",), "x" * 4097),
+    ("another-session", ("session_id",), "other"),
+    ("a-relative-folder", ("session_cwd",), "project"),
+    ("a-relative-folder-that-exists", ("session_cwd",), "."),
+    ("a-folder-that-is-gone", ("session_cwd",), "<root>/none"),
+    ("a-file-as-its-folder", ("session_cwd",), f"<root>/{RECEIPT}"),
+    ("a-folder-of-the-provider", ("session_cwd",), "<root>/cap/active/config"),
+    ("another-platform", ("platform",), "windows"),
+    ("a-relative-interpreter", ("interpreter", "executable"), "python3"),
+    ("an-old-interpreter", ("interpreter", "version"), "3.10.9"),
+    ("a-short-version", ("interpreter", "version"), "3.12"),
+    ("a-version-with-a-word", ("interpreter", "version"), "3.12.x"),
+    ("a-version-with-a-gap", ("interpreter", "version"), "3..1"),
+    ("a-version-with-a-letter", ("interpreter", "version"), "3.x.1"),
+    ("another-major-version", ("interpreter", "version"), "4.12.1"),
+    ("more-of-the-interpreter", ("interpreter", "x"), 1),
+    ("another-backend", ("backend",), {"kind": "node"}),
+    ("a-native-backend-without-a-record", ("backend",), {"kind": "native"}),
+    ("another-server", ("server",), "other"),
+    ("another-protocol", ("protocol_version",), "2024-11-05"),
+    ("the-other-protocol", ("protocol_version",), "2025-11-25"),
+    ("another-launcher", ("launcher", "command"), "python"),
+    ("an-environment", ("launcher", "env"), {"A": "b"}),
+    ("another-tool", ("tools", 0, "name"), "other"),
+    ("more-of-a-tool", ("tools", 0, "x"), 1),
+    ("a-tool-without-a-raw-name", ("tools", 0, "raw_name"), ""),
+    ("two-tools-of-one-raw-name", ("tools", 0, "raw_name"), "mcp__mir-mcp__ontology_lookup"),
+    ("fewer-tools", ("tools",), []),
+    ("fewer-calls", ("safe_calls", "handoff_pins"), None),
+    ("more-of-a-call", ("safe_calls", "handoff_pins", "x"), 1),
+    ("a-failed-call", ("safe_calls", "handoff_pins", "is_error"), True),
+    ("a-call-that-is-not-good", ("safe_calls", "handoff_pins", "ok"), "yes"),
+    ("a-call-without-a-digest", ("safe_calls", "handoff_pins", "result_sha256"), "x"),
+    ("a-call-without-arguments", ("safe_calls", "handoff_pins", "arguments"), []),
+    ("a-call-with-a-foreign-argument", ("safe_calls", "handoff_pins", "arguments", "x"), 1),
+    ("a-relative-root", ("safe_calls", "handoff_pins", "arguments", "target_root"), "x"),
+    ("more-fields", ("x",), 1),
+    ("another-size", ("tools_list", "bytes"), 0),
+    ("a-large-list", ("tools_list", "bytes"), 16385),
+    ("a-size-with-a-point", ("tools_list", "bytes"), 1.0),
+    ("no-tokens", ("tools_list", "tokens"), 0),
+    ("many-tokens", ("tools_list", "tokens"), 6001),
+    ("no-first-tokens", ("tools_list", "initial_tokens"), 0),
+    ("fewer-than-no-tokens", ("tools_list", "after_call_tokens"), -1),
+    ("tokens-in-words", ("tools_list", "initial_tokens"), "many"),
+    ("a-list-without-a-digest", ("tools_list", "sha256"), "x"),
+    ("no-tokenizer", ("tools_list", "tokenizer"), ""),
+    ("another-loading", ("tools_list", "deferred_loading"), "x"),
+    ("a-deferred-list", ("tools_list", "deferred_loading"), "observed"),
+    ("more-of-the-list", ("tools_list", "x"), 1),
+):
+    keys = (*PROOF, "observed_mcp", *(("mir-mcp", *keys) if keys else ()))
+    alone(f"server-observed-with-{name}", patch(RECEIPT, *keys, value=value), state="mcp-active")
+
+
+def of_both(*keys: str, value: object) -> Edit:
+    """The same change of what each runtime showed."""
+    return both(
+        *(
+            patch(RECEIPT, *PROOF[:2], runtime, *keys, value=value)
+            for runtime in ("claude-code", PROOF[2])
+        )
+    )
+
+
+for name, key, value in (
+    ("the-same-large-list", "bytes", 16385),
+    ("the-same-empty-list", "bytes", 0),
+    ("the-same-damaged-digest", "sha256", "x"),
+):
+    size = ("observed_mcp", "mir-mcp", "tools_list", key)
+    alone(f"server-observed-by-both-with-{name}", of_both(*size, value=value), state="mcp-active")
+
+
+def native_server(**changes: object) -> Edit:
+    """An install placed the native server of the receipt beside the script, and Codex used it."""
+    package = "codex/plugins/cache/mir-yoke/mir-mcp/1.0.0"
+    pin = json.loads(REVISIONS["native"][LOCK])["native_artifacts"]["tool"]["targets"][TARGET]
+    placed = {"target": TARGET, "sha256": pin["sha256"], "size": pin["size"]}
+    record = {"plugin": "mir-mcp", "install_path": "bin/mir-mcp", "targets": {TARGET: pin}}
+    backend = {"kind": "native", "target": TARGET, "artifact_sha256": pin["sha256"]}
+    return both(
+        write(f"{package}/bin/mir-mcp", NATIVE, 0o755),
+        write(f"{package}/bin/native-artifacts.json", text({"mir-mcp": placed})),
+        patch(RECEIPT, "native_artifacts", value={"mir-mcp": record}),
+        patch(RECEIPT, *PROOF, "observed_mcp", "mir-mcp", "backend", value={**backend, **changes}),
+    )
+
+
+alone("native-server-observed", native_server(), state="mcp-active")
+alone("native-server-of-another-digest", native_server(artifact_sha256="x"), state="mcp-active")
+alone("native-server-of-another-target", native_server(target="x"), state="mcp-active")
+alone(
+    "native-server-that-does-not-run",
+    native_server(),
+    lambda root: (root / "codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/bin/mir-mcp").chmod(0o644),
+    state="mcp-active",
+)
+alone(
+    "native-server-that-was-not-placed",
+    native_server(),
+    remove("codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/bin/mir-mcp"),
+    remove("codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/bin/native-artifacts.json"),
+    state="mcp-active",
+)
+alone(
+    "native-server-in-a-link",
+    native_server(),
+    link("codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/bin", "elsewhere"),
+    state="mcp-active",
+)
+
+# The Python program ended these two with a traceback (`DIFFERS` of the runner).
+alone("undeclared-package", lambda root: (root / "cap/active").rename(root / "elsewhere"))
+SMALLER = sources()
+del SMALLER["plugins"]["mir-extra"], SMALLER["commands"]["allowlist"][REVIEW]
+SMALLER["profiles"]["packs"]["code_app"] |= {"plugins": ["mir-core"], "commands": [RUN]}
+enrolled("undeclared-package", LOCKED, write(f"project/{SOURCES}", text(SMALLER)))
+
+alone(
+    "server-observed-by-both-with-another-size",
+    patch(RECEIPT, *PROOF, "observed_mcp", "mir-mcp", "tools_list", "bytes", value=77),
+    state="mcp-active",
+)
+# The runtime shows the server, but not every package of the account.
+enrolled(
+    "server-observed-beside-a-package-that-is-gone",
+    SERVER,
+    lambda root: (root / "codex/plugins/cache/mir-yoke/mir-extra").rename(root / "elsewhere"),
+    state="mcp-active",
+)
+
+
+# A project proves the server only when it selects it, with the packages of the account.
+alone(
+    "server-of-a-project-without-it",
+    to_row("plugins", "mir-mcp", value=None),
+    of_both("plugins", "mir-mcp", value=None),
+    of_both("observed_mcp", value={}),
+    state="mcp-active",
+)
+alone(
+    "server-of-a-project-with-another-package",
+    to_row("plugins", "mir-core", value="0" * 64),
+    of_both("plugins", "mir-core", value="0" * 64),
+    state="mcp-active",
+)
+
+# --- Accounts that no writer of this release leaves behind ----------------------------------------
+alone("receipt-with-an-unsafe-native-record", patch(RECEIPT, "native_artifacts", value={"x": {}}))
+alone("receipt-of-an-unknown-package", patch(RECEIPT, "plugins", value={"x": "x"}))
+alone("provider-linked", link("cap/active", "elsewhere"))
+alone("receipt-that-is-a-folder", remove(RECEIPT), folder(RECEIPT))
+alone("registry-empty", write(ROWS, ""))
+alone("ledger-empty", write(BINDINGS, "", 0o600))
+alone("ledger-open", lambda root: (root / BINDINGS).chmod(0o644))
+alone("codex-settings-unreadable", write("codex/config.toml", "="))
+alone(
+    "hooks-of-a-receipt-without-approvals",
+    patch(RECEIPT, "consumer_digest_acknowledgements", value=None),
+    state="hooks",
+)
+alone(
+    "receipt-with-an-older-list-of-approvals",
+    patch(RECEIPT, "consumer_digest_acknowledgements", value=None),
+    patch(RECEIPT, "mcp_digest_acknowledgements", value=[]),
+)
+alone(
+    "server-of-a-receipt-without-approvals",
+    patch(RECEIPT, "consumer_digest_acknowledgements", value=None),
+    patch(RECEIPT, "mcp_digest_acknowledgements", value={"mir-mcp": DIGESTS["mir-mcp"]}),
+    state="mcp-active",
+)
+alone(
+    "server-of-a-receipt-with-other-approvals",
+    patch(RECEIPT, "consumer_digest_acknowledgements", value=[]),
+    state="mcp-active",
+)
+alone(
+    "server-of-a-receipt-with-an-older-list",
+    patch(RECEIPT, "consumer_digest_acknowledgements", value=None),
+    patch(RECEIPT, "mcp_digest_acknowledgements", value=[]),
+    state="mcp-active",
+)
+
+
+def without_server(root: Path) -> None:
+    """The active provider and its receipt, as a release without the server leaves them."""
+    receipt = json.loads((root / RECEIPT).read_text(encoding="utf-8"))
+    del receipt["materialized_plugins"]["mir-mcp"]
+    for path in [SOURCES, *receipt["marketplaces"]]:
+        document = json.loads((root / "cap/active" / path).read_text(encoding="utf-8"))
+        plugins = document["plugins"]
+        if isinstance(plugins, dict):
+            del plugins["mir-mcp"]
+        else:
+            document["plugins"] = [row for row in plugins if row["name"] != "mir-mcp"]
+        body = text(document)
+        (root / "cap/active" / path).write_text(body, encoding="utf-8")
+        digest = hashlib.sha256(body.encode()).hexdigest()
+        if path == SOURCES:
+            receipt["config_sha256"] = digest
+        else:
+            receipt["marketplaces"][path] = {"sha256": digest}
+    (root / RECEIPT).write_text(text(receipt), encoding="utf-8")
+
+
+alone("receipt-with-a-server-that-is-gone", without_server)
+alone("provider-without-a-server", without_server, patch(RECEIPT, "mcp_packages", value={}))
+for name, edit in {
+    "named-home-of-another-source": patch(RECEIPT, "source_url", value="x"),
+    "named-home-of-another-place": patch(RECEIPT, "materialized_root", value="<root>/x"),
+    "named-home-without-a-receipt": remove(RECEIPT),
+}.items():
+    alone(name, edit, env=HOME)
+alone("named-home-that-is-held", folder("cap/.apply.lock"), env=HOME, polls=True)
+alone(
+    "named-home-that-is-held-without-a-provider",
+    lambda root: (root / "cap/active").rename(root / "elsewhere"),
+    folder("cap/.apply.lock"),
+    env=HOME,
+    polls=True,
+)
+alone("named-home-that-is-busy", env=HOME, generation="busy", polls=True)
+# The usual home, of each system, has a configuration that nobody may read meanwhile.
+alone(
+    "named-home-that-is-busy-beside-a-broken-one",
+    *(
+        write(f"user/{caches}/mir/capabilities/active/{SOURCES}", "{")
+        for caches in ("Library/Caches", ".cache")
+    ),
+    env=HOME,
+    generation="busy",
+    polls=True,
+)
+alone("named-place-that-is-no-provider", codex_settings("/cap/active", "/cap"), env=HOME)
+alone("named-place-that-is-gone", codex_settings("/cap/active", "/none/active"), env=HOME)
+alone(
+    "marker-that-cannot-be-read-beside-a-guard",
+    folder("cap/.apply.lock"),
+    generation={"phase": "stable", "replace": ['"phase"', '"x":1,"phase"']},
+    polls=True,
+)
+enrolled(
+    "configuration-that-leads-nowhere",
+    LOCKED,
+    link(f"project/{SOURCES}", "elsewhere"),
+    lambda root: (root / "elsewhere").rename(root / "none"),
+)
+alone(
+    "named-home-that-is-held-beside-bad-approvals",
+    folder("cap/.apply.lock"),
+    write(f"project/{ACKS}", "{}\n"),
+    env=HOME,
+    polls=True,
+)
+alone("named-home-that-was-interrupted", env=HOME, generation="interrupted")
+alone(
+    "home-by-option-beside-a-named-one",
+    folder("other"),
+    argv=["status", "--json", "--capability-home", "<root>/other"],
+    env=HOME,
+)
+alone("no-project", argv=["status", "--json", "--project-root", "<root>/none"])
+alone("home-that-is-a-file", write("cap", ""), state="clean")
+alone(
+    "home-that-is-linked",
+    lambda root: (root / "elsewhere").mkdir(),
+    lambda root: (root / "cap").symlink_to(root / "elsewhere"),
+    state="clean",
+)
+for name, phase, more in (
+    ("sound", "stable", {}),
+    ("open", "stable", {"mode": "644"}),
+    ("linked", "stable", {"linked": True}),
+    ("large", "stable", {"replace": ['"home"', " " * 4096 + '"home"']}),
+    ("twice", "stable", {"replace": ['"phase"', '"phase":"busy","phase"']}),
+    ("newer", "stable", {"replace": ['"schema_version":1', '"schema_version":2']}),
+    ("decimal", "stable", {"replace": ['"schema_version":1', '"schema_version":1.0']}),
+    ("of-another-home", "stable", {"replace": ['"home":{"device":', '"home":{"device":1']}),
+    ("of-a-larger-home", "stable", {"replace": ['"home":{', '"home":{"x":1,']}),
+    ("of-another-phase", "stable", {"replace": ['"phase":"stable"', '"phase":"x"']}),
+    ("of-another-epoch", "stable", {"replace": ['"epoch":"a', '"epoch":"A']}),
+    ("with-more-fields", "stable", {"replace": ['"phase"', '"x":1,"phase"']}),
+    ("with-more-hashes", "stable", {"replace": ['"pins":{', '"pins":{"x":1,']}),
+    ("of-another-hash", "stable", {"replace": ['"receipt_sha256":null', '"receipt_sha256":"x"']}),
+    ("of-another-provider", "stable", {"replace": ['"active":null', '"active":{}']}),
+    (
+        "of-half-a-device",
+        "stable",
+        {"replace": ['"active":null', '"active":{"device":0.5,"inode":1}']},
+    ),
+    (
+        "of-half-an-inode",
+        "stable",
+        {"replace": ['"active":null', '"active":{"device":1,"inode":0.5}']},
+    ),
+    (
+        "that-moved",
+        "stable",
+        {"replace": ['"receipt_sha256":null', f'"receipt_sha256":"{"0" * 64}"']},
+    ),
+    ("busy-by-nobody", "busy", {"replace": ['"pid":1', '"pid":0']}),
+    ("busy-by-a-word", "busy", {"replace": ['"pid":1', '"pid":true']}),
+    ("busy-by-another", "busy", {"replace": ['"instance_id":"c', '"instance_id":"C']}),
+    ("busy-by-more", "busy", {"replace": ['"owner":{', '"owner":{"x":1,']}),
+    ("busy-behind-another", "busy", {"replace": ['"guard":{', '"guard":{"x":1,']}),
+    ("busy-after-another", "busy", {"replace": ['"prior_epoch":"b', '"prior_epoch":"B']}),
+    ("busy-with-more", "busy", {"replace": ['"phase"', '"x":1,"phase"']}),
+):
+    alone(
+        f"marker-{name}",
+        folder("cap"),
+        state="clean",
+        generation={"phase": phase, **more} if more else phase,
+    )
+
+# The home changes once while a runtime answers: the reader starts again.
+for name, change in {
+    "state-that-changes": "echo >> cap/consumers.json",
+    "home-that-is-replaced": "mv cap moved; mkdir cap; mv moved/* cap; "
+    f"echo >> cap/active/{SOURCES}",
+}.items():
+    alone(
+        f"{name}-meanwhile",
+        write(
+            "other/claude",
+            f"""#!/bin/sh
+cd "$MIR_CASE_ROOT"
+[ -d once ] || {{ mkdir once; {change}; }}
+exec bin/claude "$@"
+""",
+            0o755,
+        ),
+        env={"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"},
+        polls=name == "home-that-is-replaced",  # The Python program notices it earlier.
     )

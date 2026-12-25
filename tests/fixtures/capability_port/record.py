@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import difflib
 import hashlib
 import json
@@ -229,8 +230,13 @@ def applied(tree: dict, changes: dict) -> dict:
     return {path: entry for path, entry in {**tree, **changes}.items() if entry is not None}
 
 
-def write_marker(cap: Path, phase: str) -> None:
-    """The generation record of a guarded writer; it names this home by its inode."""
+def write_marker(cap: Path, generation: str | dict) -> None:
+    """The generation record of a guarded writer; it names this home by its inode.
+
+    A case may change it: `mode`, a second name (`linked`), and one text in place of another.
+    """
+    change = generation if isinstance(generation, dict) else {"phase": generation}
+    phase = change["phase"]
 
     def identity(path: Path) -> dict | None:
         return (
@@ -260,8 +266,15 @@ def write_marker(cap: Path, phase: str) -> None:
             "owner": {"pid": 1, "instance_id": "c" * 32},
         }
     marker = cap / Path(MARKER).name
-    marker.write_text(json.dumps(record), encoding="utf-8")
-    marker.chmod(0o600)
+    body = json.dumps(record, separators=(",", ":"))
+    if "replace" in change:
+        old, new = change["replace"]
+        assert body.count(old) == 1, old
+        body = body.replace(old, new)
+    marker.write_text(body, encoding="utf-8")
+    marker.chmod(int(change.get("mode", "600"), 8))
+    if change.get("linked"):
+        (cap.parent / "bin/marker").hardlink_to(marker)
 
 
 class Cleaner:
@@ -378,10 +391,9 @@ class Recorder:
         for document in (lock, root / "cap/active.json"):
             if document.is_file():
                 clean.learn("time", TIME.findall(document.read_text(encoding="utf-8")))
-        if ledger.is_file():
-            clean.learn(
-                "binding", json.loads(ledger.read_text(encoding="utf-8"))["consumers"].values()
-            )
+        with contextlib.suppress(OSError, ValueError, AttributeError):  # A damaged ledger has none.
+            held = json.loads(ledger.read_text(encoding="utf-8"))["consumers"]
+            clean.learn("binding", [value for value in held.values() if len(value) == 64])
         if err.startswith("Traceback "):
             err = f"<traceback>\n{err.splitlines()[-1]}\n"
         calls = [

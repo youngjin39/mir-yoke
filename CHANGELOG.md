@@ -132,10 +132,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
-- `mir capability status` answers without Python for a project that is not enrolled,
-  on macOS and Linux, and `mir capability --help` needs none either. Python still
-  starts for an enrolled project, for a capability home that a writer holds, marks or
-  leaves unreadable, and once an MCP observation is recorded.
+- `mir capability status` answers without Python on macOS and Linux, and `mir capability --help`
+  needs none either. Python still starts for a project that release 0.8.0 or an older one
+  enrolled.
+- `mir capability status` names a package that the active provider has and the configuration of the
+  project does not declare. It ended with a `KeyError` before.
 - The bootstrap refuses a capability configuration whose `repo_kinds` is not
   `config/repo-kinds`, as `mir capability` already did.
 - `mir context pull` refuses a blank query, a `--k` outside 1 to 50, and a `--path` that is

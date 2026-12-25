@@ -1,4 +1,6 @@
 use super::capability::Manager;
+#[cfg(unix)]
+use crate::mir_core::capabilities::{reader::Request, status};
 use crate::python_json::{self as py, Text, Value as PyValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -352,20 +354,20 @@ impl Drop for ProductionManager {
     }
 }
 
-/// `mir capability`: the status of a project that is not enrolled is native, and the Python program
-/// starts only for what that reading leaves to it.
+/// `mir capability`: the reading commands are native, and the Python program starts for the others
+/// and for what a reading leaves to it.
 #[cfg(unix)]
 pub struct Console<'a> {
     host: &'a mut super::bootstrap::ProductionHost,
-    status: Option<crate::mir_core::capabilities::status::Request>,
+    request: Option<Request>,
 }
 #[cfg(unix)]
 impl<'a> Console<'a> {
-    pub fn new(host: &'a mut super::bootstrap::ProductionHost, status: bool) -> Self {
-        let request = crate::mir_core::capabilities::status::Request::default();
+    pub fn new(host: &'a mut super::bootstrap::ProductionHost, command: Option<&str>) -> Self {
+        let native = command == Some("status");
         Self {
             host,
-            status: status.then_some(request),
+            request: native.then(Request::default),
         }
     }
     fn bridge(&mut self) -> Result<&mut ProductionManager, super::capability::Error> {
@@ -387,7 +389,7 @@ impl Manager for Console<'_> {
         config: Option<&Path>,
         home: Option<&Path>,
     ) -> Result<(), super::capability::Error> {
-        let Some(request) = &mut self.status else {
+        let Some(request) = &mut self.request else {
             return self.bridge()?.initialize(project, config, home);
         };
         request.project = project.into();
@@ -401,12 +403,13 @@ impl Manager for Console<'_> {
         args: Vec<Value>,
         kwargs: Map<String, Value>,
     ) -> Result<PyValue, super::capability::Error> {
-        if let Some(mut request) = self.status.take() {
-            request.profile = args.first().and_then(Value::as_str).map(str::to_owned);
-            if let Some(status) =
-                crate::mir_core::capabilities::status::read(&request, &mut *self.host)
-            {
-                return Ok(status);
+        if let Some(request) = self.request.take() {
+            let profile = args.first().and_then(Value::as_str);
+            let answer = status::read(&request, profile, &mut *self.host);
+            // A fault that is no refusal gets the words of the Python program.
+            match answer {
+                Err(error) if error.mro.is_empty() => (),
+                answer => return answer,
             }
             let (config, home) = (request.config.as_deref(), request.home.as_deref());
             self.bridge()?.initialize(&request.project, config, home)?;

@@ -67,8 +67,8 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
         let mut host = mir_cli::bootstrap::ProductionHost::default();
         let result = (|| {
             let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
-            let status = refs.first() == Some(&"status");
-            let mut manager = mir_cli::capability_manager::Console::new(&mut host, status);
+            let command = refs.first().copied();
+            let mut manager = mir_cli::capability_manager::Console::new(&mut host, command);
             let (code, out, err) =
                 mir_cli::capability::main_with_paths(&refs, &mut manager, |p| {
                     scalar_path(p, &replacements)

@@ -19,21 +19,30 @@ pub enum Kind {
     SkillsHooks,
     McpStdio,
 }
-#[derive(Debug)]
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Skills => "skills",
+            Self::SkillsHooks => "skills-hooks",
+            Self::McpStdio => "mcp-stdio",
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct Plugin {
     pub name: String,
     pub path: String,
     pub kind: Kind,
     pub skills: Vec<String>,
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Pack {
     pub plugins: Vec<String>,
     pub agents: Vec<String>,
     pub commands: Vec<String>,
 }
 /// A configuration that passed every check.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Config {
     pub schema: u64,
     pub source_url: String,

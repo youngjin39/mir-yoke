@@ -18,6 +18,56 @@ pub(super) fn failed(path: &Path, error: &io::Error) -> Error {
     Error::new("OSError", message)
 }
 
+pub fn object<'a>(fields: impl IntoIterator<Item = (&'a str, Value)>) -> Value {
+    let mut object = python_json::Object::default();
+    for (key, value) in fields {
+        object.insert(key.into(), value);
+    }
+    Value::Object(object)
+}
+pub fn text(text: &str) -> Value {
+    Value::String(text.into())
+}
+pub fn texts<'a>(texts: impl IntoIterator<Item = &'a str>) -> Value {
+    Value::Array(texts.into_iter().map(text).collect())
+}
+/// The rows of a document that is an object; every other value has none.
+pub fn rows(value: Option<&Value>) -> impl Iterator<Item = (&str, &Value)> {
+    let rows = value.and_then(Value::as_object).into_iter();
+    let rows = rows.flat_map(python_json::Object::iter);
+    rows.map(|(name, value)| (name.as_str().unwrap_or("\u{fffd}"), value))
+}
+
+/// Has the object these keys, each once, and no other?
+pub fn exact(value: &Value, keys: &[&str]) -> bool {
+    value.as_object().is_some_and(|object| {
+        object.len() == keys.len() && keys.iter().all(|key| object.get(key).is_some())
+    })
+}
+pub fn hex(value: &Value, length: usize) -> bool {
+    let digit = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    value
+        .as_str()
+        .is_some_and(|text| text.len() == length && text.bytes().all(digit))
+}
+
+/// Is this path a folder without a link on the way (`true`), or absent (`false`)?
+pub fn folder(path: &Path) -> Option<bool> {
+    let mut parts: Vec<_> = path.ancestors().collect();
+    parts.reverse();
+    for part in parts {
+        match fs::symlink_metadata(part) {
+            Ok(info) if info.is_dir() => (),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(false),
+            _ => return None,
+        }
+    }
+    Some(true)
+}
+pub fn real_file(path: &Path) -> bool {
+    path.is_file() && !path.is_symlink()
+}
+
 /// Python's `==`: the order of keys has no meaning, and 1, 1.0 and True are equal.
 pub fn same(left: &Value, right: &Value) -> bool {
     let number = |value: &Value| match value {
