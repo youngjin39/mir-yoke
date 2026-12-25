@@ -1,8 +1,7 @@
 # Declared relationships in repository memory
 
 Use this adapter when the repository already has Mir memory and the task needs maintained explicit
-relationships. Use provider 0.10.2 or later for anchor-scoped SQL selection; 0.10.1 provides compact
-cards but still loads a bounded whole-project view. The memory adapter supports `--memory` on
+relationships. The memory adapter supports `--memory` on
 the selected provider's `relations query` and `relations bundle` commands below. Older versions continue with their existing adapter or
 ordinary search. Do not initialize a DB or populate a corpus solely to make retrieval available.
 
@@ -114,9 +113,8 @@ those requires separate semantics and evidence, not merely adding a predicate na
 ## Selective operating scope
 
 Use maintained memory relations for unresolved implementation, verification, or direct-dependency
-questions with a known anchor. Provider 0.10.3 defaults omitted dependency depth to 1, including in
-mixed bundles; other purposes retain depth 3. Explicit depth still overrides these defaults. Keep
-`--depth 1` in direct-dependency commands for compatibility with older providers. Wider `impact`
+questions with a known anchor. Omitted dependency depth defaults to 1, including in
+mixed bundles; other purposes default to 3. Explicit depth overrides these defaults. Wider `impact`
 queries require an explicit task. Unknown anchors and unsupported joins return to ordinary search;
 a search hint does not execute a search. Do not automatically load every returned source body.
 

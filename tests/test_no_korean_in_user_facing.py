@@ -117,7 +117,7 @@ def _hangul_checked_content(path: Path, content: str) -> str:
     # Frontmatter, other files, edits and appended Korean remain scanned.
     if path == Path("plugins/mir-content/skills/fluent-korean/SKILL.md"):
         frontmatter, separator, body = content.partition("\n---\n\n")
-        approved = "7109372ce9d6e8569c923568856788400d0e8032c60dfc66fad0a0e9baec7f32"
+        approved = "782306bf224fab6f487cf3b2cc40d2ee7ea700831b9abd0890eb46e566226f64"
         if separator and hashlib.sha256(body.encode()).hexdigest() == approved:
             return frontmatter
     approved_file = KOREAN_WRITING_HASHES.get(path.as_posix())

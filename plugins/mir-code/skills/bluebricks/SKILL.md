@@ -59,17 +59,12 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
    for tiny local edits.
 
 ## Context Hygiene
-- Avoid repeated file reads when the file has not changed.
-- Do not dump huge logs or whole diffs into context.
-- Use bounded output and targeted commands.
 - Scope reads/searches: `rg`/`grep` skip huge non-source artifacts (`*.sqlite*`, session/rollout logs, `.git`, `.venv`, `node_modules`) and avoid `--hidden`/`--no-ignore` on large trees; read large generated/data files by slice (`jq`/`grep`/ranged), not whole — override when the logs/data are the target.
 
 ## Safe Modification Rules
 - Apply repository-declared structure principles when present. Otherwise preserve existing module
   boundaries, avoid unexplained hardcoding, identify transaction boundaries, and keep one source of
   truth. Report out-of-boundary violations instead of rewriting them.
-- Preserve architecture boundaries.
-- Do not silently expand scope.
 - Do not edit generated files unless generation is the task.
 - Do not edit merged migration files; create a new one.
 - Do not remove legacy fields without dependency checks.

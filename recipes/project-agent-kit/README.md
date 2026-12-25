@@ -58,8 +58,9 @@ the two helpers (`invocation_log.sh` and `run-python.sh`), the renderer
 (`scripts/render-hook-configs.py`), and both generated hook files
 (`.claude/settings.json` and `.codex/hooks.json`).
 
-The account plugin `mir-lifecycle-hooks` registers nine project jobs, including the three
-compaction jobs. The plugin serves each job only if a valid plugin-form declaration in
+The account plugin `mir-lifecycle-hooks` registers twelve project jobs, including the three
+compaction jobs, the write guard, the session start and the pre-merge gate.
+The plugin serves each job only if a valid plugin-form declaration in
 `harness/project-hooks.json` enables it and the host's `project-hooks capabilities` output
 contains `mir-project-hooks-plugin-v2`.
 `mir-init apply` converts a stock project. See the [init guide](../../docs/operations/mir-init.md#applying-the-conversion).

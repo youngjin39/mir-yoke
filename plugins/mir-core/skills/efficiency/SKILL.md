@@ -8,11 +8,9 @@ description: "Audit context costs, per-turn instruction load or repository AI re
 Use structured reports for Claude Code and Codex usage, not a dashboard implementation.
 For AI readiness, report strengths, gaps and evidence without inventing numerical scores.
 
-When asked to evaluate local instructions, measure against this baseline on permitted surfaces.
-
-Terse-output baseline: use no sycophantic openers or closers; do not restate the request;
-lead with the result or answer; offer no unsolicited suggestions beyond the task.
-Expand when ambiguity, safety, verification or operational risk needs it.
+When asked to evaluate local instructions, measure them on permitted surfaces against the current
+official prompt guidance for the target model: flag rules that restate default behaviour, blanket
+brevity rules, and rules repeated in files that load together. Keep what only the project knows.
 Preserve exact commands, paths and identifiers.
 
 Inspired by drona23/claude-token-efficient at 0d30a6d.

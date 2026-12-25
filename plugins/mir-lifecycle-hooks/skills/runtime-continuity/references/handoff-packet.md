@@ -54,8 +54,8 @@ Native payloads use `hook_event_name`, `cwd` and prompt-submit `prompt`. Stop
 requires `transcript_path` and boolean `stop_hook_active`. Read only the final
 1 MiB of that explicit regular JSONL file; discard a partial leading record.
 Never scan session directories. When the native Stop payload carries a nonempty
-`last_assistant_message`, check it instead of the tail's assistant text: round f
-showed the transcript can lag behind the final message (5/10 Claude runs).
+`last_assistant_message`, check it instead of the tail's assistant text, because
+the transcript can lag behind the final message.
 Support Claude `user`/`assistant` message records and Codex `event_msg.user_message`
 and `response_item` user/assistant text records (`final_answer` or absent phase).
 Ignore Claude meta/tool-result records and Codex commentary. A new native user
@@ -77,8 +77,8 @@ The twelve opt-in project entries (`PreCompact`, `PostCompact`, two on `SessionS
 two on `PreToolUse`, one with `^Bash$`) are silent
 without a valid plugin-form declaration in `harness/project-hooks.json`. For an opted-in
 repository, they read and write its handoff file, logs and memory index as their jobs require.
-The published binary pins predate plugin delivery. A release must rebind them before these
-entries can deliver events. Live delivery and hook-trust behavior in either CLI remain unobserved.
+The entries deliver events only where the installed programs contain them: `project-hooks capabilities`
+prints `mir-project-hooks-plugin-v2`. Live delivery and hook-trust behavior in either CLI remain unobserved.
 
 ## Detection and owner grammar
 

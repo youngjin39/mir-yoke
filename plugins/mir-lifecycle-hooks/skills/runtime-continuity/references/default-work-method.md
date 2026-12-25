@@ -52,9 +52,7 @@ Accept delegated work only on checks you ran yourself.
 9. **Exemption.** Documentation, configuration and behaviour-preserving changes
    record the scenarios as not applicable with a reason.
 
-This adds no hook, blocking check, agent or review count. It defines what the
-existing matrix must contain; the step-7 completion rule is unchanged. Keep depth
-proportional to the task.
+Keep depth proportional to the task.
 
 ## Cross-cutting practices
 
@@ -62,14 +60,8 @@ Apply each practice when the repository declares it; do not invent missing store
 tools, artifacts or authority. Record inapplicability when relevant.
 
 - Entry checks: confirm the root, profile, protected/generated scope and dirty overlap; read-only requests write nothing.
-- Retrieval: use current-only, source-checked evidence.
-- Continuity: read the recorded intent and handoff first.
-- Intent extraction: derive answers from available intent and evidence before asking.
-- Specification: check completeness using stable requirement IDs.
-- Implementation: choose the simplest sufficient solution.
 - Derivatives: edit canonical sources and regenerate their outputs.
 - Tests: use the smallest check that can fail; new regression tests fail before the fix.
-- Evaluation: separate evaluation kinds and their criteria.
 - Evidence: read real output, compare the accepted diff with its records and never narrow required verification.
   Check value-level differences even when the change reduces size or line count.
 - Capacity: record the measured limit and clear only accepted, inactive worktree targets.

@@ -25,8 +25,7 @@ Generated derivatives are regenerated, never hand-edited.
 
 Neither learned wording nor a score grants instruction or memory write authority.
 Main retains recommendations and dispatch under centrally owned model selection.
-Do not add an optimizer engine, scheduler, nightly cycle, runner, transcript harvester,
-WebUI, commands, autonomous evolution or auto-adopt path.
+This is a manual procedure: build nothing for it, and adopt nothing automatically.
 
 ## Learning-safe feedback and per-skill proposals
 

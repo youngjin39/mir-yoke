@@ -76,10 +76,6 @@ alternative is viable.
 - Every scenario row has executed evidence or is reported open.
 - The diff contains no unrelated cleanup or pre-existing user work.
 
-## Banned verdict language
-
-Do not substitute confidence phrases such as “looks good,” “should be fine,” or “probably OK” for evidence.
-
 For a requested repository audit or manual shortcut review, use [audit and debt guidance](references/repository-audit-and-debt.md).
 
 For disputed high-impact reviews, see [advisory consensus](references/advisory-consensus.md).

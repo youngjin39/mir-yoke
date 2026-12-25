@@ -52,11 +52,9 @@ edges:
 provider once at setup, adoption, or runtime change; do not probe every query. If it cannot serve
 this adapter, return to ordinary search rather than using a bare or repository-local Mir command.
 
-From provider 0.10.3, omitted depth defaults to 1 for `dependencies` and 3 for other purposes.
+Omitted depth defaults to 1 for `dependencies` and 3 for other purposes.
 A bundle applies these defaults independently per purpose. An explicit `--depth` overrides every
-requested purpose, including deeper dependency exploration when the task requires it. Earlier
-providers require explicit `--depth 1` for direct dependencies. On those providers, keep a direct
-dependency query separate from implementation/verification queries that need deeper traversal.
+requested purpose, including deeper dependency exploration when the task requires it.
 
 The reader uses an explicit `--root`, defaults to `spec/graph.yaml`, and accepts a repository-relative
 `--graph`. Its default result budget is 16 edges and 6000 bytes; hard ceilings are depth 4, 64 edges,

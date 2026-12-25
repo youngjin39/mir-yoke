@@ -25,7 +25,6 @@ mock agrees with its real producer.
 
 ## Rules
 - Test names: Follow the repository's established test-naming convention; only when none exists, use `should_return_X_when_Y`.
-- Edge cases: null, empty, boundary, error, concurrent.
 - No mocks for external services unless explicitly approved.
 - Code review is not proof of correctness. Executed TDD evidence is.
 - `planned` TDD categories may be used in a ledger but are not completion evidence.
@@ -36,11 +35,7 @@ mock agrees with its real producer.
 - A test that expects the reported defect is not regression evidence.
 
 ## GUI Testing (Computer Use)
-When the change affects GUI behavior and computer-use MCP is enabled:
-1. Build and launch the app.
-2. Execute UI flows: tap, scroll, navigate between screens.
-3. Screenshot any visual anomalies or errors.
-4. Report layout issues with screenshot evidence.
+When the change affects GUI behaviour and a computer-use tool is available, run the changed flow in the app and attach a screenshot of each anomaly.
 
 ## Output
 Fill Coverage only from a coverage tool's output; otherwise write "not measured".

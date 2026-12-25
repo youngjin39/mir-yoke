@@ -32,8 +32,7 @@ Inspired by xiaowu0162/LongMemEval-V2 at 2cc8c54.
 ## Boundaries
 
 Invocation authorizes no automatic memory insertion, consolidation, deletion or live
-replay. Do not ship upstream harnesses, memory backends, launch wrappers, downloads,
-leaderboard utilities, fixed model pins or learning loops. Any runtime adapter needs
+replay. This is a manual procedure: ship and install nothing for it. Any runtime adapter needs
 separate target-local authorization. Local cases need no benchmark download.
 Do not bundle datasets, trajectories, screenshots or questions: dataset redistribution
 rights require separate verification from the upstream code license.
