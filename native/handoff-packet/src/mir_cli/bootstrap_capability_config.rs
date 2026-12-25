@@ -1,16 +1,124 @@
-//! The configuration validation reached by bootstrap's native lock evidence.
-//! Only the plugins projection is returned; every Python load-time check still runs.
+//! The capability source configuration: one validator for the bootstrap and `mir capability`.
+//! Every load-time check of the Python program runs, in its order: the first message wins.
 #![forbid(unsafe_code)]
-use super::authored::{json_text, read_text};
+use super::authored::{adopt_error, read_text};
 use super::{Error, PROFILE_CHOICES};
 use crate::executor_execute::repr;
-use crate::mir_cli::bootstrap_adoption::wire;
+use crate::mir_cli::bootstrap_adoption::{json_text, wire};
 use crate::plugin_scripts::ontology_check::Doc;
+use crate::python_json;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Skills,
+    SkillsHooks,
+    McpStdio,
+}
+#[derive(Debug)]
+pub struct Plugin {
+    pub name: String,
+    pub path: String,
+    pub kind: Kind,
+    pub skills: Vec<String>,
+}
+#[derive(Debug)]
+pub struct Pack {
+    pub plugins: Vec<String>,
+    pub agents: Vec<String>,
+    pub commands: Vec<String>,
+}
+/// A configuration that passed every check.
+#[derive(Debug)]
+pub struct Config {
+    pub schema: u64,
+    pub source_url: String,
+    /// In the order of the file.
+    pub plugins: Vec<Plugin>,
+    aliases: BTreeMap<String, String>,
+    packs: BTreeMap<String, Pack>,
+    /// A command file and the skill that it stands for.
+    pub commands: BTreeMap<String, String>,
+    pub required_project_paths: Vec<String>,
+    pub required_runtimes: Vec<String>,
+    pub runtime_support: python_json::Value,
+}
+impl Config {
+    pub fn plugin(&self, name: &str) -> Option<&Plugin> {
+        self.plugins.iter().find(|plugin| plugin.name == name)
+    }
+    pub fn resolve_profile(&self, requested: &str) -> Result<(&str, &Pack), Error> {
+        let mut current = requested;
+        let mut visited = BTreeSet::new();
+        while let Some(next) = self.aliases.get(current) {
+            require(
+                visited.insert(current),
+                format!("profile alias cycle at {}", repr(current)),
+            )?;
+            current = next;
+        }
+        let (name, pack) = self.packs.get_key_value(current).ok_or_else(|| {
+            let choices: Vec<_> = self.packs.keys().map(String::as_str).collect();
+            error(format!(
+                "unknown capability profile {}; choose one of: {}",
+                repr(requested),
+                choices.join(", ")
+            ))
+        })?;
+        Ok((name, pack))
+    }
+}
+
+/// The host-local approvals of active packages; a missing file approves nothing. The caller leaves
+/// out the packages that its configuration does not declare.
+pub fn acknowledgements(pathname: &Path) -> Result<BTreeMap<String, String>, Error> {
+    const FIELD: &str = "active_package_digest_acknowledgements";
+    let shown = wire(pathname);
+    require(
+        !pathname.is_symlink(),
+        format!("consumer acknowledgement file must not be a symlink: {shown}"),
+    )?;
+    if !pathname.exists() {
+        return Ok(BTreeMap::new());
+    }
+    let raw = read_text(pathname)
+        .and_then(|text| json_text(&text).map_err(adopt_error))
+        .map_err(|_| error(format!("invalid consumer acknowledgement file: {shown}")))?;
+    let held = raw[FIELD].as_object();
+    let held = held.filter(|held| exact(&raw, &[FIELD]) && held.keys().all(|key| name(key)));
+    let held = held.ok_or_else(|| {
+        error(format!(
+            "consumer acknowledgement file must be \
+            {{\"{FIELD}\": {{\"<package>\": \"<sha256>\"}}}}: {shown}"
+        ))
+    })?;
+    held.iter()
+        .map(|(package, digest)| {
+            acknowledged(package, digest)
+                .map(|digest| (package.clone(), digest.to_owned()))
+                .map_err(|e| error(format!("{}: {shown}", e.message)))
+        })
+        .collect()
+}
+fn acknowledged<'a>(package: &str, digest: &'a Value) -> Result<&'a str, Error> {
+    digest
+        .as_str()
+        .filter(|s| {
+            s.len() == 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        .ok_or_else(|| {
+            error(format!(
+                "active package {} has an invalid digest acknowledgement",
+                repr(package)
+            ))
+        })
+}
 
 fn error(message: impl Into<String>) -> Error {
     Error::new("CapabilityConfigError", message)
@@ -40,6 +148,10 @@ fn unique(values: &[Value]) -> bool {
 }
 fn list(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
+}
+fn texts(value: &Value) -> Vec<String> {
+    let texts = list(value).iter().filter_map(Value::as_str);
+    texts.map(str::to_owned).collect()
 }
 fn nonempty_list(value: &Value) -> bool {
     value.as_array().is_some_and(|a| !a.is_empty())
@@ -162,7 +274,8 @@ fn component_policy(version: u64) -> Value {
         "forbidden_provider_components":["agents","commands","apps","scripts","permissions",
             "runtime-policy"]})
 }
-fn integrations() -> Value {
+/// The hook and MCP projections that stay with the project (schema 3 and later).
+pub fn integrations() -> Value {
     json!({"hooks":{"source":"config/project-hooks.json","claude_target":".claude/settings.json",
         "codex_target":".codex/hooks.json","delivery":"target-local-generated",
         "plugin_package_kind":"reserved"},
@@ -170,7 +283,7 @@ fn integrations() -> Value {
         "codex_target":".codex/config.toml","delivery":"target-local-opt-in-generated",
         "plugin_package_kind":"reserved"}})
 }
-fn mcp_metadata() -> Value {
+pub fn mcp_metadata() -> Value {
     json!({"path":"plugins/mir-mcp","package_kind":"mcp-stdio",
         "files":[".claude-plugin/plugin.json",".codex-plugin/plugin.json",".mcp.claude.json",
         ".mcp.codex.json","mir_mcp.py","ontology/references/common-contract.json",
@@ -178,17 +291,24 @@ fn mcp_metadata() -> Value {
         "tools":["ontology_validate","ontology_lookup","ontology_impact","handoff_pins",
         "relations_query"]})
 }
-pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
-    let raw = json_text(pathname).map_err(|e| {
-        if e.class == "UnicodeDecodeError" {
-            return e;
-        }
-        let action = if e.class == "JSONDecodeError" {
-            "invalid capability source JSON"
-        } else {
-            "cannot read capability source"
-        };
-        error(format!("{action}: {}", wire(pathname)))
+/// The configuration that this release ships, for a computer without a provider.
+pub fn shipped() -> Result<Config, Error> {
+    let text = include_str!("../../../../config/capability-sources.json");
+    parse(text, Path::new("config/capability-sources.json"))
+}
+pub fn load(pathname: &Path) -> Result<Config, Error> {
+    let text = read_text(pathname).map_err(|e| match e.class.as_str() {
+        "UnicodeDecodeError" => e,
+        _ => error(format!("cannot read capability source: {}", wire(pathname))),
+    })?;
+    parse(&text, pathname)
+}
+fn parse(text: &str, pathname: &Path) -> Result<Config, Error> {
+    let raw = json_text(text).map_err(|_| {
+        error(format!(
+            "invalid capability source JSON: {}",
+            wire(pathname)
+        ))
     })?;
     let version = if raw["schema_version"] == true {
         Some(1)
@@ -204,6 +324,11 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
         "capability source schema_version must be 1, 2, 3, 4, or 5",
     )?;
     let version = version.unwrap_or(0);
+    require(
+        raw.get("repo_kinds")
+            .is_none_or(|kinds| kinds == "config/repo-kinds"),
+        "repo_kinds must be 'config/repo-kinds'",
+    )?;
     require(raw["source"].is_object(), "source must be an object")?;
     url(&raw["source"]["url"])?;
     reference(&raw["source"]["ref"])?;
@@ -212,9 +337,8 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
         "plugins must be a non-empty object",
     )?;
     // Keep validation finding order equal to the source's insertion order.
-    let ordered: Doc =
-        serde_json::from_str(&read_text(pathname)?).map_err(|e| error(e.to_string()))?;
-    let mut plugins = serde_json::Map::new();
+    let ordered: Doc = serde_json::from_str(text).map_err(|e| error(e.to_string()))?;
+    let mut plugins = Vec::<Plugin>::new();
     let mut skills = BTreeMap::<String, Vec<Value>>::new();
     let mut active = BTreeSet::new();
     for (plugin, metadata) in ordered.get("plugins").items() {
@@ -250,7 +374,12 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
                 plugin == "mir-mcp" && metadata == mcp_metadata(),
                 "mcp-stdio requires the exact mir-mcp metadata",
             )?;
-            plugins.insert(plugin.clone(), metadata["path"].clone());
+            plugins.push(Plugin {
+                name: plugin.clone(),
+                path: "plugins/mir-mcp".into(),
+                kind: Kind::McpStdio,
+                skills: vec![],
+            });
             active.insert(plugin.clone());
             continue;
         }
@@ -279,7 +408,6 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
             plugin_path.rsplit('/').next() == Some(plugin),
             format!("plugin path/name mismatch for {}", repr(plugin)),
         )?;
-        plugins.insert(plugin.clone(), json!(plugin_path));
         let selected = &metadata["skills"];
         require(
             nonempty_list(selected),
@@ -306,6 +434,16 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
             )?;
             active.insert(plugin.clone());
         }
+        plugins.push(Plugin {
+            name: plugin.clone(),
+            path: plugin_path,
+            kind: if kind == "skills-hooks" {
+                Kind::SkillsHooks
+            } else {
+                Kind::Skills
+            },
+            skills: texts(selected),
+        });
     }
     let all: Vec<_> = skills.values().flatten().cloned().collect();
     require(
@@ -337,18 +475,7 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
             .get("active_package_digest_acknowledgements")
             .items()
         {
-            let digest = digest.value();
-            require(
-                digest.as_str().is_some_and(|s| {
-                    s.len() == 64
-                        && s.bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                }),
-                format!(
-                    "active package {} has an invalid digest acknowledgement",
-                    repr(name)
-                ),
-            )?;
+            acknowledged(name, &digest.value())?;
         }
     } else {
         require(
@@ -462,6 +589,7 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
         )?;
     }
     let mut inventories = vec![];
+    let mut members_of = BTreeMap::new();
     for (profile, pack) in ordered.get("profiles").get("packs").items() {
         let pack = pack.value();
         require(
@@ -517,7 +645,7 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
         require(
             list(members)
                 .iter()
-                .all(|m| m.as_str().is_some_and(|s| plugins.contains_key(s))),
+                .all(|m| plugins.iter().any(|plugin| *m == plugin.name)),
             format!("profile {} references an unknown plugin", repr(profile)),
         )?;
         require(
@@ -577,6 +705,12 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
             format!("profile {} duplicates another inventory", repr(profile)),
         )?;
         inventories.push(inventory);
+        let pack = Pack {
+            plugins: texts(members),
+            agents: texts(selected_agents),
+            commands: texts(selected_commands),
+        };
+        members_of.insert(profile.clone(), pack);
     }
     require(
         !inventories
@@ -644,24 +778,23 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
             "schema 1 policy.activation_required_runtimes must require codex-cli-desktop",
         )?;
     }
+    let support = python_json::parse(text).map_err(|e| error(e.to_string()))?;
+    let config = Config {
+        schema: version,
+        source_url: raw["source"]["url"].as_str().unwrap_or_default().into(),
+        plugins,
+        aliases,
+        packs: members_of,
+        commands: commands
+            .into_iter()
+            .filter_map(|(path, skill)| Some((path, skill.as_str()?.to_owned())))
+            .collect(),
+        required_project_paths: texts(required),
+        required_runtimes: texts(runtimes),
+        runtime_support: support["runtime_support"].clone(),
+    };
     for (requested, _) in ordered.get("profiles").get("aliases").items() {
-        let mut current = requested;
-        let mut visited = BTreeSet::new();
-        while let Some(next) = aliases.get(current) {
-            require(
-                visited.insert(current),
-                format!("profile alias cycle at {}", repr(current)),
-            )?;
-            current = next;
-        }
-        require(
-            packs.get(current).is_some(),
-            format!(
-                "unknown capability profile {}; choose one of: {}",
-                repr(requested),
-                keys(packs).into_iter().collect::<Vec<_>>().join(", ")
-            ),
-        )?;
+        config.resolve_profile(requested)?;
     }
-    Ok(Value::Object(plugins))
+    Ok(config)
 }

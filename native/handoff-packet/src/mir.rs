@@ -63,20 +63,16 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
     }
     #[cfg(unix)]
     if argv[0] == "capability" {
-        use mir_cli::capability_manager::Output;
         let (args, replacements) = scalar_args(&argv[1..], "");
         let mut host = mir_cli::bootstrap::ProductionHost::default();
         let result = (|| {
-            let root = std::env::current_dir()
-                .map_err(|e| mir_cli::bootstrap::Error::new("OSError", e.to_string()))?;
-            let cli = std::env::current_exe()
-                .map_err(|e| mir_cli::bootstrap::Error::new("OSError", e.to_string()))?;
-            let manager = host.import_capabilities(&cli, &root, Output::Console)?;
-            manager.retain_until_rendered();
             let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
-            let (code, out, err) = mir_cli::capability::main_with_paths(&refs, manager, |p| {
-                scalar_path(p, &replacements)
-            })?;
+            let status = refs.first() == Some(&"status");
+            let mut manager = mir_cli::capability_manager::Console::new(&mut host, status);
+            let (code, out, err) =
+                mir_cli::capability::main_with_paths(&refs, &mut manager, |p| {
+                    scalar_path(p, &replacements)
+                })?;
             let text = |bytes: &[u8]| {
                 Text::from_wtf8(bytes)
                     .map_err(|e| mir_cli::bootstrap::Error::new(e.class(), e.to_string()))

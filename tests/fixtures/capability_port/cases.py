@@ -1292,3 +1292,219 @@ case(
         patch("cap/consumers.json", "active_plugins", value=None),
     ),
 )
+
+# --- The same accounts, seen from a project that is not enrolled ----------------------------------
+# The native console answers every case of this family without Python.
+ALONE = "cli:should_report_healthy_provider_for_global_only_consumer_without_local_config"
+UNLOCKED = both(
+    remove(f"project/{LOCK}"),
+    patch("cap/consumers.json", "consumers", "<root>/project", value=None),
+)
+
+
+def codex_settings(old: str, new: str) -> Edit:
+    def edit(root: Path) -> None:
+        path = root / "codex/config.toml"
+        body = path.read_text(encoding="utf-8")
+        assert old in body
+        path.write_text(body.replace(old, new), encoding="utf-8")
+
+    return edit
+
+
+def alone(name: str, *edits: Edit, state: str = "active", **more: object) -> None:
+    """No configuration and no lock: the project only uses what the account has."""
+    files = [SOURCES] if state == "clean" else [SOURCES, LOCK]
+    edit = both(*(remove(f"project/{path}") for path in files), *edits)
+    CASES.append(
+        {
+            "name": f"unenrolled/{name}",
+            "pinned_by": [f"tests/test_capability_{ALONE.replace(':', '.py::test_')}"],
+            "state": state,
+            "argv": ["status", "--json"],
+            "edit": edit,
+            **more,
+        }
+    )
+
+
+for seen in [one for one in CASES if one["name"].startswith("status/")]:
+    name = seen["name"].partition("/")[2]
+    if name in {
+        "claude-missing",
+        "codex-row-missing",
+        "claude-project-row-only",
+        "claude-project-row-beside",
+        "claude-list-fails",
+        "codex-cache-link",
+        "cache-drift",
+        "provider-tampered",
+        "approved-release-receipt",
+        "hooks",
+        "native",
+        "native-tampered",
+        "mcp",
+        "newer",
+    }:
+        kept = {key: seen[key] for key in ("env", "without", "faults") if key in seen}
+        alone(name, *([seen["edit"]] if "edit" in seen else []), state=seen["state"], **kept)
+alone("no-provider", state="clean")
+alone("no-provider-default-home", state="clean", env=HOME)
+alone("codex-missing", without=["codex"])
+alone("codex-home-missing", env={"CODEX_HOME": "<root>/none"})
+alone("codex-settings-missing", remove("codex/config.toml"))
+alone("codex-market-without-source", codex_settings("source = ", "path = "))
+alone(
+    "more-packages-than-the-receipt", patch("cap/active.json", "plugins", "mir-extra", value=None)
+)
+alone("codex-list-is-no-json", write("runtime/codex/rows", "{\n"))
+
+
+def only_row(runtime: str, row: str) -> Edit:
+    """The runtime lists this one row."""
+    return both(
+        write(f"runtime/{runtime}/installed", ""), write(f"runtime/{runtime}/rows", row + "\n")
+    )
+
+
+CLAUDE_CORE = '"installPath": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0"'
+alone(
+    "codex-version-unsafe",
+    only_row("codex", '{"name": "mir-core", "version": "../1", "enabled": true}'),
+)
+alone(
+    "codex-other-provider",
+    codex_settings("/cap/active", "/elsewhere/active"),
+)
+alone("codex-remote-provider", codex_settings('"local"', '"git"'))
+alone("codex-switched-off", codex_settings("enabled = true", "enabled = false"))
+alone("codex-without-market", codex_settings("marketplaces.mir-yoke", "marketplaces.other"))
+alone(
+    "claude-disabled",
+    only_row("claude", f'{{"id": "mir-core@mir-yoke", "enabled": false, {CLAUDE_CORE}}}'),
+)
+alone(
+    "claude-without-path",
+    only_row("claude", '{"id": "mir-core@mir-yoke", "scope": "user", "enabled": true}'),
+)
+alone(
+    "claude-row-of-another-path",
+    write(
+        "runtime/claude/rows",
+        '{"id": "mir-core@mir-yoke", "scope": "project", "enabled": true, "path": "<root>/x"}\n'
+        '{"id": "mir-extra@mir-yoke", "scope": "user", "status": "enabled"}\n',
+    ),
+)
+alone(
+    "claude-installed-elsewhere",
+    only_row(
+        "claude",
+        '{"name": "mir-core", "scope": "user", "status": "enabled", "path": "<root>/none/./x"}',
+    ),
+)
+alone(
+    "claude-empty-fields",
+    only_row(
+        "claude",
+        '{"name": "", "id": "mir-core@mir-yoke", "scope": "user", "enabled": true, '
+        f'"installedPath": "", {CLAUDE_CORE}}}',
+    ),
+)
+alone("codex-cache-folder-link", link("codex/plugins/cache", "elsewhere"))
+alone("remote-provider-in-the-record", codex_settings('"local"', '"git"'), env=HOME)
+alone(
+    "server-with-a-python-cache",
+    write("codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/__pycache__/x.pyc", ""),
+    state="mcp",
+)
+AHEAD = tree_digest({**REVISIONS["A"], CORE: "# Newer\n"}, "plugins/mir-core")
+alone(
+    "runtimes-ahead-of-the-provider",
+    write("codex/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md", "# Newer\n"),
+    write("user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md", "# Newer\n"),
+    patch("cap/active.json", "plugins", "mir-core", value=AHEAD),
+    patch("cap/consumers.json", "active_plugins", "mir-core", value=AHEAD),
+)
+alone("receipt-of-another-digest", patch("cap/active.json", "plugins", "mir-core", value="0" * 64))
+alone("receipt-without-plugins", patch("cap/active.json", "plugins", value=None))
+alone("receipt-of-another-place", patch("cap/active.json", "materialized_root", value="<x>"))
+alone(
+    "receipt-of-another-marketplace",
+    patch(
+        "cap/active.json", "marketplaces", ".claude-plugin/marketplace.json", value={"sha256": "0"}
+    ),
+)
+alone("receipt-with-a-server", patch("cap/active.json", "mcp_packages", value={"mir-mcp": {}}))
+alone("receipt-of-more-packages", patch("cap/active.json", "materialized_plugins", value={}))
+alone(
+    "receipt-with-an-approval",
+    patch("cap/active.json", "consumer_digest_acknowledgements", "mir-core", value="0" * 64),
+)
+alone("receipt-without-configuration", patch("cap/active.json", "config_sha256", value=None))
+alone("registry-of-another-commit", patch("cap/consumers.json", "active_commit", value="0" * 40))
+alone("registry-of-other-plugins", patch("cap/consumers.json", "active_plugins", value={}))
+alone(
+    "hooks-unapproved",
+    patch("cap/active.json", "consumer_digest_acknowledgements", value={}),
+    state="hooks",
+)
+
+# The project has a configuration of its own: a skill of either home may stand in the way.
+own = {
+    "pinned_by": [
+        "tests/test_capability_cli.py::test_local_config_without_enrollment_reports_not_enrolled"
+    ]
+}
+for name, state, edit, words in (
+    ("own-configuration", "active", UNLOCKED, "--json"),
+    (
+        "own-configuration-provider-missing",
+        "active",
+        both(UNLOCKED, lambda root: (root / "cap/active").rename(root / "elsewhere")),
+        "--json",
+    ),
+    (
+        "own-configuration-of-an-older-receipt",
+        "active",
+        both(
+            UNLOCKED,
+            patch("cap/active.json", "config_sha256", value=None),
+            remove(f"cap/active/{SOURCES}"),
+            lambda root: (root / "cap/active/config").rmdir(),
+        ),
+        "--json",
+    ),
+    (
+        "own-configuration-collision",
+        "clean",
+        write("project/.claude/skills/run/SKILL.md", "# Mine\n"),
+        "--json",
+    ),
+    ("leftover-lock", "active", remove(f"project/{SOURCES}"), "--json"),
+    ("own-configuration-with-hooks", "hooks", UNLOCKED, "--json"),
+    (
+        "own-configuration-incomplete",
+        "active",
+        both(
+            UNLOCKED,
+            remove("project/config/project-hooks.json"),
+            link("project/.claude/settings.json", "elsewhere.json"),
+            link("project/.codex", "elsewhere"),
+            write("project/.agents/skills/keep/SKILL.md", "# Mine\n"),
+            write("user/.agents/skills/review/SKILL.md", "# Mine\n"),
+            write("cap/active/plugins/mir-core/skills/more/SKILL.md", "# More\n"),
+            write("project/.claude/skills/more/SKILL.md", "# Mine\n"),
+        ),
+        "--profile infra_runtime",
+    ),
+    ("named-configuration", "active", UNLOCKED, f"--config <root>/peer/{SOURCES} --json"),
+):
+    CASES.append(
+        {
+            "name": f"unenrolled/{name}",
+            "state": state,
+            "argv": ["status", *words.split()],
+            "edit": edit,
+            **own,
+        }
+    )
