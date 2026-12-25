@@ -244,7 +244,7 @@ fn parse(raw: &[OsString], cwd: &Path, default_root: &Path) -> Parse {
         } else if !command && (global_ended || is_value(&arg) || arg.contains(' ')) {
             // argparse treats unknown options containing ASCII spaces as positionals.
             return Parse::RootError(format!(
-                "argument subcommand: invalid choice: {} (choose from execute, status, result, cancel, resume, list-jobs, sweep)",
+                "argument subcommand: invalid choice: {}",
                 repr(&arg)
             ));
         } else {
@@ -1012,6 +1012,7 @@ fn run_inner(
     };
     #[cfg(not(unix))]
     let (name, global_help) = (PROG, GLOBAL_HELP);
+    let commands = handoff_packet::executor_protocol::subcommands(global_help);
     let usage = if command == "list-jobs" {
         format!(
             "usage: {name} list-jobs [--status STATUS]\n                                              [--repo-root PATH]\n"
@@ -1075,7 +1076,8 @@ fn run_inner(
             return emit(
                 String::new(),
                 format!(
-                    "usage: {name} [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{name}: error: {error}\n"
+                    "usage: {name} [--jobs-db PATH]\n                                    {{{commands}}}\n                                    ...\n{name}: error: {error} (choose from {})\n",
+                    commands.replace(',', ", ")
                 ),
                 2,
             );
@@ -1087,7 +1089,7 @@ fn run_inner(
                 String::new(),
                 if args.global_final_error {
                     format!(
-                        "usage: {name} [-h] [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{name}: error: {error}\n"
+                        "usage: {name} [-h] [--jobs-db PATH]\n                                    {{{commands}}}\n                                    ...\n{name}: error: {error}\n"
                     )
                 } else {
                     format!(
@@ -1108,7 +1110,7 @@ fn run_inner(
             return Some((
                 String::new(),
                 format!(
-                    "usage: {name} [-h] [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{name}: error: unrecognized arguments: {}\n",
+                    "usage: {name} [-h] [--jobs-db PATH]\n                                    {{{commands}}}\n                                    ...\n{name}: error: unrecognized arguments: {}\n",
                     args.unknown.join(" ")
                 ),
                 2,

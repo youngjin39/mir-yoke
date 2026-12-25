@@ -41,3 +41,10 @@ pub fn claim() {
     }
     OWNED.store(true, Ordering::Relaxed);
 }
+
+/// The subcommands that a help or usage text of the executor lists, separated by commas.
+pub fn subcommands(text: &str) -> &str {
+    text.split_once('{')
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map_or("", |(names, _)| names)
+}

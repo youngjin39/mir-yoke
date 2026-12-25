@@ -67,13 +67,9 @@ fn account_query(raw: &[OsString]) -> i32 {
         Some("policy-resolve") if executor_policy_query::account_streams_supported() => {
             emit_policy(Some(executor_policy_query::run_account(args, &scope)))
         }
-        Some(action @ ("execute" | "resume")) => {
+        Some("execute") => {
             handoff_packet::executor_process_unix::install_interrupts();
-            let code = if action == "resume" {
-                handoff_packet::executor_resume_cli::run_account(args, &scope)
-            } else {
-                handoff_packet::executor_execute::run_account(args, &scope, child)
-            };
+            let code = handoff_packet::executor_execute::run_account(args, &scope, child);
             let number = handoff_packet::executor_process_unix::interruption();
             if number != 0 { 128 + number } else { code }
         }

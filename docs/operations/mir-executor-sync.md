@@ -9,7 +9,6 @@ says how the tool behaves when it is, and where the mode of delegation is set.
 | Command | Work |
 |---|---|
 | `execute` | one direct run for `--change-id` and `--category`, in the foreground or as a background job |
-| `resume` | would continue a stored job that a dispatch brief started; it refuses, because it needs a Codex program that no release supplies to the account |
 | `status`, `result`, `list-jobs` | read the job registry |
 | `cancel` | asks a job to stop |
 | `sweep` | reports overdue jobs, worktrees without a job and old artifacts; removes only with `--apply` |
@@ -51,11 +50,26 @@ the shell tool:
 
 3. Read the diff, run the checks yourself, commit and merge. Codex does none of this for you.
 
-A project that still holds its own copy of `tools/mir_executor/` keeps the dispatch of that copy, and its
-own `.mir/bin/executor-query` serves it as before. The next two sections are about a stored job (`resume`)
-and about such a copy.
+There is no `mir executor resume` either: it continued a job that a dispatch had stored. To go on with a
+task, start Codex again in the same worktree.
 
-## Agent, model and backend
+## Model and effort
+
+An explicit `--model` or `--reasoning-effort` of `execute` wins, each for itself. Without one, the route of
+the category in the policy gives it.
+
+The values that all projects share come from the account file
+([Global settings](mir-init.md#global-settings)). The `policy` in `config/model-routing.lock.json` counts
+only without a valid account file, and `config/sub-agent-policy.json` adds the project's own values
+beneath the shared ones. An invalid layer prints `[mir policy] <file> (delegation): <reason>`, or
+`(routing)` for the other values, and the next layer decides.
+
+## A project with its own copy
+
+A project that still holds its own copy of `tools/mir_executor/` keeps the dispatch and the resume of that
+copy, and its own `.mir/bin/executor-query` serves both as before. This section is about such a copy only.
+
+### Agent, model and backend
 
 A brief can name a `target_agent`. Its definition `.claude/agents/<name>.md` gives the instructions, the
 model, the effort and the backend; a name without a definition is refused before anything starts.
@@ -73,13 +87,7 @@ makes the run read-only, and nothing in a project widens it.
 A Codex dispatch works in its worktree with `workspace-write`. A reviewer uses `read-only`, is off by
 default, and has to approve when the project sets `require_review`.
 
-The values that all projects share come from the account file
-([Global settings](mir-init.md#global-settings)). The `policy` in `config/model-routing.lock.json` counts
-only without a valid account file, and `config/sub-agent-policy.json` adds the project's own values
-beneath the shared ones. An invalid layer prints `[mir policy] <file> (delegation): <reason>`, or
-`(routing)` for the other values, and the next layer decides.
-
-## Merge gate and declared secrets
+### Merge gate and declared secrets
 
 The merge gate refuses a changed file that is outside the allowed paths, and any file that matches
 `[boundaries].secrets` in `.mir/repo-profile.toml`, even inside the allowed paths. A pattern without a

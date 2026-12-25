@@ -42,6 +42,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   [A task for Codex](docs/operations/mir-executor-sync.md#a-task-for-codex). The help of `mir executor`
   names the command itself and no longer a Python module. `executor-query --home-root`, the program
   behind a project's own copy of `tools/mir_executor/`, keeps its options.
+- `mir executor resume` is gone: it continued a job that a dispatch had stored, and it refused every call,
+  because it needed a Codex program that no release supplies to the account. The name ends with the usage
+  error for an unknown subcommand. The `resume` of a project's own copy stays.
 - Only the `mir` of an account has the command `executor`. Every other console, and Windows, refuses it
   with exit 127 and `mir: account executor unavailable; sync Mir capabilities for this account`. They
   started the Python executor before. `mir policy resolve` starts the pinned program itself.
@@ -325,8 +328,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - A backslash in a role text stays a backslash in the generated `.codex/agents/<role>.toml`,
   also without a composition record and with `"instructions": "sections"`. One at the end of
   a line joined two lines; most others made a file that Codex cannot read.
-- `mir executor resume` puts `[mir_executor]` in front of every error that it reports.
-  An error of a hook, of the job database or of a saved option came without the mark.
+- The `resume` of a project's own executor copy puts `[mir_executor]` in front of every error that it
+  reports. An error of a hook, of the job database or of a saved option came without the mark.
 - The refusal of a Claude sub-agent under `force_codex` names `mir executor execute`. It
   named the Python module `tools.mir_executor`, which a project no longer carries.
 - `/review-code` uses `mir-code:code-review`, the skill for diffs and code quality; where it

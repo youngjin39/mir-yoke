@@ -1116,6 +1116,3 @@ fn blocked_artifact_hint(path: &Path) -> String {
 fn diagnostic_dispatch(path: &Path) {
     let _ = emit(&blocked_artifact_hint(path), true);
 }
-
-#[cfg(unix)]
-pub(crate) mod account_dispatch;

@@ -154,7 +154,7 @@ const ACCOUNT_USAGE: &str = r#"usage: mir executor execute [--change-id ID] [--c
                             [--async] [--background]
 "#;
 #[cfg(unix)]
-const ACCOUNT_ROOT_USAGE: &str = "usage: mir executor [--jobs-db PATH]\n                    {execute,status,result,cancel,resume,list-jobs,sweep} ...\n";
+const ACCOUNT_ROOT_USAGE: &str = "usage: mir executor [--jobs-db PATH]\n                    {execute,status,result,cancel,list-jobs,sweep} ...\n";
 #[cfg(unix)]
 const ACCOUNT_HELP: &str = r#"usage: mir executor execute [-h] [--change-id ID]
                             [--category NAME]
@@ -516,9 +516,10 @@ fn parse_inner(raw_argv: &[OsString], cwd: &Path, known: bool, surface: Surface)
         if !command && (global_ended || !arg.starts_with('-') || arg.contains(' ')) {
             return output(
                 format!(
-                    "{}{prog}: error: argument subcommand: invalid choice: {} (choose from execute, status, result, cancel, resume, list-jobs, sweep)\n",
+                    "{}{prog}: error: argument subcommand: invalid choice: {} (choose from {})\n",
                     root_usage.replace(" [-h]", ""),
-                    repr(arg)
+                    repr(arg),
+                    crate::executor_protocol::subcommands(root_usage).replace(',', ", ")
                 ),
                 2,
                 true,

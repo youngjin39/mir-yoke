@@ -29,27 +29,7 @@ static OUTPUT_FAILED: AtomicBool = AtomicBool::new(false);
 static STDOUT_STARTED: AtomicBool = AtomicBool::new(false);
 static STDERR_STARTED: AtomicBool = AtomicBool::new(false);
 static NONPRINTABLE: OnceLock<std::result::Result<regex::Regex, regex::Error>> = OnceLock::new();
-#[cfg(all(test, unix))]
-type DispatchFrames = Vec<(bool, Vec<u8>)>;
-#[cfg(all(test, unix))]
-thread_local! {
-    pub(crate) static DISPATCH_FRAMES: std::cell::RefCell<Option<DispatchFrames>> =
-        const { std::cell::RefCell::new(None) };
-}
-
 pub(crate) fn emit(text: &str, error: bool) -> io::Result<()> {
-    #[cfg(all(test, unix))]
-    if let Some(result) = DISPATCH_FRAMES.with_borrow_mut(|capture| {
-        capture.as_mut().map(|frames| {
-            let first = !frames.iter().any(|(stream, _)| *stream == error);
-            let bytes =
-                crate::executor_text::encode(text, error, first).map_err(io::Error::other)?;
-            frames.push((error, bytes));
-            Ok(())
-        })
-    }) {
-        return result;
-    }
     if OUTPUT_FAILED.load(Ordering::Relaxed) {
         return Err(io::Error::other("output failed"));
     }
@@ -306,16 +286,6 @@ pub fn run_account(raw: &[OsString], scope: &crate::account_executor::Scope, chi
     let mut paths = None;
     let admission = executor_admission::admit_account_execute(request, args, target, &mut paths);
     finish(admission, true, true, cwd, &environment, paths.as_ref())
-}
-
-#[cfg(all(test, unix))]
-pub(crate) fn account_dispatch_refusal(code: i32, stderr: &[u8]) -> i32 {
-    if matches!(code, 2 | 127) {
-        let _ = io::stderr().write_all(stderr);
-    } else {
-        let _ = emit(&String::from_utf8_lossy(stderr), true);
-    }
-    code
 }
 
 /// Raw argv includes execute; global --jobs-db may precede it. 64 declines silently.

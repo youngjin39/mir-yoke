@@ -1,8 +1,7 @@
 //! Native lifecycle hooks; unknown external JSON fields are accepted like Python.
 // Unsafe platform boundaries are isolated in account_home (Unix account lookup),
 // adoption_fs (descriptor-relative mutations), executor_process_unix (owned-child
-// termination), executor_registry_file (SQLite VFS file checks),
-// executor_hooks_windows (Windows Job Object assignment), and
+// termination), executor_hooks_windows (Windows Job Object assignment), and
 // guard_record_identity (the macOS device identifier call).
 #![deny(unsafe_code)]
 #![cfg_attr(
@@ -124,9 +123,6 @@ pub mod executor_policy_query;
 pub mod executor_protocol;
 #[forbid(unsafe_code)]
 pub mod executor_registry;
-#[cfg(unix)]
-#[allow(unsafe_code)]
-mod executor_registry_file;
 #[forbid(unsafe_code)]
 pub mod executor_result_policy;
 #[forbid(unsafe_code)]
