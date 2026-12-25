@@ -1,13 +1,13 @@
 //! `mir capability status`: the state of the account and of one project in it. It writes nothing.
 #![forbid(unsafe_code)]
 use super::enrollment::{self, State};
-use super::files::{exact, file_digest, hex, object, real_file, refused, rows, same, text, texts};
+use super::files::{exact, hex, object, refused, rows, same, text, texts};
 use super::observation::{self, Expected};
 use super::reader::{Reader, Request, elsewhere};
 use super::{mcp, runtime::RUNTIMES};
 use crate::mir_cli::bootstrap::{
     Error, Host,
-    capability_config::{self, Config, Kind, Pack},
+    capability_config::{self, Config, Kind, Pack, Plugin},
 };
 use crate::python_json::Value;
 use serde_json::json;
@@ -49,7 +49,7 @@ pub fn read(
 
 /// The project has a configuration of its own.
 fn consumer(reader: &Reader, profile: Option<&str>, host: &mut impl Host) -> Result<Value, Error> {
-    let (config, project) = (&reader.config, &reader.project);
+    let config = &reader.config;
     let lock = reader.lock()?;
     let lock = lock.as_ref();
     let (profile, pack) = reader.profile(profile, lock, None)?;
@@ -68,12 +68,7 @@ fn consumer(reader: &Reader, profile: Option<&str>, host: &mut impl Host) -> Res
     let consumer_integrity = enrollment::consumer_integrity(lock, row, &pack.plugins);
     let agents = enrollment::managed(reader, lock, "agents", &pack.agents)?;
     let commands = enrollment::managed(reader, lock, "commands", &pack.commands)?;
-    let missing = config.required_project_paths.iter().filter(|path| {
-        let mut parents = Path::new(path).ancestors().skip(1);
-        let target = project.join(path);
-        parents.any(|p| project.join(p).is_symlink()) || !target.exists() || target.is_symlink()
-    });
-    let missing: Vec<_> = missing.map(String::as_str).collect();
+    let missing = reader.missing_paths();
     let unsynced = Value::from(&json!({"status": "not-synced"}));
     let (mut activation, mut discovery) = (unsynced.clone(), unsynced);
     if let Some(lock) = lock {
@@ -147,12 +142,12 @@ fn consumer(reader: &Reader, profile: Option<&str>, host: &mut impl Host) -> Res
         ("discovery", discovery),
     ]))
 }
-fn mappings(config: &Config, pack: &Pack) -> Value {
+pub fn mappings(config: &Config, pack: &Pack) -> Value {
     let commands = pack.commands.iter();
     object(commands.filter_map(|p| Some((p.as_str(), text(config.commands.get(p)?)))))
 }
 /// What the profile puts under management, and where each part goes.
-fn surfaces(config: &Config, pack: &Pack) -> Value {
+pub fn surfaces(config: &Config, pack: &Pack) -> Value {
     let plugins = pack.plugins.iter().filter_map(|p| config.plugin(p));
     let (server, plugins): (Vec<_>, Vec<_>) = plugins.partition(|p| p.kind == Kind::McpStdio);
     let names: Vec<_> = plugins.iter().map(|p| &p.name).collect();
@@ -181,12 +176,14 @@ fn surfaces(config: &Config, pack: &Pack) -> Value {
 }
 const HOOKS: [&str; 4] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"];
 
-/// The skills that the active provider has for a profile, or else the ones of the configuration.
-fn skills(reader: &Reader, pack: &Pack) -> Result<BTreeSet<String>, Error> {
-    let plugins = || pack.plugins.iter().filter_map(|p| reader.config.plugin(p));
+/// The skills that a provider has for these packages.
+pub fn skill_names<'a>(
+    provider: &Path,
+    plugins: impl Iterator<Item = &'a Plugin>,
+) -> Result<BTreeSet<String>, Error> {
     let mut skills = BTreeSet::new();
-    for plugin in plugins() {
-        let root = reader.active.join(&plugin.path).join("skills");
+    for plugin in plugins {
+        let root = provider.join(&plugin.path).join("skills");
         if !root.is_dir() {
             continue;
         }
@@ -197,13 +194,19 @@ fn skills(reader: &Reader, pack: &Pack) -> Result<BTreeSet<String>, Error> {
             }
         }
     }
+    Ok(skills)
+}
+/// The skills that the active provider has for a profile, or else the ones of the configuration.
+fn skills(reader: &Reader, pack: &Pack) -> Result<BTreeSet<String>, Error> {
+    let plugins = || pack.plugins.iter().filter_map(|p| reader.config.plugin(p));
+    let mut skills = skill_names(&reader.active, plugins())?;
     if skills.is_empty() {
         skills.extend(plugins().flat_map(|p| p.skills.iter().cloned()));
     }
     Ok(skills)
 }
 /// The skills of the account and of the project that carry a name of the package.
-fn collisions(reader: &Reader, skills: &BTreeSet<String>) -> Value {
+pub fn collisions(reader: &Reader, skills: &BTreeSet<String>) -> Value {
     let mut collisions = Vec::new();
     for base in [&reader.user, &reader.project] {
         for runtime in [".claude", ".agents"] {
@@ -223,13 +226,8 @@ impl State<'_> {
     fn provider(&self, host: &mut impl Host) -> Result<Value, Error> {
         let (reader, receipt, registry) = (self.at, &self.receipt, &self.registry);
         let folder = reader.active.join("config");
-        let path = folder.join("capability-sources.json");
         let recorded = receipt.get("config_sha256");
-        let bound = receipt.is_object()
-            && folder.is_dir()
-            && !folder.is_symlink()
-            && real_file(&path)
-            && recorded.and_then(Value::as_str) == Some(&file_digest(&path)?);
+        let bound = reader.bound(receipt)?;
         // A receipt of an older release does not know the configuration.
         let absent = !folder.exists() && !folder.is_symlink();
         let older = receipt.is_object() && recorded.is_none() && absent;
@@ -433,7 +431,7 @@ impl State<'_> {
             session,
             installed: Path::new(path),
             provider: &self.at.active,
-            records: &enrollment::records(lock, config)?,
+            records: &enrollment::records(lock, config, false)?,
             target: &self.at.target,
         };
         Ok(evidence["verified"] == Value::Bool(true)

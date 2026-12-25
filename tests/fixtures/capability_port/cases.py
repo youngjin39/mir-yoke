@@ -225,6 +225,7 @@ STATES: dict[str, dict] = {
     "mcp-claude": {"after": "attest/mcp-claude"},
     "mcp-attested": {"after": "attest/mcp-both"},
     "mcp-active": {"after": "finalize/mcp"},
+    "smaller": {"after": "update/smaller"},
 }
 
 
@@ -2222,3 +2223,426 @@ exec bin/claude "$@"
         env={"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"},
         polls=name == "home-that-is-replaced",  # The Python program notices it earlier.
     )
+
+# --- What an apply would change -------------------------------------------------------------------
+# The native console answers every preview without Python.
+PLAN = "cli:check_is_read_only_for_project_and_capability_home"
+APPROVALS = "mcp:missing_ack_blocks_only_explicit_mcp_registration"
+MANAGED = "state_checks:agent_changes_name_each_state_of_a_project_file"
+CATCH_UP = "security:adr89_pending_peer_catchup_uses_receipt_bound_candidate_config"
+RETIRED = "cli:retired_project_files"
+UPDATE_FIRST = "security:schema4_sync_requires_update_for_legacy_lock_missing_selected_plugin"
+SPLIT = "reader_consistency:reader_preview_of_a_lasting_enrollment_split_is_not_ready"
+CONTRACT = "mcp:update_accepts_enrollment_with_older_wellformed_mcp_contract"
+CORE_ONLY = "--profile infra_runtime"
+
+case("update/smaller", RETIRED, "--apply", remote="smaller")
+
+
+def preview(name: str, pinned_by: str, *edits: Edit, argv: str = "check", **more: object) -> None:
+    CASES.append(
+        {
+            "name": f"previews/{name}",
+            "pinned_by": [f"tests/test_capability_{pinned_by.replace(':', '.py::test_')}"],
+            "state": more.pop("state", "active"),
+            "argv": [*argv.split(), "--json"],
+            "edit": both(*edits),
+            **more,
+        }
+    )
+
+
+def settings(*keys: object, value: object) -> Edit:
+    return patch(f"project/{SOURCES}", *keys, value=value)
+
+
+# The source.
+preview("branch", PLAN, settings("source", "ref", value="B"), state="clean")
+preview("branch-that-is-gone", PLAN, settings("source", "ref", value="none"), state="clean")
+ELSEWHERE = {"schema_version": 1, "copies": {"https://example.invalid/other": "<root>/x"}}
+preview("no-local-copy", PLAN, write("local-source.json", text(ELSEWHERE)), state="clean")
+LISTED = """#!/bin/sh
+[ "$1" = ls-remote ] || exec "$MIR_CASE_ROOT/bin/git" "$@"
+a=$("$MIR_CASE_GIT" -C "$MIR_CASE_ROOT/source.git" rev-parse refs/heads/A)
+b=$("$MIR_CASE_GIT" -C "$MIR_CASE_ROOT/source.git" rev-parse refs/heads/B)
+"""
+OTHER_GIT = {"PATH": "<root>/other:/usr/bin:/bin"}
+for name, answer in {
+    "tag": "printf '%s\\trefs/tags/main\\n%s\\trefs/tags/main^{}\\n' $a $b",
+    "branch-before-a-tag": "printf '%s\\trefs/heads/main\\n%s\\trefs/tags/main\\n' $b $a",
+    "noise": "printf 'x\\n%s\\tx\\ty\\n%s0\\tx\\nX%s\\tx\\n%s\\tx\\n' $a $a ${a#?} $b",
+    "nothing": "",
+    "fault-on-stdout": "echo ' told ' && exit 3",
+    "fault-with-both": "echo told && echo ' louder ' >&2 && exit 3",
+    "silent-fault": "exit 3",
+}.items():
+    preview(
+        f"source-lists-{name}",
+        PLAN,
+        write("other/git", f"{LISTED}{answer}\n", 0o755),
+        state="clean",
+        env=OTHER_GIT,
+    )
+REFUSED = f"""{LISTED}printf '%s\\trefs/heads/main\\n' $a
+""".replace("] || exec", '] || [ "$3" = fetch ] || exec', 1).replace(
+    "\na=", '\n[ "$3" != fetch ] || { echo "refused $*" >&2; exit 1; }\na=', 1
+)
+preview(
+    "address-of-the-network",
+    PLAN,
+    write("local-source.json", text(ELSEWHERE)),
+    write("other/git", REFUSED, 0o755),
+    state="clean",
+    env=OTHER_GIT,
+)
+preview("commit-that-is-gone", PLAN, to_lock("source", "commit", value="0" * 40), argv="sync")
+preview("commit-that-is-no-commit", PLAN, to_lock("source", "commit", value="A" * 40), argv="sync")
+preview("lock-without-a-commit", PLAN, to_lock("source", "commit", value=None), argv="sync")
+preview("lock-without-a-source", PLAN, to_lock("source", value="x"), remote="B")
+preview("path-that-is-gone", PLAN, state="clean", remote="retired")
+
+# The native programs.
+for name in ("native-local", "native-broken"):
+    preview(name, "native_artifacts:portable_lock_rejects_host_sources", state="clean", remote=name)
+preview(
+    "native-switched-off",
+    "native_artifacts:manager_materializes_and_verifies_artifacts",
+    state="clean",
+    remote="native",
+    env={"MIR_CAPABILITY_NATIVE_ARTIFACTS": "0"},
+)
+preview("native-by-default", PLAN, state="clean", remote="native")
+
+# The approvals of active packages.
+preview(
+    "approval-in-the-configuration",
+    APPROVALS,
+    settings("active_package_digest_acknowledgements", value={"mir-mcp": DIGESTS["mir-mcp"]}),
+    argv="check --mcp",
+    state="clean",
+)
+preview(
+    "approval-in-the-provider",
+    APPROVALS,
+    remove(f"project/{SOURCES}"),
+    remove(f"project/{LOCK}"),
+    patch(
+        f"cap/active/{SOURCES}",
+        "active_package_digest_acknowledgements",
+        value={"mir-mcp": DIGESTS["mir-mcp"]},
+    ),
+    argv="check --mcp",
+)
+WITH_HOOKS = write(f"project/{SOURCES}", REVISIONS["hooks"][SOURCES])
+preview("two-approvals-missing", APPROVALS, WITH_HOOKS, argv="check --mcp", remote="hooks")
+preview(
+    "one-approval-of-two-missing",
+    APPROVALS,
+    WITH_HOOKS,
+    acknowledge("mir-lifecycle-hooks"),
+    argv="check --mcp",
+    remote="hooks",
+)
+OUTDATED = f'{{"mir-mcp": "{"0" * 64}", "mir-lifecycle-hooks": "{"1" * 64}"}}'
+preview(
+    "two-stale-approvals",
+    APPROVALS,
+    WITH_HOOKS,
+    write(f"project/{ACKS}", f'{{"active_package_digest_acknowledgements": {OUTDATED}}}\n'),
+    remote="hooks",
+)
+preview(
+    "stale-approval-of-skills",
+    APPROVALS,
+    acknowledge("mir-core", "mir-lifecycle-hooks", digest="0" * 64),
+)
+preview(
+    "package-of-another-project",
+    APPROVALS,
+    remove(f"project/{ACKS}"),
+    argv="check --no-mcp",
+    state="mcp-active",
+)
+preview("newer-hooks-without-approval", APPROVALS, argv="update", remote="hooks")
+preview(
+    "newer-hooks",
+    APPROVALS,
+    acknowledge("mir-lifecycle-hooks"),
+    argv="update",
+    remote="hooks",
+)
+preview("project-without-configuration", PLAN, remove(f"project/{SOURCES}"))
+
+# A project that another one left behind.
+for operation in ("check", "sync", "update"):
+    preview(f"behind-{operation}", CATCH_UP, argv=operation, state="ahead", remote="B")
+preview("behind-the-newest", CATCH_UP, argv="update", state="ahead", remote="A")
+preview("behind-with-a-profile", CATCH_UP, argv=f"update {CORE_ONLY}", state="ahead", remote="B")
+for name, edit in {
+    "a-changed-provider": patch(f"cap/active/{SOURCES}", "source", "ref", value="other"),
+    "a-linked-provider": link("cap/active/config", "elsewhere"),
+    "a-linked-configuration": link(f"cap/active/{SOURCES}", "elsewhere"),
+    "no-provider": lambda root: (root / "cap/active").rename(root / "elsewhere"),
+    "no-receipt": remove(RECEIPT),
+    "a-receipt-without-a-digest": patch(RECEIPT, "config_sha256", value=None),
+    "a-receipt-of-another-source": patch(RECEIPT, "source_url", value="x"),
+    "a-registry-of-the-second-form": patch(ROWS, "schema_version", value=2),
+    "a-registry-of-no-commit": patch(ROWS, "active_commit", value="x"),
+    "a-row-that-is-text": patch(ROWS, *OWN, value="x"),
+}.items():
+    preview(f"behind-with-{name}", CATCH_UP, edit, argv="update", state="ahead", remote="B")
+
+# The project still names what the commit of its lock has no more.
+for operation in ("check", "sync", "update"):
+    preview(f"smaller-{operation}", RETIRED, argv=operation, state="smaller", remote="smaller")
+SMALL = {"state": "smaller", "remote": "smaller"}
+for name, edit, argv in (
+    ("by-the-command", to_lock("agents", AGENTS[0], value={}), "check"),
+    ("by-the-agent", to_lock("commands", REVIEW, value={}), "check"),
+    (
+        "with-everything-locked",
+        both(to_lock("agents", AGENTS[0], value={}), to_lock("commands", REVIEW, value={})),
+        "check",
+    ),
+    ("with-lists", both(to_lock("agents", value=[]), to_lock("commands", value=[])), "check"),
+    ("with-another-commit", patch(ROWS, "active_commit", value="0" * 40), "check"),
+    ("with-the-second-form", patch(ROWS, "schema_version", value=2), "check"),
+    ("with-a-changed-provider", patch(RECEIPT, "config_sha256", value="x"), "check"),
+    ("with-an-unknown-profile", to_lock("profile", value="none"), "check --profile code_app"),
+    ("with-a-profile", to_lock("profile", value="code_app"), "check --profile hybrid_pipeline"),
+):
+    preview(f"smaller-{name}", RETIRED, edit, argv=argv, **SMALL)
+preview(
+    "smaller-update-beside-a-changed-provider",
+    RETIRED,
+    patch(RECEIPT, "config_sha256", value="x"),
+    argv="update",
+    **SMALL,
+)
+preview(
+    "smaller-without-a-commit",
+    RETIRED,
+    to_lock("source", "commit", value=""),
+    patch(ROWS, "active_commit", value=""),
+    **SMALL,
+)
+preview("smaller-is-newer", RETIRED, argv="update", remote="smaller")
+preview("smaller-is-newer-to-check", RETIRED, remote="smaller")
+
+# A package that the profile has and the lock has not.
+for name, edits, more in (
+    ("newer", (), {"remote": "B"}),
+    ("same", (), {}),
+    ("no-commit", (to_lock("source", "commit", value="x"),), {"remote": "B"}),
+    ("older-form", (write(f"project/{SOURCES}", second_form()),), {"remote": "B"}),
+    ("a-list", (to_lock("plugins", value=[]),), {"remote": "B"}),
+    ("checked", (), {"remote": "B", "argv": "check"}),
+):
+    without = () if name == "a-list" else (to_lock("plugins", "mir-extra", value=None),)
+    more = {"argv": "sync", **more}
+    preview(f"new-package-{name}", UPDATE_FIRST, *without, *edits, **more)
+
+# Agents and commands.
+MINE = "# Mine\n"
+MINE_DIGEST = hashlib.sha256(MINE.encode()).hexdigest()
+MAIN, OTHER, LOCAL = AGENTS
+
+
+def theirs(path: str) -> str:
+    return str(REVISIONS["A"][path])
+
+
+for name, edit, state in (
+    ("other-same", write(f"project/{OTHER}", theirs(OTHER)), "clean"),
+    ("other-changed", write(f"project/{OTHER}", MINE), "clean"),
+    (
+        "other-as-locked",
+        both(
+            write(f"project/{OTHER}", MINE), to_lock("agents", OTHER, value={"sha256": MINE_DIGEST})
+        ),
+        "active",
+    ),
+    ("other-folder", folder(f"project/{OTHER}"), "clean"),
+    ("local-same", write(f"project/{LOCAL}", theirs(LOCAL)), "clean"),
+    ("local-changed", write(f"project/{LOCAL}", MINE), "clean"),
+    ("local-folder", folder(f"project/{LOCAL}"), "clean"),
+    ("main-same", write(f"project/{MAIN}", theirs(MAIN)), "clean"),
+    ("main-folder", folder(f"project/{MAIN}"), "clean"),
+    ("main-gone", remove(f"project/{MAIN}"), "active"),
+    ("main-linked", link(f"project/{MAIN}", "elsewhere"), "active"),
+    (
+        "main-linked-to-nothing",
+        lambda root: link(f"project/{MAIN}", "elsewhere")(root) or (root / "elsewhere").unlink(),
+        "active",
+    ),
+    ("main-locked-as-text", to_lock("agents", MAIN, value="x"), "active"),
+    ("main-locked-as-a-number", to_lock("agents", MAIN, "sha256", value=5), "active"),
+    ("agents-that-are-a-list", to_lock("agents", value=[]), "active"),
+    ("commands-that-are-text", to_lock("commands", value="x"), "active"),
+    ("agents-below-a-link", link("project/.claude/agents", "elsewhere"), "active"),
+    ("commands-below-a-link", link("project/.claude/commands", "elsewhere"), "active"),
+    ("command-changed", write(f"project/{RUN}", MINE), "active"),
+    ("command-same", write(f"project/{RUN}", theirs(RUN)), "clean"),
+):
+    preview(name, MANAGED, edit, state=state)
+preview(
+    "main-new-and-linked-to-nothing",
+    MANAGED,
+    folder("project/.claude/agents"),
+    lambda root: (root / "project" / MAIN).symlink_to(root / "nothing"),
+    state="clean",
+)
+preview("other-profile", MANAGED, argv=f"check {CORE_ONLY}")
+preview("newer-for-a-changed-command", MANAGED, write(f"project/{RUN}", MINE), remote="B")
+preview("files-that-are-gone", MANAGED, link("project/.codex", "elsewhere"), state="clean")
+preview("project-skill", MANAGED, folder("project/.claude/skills/review"))
+
+
+def retired(path: str, kind: str = "commands", **changes: object) -> Edit:
+    return to_lock(kind, path, value={"sha256": MINE_DIGEST, "project_path": path, **changes})
+
+
+OLD = ".claude/commands/old.md"
+for name, edits in {
+    "gone": (retired(OLD),),
+    "same": (retired(OLD), write(f"project/{OLD}", MINE)),
+    "changed": (retired(OLD), write(f"project/{OLD}", "# Other\n")),
+    "folder": (retired(OLD), folder(f"project/{OLD}")),
+    "linked": (retired(OLD), write(f"project/{OLD}", MINE), link(f"project/{OLD}", "elsewhere")),
+    "agent": (
+        retired(".claude/agents/old.md", "agents"),
+        write("project/.claude/agents/old.md", MINE),
+    ),
+    "of-another-kind": (retired(".claude/agents/old.md"),),
+    "deeper": (retired(".claude/commands/a/old.md"),),
+    "without-a-name": (retired(".claude/commands/.md"),),
+    "text": (retired(".claude/commands/old.txt"),),
+    "of-another-disk": (retired(".claude/commands/c:old.md"),),
+    "backslash": (retired(".claude/commands/a\\old.md"),),
+    "elsewhere": (retired(OLD, project_path=RUN),),
+    "without-a-digest": (retired(OLD, sha256="x"),),
+    "in-capitals": (retired(".claude/commands/RUN.md"),),
+    "in-other-letters": (retired(".claude/agents/\ufb01xture-main.md", "agents"),),
+}.items():
+    preview(f"retired-{name}", RETIRED, *edits)
+
+preview(
+    "retired-in-letters-that-one-disk-takes-as-one",
+    RETIRED,
+    write(f"project/{SOURCES}", str(REVISIONS["letters"][SOURCES])),
+    retired(".claude/agents/\u00c9T\u00c9.md", "agents"),
+    remote="letters",
+)
+
+# Is the project ready? Only when every part of its enrollment agrees.
+preview(
+    "lock-without-a-row", SPLIT, patch(BINDINGS, *OWN, value=None), patch(ROWS, *OWN, value=None)
+)
+preview("lock-alone", SPLIT, patch(BINDINGS, *OWN, value=None))
+preview("row-alone", SPLIT, remove(f"project/{LOCK}"), patch(BINDINGS, *OWN, value=None))
+preview("binding-alone", SPLIT, remove(f"project/{LOCK}"), patch(ROWS, *OWN, value=None))
+preview("nothing-left", SPLIT, UNLOCKED, patch(BINDINGS, *OWN, value=None))
+preview("ledger-open", SPLIT, lambda root: (root / BINDINGS).chmod(0o644))
+
+
+def bound(value: str) -> Edit:
+    return both(
+        patch(BINDINGS, *OWN, value=value),
+        to_row("binding", value=value),
+        to_lock("consumer_binding", value=value),
+    )
+
+
+preview("other-binding-everywhere", SPLIT, bound("0" * 64))
+for name, edit in {
+    "short-binding": bound("0" * 63),
+    "ledger-of-another-binding": patch(BINDINGS, *OWN, value="0" * 64),
+    "row-of-another-binding": to_row("binding", value="0" * 64),
+    "lock-of-another-binding": to_lock("consumer_binding", value="0" * 64),
+    "lock-without-a-binding": to_lock("consumer_binding", value=None),
+    "no-binding-anywhere": both(
+        to_lock("consumer_binding", value=None),
+        to_row("binding", value=None),
+        patch(BINDINGS, *OWN, value=None),
+    ),
+    "row-of-another-commit": to_row("commit", value="0" * 40),
+    "no-commit-anywhere": both(to_row("commit", value="x"), to_lock("source", "commit", value="x")),
+    "lock-of-another-address": to_lock("source", "url", value="x"),
+    "lock-of-another-branch": to_lock("source", "ref", value="x"),
+    "lock-with-more-of-a-source": to_lock("source", "x", value=1),
+    "lock-of-the-first-form": to_lock("schema_version", value=1),
+    "row-with-another-package": to_row("plugins", "mir-mcp", value="0" * 64),
+    "package-of-another-digest": to_row("plugins", "mir-core", value="0" * 64),
+    "package-of-another-path": to_lock("plugins", "mir-core", "path", value="x"),
+    "package-of-another-kind": to_lock("plugins", "mir-core", "package_kind", value="x"),
+    "package-with-more": to_lock("plugins", "mir-core", "x", value=1),
+    "package-that-is-text": to_lock("plugins", "mir-core", value="x"),
+    "list-in-the-lock": both(to_lock("plugins", value=[]), to_row("plugins", value={})),
+    "list-in-the-row": both(to_lock("plugins", value={}), to_row("plugins", value=[])),
+    "row-with-fewer-packages": to_row("plugins", "mir-extra", value=None),
+    "undeclared-package": both(
+        to_row("plugins", "other", value="0" * 64),
+        to_lock("plugins", "other", value={"sha256": "0" * 64}),
+    ),
+    "receipt-with-an-unsafe-native-record": patch(RECEIPT, "native_artifacts", value={"x": {}}),
+    "receipt-gone": remove(RECEIPT),
+    "provider-gone": lambda root: (root / "cap/active").rename(root / "elsewhere"),
+    "provider-package-linked": link("cap/active/plugins/mir-core", "elsewhere"),
+    "provider-package-that-leads-nowhere": both(
+        lambda root: (root / "cap/active/plugins/mir-core").rename(root / "elsewhere"),
+        lambda root: (root / "cap/active/plugins/mir-core").symlink_to(root / "none"),
+    ),
+    "provider-package-changed": write(f"cap/active/{CORE}", MINE),
+}.items():
+    preview(f"enrollment-{name}", SPLIT, edit)
+preview("enrollment-row-without-a-binding", SPLIT, to_row("binding", value=None))
+preview("enrollment-row-without-packages", SPLIT, to_row("plugins", value=[]))
+preview(
+    "enrollment-native-changed",
+    SPLIT,
+    write("cap/active/plugins/mir-core/bin/tool", "other\n", 0o755),
+    state="native",
+    remote="native",
+)
+preview("enrollment-native", SPLIT, state="native", remote="native")
+preview(
+    "second-form-without-a-binding",
+    SPLIT,
+    write(f"project/{SOURCES}", second_form()),
+    to_lock("consumer_binding", value="x"),
+)
+for name, keys, value in (
+    ("same", ("server",), "mir-mcp"),
+    ("more", ("x",), 1),
+    ("path", ("path",), "x"),
+    ("kind", ("package_kind",), "x"),
+    ("server", ("server",), "x"),
+    ("runtimes", ("runtimes",), ["claude-code"]),
+    ("other-files", ("files",), ["mir_mcp.py"]),
+    ("no-files", ("files",), []),
+    ("same-files", ("files",), ["mir_mcp.py", "mir_mcp.py"]),
+    ("files-with-a-number", ("files",), ["mir_mcp.py", 1]),
+    ("files-with-nothing", ("files",), ["mir_mcp.py", ""]),
+    ("files-without-the-schemas", ("files",), ["x"]),
+    ("other-tools", ("tools",), ["x"]),
+    ("text-tools", ("tools",), "x"),
+    ("one-launcher", ("launchers", "codex"), None),
+    ("launchers-list", ("launchers",), []),
+    ("other-launcher", ("launchers", "codex"), {"command": "x", "args": ["y"]}),
+    ("launcher-text", ("launchers", "codex"), "x"),
+    ("launcher-with-more", ("launchers", "codex", "x"), 1),
+    ("launcher-without-a-command", ("launchers", "codex", "command"), ""),
+    ("launcher-without-arguments", ("launchers", "codex", "args"), []),
+    ("launcher-with-an-empty-argument", ("launchers", "codex", "args"), [""]),
+    ("launcher-with-text", ("launchers", "codex", "args"), "x"),
+    ("launcher-without-a-folder", ("launchers", "codex", "cwd"), ""),
+):
+    preview(
+        f"server-{name}",
+        CONTRACT,
+        to_lock("plugins", "mir-mcp", "mcp", *keys, value=value),
+        state="mcp",
+    )
+preview(
+    "server-that-is-null", CONTRACT, to_lock("plugins", "mir-mcp", "mcp", value=[]), state="mcp"
+)

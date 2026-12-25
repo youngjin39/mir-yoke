@@ -253,6 +253,13 @@ def revisions() -> dict[str, dict[str, object]]:
     del retired["commands"]["allowlist"][REVIEW]
     retired["profiles"]["packs"]["code_app"]["commands"] = [RUN]
     kinds = {**sources(), "repo_kinds": "config/repo-kinds"}
+    smaller = json.loads(text(retired))
+    smaller["agents"]["allowlist"] = AGENTS[1:]
+    for pack in smaller["profiles"]["packs"].values():
+        pack["agents"] = [agent for agent in pack["agents"] if agent != AGENTS[0]]
+    smaller["profiles"]["packs"]["infra_runtime"]["agents"] = []
+    letters = sources()
+    letters["agents"]["allowlist"] = [*AGENTS, ".claude/agents/\u00e9t\u00e9.md"]
     stale = json.loads(base[".claude-plugin/marketplace.json"])
     stale["plugins"][0]["version"] = "9.9.9"
     active_hooks = {path: (ROOT / path).read_text(encoding="utf-8") for path in LIVING}
@@ -291,6 +298,24 @@ def revisions() -> dict[str, dict[str, object]]:
                 }
             )
         },
+        "native-local": {
+            ".mir/capability-lock.json": text(
+                {
+                    "native_artifacts": {
+                        "tool": {
+                            "plugin": "mir-core",
+                            "install_path": "bin/tool",
+                            "targets": {
+                                TARGET: {"url": "file:///tool", "size": 1, "sha256": "0" * 64}
+                            },
+                        }
+                    }
+                }
+            )
+        },
+        "native-broken": {".mir/capability-lock.json": "0\n"},
+        "smaller": {SOURCES: text(smaller), REVIEW: None, AGENTS[0]: None},
+        "letters": {SOURCES: text(letters), ".claude/agents/\u00e9t\u00e9.md": "# Role\n"},
         "link": {"plugins/mir-core/skills/keep/link.md": ("120000", "SKILL.md")},
         "executable": {"plugins/mir-core/skills/keep/run.sh": ("100755", "#!/bin/sh\n")},
         "submodule": {

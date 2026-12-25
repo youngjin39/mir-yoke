@@ -59,9 +59,14 @@ fn status() {
         compare(family, &recorded(family), &Console::with_python(LOUD));
     }
 }
+/// So is every preview.
 #[test]
-fn check() {
-    replay("check");
+fn previews() {
+    for family in ["check", "sync", "update", "previews"] {
+        let mut cases = recorded(family);
+        cases.retain(|case| strings(&case["argv"]).all(|word| word != "--apply"));
+        compare(family, &cases, &Console::with_python(LOUD));
+    }
 }
 #[test]
 fn sync() {
@@ -114,6 +119,9 @@ fn what_python_still_answers() {
         pack.as_object_mut().unwrap().remove("commands");
     }
     let sources = json!({"mode": "644", "json": sources});
+    let mut older = edited("cap/consumers.json", "schema_version", json!(2));
+    let row = &mut older["cap/consumers.json"]["json"]["consumers"]["<root>/project"];
+    row.as_object_mut().unwrap().remove("binding").unwrap();
     for (reason, argv, edit) in [
         (
             "a registry of the second form",
@@ -125,7 +133,8 @@ fn what_python_still_answers() {
             json!(["status", "--json"]),
             json!({"project/config/capability-sources.json": sources}),
         ),
-        ("a command that is not native", json!(["check"]), json!({})),
+        ("an enrollment of an older release", json!(["check"]), older),
+        ("a writer", json!(["sync", "--apply"]), json!({})),
     ] {
         let outcome = run(argv, edit);
         let shown = format!("{outcome}");

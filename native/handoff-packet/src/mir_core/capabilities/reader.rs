@@ -3,7 +3,9 @@
 //! A command that only reads looks at the home before and after its work. A writer holds the guard
 //! folder `.apply.lock`; a home may also carry a generation marker that names its hashes.
 #![forbid(unsafe_code)]
-use super::files::{exact, folder, hex, object, read_json, real_file, refused, same, text};
+use super::files::{
+    exact, file_digest, folder, hex, object, read_json, real_file, refused, rows, same, text,
+};
 use super::native;
 use crate::mir_cli::bootstrap::{
     Error, Host,
@@ -12,6 +14,7 @@ use crate::mir_cli::bootstrap::{
 use crate::python_json::{self, Value};
 use serde_json::json;
 use std::{
+    collections::BTreeSet,
     env, fs, io,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -62,6 +65,8 @@ pub struct Reader {
     pub provider_only: bool,
     /// The host-local approvals of active packages.
     pub approvals: Value,
+    /// The packages that the configuration of the project approves in vain.
+    declared: Vec<String>,
     pub target: String,
     /// The home was found while a writer published it.
     busy: Option<&'static str>,
@@ -188,6 +193,11 @@ impl Reader {
             settings,
             source,
             approvals: consumer_approvals(&config, &approvals),
+            declared: if provider_only {
+                Vec::new()
+            } else {
+                config.declared.clone()
+            },
             config,
             config_path,
             provider_only,
@@ -206,6 +216,103 @@ impl Reader {
             Value::from(&json!({"schema_version": 1, "active_commit": null, "consumers": {}}))
         }))
     }
+    /// Does the active provider have the configuration that the receipt names?
+    pub fn bound(&self, receipt: &Value) -> Result<bool, Error> {
+        let folder = self.active.join("config");
+        let path = folder.join("capability-sources.json");
+        Ok(folder.is_dir()
+            && !folder.is_symlink()
+            && real_file(&path)
+            && receipt["config_sha256"].as_str() == Some(&file_digest(&path)?))
+    }
+    /// Takes the configuration of the active provider in place of the one of the project. It cannot
+    /// renew an approval.
+    pub fn follow_provider(&mut self) -> Result<(), Error> {
+        let receipt = self.receipt()?.unwrap_or(Value::Null);
+        if !self.bound(&receipt)? {
+            let message = "active provider configuration is missing or unbound";
+            return Err(refused(message));
+        }
+        let path = self.active.join("config/capability-sources.json");
+        let config = capability_config::load(&path)?;
+        if receipt["source_url"].as_str() != Some(&config.source_url) {
+            return Err(refused("active provider configuration source drift"));
+        }
+        self.approvals = consumer_approvals(&config, &self.approvals);
+        self.config = config;
+        Ok(())
+    }
+    /// A managed file of the project; no folder on the way to it may be a link.
+    pub fn target(&self, path: &str) -> Result<PathBuf, Error> {
+        let mut parents = Path::new(path).ancestors().skip(1);
+        if parents.any(|parent| self.project.join(parent).is_symlink()) {
+            let message = format!("project target parent is a symlink: {path}");
+            return Err(refused(message));
+        }
+        Ok(self.project.join(path))
+    }
+    pub fn missing_paths(&self) -> Vec<&str> {
+        let absent = |path: &str| {
+            let target = self.target(path);
+            target.map_or(true, |target| !target.exists() || target.is_symlink())
+        };
+        let paths = self
+            .config
+            .required_project_paths
+            .iter()
+            .map(String::as_str);
+        paths.filter(|path| absent(path)).collect()
+    }
+    /// Refuses a selected package with a server or hooks that nobody approved, and an approval of
+    /// other bytes.
+    pub fn approve<'a>(
+        &self,
+        approvals: &Value,
+        digests: &Value,
+        selected: impl Iterator<Item = &'a str>,
+    ) -> Result<(), Error> {
+        let config = &self.config;
+        let open = selected.filter(|name| {
+            let plugin = config
+                .plugin(name)
+                .filter(|plugin| plugin.kind != Kind::Skills);
+            plugin.is_some() && approvals.get(name).is_none()
+        });
+        let open: BTreeSet<_> = open.collect();
+        let path = self.project.join(APPROVALS);
+        let path = path.display();
+        let fields = |names: &[&str]| {
+            let fields = names.iter().map(|name| format!("{APPROVAL}.{name}"));
+            fields.collect::<Vec<_>>().join(", ")
+        };
+        if !open.is_empty() {
+            let open: Vec<_> = open.into_iter().collect();
+            let moved = open.iter().copied();
+            let moved: Vec<_> = moved
+                .filter(|name| self.declared.iter().any(|d| d == name))
+                .collect();
+            let mut message = format!(
+                "active package digest acknowledgement is missing: {}; review the package and add \
+                {} to the host-local {path} (capability-sources.json does not count)",
+                open.join(", "),
+                fields(&open),
+            );
+            if !moved.is_empty() {
+                let (moved, from) = (fields(&moved), self.config_path.display());
+                message += &format!("; move {moved} out of {from} into that file");
+            }
+            return Err(refused(message));
+        }
+        let stale = rows(Some(approvals)).find(|(name, digest)| !same(&digests[*name], digest));
+        stale.map_or(Ok(()), |(name, _)| {
+            Err(refused(format!(
+                "active package digest acknowledgement is stale: {name}; review the package and \
+                renew {APPROVAL}.{name} in the host-local {path} with its exact tree digest \
+                (capability-sources.json does not count)"
+            )))
+        })
+    }
+
     /// Runs `body` until the home stood still around it, or says why there is no answer.
     pub fn settled<H: Host>(
         self,
@@ -380,13 +487,14 @@ fn source(
         .map(|source| place(host, Path::new(source)))
         .transpose()
 }
+const APPROVALS: &str = "config/capability-acknowledgements.local.json";
+const APPROVAL: &str = "active_package_digest_acknowledgements";
+/// In the order of the file.
 pub fn approvals(project: &Path) -> Result<Value, Error> {
-    let path = project.join("config/capability-acknowledgements.local.json");
-    let approvals = capability_config::acknowledgements(&path)?;
-    let approvals = approvals.iter();
-    Ok(object(
-        approvals.map(|(name, digest)| (name.as_str(), text(digest))),
-    ))
+    let path = project.join(APPROVALS);
+    capability_config::acknowledgements(&path)?;
+    let approvals = read_json(&path)?;
+    Ok(approvals.map_or_else(|| object([]), |approvals| approvals[APPROVAL].clone()))
 }
 /// The approvals that count: the ones of declared packages with a server or hooks.
 pub fn consumer_approvals(config: &Config, approvals: &Value) -> Value {

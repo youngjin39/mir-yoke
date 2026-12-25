@@ -1,6 +1,6 @@
 use super::capability::Manager;
 #[cfg(unix)]
-use crate::mir_core::capabilities::{reader::Request, status};
+use crate::mir_core::capabilities::{plan, reader::Request, status};
 use crate::python_json::{self as py, Text, Value as PyValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -354,21 +354,18 @@ impl Drop for ProductionManager {
     }
 }
 
-/// `mir capability`: the reading commands are native, and the Python program starts for the others
-/// and for what a reading leaves to it.
+/// `mir capability`: the commands that only read are native. The Python program starts for the
+/// others, and for what a reading leaves to it.
 #[cfg(unix)]
 pub struct Console<'a> {
     host: &'a mut super::bootstrap::ProductionHost,
-    request: Option<Request>,
+    request: Request,
 }
 #[cfg(unix)]
 impl<'a> Console<'a> {
-    pub fn new(host: &'a mut super::bootstrap::ProductionHost, command: Option<&str>) -> Self {
-        let native = command == Some("status");
-        Self {
-            host,
-            request: native.then(Request::default),
-        }
+    pub fn new(host: &'a mut super::bootstrap::ProductionHost) -> Self {
+        let request = Request::default();
+        Self { host, request }
     }
     fn bridge(&mut self) -> Result<&mut ProductionManager, super::capability::Error> {
         let failed = |e: std::io::Error| super::capability::Error::new("OSError", e.to_string());
@@ -389,12 +386,11 @@ impl Manager for Console<'_> {
         config: Option<&Path>,
         home: Option<&Path>,
     ) -> Result<(), super::capability::Error> {
-        let Some(request) = &mut self.request else {
-            return self.bridge()?.initialize(project, config, home);
+        self.request = Request {
+            project: project.into(),
+            config: config.map(Path::to_owned),
+            home: home.map(Path::to_owned),
         };
-        request.project = project.into();
-        request.config = config.map(Path::to_owned);
-        request.home = home.map(Path::to_owned);
         Ok(())
     }
     fn call(
@@ -403,17 +399,26 @@ impl Manager for Console<'_> {
         args: Vec<Value>,
         kwargs: Map<String, Value>,
     ) -> Result<PyValue, super::capability::Error> {
-        if let Some(request) = self.request.take() {
-            let profile = args.first().and_then(Value::as_str);
-            let answer = status::read(&request, profile, &mut *self.host);
-            // A fault that is no refusal gets the words of the Python program.
-            match answer {
-                Err(error) if error.mro.is_empty() => (),
-                answer => return answer,
+        let (request, host) = (self.request.clone(), &mut *self.host);
+        let profile = args.first().and_then(Value::as_str);
+        let server = kwargs.get("mcp").and_then(Value::as_bool);
+        let apply = kwargs.get("apply").is_some_and(|apply| *apply == true);
+        let answer = match method {
+            "status" => Some(status::read(&request, profile, host)),
+            "check" | "sync" | "update" if !apply => {
+                Some(plan::preview(&request, method, (profile, server), host))
             }
-            let (config, home) = (request.config.as_deref(), request.home.as_deref());
-            self.bridge()?.initialize(&request.project, config, home)?;
+            _ => None,
+        };
+        match answer {
+            // A fault that is no refusal gets the words of the Python program.
+            Some(Err(error)) if error.mro.is_empty() => (),
+            Some(answer) => return answer,
+            None => (),
         }
-        self.bridge()?.call(method, args, kwargs)
+        let bridge = self.bridge()?;
+        let (config, home) = (request.config.as_deref(), request.home.as_deref());
+        bridge.initialize(&request.project, config, home)?;
+        bridge.call(method, args, kwargs)
     }
 }

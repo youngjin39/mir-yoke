@@ -16,13 +16,14 @@ fn setup(source: &str) -> (tempfile::TempDir, PathBuf) {
     // These records are about the bridge. The native status leaves settings that are no text to it.
     fs::create_dir(root.join(".codex")).unwrap();
     fs::write(root.join(".codex/config.toml"), [0xff]).unwrap();
+    // The console takes stock of the project before it starts the bridge, `.venv` left out.
     let package = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/mir");
     let script = format!(
-        "import sys, pathlib, shutil, runpy\nr=pathlib.Path({})\nshutil.copytree({},r/'pkg/mir',dirs_exist_ok=True)\np=r/'pkg/mir/core/capabilities/manager.py'\np.write_text(p.read_text()+ '\\n' + {})\nsys.path.insert(0,str(r/'pkg'))\nsys.argv=['bridge',sys.argv[-1]]\nrunpy.run_module('mir.cli.capability_manager_bridge',run_name='__main__')\n",
+        "import sys, pathlib, shutil, runpy\nr=pathlib.Path({})\nshutil.copytree({},r/'.venv/mir',dirs_exist_ok=True)\np=r/'.venv/mir/core/capabilities/manager.py'\np.write_text(p.read_text()+ '\\n' + {})\nsys.path.insert(0,str(r/'.venv'))\nsys.argv=['bridge',sys.argv[-1]]\nrunpy.run_module('mir.cli.capability_manager_bridge',run_name='__main__')\n",
         json!(root),
         json!(package),
         json!(format!(
-            "import os\nfrom pathlib import Path\nPath('pid').write_text(str(os.getpid()))\n{source}"
+            "import os\nfrom pathlib import Path\nPath(os.environ.get('Y_PID', 'pid')).write_text(str(os.getpid()))\n{source}"
         ))
     );
     fs::write(root.join("launch.py"), script).unwrap();
@@ -266,6 +267,7 @@ fn original_console_replays() {
             .env_clear()
             .env("HOME", &root)
             .env("PATH", &root)
+            .env("Y_PID", ".venv/pid")
             .current_dir(&root)
             .output()
             .unwrap();
@@ -279,6 +281,7 @@ fn original_console_replays() {
             root.join(".mir/capability-lock.json").exists(),
             r["case"] == "console-change"
         );
+        fs::rename(root.join(".venv/pid"), root.join("pid")).unwrap();
         reaped(&root);
     }
 }
@@ -372,7 +375,7 @@ fn lossless_rpc_records() {
             cmd.args(["--exact", "bootstrap_child", "--nocapture", "--quiet"])
                 .env("Y_E17B2B2", r.to_string());
         } else {
-            cmd.args([
+            cmd.env("Y_PID", ".venv/pid").args([
                 "capability",
                 if r["mode"] == "sync" {
                     "sync"
@@ -420,6 +423,9 @@ fn lossless_rpc_records() {
                 out.stderr,
                 serde_json::from_value::<Vec<u8>>(stderr).unwrap()
             );
+        }
+        if r["mode"] != "activate" {
+            fs::rename(root.join(".venv/pid"), root.join("pid")).unwrap();
         }
         reaped(&root);
     }

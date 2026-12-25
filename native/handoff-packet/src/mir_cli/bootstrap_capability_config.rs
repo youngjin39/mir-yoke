@@ -46,19 +46,30 @@ pub struct Pack {
 pub struct Config {
     pub schema: u64,
     pub source_url: String,
+    pub source_ref: String,
     /// In the order of the file.
     pub plugins: Vec<Plugin>,
     aliases: BTreeMap<String, String>,
     packs: BTreeMap<String, Pack>,
+    pub agents: Vec<String>,
+    /// Agents of the provider that no profile delivers.
+    pub provider_local: Vec<String>,
     /// A command file and the skill that it stands for.
     pub commands: BTreeMap<String, String>,
     pub required_project_paths: Vec<String>,
     pub required_runtimes: Vec<String>,
     pub runtime_support: python_json::Value,
+    /// The source has kinds of repositories in `config/repo-kinds`.
+    pub repo_kinds: bool,
+    /// The packages that the configuration approves itself, which does not count.
+    pub declared: Vec<String>,
 }
 impl Config {
     pub fn plugin(&self, name: &str) -> Option<&Plugin> {
         self.plugins.iter().find(|plugin| plugin.name == name)
+    }
+    pub fn pack(&self, name: &str) -> Option<&Pack> {
+        self.packs.get(name)
     }
     pub fn resolve_profile(&self, requested: &str) -> Result<(&str, &Pack), Error> {
         let mut current = requested;
@@ -791,9 +802,12 @@ fn parse(text: &str, pathname: &Path) -> Result<Config, Error> {
     let config = Config {
         schema: version,
         source_url: raw["source"]["url"].as_str().unwrap_or_default().into(),
+        source_ref: raw["source"]["ref"].as_str().unwrap_or_default().into(),
         plugins,
         aliases,
         packs: members_of,
+        agents: texts(&agents["allowlist"]),
+        provider_local: texts(&agents["provider_local"]),
         commands: commands
             .into_iter()
             .filter_map(|(path, skill)| Some((path, skill.as_str()?.to_owned())))
@@ -801,6 +815,11 @@ fn parse(text: &str, pathname: &Path) -> Result<Config, Error> {
         required_project_paths: texts(required),
         required_runtimes: texts(runtimes),
         runtime_support: support["runtime_support"].clone(),
+        repo_kinds: raw.get("repo_kinds").is_some(),
+        declared: keys(&raw["active_package_digest_acknowledgements"])
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
     };
     for (requested, _) in ordered.get("profiles").get("aliases").items() {
         config.resolve_profile(requested)?;

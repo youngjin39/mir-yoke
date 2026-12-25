@@ -290,11 +290,13 @@ pub fn local_copy_from(record: &Path, url: &str) -> Result<Option<PathBuf>, Stri
     }))
 }
 
+/// The place on this computer that the account names for the address.
+pub fn local_copy(url: &str) -> Result<Option<PathBuf>, String> {
+    local_source_record().map_or(Ok(None), |record| local_copy_from(&record, url))
+}
+
 pub fn read(url: &str, size: u64) -> io::Result<Vec<u8>> {
-    let copy = match local_source_record() {
-        Some(record) => local_copy_from(&record, url).map_err(io::Error::other)?,
-        None => None,
-    };
+    let copy = local_copy(url).map_err(io::Error::other)?;
     let path = copy
         .filter(|path| path.is_file())
         .map_or_else(|| local_source(url), |path| Ok(Some(path)))

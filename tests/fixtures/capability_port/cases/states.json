@@ -3902,5 +3902,165 @@
     }
    }
   }
+ },
+ "smaller": {
+  "state": "active",
+  "after": "update/smaller",
+  "changes": {
+   "cap/active.json": {
+    "mode": "600",
+    "json": {
+     "commit": "e79478651550f3c541045d95f3ffbae69733ac5c",
+     "config_sha256": "6ef1eb0cbe131ccba1bea9233b1f1a8f16e547c9725c5917b80c7c8e65bf8b3f",
+     "consumer_digest_acknowledgements": {},
+     "discovery": {},
+     "installation_sessions": {
+      "<root>/project": {}
+     },
+     "marketplaces": {
+      ".agents/plugins/marketplace.json": {
+       "sha256": "a215882956582a30b9b53f056505e4b5bb71c828668493212f9acf676ca3c299"
+      },
+      ".claude-plugin/marketplace.json": {
+       "sha256": "ad41e3e04059aadac26d56aa7ed4370bd44a5ceb113aefe3ff1aea5b43d9068f"
+      }
+     },
+     "materialized_plugins": {
+      "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+      "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+      "mir-mcp": "a082241d39b3379ec75e08e9bf41ffcc59fb2e20b6f88bc2fc6c1f37fa5c58d6"
+     },
+     "materialized_root": "<root>/cap/active",
+     "mcp_packages": {
+      "mir-mcp": {
+       "files": [
+        ".claude-plugin/plugin.json",
+        ".codex-plugin/plugin.json",
+        ".mcp.claude.json",
+        ".mcp.codex.json",
+        "mir_mcp.py",
+        "ontology/references/common-contract.json",
+        "ontology/scripts/ontology_check.py",
+        "shared/relations_query.py"
+       ],
+       "launchers": {
+        "claude": {
+         "args": [
+          "-I",
+          "-B",
+          "-u",
+          "${CLAUDE_PLUGIN_ROOT}/mir_mcp.py"
+         ],
+         "command": "python3"
+        },
+        "codex": {
+         "args": [
+          "-I",
+          "-B",
+          "-u",
+          "./mir_mcp.py"
+         ],
+         "command": "python3",
+         "cwd": "."
+        }
+       },
+       "package_kind": "mcp-stdio",
+       "path": "plugins/mir-mcp",
+       "runtimes": [
+        "claude-code",
+        "codex-cli-desktop"
+       ],
+       "schema_source": "mir_mcp.py",
+       "server": "mir-mcp",
+       "sha256": "a082241d39b3379ec75e08e9bf41ffcc59fb2e20b6f88bc2fc6c1f37fa5c58d6",
+       "tools": [
+        "ontology_validate",
+        "ontology_lookup",
+        "ontology_impact",
+        "handoff_pins",
+        "relations_query"
+       ]
+      }
+     },
+     "plugins": {
+      "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+      "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+     },
+     "schema_version": 2,
+     "source_url": "https://example.invalid/fixture.git",
+     "updated_at": "2026-01-15T00:00:01+00:00"
+    }
+   },
+   "cap/active/config/capability-sources.json": "file 644 smaller:config/capability-sources.json",
+   "cap/consumers.json": {
+    "mode": "600",
+    "json": {
+     "active_commit": "e79478651550f3c541045d95f3ffbae69733ac5c",
+     "active_plugins": {
+      "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+      "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+     },
+     "consumers": {
+      "<root>/project": {
+       "binding": "0201020102010201020102010201020102010201020102010201020102010201",
+       "commit": "e79478651550f3c541045d95f3ffbae69733ac5c",
+       "plugins": {
+        "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+        "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+       },
+       "profile": "code_app"
+      }
+     },
+     "schema_version": 3
+    }
+   },
+   "project/.claude/agents/fixture-main.md": null,
+   "project/.claude/commands/review.md": null,
+   "project/.mir/capability-lock.json": {
+    "mode": "600",
+    "json": {
+     "agents": {},
+     "commands": {
+      ".claude/commands/run.md": {
+       "codex_skill": "mir-core:run",
+       "project_path": ".claude/commands/run.md",
+       "sha256": "a35e2e396d70dbcc452ae0c90fb62cc596ae2152beee5428c717f3b0f126b2c2"
+      }
+     },
+     "consumer_binding": "0201020102010201020102010201020102010201020102010201020102010201",
+     "marketplaces": {
+      ".agents/plugins/marketplace.json": {
+       "sha256": "a215882956582a30b9b53f056505e4b5bb71c828668493212f9acf676ca3c299"
+      },
+      ".claude-plugin/marketplace.json": {
+       "sha256": "ad41e3e04059aadac26d56aa7ed4370bd44a5ceb113aefe3ff1aea5b43d9068f"
+      }
+     },
+     "plugins": {
+      "mir-core": {
+       "package_kind": "skills",
+       "path": "plugins/mir-core",
+       "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2"
+      },
+      "mir-extra": {
+       "package_kind": "skills",
+       "path": "plugins/mir-extra",
+       "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+      }
+     },
+     "profile": "code_app",
+     "registration": {
+      "status": "restart-required"
+     },
+     "schema_version": 2,
+     "source": {
+      "commit": "e79478651550f3c541045d95f3ffbae69733ac5c",
+      "ref": "main",
+      "url": "https://example.invalid/fixture.git"
+     },
+     "synced_at": "2026-01-15T00:00:01+00:00"
+    }
+   }
+  }
  }
 }

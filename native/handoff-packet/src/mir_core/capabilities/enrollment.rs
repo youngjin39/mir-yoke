@@ -2,7 +2,7 @@
 //! the registry, its binding, the receipt of the account and the bytes of the active provider.
 #![forbid(unsafe_code)]
 use super::files::{
-    file_digest, folder, hex, object, read_json, real_file, refused, rows, same, text,
+    exact, file_digest, folder, hex, object, read_json, real_file, refused, rows, same, text,
 };
 use super::reader::Reader;
 use super::{mcp, native, package};
@@ -33,7 +33,7 @@ impl Reader {
         }
         let lock = read_json(&path)?;
         if let Some(lock) = &lock {
-            records(lock, &self.config)?;
+            records(lock, &self.config, false)?;
         }
         Ok(lock)
     }
@@ -80,12 +80,12 @@ impl Reader {
         Ok(bindings.clone())
     }
 }
-/// The native programs that a document records.
-pub fn records(document: &Value, config: &Config) -> Result<Value, Error> {
+/// The native programs that a document records. A `portable` record names no place of a computer.
+pub fn records(document: &Value, config: &Config, portable: bool) -> Result<Value, Error> {
     let none = object([]);
     let records = document.get("native_artifacts").unwrap_or(&none);
     let known: Vec<_> = config.plugins.iter().map(|p| p.name.as_str()).collect();
-    native::validate_artifacts(&records.to_serde(), &json!(known), false).map_err(refused)?;
+    native::validate_artifacts(&records.to_serde(), &json!(known), portable).map_err(refused)?;
     Ok(records.clone())
 }
 /// The agents or commands of the lock against the files of the project.
@@ -140,7 +140,7 @@ impl<'a> State<'a> {
         let receipt = at.receipt()?.unwrap_or(Value::Null);
         Ok(Self {
             at,
-            records: records(&receipt, &at.config),
+            records: records(&receipt, &at.config, false),
             receipt,
             registry: at.registry()?,
         })
@@ -187,16 +187,13 @@ impl<'a> State<'a> {
         };
         let (receipt, config) = (&self.receipt, &self.at.config);
         let actual = |name: &str| &contents.plugins[name];
-        let approved = rows(Some(approvals)).all(|(name, digest)| same(actual(name), digest))
-            && rows(receipt.get("plugins")).all(|(name, _)| {
-                let known = config.plugin(name).filter(|p| p.kind != Kind::Skills);
-                known.is_none() || approvals.get(name).is_some()
-            });
+        let active = rows(receipt.get("plugins")).map(|row| row.0);
+        let approved = self.at.approve(approvals, &contents.plugins, active);
         let server = config.plugin(mcp::NAME).is_none_or(|_| {
             let packages = packages(config, &contents.plugins);
             same(&receipt["mcp_packages"], &packages)
         });
-        let proven = approved
+        let proven = approved.is_ok()
             && server
             && same(&receipt["materialized_plugins"], &contents.plugins)
             && same(&receipt["marketplaces"], &contents.markets)
@@ -376,6 +373,90 @@ impl<'a> State<'a> {
         }
         Ok(())
     }
+    /// Do the lock, the row and the binding of the project agree, on packages that are whole?
+    pub fn enrolled(&self, lock: &Value, binding: &Value) -> bool {
+        let (config, url) = (&self.at.config, &self.at.config.source_url);
+        let Some(row) = self.row(&self.at.key) else {
+            return false;
+        };
+        let source =
+            json!({"url": url, "ref": config.source_ref, "commit": row["commit"].as_str()});
+        let names = |value: &Value| -> Vec<String> {
+            let mut names: Vec<_> = rows(Some(value)).map(|row| row.0.to_owned()).collect();
+            names.sort();
+            names
+        };
+        hex(binding, 64)
+            && lock["consumer_binding"] == *binding
+            && row["binding"] == *binding
+            && hex(&row["commit"], 40)
+            && same(&lock["source"], &Value::from(&source))
+            && same(&lock["schema_version"], &Value::from(&json!(2)))
+            && lock["plugins"].is_object()
+            && row["plugins"].is_object()
+            && names(&lock["plugins"]) == names(&row["plugins"])
+            && self.records.as_ref().is_ok_and(|records| {
+                rows(row.get("plugins")).all(|(name, digest)| {
+                    let Some(plugin) = config.plugin(name) else {
+                        return false;
+                    };
+                    let root = self.at.active.join(&plugin.path);
+                    let gone = !root.exists() && !root.is_symlink();
+                    let whole =
+                        gone || native::source_tree(&root, name, records, &self.at.target).is_ok();
+                    whole && locked(config, plugin, &lock["plugins"][name], digest)
+                })
+            })
+    }
+}
+/// Is this the package that the project was enrolled with? What the lock records about a server
+/// comes from the release that enrolled it, so there only the form counts.
+fn locked(config: &Config, plugin: &Plugin, row: &Value, digest: &Value) -> bool {
+    let expected = metadata(config, plugin, digest);
+    let keys: Vec<_> = rows(Some(&expected)).map(|row| row.0).collect();
+    if !exact(row, &keys)
+        || !["path", "package_kind", "sha256"]
+            .iter()
+            .all(|k| row[*k] == expected[*k])
+    {
+        return false;
+    }
+    let (contract, current) = (&row["mcp"], &expected["mcp"]);
+    if current.is_null() {
+        return true;
+    }
+    let keys: Vec<_> = rows(Some(current)).map(|row| row.0).collect();
+    let filled = |value: &Value| value.as_text().is_some_and(|text| !text.is_empty());
+    let list = |value: &Value| {
+        let list = value.as_array().filter(|list| !list.is_empty());
+        list.is_some_and(|list| list.iter().all(filled))
+    };
+    let names = |value: &Value| {
+        let mut seen = value.as_array().into_iter().flatten().enumerate();
+        list(value)
+            && seen.all(|(at, name)| !value.as_array().is_some_and(|l| l[..at].contains(name)))
+    };
+    let launcher = |launcher: &Value| {
+        let keys = [&["command", "args"][..], &["command", "args", "cwd"]];
+        keys.iter().any(|keys| exact(launcher, keys))
+            && filled(&launcher["command"])
+            && list(&launcher["args"])
+            && launcher.get("cwd").is_none_or(filled)
+    };
+    let launchers = &contract["launchers"];
+    let runtimes: Vec<_> = rows(current.get("launchers")).map(|row| row.0).collect();
+    exact(contract, &keys)
+        && contract["path"] == row["path"]
+        && contract["package_kind"] == row["package_kind"]
+        && contract["server"].as_str() == Some(&plugin.name)
+        && same(&contract["runtimes"], &current["runtimes"])
+        && names(&contract["files"])
+        && names(&contract["tools"])
+        && contract["files"]
+            .as_array()
+            .is_some_and(|f| f.contains(&contract["schema_source"]))
+        && exact(launchers, &runtimes)
+        && rows(Some(launchers)).all(|row| launcher(row.1))
 }
 /// Do the lock and the row of the project select the same packages?
 pub fn consumer_integrity(lock: Option<&Value>, row: Option<&Value>, plugins: &[String]) -> bool {

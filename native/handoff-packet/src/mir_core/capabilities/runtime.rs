@@ -8,11 +8,38 @@ use crate::mir_cli::bootstrap::{CommandRequest, Error, Host, capability_config::
 use crate::python_json::{self, Text, Value};
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     path::{Path, PathBuf},
 };
 
 pub const RUNTIMES: [&str; 2] = ["claude-code", "codex-cli-desktop"];
+
+/// Runs a program and keeps what it printed as text, in which each fault becomes a sign.
+pub fn run(
+    host: &mut impl Host,
+    program: &str,
+    words: &[&str],
+    cwd: &Path,
+    environment: &[(&str, &str)],
+) -> Result<(i32, String, String), Error> {
+    let owned = |&(name, value): &(&str, &str)| (name.to_owned(), value.to_owned());
+    let argv = std::iter::once(&program).chain(words);
+    let output = host.run(&CommandRequest {
+        argv: argv.map(|word| (*word).to_owned()).collect(),
+        cwd: cwd.into(),
+        environment: environment.iter().map(owned).collect(),
+        stdin_null: true,
+        capture_output: true,
+        text: false,
+        check: false,
+    })?;
+    let text = |bytes: &[u8]| {
+        let text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+        text.replace('\r', "\n")
+    };
+    let (printed, told) = (text(&output.stdout), text(&output.stderr));
+    Ok((output.returncode, printed, told))
+}
 
 /// A package that has to be installed, and its digest.
 type Wanted<'a> = (&'a str, Option<&'a str>);
@@ -89,30 +116,17 @@ impl State<'_> {
         let cwd = if codex { home } else { user };
         let cwd = if cwd.is_dir() { cwd } else { &self.at.project };
         let program = program.to_str().ok_or_else(elsewhere)?;
-        let output = host.run(&CommandRequest {
-            argv: [program, "plugin", "list", "--json"]
-                .map(str::to_owned)
-                .into(),
-            cwd: cwd.into(),
-            environment: BTreeMap::new(),
-            stdin_null: true,
-            capture_output: true,
-            text: true,
-            check: false,
-        })?;
-        let decode = |bytes: &[u8]| {
-            let text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
-            text.replace('\r', "\n")
-        };
-        if output.returncode != 0 {
-            let detail = Text::from(decode(&output.stderr)).strip();
+        let words = ["plugin", "list", "--json"];
+        let (code, printed, told) = run(host, program, &words, cwd, &[])?;
+        if code != 0 {
+            let detail = Text::from(told).strip();
             return Ok(object([
                 ("verified", Value::Bool(false)),
                 ("reason", text("list-failed")),
                 ("detail", Value::String(detail)),
             ]));
         }
-        let payload = match python_json::parse(&decode(&output.stdout)) {
+        let payload = match python_json::parse(&printed) {
             Ok(payload) => payload,
             Err(error) if error.exception == "JSONDecodeError" => return failed("invalid-json"),
             Err(_) => return Err(elsewhere()),
