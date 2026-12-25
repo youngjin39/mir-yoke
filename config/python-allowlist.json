@@ -205,7 +205,6 @@
       "test_executor_home_native_parity.py",
       "test_executor_hooks_python_wire_parity.py",
       "test_executor_hub_native_parity.py",
-      "test_executor_native_caller.py",
       "test_executor_native_policy_fail_closed.py",
       "test_executor_process_lifetime.py",
       "test_executor_query_native_parity.py",

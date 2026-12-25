@@ -42,6 +42,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   [A task for Codex](docs/operations/mir-executor-sync.md#a-task-for-codex). The help of `mir executor`
   names the command itself and no longer a Python module. `executor-query --home-root`, the program
   behind a project's own copy of `tools/mir_executor/`, keeps its options.
+- Only the `mir` of an account has the command `executor`. Every other console, and Windows, refuses it
+  with exit 127 and `mir: account executor unavailable; sync Mir capabilities for this account`. They
+  started the Python executor before. `mir policy resolve` starts the pinned program itself.
 - The refusal of a Claude sub-agent under `force_codex` names only the direct start of Codex.
 - `scripts/loop_driver.sh` left the package. Each of its steps was a dispatch. `mir loop` stays.
 

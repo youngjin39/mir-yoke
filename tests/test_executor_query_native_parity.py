@@ -25,7 +25,7 @@ def test_the_pinned_program_answers_through_the_caller(binary, tmp_path):
     install_pin(binary, home)
     environment = {key: value for key, value in os.environ.items() if not key.startswith("MIR_")}
     environment.update(HOME=str(home), USERPROFILE=str(home), PYTHONUTF8="1",
-                       PYTHONPATH=os.pathsep.join((str(home), str(ROOT / "src"))))
+                       PYTHONPATH=str(home))
 
     def run(route, *argv):
         result = subprocess.run([sys.executable, "-m", *route, *argv], cwd=home, env=environment,
@@ -33,9 +33,8 @@ def test_the_pinned_program_answers_through_the_caller(binary, tmp_path):
         return (result.stdout.decode().splitlines(), result.stderr.decode().splitlines(),
                 result.returncode)
 
-    module, console = ["tools.mir_executor"], ["mir.cli", "executor"]
-    for route in (module, console):
-        assert run(route, "list-jobs") == (["[LIST] no jobs found"], [], 0)
+    module = ["tools.mir_executor"]
+    assert run(module, "list-jobs") == (["[LIST] no jobs found"], [], 0)
     for command in ("status", "result", "cancel"):
         assert run(module, command, "--job-id", "absent") == (
             [], ["[mir_executor] job_id not found: 'absent'"], 1)

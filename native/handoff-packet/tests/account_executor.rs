@@ -2164,13 +2164,13 @@ fn account_executor_non_account_control() {
             .args(STATUS)
             .output()
             .unwrap(),
-        1,
-        "mir: cannot execute bound Python interpreter: missing or non-executable\n",
+        127,
+        "mir: account executor unavailable; sync Mir capabilities for this account\n",
     );
 }
 
 #[test]
-fn account_shaped_link_to_non_account_console_matches_old_route() {
+fn account_shaped_link_to_non_account_console_is_refused_like_the_console() {
     let fixture = Fixture::new();
     let console = fixture.root.join("mir");
     shared_program::link(env!("CARGO_BIN_EXE_mir"), &console);
@@ -2193,8 +2193,8 @@ fn account_shaped_link_to_non_account_console_matches_old_route() {
     assert_eq!(actual.stderr, expected.stderr);
     refusal(
         expected,
-        1,
-        "mir: cannot execute bound Python interpreter: missing or non-executable\n",
+        127,
+        "mir: account executor unavailable; sync Mir capabilities for this account\n",
     );
 }
 

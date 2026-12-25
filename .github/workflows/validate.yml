@@ -219,7 +219,6 @@ jobs:
           tests/test_capability_security.py
           tests/test_run_python_cli.py
           tests/test_runtime_manifest.py
-          tests/test_executor_native_caller.py
           tests/test_executor_sync.py
           tools/mir_executor/tests
 

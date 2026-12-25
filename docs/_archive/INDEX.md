@@ -349,3 +349,4 @@ Append-only ledger. One row per archived item.
 | 2026-12-26 | tests/test_stop_hook_mktemp.py | docs/_archive/before-mir-central/tests/test_stop_hook_mktemp.py | tests | the temporary file name of the two archived stop scripts; `stop_audit_existing_collision` covers the leftover file for the program |
 | 2026-12-26 | scripts/loop_driver.sh | docs/_archive/before-mir-central/scripts/loop_driver.sh | source | each step was `mir executor execute --dispatch`, and that option left; `mir loop` stays |
 | 2026-12-26 | tests/test_loop_driver.py | docs/_archive/before-mir-central/tests/test_loop_driver.py | tests | the lock of the archived loop driver |
+| 2026-12-26 | tests/test_executor_native_caller.py | docs/_archive/before-mir-central/tests/test_executor_native_caller.py | tests | the Python launcher of the executor; `mir policy` has its own launcher and tests |
