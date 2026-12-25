@@ -43,7 +43,8 @@ validates the repository and publishes a GitHub release. A computer that holds t
 also install from its local commit
 ([ADR-80](docs/decisions/adr-80-release-runtime-isolation-and-adopter-ownership.md)). Both name an
 exact commit and pin each binary by size and SHA-256. The steps are in the
-[migration guide](MIGRATION.md#release-procedure).
+[migration guide](MIGRATION.md#release-procedure). A version stands for one commit: the workflow leaves
+an existing GitHub release as it is, and a further change gets a new version.
 
 The repository follows Semantic Versioning. A change that breaks a plugin, a command, a file form or
 a generated file needs a decision and a note in the migration guide.
