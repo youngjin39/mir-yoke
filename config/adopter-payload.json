@@ -4678,6 +4678,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/capability_port.rs",
+      "sha256": "c5e9bb547b6ec41cdf4ec7540875fb35fd5bfcd59a6a899b3d632a79b1cd6555"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/central_receipt_issue.rs",
       "sha256": "3a094c4e7282c426324a6ea96898f819caa24e5264388bbad384c56b1588a5f0"
     },
