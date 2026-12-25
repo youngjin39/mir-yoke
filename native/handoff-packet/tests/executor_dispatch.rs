@@ -138,7 +138,7 @@ fn python_dispatch_oracle() {
             interpreter: interpreter.clone(),
             target_root: repo.clone(),
             bridge_script: Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../tools/mir_executor/local_bridge.py"),
+                .join("../../docs/_archive/before-mir-central/tools/mir_executor/local_bridge.py"),
             environment: BTreeMap::new(),
             timeout: Duration::from_secs(30),
         })
@@ -319,7 +319,7 @@ with patch.object(dispatch, '_run_guarded', fake_command):
     result = dispatch._run_claude_adapter(root, type('Worktree', (), {'path': checkout, 'dispatch_id': 'fixture'})(), timeout_seconds=30)
 print(json.dumps(asdict(result)))
 "#]).arg(&repo).arg(&wt.path).arg(&fake)
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/_archive/before-mir-central"))
         .output().unwrap();
     assert!(
         reference.status.success(),

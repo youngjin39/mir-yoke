@@ -463,7 +463,10 @@ fn git(root: &Path, args: &[&str]) -> String {
 fn package(home: &Path) {
     let target = home.join("tools/mir_executor");
     fs::create_dir_all(&target).unwrap();
-    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/mir_executor");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/_archive/before-mir-central/tools/mir_executor"
+    );
     for entry in fs::read_dir(source).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap();

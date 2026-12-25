@@ -62,6 +62,13 @@ fn setup_inner(git: bool) -> (Scratch, Value) {
             "/tests/fixtures/executor_resume.py"
         ))
         .arg(&scratch.0)
+        .env(
+            "PYTHONPATH",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../docs/_archive/before-mir-central"
+            ),
+        )
         .output()
         .unwrap();
     assert!(
@@ -180,7 +187,7 @@ fn bridge(root: &std::path::Path) -> LocalBridge {
         target_root: root.to_path_buf(),
         bridge_script: PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../tools/mir_executor/local_bridge.py"
+            "/../../docs/_archive/before-mir-central/tools/mir_executor/local_bridge.py"
         )),
         environment: std::env::vars_os().collect(),
         timeout: std::time::Duration::from_secs(30),

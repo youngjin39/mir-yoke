@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+# The job registry of the former executor writes the rows.
+sys.path.append(str(ROOT / 'docs/_archive/before-mir-central'))
 SUPPORT = runpy.run_path(str(Path(__file__).with_name('executor_execute_support.py')))
 DISPATCH = runpy.run_path(str(Path(__file__).with_name('executor_dispatch_cli_support.py')))
 

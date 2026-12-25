@@ -45,6 +45,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - Only the `mir` of an account has the command `executor`. Every other console, and Windows, refuses it
   with exit 127 and `mir: account executor unavailable; sync Mir capabilities for this account`. They
   started the Python executor before. `mir policy resolve` starts the pinned program itself.
+- The Python executor `tools/mir_executor/` and the tool that copied it into projects,
+  `tools/executor_sync.py`, left the package and the wheel. Nothing in Mir Yoke starts an executor in
+  Python. The manifest `tools/mir_executor/COMMON_MANIFEST.json` stays, so that an older copy in a
+  project is recognised as before, and such a copy keeps working with its own pinned program.
 - The refusal of a Claude sub-agent under `force_codex` names only the direct start of Codex.
 - `scripts/loop_driver.sh` left the package. Each of its steps was a dispatch. `mir loop` stays.
 

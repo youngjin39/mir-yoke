@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from e02a_binary import link_program
+from support_archived_executor import ARCHIVE as ARCHIVE
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "native/handoff-packet"

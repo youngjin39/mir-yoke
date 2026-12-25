@@ -3,6 +3,10 @@
 Reference for a project that changes how [`mir executor`](mir-executor-sync.md) treats its jobs. A
 project that sets nothing gets the defaults and needs none of this.
 
+What this page says about Python hooks, dispatch, finalization and a Python command is about a project
+that still holds its own copy of `tools/mir_executor/`. Mir Yoke no longer has that package, and
+`mir executor` of an account refuses a project whose `local.py` is active.
+
 | Place | Holds |
 |---|---|
 | `config/mir-executor.local.json` | data: verifiers, limits, retention, environment, and the section `native_policy` |

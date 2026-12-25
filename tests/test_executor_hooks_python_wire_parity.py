@@ -8,6 +8,7 @@ import runpy
 from pathlib import Path
 
 import pytest
+from support_archived_executor import ARCHIVE as ARCHIVE
 
 from tools.mir_executor.native_hooks import HookSession, require_success
 

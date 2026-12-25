@@ -115,15 +115,19 @@ fn yoke_local_brief_frozen_hook_parity_without_python() {
         .unwrap_or_else(std::env::temp_dir);
     let root = tempfile::tempdir_in(scratch).unwrap();
     fs::create_dir(root.path().join("config")).unwrap();
+    // The settings of this repository, in a home that still holds its former hook module.
+    let mut settings: Value =
+        serde_json::from_str(include_str!("../../../config/mir-executor.local.json")).unwrap();
+    settings["python_local_hooks"] = json!(false);
     fs::write(
         root.path().join("config/mir-executor.local.json"),
-        include_bytes!("../../../config/mir-executor.local.json"),
+        settings.to_string(),
     )
     .unwrap();
     fs::create_dir_all(root.path().join("tools/mir_executor")).unwrap();
     fs::write(
         root.path().join("tools/mir_executor/local.py"),
-        include_bytes!("../../../tools/mir_executor/local.py"),
+        include_bytes!("../../../docs/_archive/before-mir-central/tools/mir_executor/local.py"),
     )
     .unwrap();
     assert_eq!(fixture["cases"].as_array().unwrap().len(), 93);

@@ -1179,7 +1179,8 @@ fn tree_bytes(root: &std::path::Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
 /// Puts `python -m tools.mir_executor` into `repo`, with this build as its pinned program.
 #[cfg(unix)]
 fn install_wrapper(repo: &std::path::Path) {
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/mir_executor");
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/_archive/before-mir-central/tools/mir_executor");
     let package = repo.join("tools/mir_executor");
     fs::create_dir_all(&package).unwrap();
     for name in ["__init__.py", "__main__.py", "entrypoint.py"] {

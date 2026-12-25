@@ -752,7 +752,8 @@ fn enable_legacy_validation(case: &DispatchFixture) {
     fs::write(root.join(CONFIG), "{}").unwrap();
     let hooks = root.join("tools/mir_executor");
     fs::create_dir_all(&hooks).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/mir_executor");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/_archive/before-mir-central/tools/mir_executor");
     for entry in fs::read_dir(source).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|extension| extension == "py") {

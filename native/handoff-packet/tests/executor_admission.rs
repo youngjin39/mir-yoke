@@ -68,7 +68,7 @@ impl Fixture {
             environment: &std::env::vars_os().collect(),
             interpreter: &python,
             bridge_script: &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../tools/mir_executor/local_bridge.py")
+                .join("../../docs/_archive/before-mir-central/tools/mir_executor/local_bridge.py")
                 .canonicalize()
                 .unwrap(),
         })

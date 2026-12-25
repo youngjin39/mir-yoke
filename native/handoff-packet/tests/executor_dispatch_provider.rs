@@ -59,7 +59,14 @@ fn fixture(mode: &str) -> Command {
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/executor_dispatch_claude.py"
         ))
-        .arg(mode);
+        .arg(mode)
+        .env(
+            "PYTHONPATH",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../docs/_archive/before-mir-central"
+            ),
+        );
     command
 }
 
