@@ -49,7 +49,7 @@ were reverted.
 
 ## v0.14.2 source preparation (2026-11-24)
 
-Baseline: release/v0.14.2 at 061ecb07. Owner Discord 1574707453637951510
+Baseline: release/v0.14.2 at 061ecb07. Owner Discord <message id>
 approved releasing the tested candidate Mac first, with Windows E17 left open
 for the next PC window. This local source slice aligns version pins, records
 native MCP execution and direct registration, Linux and Windows parity fixes,
@@ -67,8 +67,8 @@ The following cursor is preserved verbatim.
 
 ## Active task: v0.14.1 release preparation (item 11)
 
-Intent authority: owner Discord messages 1574276820516217004 (items 6 and 11)
-and 1574366612612714497 (ship the pre-tag consumer stage without a tag receipt).
+Intent authority: owner Discord messages <message id> (items 6 and 11)
+and <message id> (ship the pre-tag consumer stage without a tag receipt).
 Baseline: `release/v0.14.1` at `e46761a7`. Prepare source commit B for Main
 review. Include the agreed MIG-RETRO release changes and METHOD-FLEET guidance.
 The macOS native build and bind, promotion, tagging, and consumer rollout are
@@ -108,7 +108,7 @@ Design: reuse existing Python compatibility helpers; freeze reference outcomes
 before fixes, enumerate exception/refusal paths, and audit remaining port traps.
 Acceptance: RED/GREEN regression evidence, affected crate tests, formatting and
 offline locked Clippy. The writer made no commit; Harness Main committed the
-slice locally after its own host check (owner Discord 1570056470370984131), no push.
+slice locally after its own host check (owner Discord <message id>), no push.
 
 Verification: the five finding regressions pass on macOS, including 37 handoff
 and 423 TDD reference records (writer and independent Codex reviewer on Rust
@@ -314,7 +314,7 @@ the plugin from the materialized capability root, Codex from its cache. Owner PC
 8a4b39c9 and Codex 01a1a68d attested with backend native (98a473a0), finalized, ready; the
 first run of a new mir-mcp.exe took about 26 s (antivirus scan), so the probe warms it first.
 Constraint: Python 3.11 on Windows reports a 32-bit serial and creation time, so cross-runtime
-cursors assume 3.12+ there. Open: owner Windows field report (Discord 1567516739883765833).
+cursors assume 3.12+ there. Open: owner Windows field report (Discord <message id>).
 
 Release record v0.13.67-v0.13.71 (Main, 2026-11-05): Windows hooks and delegation; native
 ontology tools; declarative executor brief policies. v0.13.67 b430e52: the active capability
@@ -960,7 +960,7 @@ refresh and generated .codex writes. No commit or version change was made.
 ## Active task: release 0.13.53 (repair guard and round s checker fixes) (2026-10-31)
 
 Intent authority: the owner's message relayed by Mir Harness Main (parent-supplied, Discord
-1565830662706040974, "improve everything so that no problem remains"). Round s found a repair
+<message id>, "improve everything so that no problem remains"). Round s found a repair
 guard defect and three false positives. Design authority: this cursor. Baseline: a439310 on
 `main` (v0.13.52 attested on the maintainer host and the owner PC).
 
@@ -992,7 +992,7 @@ Status (2026-10-31, Main):
 ## Active task: release 0.13.52 (round r checker fixes and source-claim re-read) (2026-10-31)
 
 Intent authority: the owner's message relayed by Mir Harness Main (parent-supplied, Discord
-1565830662706040974, "improve everything so that no problem remains" = fix the round r checker
+<message id>, "improve everything so that no problem remains" = fix the round r checker
 false positives, address the source misreading failures, then measure again). Design authority:
 this cursor. Baseline: 8ee8649 on `main` (v0.13.51 attested on the maintainer host and, per the
 Harness record e7a6862d, on the owner PC).
@@ -1012,7 +1012,7 @@ before the tag; (4) release, maintainer-host and owner-PC re-attestation.
 Status (2026-10-31, Main):
 - (1) 30 new `test_round_r_*` cases (Codex, each failing before the fix; Main added a time-stamp
   negative case for S-01 and proved it fails on the looser citation pattern). Handoff and public
-  surface suites 601 passed, 2 skipped. On the nine latest my-life author finals S-01 fires on
+  surface suites 601 passed, 2 skipped. On the nine latest a private project author finals S-01 fires on
   the three known misreadings (Q03, R01, R03) and on one accurate claim (P03).
 - (2) README, CHANGELOG, MIGRATION, ADR-90 amendment, version surfaces, handler digest, payload.
 - (3) Full suite before the source commit: 3969 passed, 25 skipped, 5 failed (all commit-coupled).
@@ -1028,7 +1028,7 @@ Status (2026-10-31, Main):
 ## Active task: release 0.13.51 (POSIX Glob scope on Windows) (2026-10-31)
 
 Intent authority: the owner's message relayed by Mir Harness Main (parent-supplied, Discord
-1565775910966141068, "go with 1" = release the round q checker fixes, then measure round r). The
+<message id>, "go with 1" = release the round q checker fixes, then measure round r). The
 0.13.50 Windows CI validate job failed, and completing that release needs this patch. Design
 authority: this cursor. Baseline: 694be8b on `main` (v0.13.50 attested on both hosts).
 
@@ -1058,7 +1058,7 @@ Status (2026-10-31, Main):
 ### Active task: release 0.13.50 (handoff checker fixes from the round q judge) (2026-10-31)
 
 Intent authority: the owner's message relayed by Mir Harness Main (parent-supplied, Discord
-1565775910966141068, "go with 1" = option 1 of the 0.13.49 report: fix the round q checker findings,
+<message id>, "go with 1" = option 1 of the 0.13.49 report: fix the round q checker findings,
 release, then measure round r). Design authority: this cursor. Baseline: b97b843 on `main`
 (v0.13.49 installed and attested on the maintainer host and on the owner's PC).
 
@@ -1099,7 +1099,7 @@ Status (2026-10-31, Main):
 ### Active task: release 0.13.49 (handoff checker fixes from the round p judge) (2026-10-31)
 
 Intent authority: the owner's message relayed by Mir Harness Main (parent-supplied, Discord
-1565755109764497549, "release with everything fixed and complete the fix and improvement work").
+<message id>, "release with everything fixed and complete the fix and improvement work").
 Design authority: this cursor. Baseline: 48b0e19 on `main` (v0.13.48 installed and attested on
 the maintainer host and on the owner's PC).
 
@@ -1140,7 +1140,7 @@ Status (2026-10-31, Main):
 ### Active task: release 0.13.48 (bounded absence claims and digest labels in the handoff hook) (2026-10-30)
 
 Intent authority: the owner's messages relayed by Mir Harness Main (parent-supplied, Discord
-1565672217159802942 "continue all improvements and finish", release choice 1565675558291902488
+<message id> "continue all improvements and finish", release choice <message id>
 "release as 0.13.48"). Design authority: this cursor. Baseline: 6298592 on `main` (v0.13.47
 installed and attested on the maintainer host and on the owner's PC).
 
@@ -1157,7 +1157,7 @@ Rules:
 
 Request matrix: (1) fail-first tests and code for rules 1-3; (2) docs and version surfaces;
 (3) Main full suite and fresh-clone readiness; (4) release and maintainer-host re-attestation.
-The owner's PC stays on 0.13.47 (owner choice 1565675558291902488).
+The owner's PC stays on 0.13.47 (owner choice <message id>).
 
 Status (2026-10-30, Main):
 - (1) New tests fail without the handler change (26 failed) and pass with it; handoff 524 passed,
@@ -1181,8 +1181,8 @@ Status (2026-10-30, Main):
 ### Active task: release 0.13.47 (hook wrapper root, deterministic archive scan and doctor probe, scoped command bans) (2026-10-29)
 
 Intent authority: the owner's message relayed by Mir Harness Main (parent-supplied, Discord
-1565298172165890140, reports from consumer repositories; option 1 chosen in 1565300649078300744),
-with the release-chain approvals (1564297975755448493, 1564320227062186065). Design authority:
+<message id>, reports from consumer repositories; option 1 chosen in <message id>),
+with the release-chain approvals (<message id>, <message id>). Design authority:
 this cursor. Baseline: 8d8691d on `main` (v0.13.46 installed and attested on the maintainer host
 and on the owner's PC).
 
@@ -1226,9 +1226,9 @@ Status (2026-10-29, Main):
 ### Active task: release 0.13.44 (direct 0.8.0 migration, Windows hook UTF-8, 8.3 coverage) (2026-10-28)
 
 Intent authority: the owner's message relayed by Mir Harness Main (parent-supplied, Discord
-1564891404659069039): fix the migration from the shipped 0.8.0 enrollment and re-register the
+<message id>): fix the migration from the shipped 0.8.0 enrollment and re-register the
 owner's Windows PC, fix the Windows handoff hook's output decoding, and cover real 8.3 short
-names; with the release-chain approvals (1564297975755448493, 1564320227062186065). Design
+names; with the release-chain approvals (<message id>, <message id>). Design
 authority: this cursor and the ADR-91 amendment this release adds. Baseline: 45d5fe8 on `main`
 (v0.13.43 installed and attested on the maintainer host).
 
@@ -1273,7 +1273,7 @@ Status (2026-10-28, Main):
   re-trusted (4). Claude session 665dec3f and Codex thread 01a18181 attested: five `ok` mir-mcp
   calls each, four hooks, the skills; servers sampled on Homebrew Python 3.14.6. Finalized;
   status ready at 684623c.
-- (5) owner chose option 1 (Discord 1564942652460503215, relayed by Mir Harness Main,
+- (5) owner chose option 1 (Discord <message id>, relayed by Mir Harness Main,
   parent-supplied): write the consumer's `config/project-hooks.json` from its current hooks and
   replace the three same-named agents with the managed ones; no commit in the consumer. The
   isolated apply then exposed two Yoke defects: the 0.8.0 Windows digest order (ca653df) and the
@@ -1303,12 +1303,12 @@ Status (2026-10-28, Main):
 
 ### Active task: release 0.13.42 (`mir-mcp` native Windows lane and the Python 3.11 floor) (2026-10-28)
 
-Intent authority: the owner's answers on the native Windows lane (Discord 1564632417304838205:
+Intent authority: the owner's answers on the native Windows lane (Discord <message id>:
 option B `ctypes` guard, keep `python3`, Git at the default Git for Windows location, the same
-user-visible behaviour), the Python 3.11+ floor on every OS (1564633173516755045), the home_server
-PATH fix applied (1564793658933383179; Main observed every live `mir-mcp` on 3.14.6) and the start
-of 0.13.42 ("go ahead", 1564794291950452747), with the release-chain approvals
-(1564297975755448493, 1564320227062186065), relayed by Mir Harness Main (parent-supplied). Design
+user-visible behaviour), the Python 3.11+ floor on every OS (<message id>), a private project
+PATH fix applied (<message id>; Main observed every live `mir-mcp` on 3.14.6) and the start
+of 0.13.42 ("go ahead", <message id>), with the release-chain approvals
+(<message id>, <message id>), relayed by Mir Harness Main (parent-supplied). Design
 authority: this cursor, Mir Harness `tasks/reports/mir-mcp-windows-admission-design-2026-10-27.md`
 §2-§5 with its 2026-10-28 update (parent-supplied), and the ADR-91 amendment this release adds.
 Baseline: 54b3841 on `main` (v0.13.41 installed and attested on the maintainer host).
@@ -1370,8 +1370,8 @@ Status (2026-10-28, Main):
 
 ## Active task: release 0.13.41 (Windows consumer sync fixes) (2026-10-28)
 
-Intent authority: as for 0.13.40 (Discord 1564632417304838205, 1564744151088627924; release-chain
-approvals 1564297975755448493, 1564320227062186065), relayed by Mir Harness Main
+Intent authority: as for 0.13.40 (Discord <message id>, <message id>; release-chain
+approvals <message id>, <message id>), relayed by Mir Harness Main
 (parent-supplied). Design authority: this cursor and the 0.13.40 amendment to
 [ADR-91](../docs/decisions/adr-91-stdio-mcp-package-admission.md). Baseline: 5cb0ec0 (v0.13.40),
 installed and attested on the maintainer host.
@@ -1410,10 +1410,10 @@ ledger private, update preview ready; runtimes stay unattested until 0.13.42 rec
 
 ## Active task: release 0.13.40 (manager and lifecycle hooks native on Windows) (2026-10-28)
 
-Intent authority: the owner's answers on the native Windows lane (Discord 1564632417304838205:
+Intent authority: the owner's answers on the native Windows lane (Discord <message id>:
 the manager and the hooks behave on Windows as on macOS/Linux), the start of 0.13.40 and the
-Windows PC plugin installation (Discord 1564744151088627924), with the release-chain approvals
-(Discord 1564297975755448493, 1564320227062186065), relayed by Mir Harness Main
+Windows PC plugin installation (Discord <message id>), with the release-chain approvals
+(Discord <message id>, <message id>), relayed by Mir Harness Main
 (parent-supplied). Design authority: this cursor and the release split in the 2026-10-28
 amendment to [ADR-91](../docs/decisions/adr-91-stdio-mcp-package-admission.md). Baseline: 7274629
 on `main` (v0.13.39 installed and attested on the maintainer host).
@@ -1449,11 +1449,11 @@ with the payload regenerated those payload tests pass.
 
 ## Active task: release 0.13.39 (cloud-synced roots and byte-stable checkouts) (2026-10-28)
 
-Intent authority: the owner's answers on the native Windows lane (Discord 1564632417304838205:
+Intent authority: the owner's answers on the native Windows lane (Discord <message id>:
 refuse OneDrive-like synced storage with a warning; the same behaviour on every OS), the Python
-floor decision (Discord 1564633173516755045) and the start of 0.13.39 (Discord
-1564710844560969759), with the release-chain approvals (Discord 1564297975755448493,
-1564320227062186065), relayed by Mir Harness Main (parent-supplied). Design authority: this
+floor decision (Discord <message id>) and the start of 0.13.39 (Discord
+<message id>), with the release-chain approvals (Discord <message id>,
+<message id>), relayed by Mir Harness Main (parent-supplied). Design authority: this
 cursor and the 2026-10-28 amendment to
 [ADR-91](../docs/decisions/adr-91-stdio-mcp-package-admission.md). Baseline: 8aff20d on `main`
 (v0.13.38 installed and attested on the maintainer host).
@@ -1472,7 +1472,7 @@ Rules:
    and before reading consumer state.
 2. `.gitattributes` `* -text` keeps checkouts byte-identical to blobs on every OS.
 3. Tree digests sort by relative path parts; derivative paths use `/`; `pwd` is optional in the
-   ontology runner and the Memory Keeper client.
+   ontology runner and a private project client.
 
 Request matrix: (1) fail-first tests and code for rules 1-3; (2) ADR-91 amendment, CHANGELOG,
 MIGRATION, README, version surfaces; (3) Main full suite, fresh-clone readiness and a Windows
@@ -1497,8 +1497,8 @@ On the owner's Windows PC the in-scope test files went from 814 failed / 641 pas
 ## Active task: release 0.13.37 (MCP caching hints, failure text and host-local approvals) (2026-10-27)
 
 Intent authority: the owner's decisions on the Harness items 10 and 11 preparation (Discord
-1564607534323732632) and on where consumer approvals live (Discord 1564633173516755045), with
-the release-chain approvals (Discord 1564297975755448493, 1564320227062186065), relayed by Mir
+<message id>) and on where consumer approvals live (Discord <message id>), with
+the release-chain approvals (Discord <message id>, <message id>), relayed by Mir
 Harness Main (parent-supplied). Design authority: this cursor and the two newest 2026-10-27
 amendments to [ADR-91](../docs/decisions/adr-91-stdio-mcp-package-admission.md) ("Caching
 hints, failure text and per-pin Git failures" and "Host-local consumer acknowledgements").
@@ -1558,9 +1558,9 @@ readiness is claimed.
 ## Active task: release 0.13.36 (Codex 0.164 legacy MCP interoperability) (2026-10-27)
 
 Intent authority: the owner's choice of option 1 for the Codex protocol defect (Discord
-1564465079863484509), the release-chain approvals (Discord 1564297975755448493,
-1564320227062186065) and the session instruction to use Claude writers (Discord
-1564282799035523227), relayed by Mir Harness Main (parent-supplied). Design authority: this
+<message id>), the release-chain approvals (Discord <message id>,
+<message id>) and the session instruction to use Claude writers (Discord
+<message id>), relayed by Mir Harness Main (parent-supplied). Design authority: this
 cursor and the 2026-10-27 legacy-negotiation amendment to
 [ADR-91](../docs/decisions/adr-91-stdio-mcp-package-admission.md). Baseline: 9b0548a on
 `main` (v0.13.35).
@@ -1646,9 +1646,9 @@ Codex 1,562 tokens. `mir capability status` reports ready, with both runtimes ve
 ## Active task: release 0.13.35 (consumer-local hook acknowledgement) (2026-10-27)
 
 Intent authority: the owner's decision to apply the consumer-local acknowledgement rule
-to the hook package (Discord 1564336518967857153), the release-chain approvals (Discord
-1564297975755448493, 1564320227062186065) and the session instruction to use Claude
-writers (Discord 1564282799035523227), relayed by Mir Harness Main (parent-supplied).
+to the hook package (Discord <message id>), the release-chain approvals (Discord
+<message id>, <message id>) and the session instruction to use Claude
+writers (Discord <message id>), relayed by Mir Harness Main (parent-supplied).
 Design authority: this cursor and the 2026-10-27 amendments to
 [ADR-91](../docs/decisions/adr-91-stdio-mcp-package-admission.md) and
 [ADR-88](../docs/decisions/adr-88-active-plugin-component-admission.md). Baseline: f515bd0
@@ -1708,8 +1708,8 @@ full-suite or runtime readiness is claimed.
 ## Active task: release 0.13.34 (`mir-mcp` Codex launcher fix) (2026-10-27)
 
 Intent authority: the owner's release-chain and B4 approvals (Discord
-1564297975755448493, 1564320227062186065) and session instruction to use Claude
-writers (Discord 1564282799035523227), relayed by Mir Harness Main (parent-supplied).
+<message id>, <message id>) and session instruction to use Claude
+writers (Discord <message id>), relayed by Mir Harness Main (parent-supplied).
 Design authority: this cursor and the 2026-10-27 amendment to
 [ADR-91](../docs/decisions/adr-91-stdio-mcp-package-admission.md). Baseline: f1f1fab
 on `main` (tag v0.13.33, pushed, released).
@@ -1771,8 +1771,8 @@ full-suite or runtime readiness is claimed.
 
 ## Active task: release 0.13.33 (`mir-mcp` test portability fix) (2026-10-27)
 
-Intent authority: the owner's release approval (Discord 1564297975755448493) and
-session instruction to use Claude writers (Discord 1564282799035523227), relayed by
+Intent authority: the owner's release approval (Discord <message id>) and
+session instruction to use Claude writers (Discord <message id>), relayed by
 Mir Harness Main (parent-supplied). Baseline: 50c96b4 on `main` (tag v0.13.32,
 pushed). The v0.13.32 GitHub `release` workflow failed in "Validate repository release
 candidate" (`scripts/verify_release_readiness.py --current-clean-tree`, ubuntu,
@@ -1836,8 +1836,8 @@ No release, binding or runtime readiness is claimed.
 
 ## Active task: release 0.13.32 (`mir-mcp`) (2026-10-27)
 
-Intent authority: the owner's release approval (Discord 1564297975755448493) and
-session instruction to use Claude writers (Discord 1564282799035523227), relayed by
+Intent authority: the owner's release approval (Discord <message id>) and
+session instruction to use Claude writers (Discord <message id>), relayed by
 Mir Harness Main (parent-supplied). Design authority: this cursor and
 [ADR-91](../docs/decisions/adr-91-stdio-mcp-package-admission.md). Baseline: e38add3
 on `main`, fast-forwarded from `feat/mir-mcp`, not pushed; slices 1 and 2 are
@@ -1930,7 +1930,7 @@ Main acceptance, slice 2 (2026-10-27, Harness Main):
     hook-written handoff snapshot; the payload was regenerated and they pass (21).
   - The expected pre-release lock failure remains.
 - Writers: Codex, then headless Claude per the owner's session instruction
-  (Discord 1564282799035523227).
+  (Discord <message id>).
 - Next: B4, the owner-approved local acknowledgement and dual-runtime attestation.
 
 ## B3 slice-2: consumer-owned mir-mcp approval only (2026-10-26)
@@ -2161,7 +2161,7 @@ resolved. Exactly one full suite was executed as requested.
 ## Active task: B3 mir-mcp slice 2 (2026-10-26)
 
 Intent/design authority: the current owner-relayed request, Discord
-1564229077840302156 (parent-supplied), and ADR-91 sections 4.1, 4.6, 4.8,
+<message id> (parent-supplied), and ADR-91 sections 4.1, 4.6, 4.8,
 and section 9 bullets 1 and 7. Slice 1 is committed at f715b19.
 The slice-1 cursor is preserved in
 change_log.md#cursor-before-b3-mir-mcp-slice-2-2026-10-26.
@@ -2784,7 +2784,7 @@ No lock/fluent-korean edit, commit or external repository write is authorized.
 ## Capability gaploop: 0.13.30 preparation (2026-10-24)
 
 Intent/design authority: tasks/plan.md and the owner-supplied writer-r1 brief;
-owner Discord 1563396738570780685 (parent-supplied). Base: 5a1a5ac.
+owner Discord <message id> (parent-supplied). Base: 5a1a5ac.
 Only this scratch clone is writable task scope; no release binding is authorized.
 
 Decisions and placements:
@@ -2929,7 +2929,7 @@ Final full-suite evidence observed at 2026-10-24T04:04:30.530610+00:00.
 ## Active task: external-capability-final-fill-2026-10-24
 
 Intent/design authority: owner-supplied final-fill brief, option 3, owner Discord
-1563372620370681867 (parent-supplied). This cursor owns intent and bounded design.
+<message id> (parent-supplied). This cursor owns intent and bounded design.
 Option 3 expressly replaces the earlier exclusions of Korean authoring and REA.
 Baseline: a3dd2da, Mir Yoke 0.13.28. Prior cursor and intent are preserved in
 [tasks/change_log.md](change_log.md#cursor-before-external-capability-final-fill-2026-10-24).
@@ -2980,7 +2980,7 @@ Regenerate the adopter payload after this closure and recheck finalfill, sanitiz
 exact payload, Ruff, Codex sync and whitespace before delivery. Leave the worktree
 uncommitted and the capability-lock and fluent-korean policy unchanged.
 
-Main acceptance and release (2026-10-24, owner Discord 1563378712031006781 approving option 1, parent-supplied):
+Main acceptance and release (2026-10-24, owner Discord <message id> approving option 1, parent-supplied):
 - Commits: 34b0bf1 source (Main dropped a HEAD-relative preparation test that fails once the lock is bound; content was re-read in the diff); bind a7d06d6 (full suite 2750 passed), tagged v0.13.29, pushed, GitHub release created.
 - Provider update from the enrolled 0.13.28 provider-update lock (eee3ff0); recorded in a5534c0.
 - Claude headless session 0d6a9d66: init catalog listed all 23 `mir-*` skills including `mir-content:korean-writing` and `mir-core:app-investigation`; SessionStart printed the Mir continuity line; UserPromptSubmit 5, PreToolUse 5 and Stop 6 runs against 4 non-plugin registrations each.
@@ -3019,7 +3019,7 @@ Main acceptance and release (2026-10-24, owner Discord 1563378712031006781 appro
       "updated": "2026-10-23",
       "status": "complete",
       "evidence": "tasks/change_log.md#repo-maintenance-2026-10-23",
-      "authority": "Owner Discord 1562969123871522900 (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
+      "authority": "Owner Discord <message id> (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
     },
     {
       "goal": "Re-verify the 22-item maintenance delta since 2b89087 and fix F1 success-path test load sensitivity.",
@@ -3097,14 +3097,14 @@ Main acceptance and release (2026-10-24, owner Discord 1563378712031006781 appro
   ],
   "status": "complete",
   "evidence": "tasks/change_log.md#external-capability-final-fill-01329-preparation-2026-10-24",
-  "authority": "Owner Discord 1563372620370681867 (parent-supplied), option 3; final-fill brief."
+  "authority": "Owner Discord <message id> (parent-supplied), option 3; final-fill brief."
 }
 ```
 
 ## External capability gap fill: 0.13.28 preparation (2026-10-24)
 
 Authority: current owner brief, option 2 of the Harness re-review report;
-Discord 1563273097539485821 and run external-capability-gap-fill-2026-10-24
+Discord <message id> and run external-capability-gap-fill-2026-10-24
 (parent-supplied). Intent/design authority: tasks/plan.md. Base: c12cd1d2b19ab5941a13217afcc67bf59d67ebfd.
 
 Prepared seven optional, fresh references in existing design, bluebricks,
@@ -3139,7 +3139,7 @@ No commit, tag, push, binding, consumer update or upstream execution occurred.
 
 ### Second slice: owner-approved methodology borrows
 
-Intent/design authority: current owner brief, owner Discord 1563245914133495830
+Intent/design authority: current owner brief, owner Discord <message id>
 (parent-supplied), and the Harness intake report's exact items and exclusions.
 Main already applied the first writing-skill slice to the original repository
 (parent-supplied); preserve that complete change in this scratch clone.
@@ -3170,10 +3170,10 @@ repository (uncommitted). Main host-env re-run: full suite 1 failed (only the
 pre-bind capability-lock test), 2724 passed, 0 skipped; Ruff and Codex parity pass;
 fail-first re-shown (methodology 4 failed without content, writing 5 failed without
 skills; 15 passed with both). Owner kept fluent-korean as a Korean-language skill
-with the exact body-hash exemption (Discord 1563250595219898399, parent-supplied).
+with the exact body-hash exemption (Discord <message id>, parent-supplied).
 Commit, ADR-80 bind, tag/push, provider update and attestation await the owner.
 
-Main acceptance and release (2026-10-24, owner Discord 1563261254473355326 approving options 1, 2 and 3, parent-supplied):
+Main acceptance and release (2026-10-24, owner Discord <message id> approving options 1, 2 and 3, parent-supplied):
 - Commits: 4f1c924 source; bind 50411d8 (full suite 2725 passed), tagged v0.13.27, pushed, GitHub release created.
 - Provider update from the enrolled 0.13.26 provider-update lock (cfbf106) was accepted (dry run ready_to_apply, then applied); recorded in bda4e97.
 - Claude headless session 5a8b843a: runtime init catalog listed all 21 `mir-*` skills; SessionStart printed the Mir continuity line; UserPromptSubmit 5, PreToolUse 5 and Stop 6 runs against 4 non-plugin registrations each.
@@ -3182,7 +3182,7 @@ Main acceptance and release (2026-10-24, owner Discord 1563261254473355326 appro
 
 ### First slice: preserved preparation record
 
-Authority: owner Discord 1563243323047547173 (parent-supplied), current writer
+Authority: owner Discord <message id> (parent-supplied), current writer
 brief. This single active cursor owns intent and design. Baseline: clean main
 at dea069b (0.13.26). Predecessor records are preserved verbatim in
 tasks/change_log.md#external-capability-intake-and-01327-preparation-2026-10-24.
@@ -3251,7 +3251,7 @@ ADR-80 bind, tag/push, provider update and attestation are outside this task.
       "updated": "2026-10-23",
       "status": "complete",
       "evidence": "tasks/change_log.md#repo-maintenance-2026-10-23",
-      "authority": "Owner Discord 1562969123871522900 (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
+      "authority": "Owner Discord <message id> (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
     },
     {
       "goal": "Re-verify the 22-item maintenance delta since 2b89087 and fix F1 success-path test load sensitivity.",
@@ -3329,14 +3329,14 @@ ADR-80 bind, tag/push, provider update and attestation are outside this task.
   ],
   "status": "in_progress",
   "evidence": "tasks/change_log.md#external-capability-intake-and-01327-preparation-2026-10-24",
-  "authority": "Owner Discord 1563243323047547173 (parent-supplied); run external-capability-intake-2026-10-24; single active cursor: tasks/plan.md."
+  "authority": "Owner Discord <message id> (parent-supplied); run external-capability-intake-2026-10-24; single active cursor: tasks/plan.md."
 }
 ```
 
 ## External capability intake: 0.13.27 second slice (2026-10-24)
 
 Intent/design authority: tasks/plan.md, second slice; current owner brief and
-Discord 1563245914133495830 (parent-supplied). Main already applied the first
+Discord <message id> (parent-supplied). Main already applied the first
 writing-skill slice to the original repository (parent-supplied). This cumulative
 scratch change preserves it and adds all five owner-approved methodology borrows.
 
@@ -3391,7 +3391,7 @@ inside the authorized scratch clone while satisfying observer path boundaries.
 
 ## H1 handoff inventory and 0.13.12 preparation (2026-10-21)
 
-Intent/design authority: tasks/plan.md; owner Discord 1562370913666601052 item 4,
+Intent/design authority: tasks/plan.md; owner Discord <message id> item 4,
 parent-supplied by Mir Harness Main in the bounded H1 brief. Qualified target:
 mir-yoke:handoff-h1-release-0.13.12. The parent-supplied H1 diagnosis specifies
 the exact three wording diffs, additive inventory, Y1-Y5 and release step 1.
@@ -3554,7 +3554,7 @@ Changed files (29):
 
 Authority: bounded checkout edits/local checks/generator-only derivatives. No commit,
 tag, push, network, direct capability operation, capability-lock change, manual Codex
-edit, other repository write, Memory Keeper, secret or memory-database access.
+edit, other repository write, a private project, secret or memory-database access.
 Main owns lock binding, release/tag/provider pins and delivery. Unknowns: Main's
 binding/delivery and actual fresh recipient sessions; no runtime uptake is claimed.
 Self-check: qualified target, four status axes, pins, provenance/time, authority,
@@ -3562,7 +3562,7 @@ explicit unknowns and the request matrix are accounted for.
 
 ## 0.13.11 release preparation (2026-10-21)
 
-Intent and bounded design authority: tasks/plan.md; owner Discord 1562120317504061453,
+Intent and bounded design authority: tasks/plan.md; owner Discord <message id>,
 2026-10-20, approved for release (parent-supplied by Mir Harness Main).
 Qualified target: mir-yoke:release-0.13.11, patch for release change 7d32416.
 Lifecycle: prepared for release; temporal: current working tree; epistemic: verified-in-repo;
@@ -3598,7 +3598,7 @@ No full suite was run after generation; the full suite before it had no failures
 three stale-payload checks resolved by regeneration and the explicitly accepted Main-owned lock mismatch.
 
 Authority: no commit, tag, push, network, capability command, capability-lock, .codex/**,
-other repository, Memory Keeper or handoff writes. Main owns lock binding and delivery.
+other repository, a private project or handoff writes. Main owns lock binding and delivery.
 Unknowns: final release/tag/provider pins, Main binding and delivery.
 Self-check: intent, qualified target, lifecycle/temporal/epistemic/verification, source,
 HEAD/map/contract pins, evidence provenance/time, authority, unknowns and self-check are present.
@@ -3607,7 +3607,7 @@ HEAD/map/contract pins, evidence provenance/time, authority, unknowns and self-c
 
 ## One-command ontology handoff pins (2026-10-21)
 
-Intent/design authority: tasks/plan.md; owner Discord 1562120317504061453,
+Intent/design authority: tasks/plan.md; owner Discord <message id>,
 2026-10-20, approval of stages 1 and 2 (parent-supplied by Mir Harness Main),
 and the current bounded implementation request. Qualified target:
 mir-yoke:ontology-mapping-handoff and mir-yoke:runtime-continuity-message.
@@ -3688,7 +3688,7 @@ and invalidating the final inventory again.
 
 Authority preserved: no commit, tag, push, release preparation, network, capability
 commands, capability-lock writes, .codex/** writes, other-repository operations,
-Memory Keeper or handoff-file edits. Existing handoff bytes preserved (SHA256
+a private project or handoff-file edits. Existing handoff bytes preserved (SHA256
 557103c991d56f062a733fa3ae6889588a973ab5a57c205d013edf75a57a69af).
 Unknowns: behavioral uptake and cause of prior non-uptake, future release/delivery
 pins, Main lock binding and full-suite result after that binding. Self-check:
@@ -3701,7 +3701,7 @@ missing fields/pins are unknowns; local source/map/contract pins are present.
 
 ## Active task: 0.13.10 release preparation (2026-10-20)
 
-Intent authority: owner Discord 1562070585855447051, 2026-10-20, approved for
+Intent authority: owner Discord <message id>, 2026-10-20, approved for
 release (parent-supplied by Mir Harness Main). This cursor owns the bounded design.
 Qualified target: mir-yoke:release-0.13.10; root: this checkout; verified base HEAD
 48219720496a2f827c1c92e579e6aa19463679ca. Mirror preparation commit 3c79805 and its
@@ -3726,7 +3726,7 @@ SHA256 b2f1ecd01aaa88d41caac2bc2481e7f4c5a429cff3983aaa85ddfb0fc2f1b93f.
 
 Authority: only requested checkout edits and authorized local checks. No commit,
 tag, push, network, capability commands, capability-lock, .codex/**, other
-repositories, Memory Keeper or handoff writes. Preserve the existing handoff diff.
+repositories, a private project or handoff writes. Preserve the existing handoff diff.
 Main owns lock binding and delivery; final release/tag/provider pins remain unknown.
 Lifecycle: prepared; temporal: current working tree; epistemic: verified-in-repo;
 verification: checked with the authorized lock-binding exception. Approval is
@@ -3748,7 +3748,7 @@ Ruff and diff checks. Full-suite green and delivery remain pending Main's work.
 
 ## 0.13.10 release preparation (2026-10-20)
 
-Intent and bounded design authority: tasks/plan.md; owner Discord 1562070585855447051,
+Intent and bounded design authority: tasks/plan.md; owner Discord <message id>,
 2026-10-20, approved for release (parent-supplied by Mir Harness Main).
 Qualified target: mir-yoke:release-0.13.10. Lifecycle: prepared; temporal: current
 working tree; epistemic: verified-in-repo; verification: checked with the explicitly
@@ -3807,7 +3807,7 @@ Read-only public-surface tests, exact inventory/digest parity, Ruff and diff che
 follow that regeneration; their final results are reported to Main.
 
 Authority boundary: no commit, tag, push, network, capability command,
-capability-lock, .codex/**, other-repository, Memory Keeper or handoff writes.
+capability-lock, .codex/**, other-repository, a private project or handoff writes.
 Main owns lock binding and delivery. Unknowns: final release commit/tag, provider
 revision, post-bind verification, runtime delivery and attestation remain Main-owned
 and unverified. Self-check: all required handoff fields and current source, HEAD,
@@ -3819,7 +3819,7 @@ map and contract pins are present; final delivery pins remain unknown.
 
 ## Active task: Mapping handoff pins (2026-10-20)
 
-Intent authority: Mir Harness owner Discord 1562070585855447051, 2026-10-20,
+Intent authority: Mir Harness owner Discord <message id>, 2026-10-20,
 approving the bounded experiment after fleet-reverify-2026-10-20 (parent-supplied).
 This single active cursor is the design authority. Work only in this Yoke checkout;
 base HEAD d67b9638d37c88705583ffdef34ce315ba7a0623. The previous cursor is archived
@@ -3949,7 +3949,7 @@ requested documentation cells checked; no product/runtime readiness is claimed.
 
 ## Active task: 0.13.9 release preparation (2026-10-19)
 
-Intent authority: owner Discord 1561414827409281077 (release the 32 KiB mapping
+Intent authority: owner Discord <message id> (release the 32 KiB mapping
 budget), parent-supplied by Mir Harness Main. This cursor owns the bounded design.
 Follow preparation commit c1b6ba6 and its tasks/change_log.md evidence for release
 change 10aaea9: bump package and plugin metadata, version assertions, changelog and
@@ -3985,7 +3985,7 @@ preparation. Previous cursor: tasks/change_log.md#superseded-cursor-before-0139-
 
 ## 0.13.9 release preparation (2026-10-19)
 
-Intent and bounded design authority: tasks/plan.md; owner Discord 1561414827409281077
+Intent and bounded design authority: tasks/plan.md; owner Discord <message id>
 (release the 32 KiB mapping budget), parent-supplied by Mir Harness Main. Qualified
 target: mir-yoke:release-0.13.9. Lifecycle: prepared; temporal: current working tree;
 epistemic: verified-in-repo; verification: checked with the explicitly accepted
@@ -4056,7 +4056,7 @@ HEAD, map and contract pins are present; final delivery pins remain unknown.
 
 ## Active task: ontology mapping budget 32 KiB (2026-10-19)
 
-Intent authority: owner Discord 1561414331802058836 (raise the map budget with headroom),
+Intent authority: owner Discord <message id> (raise the map budget with headroom),
 parent-supplied by Mir Harness Main. Design: change `MAPPING_BUDGET` and the mapping guide
 sentence to 32,768 bytes, keep the warning-only behavior and the keep-list, test first,
 then release 0.13.9 through the ADR-80 chain (prepare, bind, tag, update, attest, finalize).
@@ -4069,7 +4069,7 @@ Previous cursor: tasks/change_log.md#superseded-cursor-before-the-0139-mapping-b
 
 ## 0.13.8 release preparation (2026-10-19)
 
-Intent and bounded design authority: tasks/plan.md; owner Discord 1561401861251268689
+Intent and bounded design authority: tasks/plan.md; owner Discord <message id>
 item 3 (release Yoke 0.13.8), parent-supplied by Mir Harness Main. Qualified target:
 mir-yoke:release-0.13.8. Lifecycle: prepared; temporal: current working tree;
 epistemic: verified-in-repo; verification: preparation checked with the explicitly
@@ -4126,7 +4126,7 @@ The semantic contract distribution is unchanged; no newer compatibility is claim
 
 ## Active task: inline SessionStart handoff fields (2026-10-19)
 
-Intent authority: owner Discord 1561401861251268689 item 3, relayed by Mir Harness
+Intent authority: owner Discord <message id> item 3, relayed by Mir Harness
 Main in a parent-supplied feature-only brief. This single cursor owns the design.
 Main owns commit, release preparation, lock binding, tag, push and attestation.
 
@@ -4159,7 +4159,7 @@ Previous cursor: tasks/change_log.md#superseded-cursor-before-inline-handoff-fie
 
 ## Inline SessionStart handoff fields (2026-10-19)
 
-Intent authority: owner Discord 1561401861251268689 item 3, parent-supplied by
+Intent authority: owner Discord <message id> item 3, parent-supplied by
 Mir Harness Main. Feature-only scope mirrors df9f720; Main owns commit, release
 preparation, lock binding, tag, push and attestation. No consumer authority is added.
 
@@ -4218,7 +4218,7 @@ the payload again. No task-specific scratch or daemon was created.
 ## 0.13.7 release preparation (2026-10-18)
 
 Intent authority: Mir Harness Main writer brief, continuation of owner Discord
-1561203611252297729, parent-supplied. Release change `df9f720`; method and file scope
+<message id>, parent-supplied. Release change `df9f720`; method and file scope
 mirror preparation commit `5f5574b`. Semantic contract remains `mir.common-semantics@1.1.0`,
 as declared at `.mir/ontology-map.json#/contract`. Main owns commit, lock binding, tag, push
 and attestation.
@@ -4245,7 +4245,7 @@ No commit, tag, push, capability command, lock write or repository `.codex/**` w
 ## Active task: always-delivered handoff authority (2026-10-18)
 
 Intent authority: current Mir Harness Main writer brief, owner Discord
-1561203611252297729, parent-supplied. This single active cursor owns the bounded design:
+<message id>, parent-supplied. This single active cursor owns the bounded design:
 append one short sentence to SessionStart MESSAGE preserving owner-granted authority
 and requiring mir-core:ontology handoff fields with missing fields named as unknowns.
 The ontology Handoff section already agrees and remains unchanged.
@@ -4267,7 +4267,7 @@ Previous cursor: tasks/change_log.md#superseded-cursor-before-always-delivered-h
 ## Always-delivered handoff authority (2026-10-18)
 
 Intent and bounded design authority: tasks/plan.md; current Main writer brief and owner
-Discord 1561203611252297729 are parent-supplied. Probe counts in the brief were not
+Discord <message id> are parent-supplied. Probe counts in the brief were not
 independently reproduced. Verified repository HEAD: b19984bac4de2d0be61fee4cf4b9e270f7797414.
 Qualified target: mir-yoke:always-delivered-handoff-authority. Lifecycle: implemented;
 temporal: current working tree; epistemic: locally checked; verification: targeted checks
@@ -4305,7 +4305,7 @@ derivatives if needed, delivery and actual runtime attestation; those outcomes r
 ## 0.13.6 release preparation (2026-10-18)
 
 Intent and bounded design authority: `tasks/plan.md`, recording the current Mir Harness Main
-writer brief. Owner Discord 1561086355767824457 and earlier delivery direction are
+writer brief. Owner Discord <message id> and earlier delivery direction are
 parent-supplied context, not independently retrieved messages. Qualified target:
 `mir-yoke:release-0.13.6-commit-a`. Lifecycle: prepared content; temporal: current working
 tree; epistemic: locally checked; verification: full offline suite checked; only the explicitly deferred repository-lock gate is open.
@@ -4367,7 +4367,7 @@ Final A/B identities and delivery/runtime outcomes remain unknown and Main-owned
 ## Namespace fence and activation scope (2026-10-18)
 
 Intent/design authority: `tasks/plan.md`, recording the current Mir Harness Main writer brief.
-Owner Discord 1561086355767824457 and the Harness run
+Owner Discord <message id> and the Harness run
 `ontology-engineering-settlement-2026-10-17` are parent-supplied authority context, not messages
 independently retrieved here. Qualified target: `mir-yoke:namespace-fence-and-activation-scope`.
 Lifecycle: source changes prepared; temporal: current working tree; epistemic: locally checked;
@@ -4451,9 +4451,9 @@ Original-pass verification read directly from executed output:
 
 Degradation-shape correction, continuing this same entry under Main's writer brief:
 
-- Read-only local evidence: `memory-keeper:src/mir/federation/assemble.py#ContextPack`
+- Read-only local evidence: `a private project:src/mir/federation/assemble.py#ContextPack`
   types `degradation` as `list[dict[str, Any]]`; `ContextPack.to_dict` emits it unchanged.
-  `memory-keeper:src/mir/federation/mcp_server.py#_validate_context_pack_response` checks
+  `a private project:src/mir/federation/mcp_server.py#_validate_context_pack_response` checks
   an array of objects with string `scope` and list-of-string `reasons`.
   Observed locally on 2026-10-18, source SHA-256s respectively
   `2182fab222452b679d735814f1b2887bb2a721ec59afbc818ebbab5eeb9b98aa` and
@@ -4510,7 +4510,7 @@ host root is represented portably rather than published. Main owns remaining rel
 
 ## Active task: 0.13.5 release preparation (2026-10-18)
 
-Intent authority: current Mir Harness Main writer brief, owner Discord 1561054690681032776
+Intent authority: current Mir Harness Main writer brief, owner Discord <message id>
 (2026-10-18) and directive `ontology-engineering-settlement-2026-10-17`, parent-supplied.
 This single active cursor is the bounded design authority for commit A content preparation.
 Release the ontology handoff-packet change `f25e508`; mirror preparation commit `8a9fa95`.
@@ -4538,7 +4538,7 @@ commit B, verify the final lock and full gate, tag/push/publish, capability upda
 ## 0.13.5 release preparation (2026-10-18)
 
 Intent and bounded design authority: `tasks/plan.md`, recording the Mir Harness Main writer
-brief. Owner Discord 1561054690681032776 (2026-10-18) and directive
+brief. Owner Discord <message id> (2026-10-18) and directive
 `ontology-engineering-settlement-2026-10-17` are parent-supplied authority context, not
 independently retrieved messages. Qualified target: `mir-yoke:release-0.13.5-commit-a`.
 Lifecycle: prepared content; temporal: current working tree; epistemic: locally checked;
@@ -4657,7 +4657,7 @@ are present; absolute host root and exact observation time remain unspecified be
 
 ## 0.13.4 release preparation (2026-10-17)
 
-Authority: owner Discord 1561020393568079954 (2026-10-17), via Mir Harness Main, and directive `ontology-engineering-settlement-2026-10-17`, parent-supplied. Intent and bounded design authority: `tasks/plan.md`. This records commit A content preparation only, not a commit, release or activation.
+Authority: owner Discord <message id> (2026-10-17), via Mir Harness Main, and directive `ontology-engineering-settlement-2026-10-17`, parent-supplied. Intent and bounded design authority: `tasks/plan.md`. This records commit A content preparation only, not a commit, release or activation.
 
 Mirrored the exact 19-file set of e20d6fa. VERSION, pyproject, the editable uv.lock package version, four marketplace entries, all eight plugin manifests and both package-test expectations now say 0.13.4. `uv lock --offline` resolved 29 packages and changed only the editable package version. Moved only the ontology-reachability note out of Unreleased into the dated v0.13.4 section; followed the predecessor MIGRATION current-version and appended-entry pattern.
 
@@ -4684,7 +4684,7 @@ Request matrix: 5/5 evaluated, 4/5 closed. Only the full-gate cell remains open 
 
 ## Active task: ontology reachability (2026-10-17)
 
-Authority: owner Discord 1560995198857777253 and Mir Harness directive
+Authority: owner Discord <message id> and Mir Harness directive
 `ontology-engineering-settlement-2026-10-17`, both parent-supplied. The directive
 and pilot report remain in Mir Harness; they have not been independently inspected.
 This single active cursor records intent and is the bounded design authority.
@@ -4749,7 +4749,7 @@ wait on the owner's decision, because the capability source is the public reposi
 
 ## Ontology reachability (2026-10-17)
 
-Authority: owner Discord 1560995198857777253 and Mir Harness directive
+Authority: owner Discord <message id> and Mir Harness directive
 `ontology-engineering-settlement-2026-10-17`, parent-supplied; the external originals
 were not independently fetched. Intent and bounded design authority: `tasks/plan.md`.
 Pilot observations in the writer brief are parent-supplied evidence, not runtime
@@ -4850,7 +4850,7 @@ Current HEAD at inspection: `2b8908790d4b8b14b97ba56172c7ff4410c2ef51`.
 
 ## 0.13.3 release (2026-10-17)
 
-Authority: owner Discord 1560822145624580200 (via Mir Harness Main) for D1: release the held
+Authority: owner Discord <message id> (via Mir Harness Main) for D1: release the held
 item-22 skill, the verify request-matrix rule and the runner extraction together, with push,
 tag and release. Reviewed and committed by Mir Harness Main.
 
@@ -5152,9 +5152,9 @@ Verification, with the requested UV cache:
 Read-only invocation: `python3 plugins/mir-core/skills/ontology/scripts/ontology_check.py
 mapping --repo <root>`. All used contract/mapping 1.0.0.
 
-All 16 fleet mappings (names kept out of this public log): 15 clean; quietleaf 1 error, 1 warning.
+All 16 fleet mappings (names kept out of this public log): 15 clean; a private project 1 error, 1 warning.
 
-quietleaf `/error_cases/9/check` references
+a private project `/error_cases/9/check` references
 `tasks/reports/ontology-adoption-2026-10-14.md#e10-negative-check`: check name not found,
 plus "covered needs a repeatable check; a document is not one". Consumer left untouched.
 No commit, push, install, service operation, live database access or generated writes.
@@ -5457,7 +5457,7 @@ Implementation `f6d3f9a4949cfe19785d37ab952bf8f699d51802` was committed and push
 
 ## 2026-09-23: Fleet consolidation — preserved inputs
 
-Owner authority: Discord message 1552179237325377586, relayed by Mir Harness.
+Owner authority: Discord message <message id>, relayed by Mir Harness.
 This maintenance continues ADR-86 without replacing its accepted purpose or consumer boundary.
 Prior active documents below are preserved verbatim; current work lives in `tasks/plan.md`.
 
@@ -5774,7 +5774,7 @@ The previous generated block is preserved below; the current projection is gener
 
 ## 2026-09-23: Fleet consolidation audit evidence
 
-Authority: owner Discord message 1552179237325377586 relayed by Mir Harness; repository-only.
+Authority: owner Discord message <message id> relayed by Mir Harness; repository-only.
 The design authority is the current `tasks/plan.md` cursor backed by `tasks/intent.json`.
 ADR-86 purpose and consumer boundaries remain accepted. No commit, push, tag, stash, reset,
 checkout, release, consumer write, secret access or direct database edit was performed.
@@ -5868,7 +5868,7 @@ must remain intact. No delegated model run was attempted through the stale lane.
 
 ## Fleet consolidation — bounded work complete (2026-09-23)
 
-Authority: `tasks/intent.json`; owner Discord message 1552179237325377586 relayed by Mir Harness.
+Authority: `tasks/intent.json`; owner Discord message <message id> relayed by Mir Harness.
 This is repository-only maintenance under ADR-86; its accepted purpose and consumer boundaries remain binding.
 The completed prior cursor is preserved verbatim in `tasks/change_log.md` under the 2026-09-23 preserved inputs.
 
@@ -5903,7 +5903,7 @@ No release or consumer deployment was performed. Resume through `tasks/handoffs/
 
 ## 2026-09-23: Project-document cleanup evidence
 
-Authority: owner Discord message 1552197111624372339 relayed by Mir Harness; `tasks/intent.json` is the cursor authority. The completed fleet consolidation pass above was not repeated.
+Authority: owner Discord message <message id> relayed by Mir Harness; `tasks/intent.json` is the cursor authority. The completed fleet consolidation pass above was not repeated.
 
 ### Preserved predecessor records
 
@@ -5920,7 +5920,7 @@ Pre-closeout `tasks/plan.md` (verbatim):
 
 ## Project-document cleanup (2026-09-23)
 
-Authority: `tasks/intent.json`; owner Discord message 1552197111624372339 relayed by Mir Harness.
+Authority: `tasks/intent.json`; owner Discord message <message id> relayed by Mir Harness.
 The completed fleet consolidation cursor is preserved verbatim in `tasks/change_log.md` under
 "Project-document cleanup preserved inputs". ADR-86 and the owner decisions in that log still govern.
 
@@ -6058,14 +6058,14 @@ Prior resume text is preserved verbatim in the evidence log.
 
 ````text
 {
-  "goal": "Clean up Mir Yoke project documents under owner Discord message 1552197111624372339 (2026-09-23): align the current documentation entry points and decision index with the supported surfaces, keep one active plan, preserve historical text and existing work, and verify document references and tests without changing behavior or delivery state.",
+  "goal": "Clean up Mir Yoke project documents under owner Discord message <message id> (2026-09-23): align the current documentation entry points and decision index with the supported surfaces, keep one active plan, preserve historical text and existing work, and verify document references and tests without changing behavior or delivery state.",
   "goal_type": "maintenance",
   "scope": "Repository-only PRD/spec, architecture/decision-index, plan/checklist, README and document-index cleanup. Preserve all pre-existing edits and accepted decision bodies; archive moved text verbatim. Do not edit orchestrator-owned paths, behavior, configuration values, generated projections, secrets, memory databases, recovery stash or worktrees. No commits, pushes, tags, stash, reset, checkout, releases, runtime installs or consumer writes.",
   "priority": "normal",
   "updated": "2026-09-23",
   "history": [
     {
-      "goal": "Consolidate this Mir Yoke checkout under owner Discord message 1552179237325377586 (2026-09-23): audit the 15 fleet items, preserve ADR-86 purpose and all safety boundaries, minimize startup context, verify generated parity and read-only memory/relation health, and report remaining owner decisions without delivery or consumer writes.",
+      "goal": "Consolidate this Mir Yoke checkout under owner Discord message <message id> (2026-09-23): audit the 15 fleet items, preserve ADR-86 purpose and all safety boundaries, minimize startup context, verify generated parity and read-only memory/relation health, and report remaining owner decisions without delivery or consumer writes.",
       "updated": "2026-09-23",
       "status": "complete"
     },
@@ -6304,7 +6304,7 @@ Evidence, predecessor records and exact delivery paths: `tasks/change_log.md`,
       "status": "superseded"
     },
     {
-      "goal": "Clean up Mir Yoke project documents under owner Discord message 1552197111624372339 (2026-09-23): align the current documentation entry points and decision index with the supported surfaces, keep one active plan, preserve historical text and existing work, and verify document references and tests without changing behavior or delivery state.",
+      "goal": "Clean up Mir Yoke project documents under owner Discord message <message id> (2026-09-23): align the current documentation entry points and decision index with the supported surfaces, keep one active plan, preserve historical text and existing work, and verify document references and tests without changing behavior or delivery state.",
       "updated": "2026-09-23",
       "status": "complete"
     }
@@ -6563,8 +6563,8 @@ No commit, push, tag, release, runtime installation or consumer write was perfor
 
 ## Owner Tasks B and D (2026-09-24)
 
-Authority: owner Discord messages 1552352486801547415 (items 1–4) and
-1552354384296411267 (lighter harness), relayed by Mir Harness. Scope: this repository
+Authority: owner Discord messages <message id> (items 1–4) and
+<message id> (lighter harness), relayed by Mir Harness. Scope: this repository
 only; no delivery, re-attestation, secrets or direct memory writes.
 
 ### Superseded cursor (verbatim)
@@ -6766,8 +6766,8 @@ also names Mir Harness ADR-72 and Mir Harness ADR-73 in its supersession note;
 Mir Harness ADR-23 points to Mir Harness ADR-41, whose archived field points to
 Mir Harness ADR-76. No same-numbered Yoke decision is substituted.
 
-The prior item 20 is closed under owner Discord 1552352486801547415 and
-1552354384296411267 (2026-09-24), relayed by Mir Harness. Its original pending text
+The prior item 20 is closed under owner Discord <message id> and
+<message id> (2026-09-24), relayed by Mir Harness. Its original pending text
 remains labeled historical. Tasks A/C were not assigned in this execution request.
 
 ### Verification evidence
@@ -6825,7 +6825,7 @@ by regeneration and the focused payload/link/schema checks.
 
 ## Owner choice B orphan-helper follow-up (2026-09-24)
 
-Authority: owner Discord 1552352486801547415 and 1552354384296411267, relayed
+Authority: owner Discord <message id> and <message id>, relayed
 by Mir Harness. The follow-up section of `tasks/plan.md` is the active intent cursor.
 Scope is this repository only. The prior B/D evidence above remains historical;
 its statement that the standalone helper remains unchanged is superseded here.
@@ -6944,7 +6944,7 @@ Evidence logs are under `/tmp/mir-yoke-helper-followup/`: `generator-red.log`,
 
 ## Codex/Claude hook parity (2026-09-24)
 
-Authority: owner Discord 1552383320107515968, item 6, relayed by Mir Harness.
+Authority: owner Discord <message id>, item 6, relayed by Mir Harness.
 The active intent authority is `tasks/plan.md`; scope is this repository only.
 Initial `git status --short` was empty.
 
@@ -6954,7 +6954,7 @@ Initial `git status --short` was empty.
 # Plan
 
 Owner Tasks B and D, 2026-09-24, in this repository only. Authority: owner Discord
-1552352486801547415 and 1552354384296411267, relayed by Mir Harness; this cursor
+<message id> and <message id>, relayed by Mir Harness; this cursor
 records the current intent. Prior cursor and retired rules are preserved verbatim
 in `tasks/change_log.md`, "Owner Tasks B and D (2026-09-24)".
 
@@ -7067,7 +7067,7 @@ changing any guard.
 
 ## Twenty-one-item maintenance skill implementation (2026-09-24)
 
-Authority: owner Discord 1552387906927333458, relayed by Mir Harness.
+Authority: owner Discord <message id>, relayed by Mir Harness.
 The active design and scope authority is `tasks/plan.md`. ADR-80 binding is deferred.
 The owner explicitly authorizes updating this plugin source, superseding the prior
 maintenance task's released-plugin byte freeze for this implementation only.
@@ -7160,7 +7160,7 @@ periodic checklist; it sequences those skills for a maintenance pass and does no
 # Plan
 
 Owner-authorized Codex/Claude hook parity, 2026-09-24, in this repository only.
-Authority: owner Discord 1552383320107515968, item 6, relayed by Mir Harness.
+Authority: owner Discord <message id>, item 6, relayed by Mir Harness.
 This cursor is the active intent authority. Predecessor cursor is preserved verbatim
 in `tasks/change_log.md`, "Codex/Claude hook parity (2026-09-24)".
 
@@ -7196,7 +7196,7 @@ No declared bootstrap evidence changed; no re-attestation was performed.
       "status": "superseded"
     },
     {
-      "goal": "Clean up Mir Yoke project documents under owner Discord message 1552197111624372339 (2026-09-23): align the current documentation entry points and decision index with the supported surfaces, keep one active plan, preserve historical text and existing work, and verify document references and tests without changing behavior or delivery state.",
+      "goal": "Clean up Mir Yoke project documents under owner Discord message <message id> (2026-09-23): align the current documentation entry points and decision index with the supported surfaces, keep one active plan, preserve historical text and existing work, and verify document references and tests without changing behavior or delivery state.",
       "updated": "2026-09-23",
       "status": "complete"
     },
@@ -7274,7 +7274,7 @@ The user supplied a new executor-common specification and local-commit authority
 # Plan
 
 Owner-authorized twenty-one-item maintenance skill implementation, 2026-09-24.
-Authority: owner Discord 1552387906927333458, relayed by Mir Harness; this repository only.
+Authority: owner Discord <message id>, relayed by Mir Harness; this repository only.
 This cursor is the active intent authority. Predecessor cursor is preserved verbatim
 in `tasks/change_log.md`, "Twenty-one-item maintenance skill implementation (2026-09-24)".
 
@@ -7827,8 +7827,8 @@ checked after regeneration. Temporary task scratch is removed at closure.
 
 ## Executor common v3.6: redaction coverage (2026-10-02)
 
-Authority: owner Discord 1555264868402335765 (fleet maintenance pass), relayed by the Mir
-Harness Main. Reported by the quietleaf maintenance run and reproduced by the Main:
+Authority: owner Discord <message id> (fleet maintenance pass), relayed by the Mir
+Harness Main. Reported by a private project maintenance run and reproduced by the Main:
 `redact_secret_like_content` left `"api_key": "value"`, `SECRET_KEY=value`,
 `Authorization: Basic <credential>` and quoted values with spaces visible, and
 `redact_structured_value` kept string values whose dict key names a secret.
@@ -7848,7 +7848,7 @@ Harness Main. Reported by the quietleaf maintenance run and reproduced by the Ma
 
 ## Active task: fleet Codex transport wording (2026-10-02)
 
-Authority: owner Discord 1555375556290154528, 2026-10-02. This cursor records
+Authority: owner Discord <message id>, 2026-10-02. This cursor records
 intent and is the design authority. Work only in mir-yoke; preserve history,
 compatibility identifiers, generated sources and unrelated changes. No executor
 common-code edits, protected-path writes, commits or pushes.
@@ -8135,7 +8135,7 @@ remains; no commit/tag/push, consumer write, lock edit or `.codex/**` write occu
 
 ## Executor common v3.8: forced-mode route model guard (2026-10-02)
 
-Authority: owner Discord 1555426386900942934, 2026-10-02; intent and design
+Authority: owner Discord <message id>, 2026-10-02; intent and design
 are recorded in the single `tasks/plan.md` cursor. Baseline: clean `f95dcd5`.
 Agent-route model/effort now apply only when the explicit execution_backend
 matches the resolved backend. Explicit CLI model/effort keep precedence.
@@ -8196,7 +8196,7 @@ Owner authority: current repository-only request. Preserve the already-authored 
 
 ## Active task: executor common v3.8 forced-mode route model guard (2026-10-02)
 
-Authority: owner Discord 1555426386900942934, 2026-10-02, and the current
+Authority: owner Discord <message id>, 2026-10-02, and the current
 executor task. This single cursor owns intent and design. Baseline: clean
 HEAD `f95dcd5`, common v3.7. Work stays in Mir Yoke; no commit/tag/push,
 consumer writes, routing lock edits or generated `.codex/**` writes.
@@ -8607,7 +8607,7 @@ checker used its own generator in disposable output only; it did not regenerate 
 Changed: `.mir/ontology-map.json`, `CLAUDE.md`, `ARCHITECTURE.md`, `tasks/intent.json`,
 `tasks/plan.md`, `tasks/change_log.md`. No production code, tests, distributed contract, versions,
 locks or root generated derivatives changed. No commit, publish, service action, target delivery or
-live DB operation. Memory Keeper is explicitly not_connected; binding belongs to a later unit.
+live DB operation. a private project is explicitly not_connected; binding belongs to a later unit.
 
 Main must run `bash scripts/generate_codex_derivatives.sh` and rerun parity under its own write
 scope. This generator writes .codex/**, which the phase-D worker is explicitly prohibited from writing;
@@ -8652,7 +8652,7 @@ Repository-local mapping and evidence work are complete. Harness Main regenerate
 trimmed CLAUDE.md back to its 3600-byte budget (ontology pointer merged into the Sources line), refreshed
 `config/adopter-payload.json`; codex sync OK; full suite 1833 passed, 1 expected failure (capability lock
 not bound until release). Evidence and remaining semantic coverage are recorded in
-`tasks/change_log.md` under "Ontology phase D adoption evidence (2026-10-15)". Memory Keeper binding is deferred.
+`tasks/change_log.md` under "Ontology phase D adoption evidence (2026-10-15)". a private project binding is deferred.
 
 ## Superseded cursor: covered-check resolution and MK guide (2026-10-15)
 
@@ -8678,7 +8678,7 @@ or generated `.codex/**` writes. Other repositories are read-only evidence sourc
 
 Completed: fail-first 8 failed / 60 passed; checker 68 passed; affected package, asset/payload
 and reference checks 91 passed. Codex parity is current; no regeneration was needed.
-All 16 read-only map checks ran: 15 clean, quietleaf E10 has 1 error and 1 warning.
+All 16 read-only map checks ran: 15 clean, a private project E10 has 1 error and 1 warning.
 The consumer correction is out of scope. Evidence: `tasks/change_log.md`,
 "Covered-check resolution and MK guide (2026-10-15)".
 ## P2 ontology executable consumer paths (2026-10-15)
@@ -9178,13 +9178,13 @@ Preserved intent:
       "status": "complete"
     },
     {
-      "goal": "Resolve covered ontology check refs and document the actual Memory Keeper consumer API.",
+      "goal": "Resolve covered ontology check refs and document the actual a private project consumer API.",
       "updated": "2026-10-15",
       "status": "complete",
       "evidence": "tasks/change_log.md#superseded-cursor-covered-check-resolution-and-mk-guide-2026-10-15"
     },
     {
-      "goal": "Implement P2 ontology endpoints, impact, lookup and the on-demand Memory Keeper stdio client.",
+      "goal": "Implement P2 ontology endpoints, impact, lookup and the on-demand a private project stdio client.",
       "updated": "2026-10-15",
       "status": "superseded"
     },
@@ -9409,13 +9409,13 @@ Preserved intent:
       "status": "complete"
     },
     {
-      "goal": "Resolve covered ontology check refs and document the actual Memory Keeper consumer API.",
+      "goal": "Resolve covered ontology check refs and document the actual a private project consumer API.",
       "updated": "2026-10-15",
       "status": "complete",
       "evidence": "tasks/change_log.md#superseded-cursor-covered-check-resolution-and-mk-guide-2026-10-15"
     },
     {
-      "goal": "Implement P2 ontology endpoints, impact, lookup and the on-demand Memory Keeper stdio client.",
+      "goal": "Implement P2 ontology endpoints, impact, lookup and the on-demand a private project stdio client.",
       "updated": "2026-10-15",
       "status": "superseded"
     },
@@ -10762,7 +10762,7 @@ No tracked generated output is refreshed; suite fixtures are disposable.
   demand (.claude/hooks/session-start.sh:25). The global continuity Python hook
   also exited 0 and printed its expected reminder.
 - Parent-supplied, observed 2026-10-16, not re-observed here: fresh Claude
-  home-server SessionStart/UserPromptSubmit/Stop fired with 0 failures; native
+  a private project SessionStart/UserPromptSubmit/Stop fired with 0 failures; native
   Codex trust found 0 untrusted/modified hooks; repository-context envelopes were
   Claude 644 B / Codex 642 B with equivalent repository context per parent.
   Parent also supplied no MCP, 18 Mir skills and held branch b181541. Local
@@ -10889,7 +10889,7 @@ successful closure: 19/22. One cell remains OWNER; two cells remain BLOCKED.
 
 Authority: current parent-supplied owner direction to make the default method portable across computers and both runtimes, including delegated Codex threads. The supplied runtime observation and method excerpt are evidence, not independent authority.
 
-Delivery disposition: "reviewed and committed by Mir Harness Main" describes the required Main acceptance step; this delegated writer does not commit. Release: owner Discord 1560695634611409009 authorized this change alone as 0.13.2 (push, tag, host activation); item-22 stays held (D1).
+Delivery disposition: "reviewed and committed by Mir Harness Main" describes the required Main acceptance step; this delegated writer does not commit. Release: owner Discord <message id> authorized this change alone as 0.13.2 (push, tag, host activation); item-22 stays held (D1).
 
 ### Superseded active cursor (verbatim)
 
@@ -11137,9 +11137,9 @@ Use the specified external uv cache and external task scratch.
 Evidence: `tasks/change_log.md#portable-default-work-method-2026-10-17`.
 Delivery disposition: reviewed and committed by Mir Harness Main.
 This is the required Main follow-up, not a claim that this writer committed.
-Main disposition (2026-10-17): owner Discord 1560695634611409009 authorized pushing this change alone, releasing it as 0.13.2 and activating it on the managing host. Main moved it from `maint/repo-maintenance-item-22` onto `main`, refreshed the lifecycle-hooks digest acknowledgement with the dedicated validator from a cache-free copy (589b09e6…), and regenerated the adopter payload on `main`. The item-22, verify and runner changes stay held on that branch (D1).
+Main disposition (2026-10-17): owner Discord <message id> authorized pushing this change alone, releasing it as 0.13.2 and activating it on the managing host. Main moved it from `maint/repo-maintenance-item-22` onto `main`, refreshed the lifecycle-hooks digest acknowledgement with the dedicated validator from a cache-free copy (589b09e6…), and regenerated the adopter payload on `main`. The item-22, verify and runner changes stay held on that branch (D1).
 
-D1 disposition (2026-10-17): owner Discord 1560822145624580200 accepted the recommendation to release the held item-22 skill, the verify request-matrix rule and the runner distribution-check extraction together. Main cherry-picked 26d2f42 and 1a24dc0 from `maint/repo-maintenance-item-22` onto `main` (history rewrite of the shared branch is not used), prepared 0.13.3, rebound the lock from the git-archive tree, tagged and activated it; evidence: `tasks/change_log.md#0133-release-2026-10-17`. Consumers refresh their ontology-runner byte copy after activation.
+D1 disposition (2026-10-17): owner Discord <message id> accepted the recommendation to release the held item-22 skill, the verify request-matrix rule and the runner distribution-check extraction together. Main cherry-picked 26d2f42 and 1a24dc0 from `maint/repo-maintenance-item-22` onto `main` (history rewrite of the shared branch is not used), prepared 0.13.3, rebound the lock from the git-archive tree, tagged and activated it; evidence: `tasks/change_log.md#0133-release-2026-10-17`. Consumers refresh their ontology-runner byte copy after activation.
 
 ### Bounded design
 
@@ -11233,7 +11233,7 @@ See the evidence log for the final gate and Main's exact remaining actions.
   ],
   "status": "in_progress",
   "evidence": "tasks/change_log.md#portable-default-work-method-2026-10-17",
-  "authority": "Current parent-supplied owner direction: same effect on every adopting computer, both runtimes and delegated Codex threads; Mir Harness Main owns review, re-run and commit; owner Discord 1560695634611409009 authorized push, the 0.13.2 release and host activation for this change alone."
+  "authority": "Current parent-supplied owner direction: same effect on every adopting computer, both runtimes and delegated Codex threads; Mir Harness Main owns review, re-run and commit; owner Discord <message id> authorized push, the 0.13.2 release and host activation for this change alone."
 }
 ```
 
@@ -11272,7 +11272,7 @@ Next action: matrix pass 2026-10-16: reviewed and committed by Mir Harness Main.
 
 ## Matrix pass 2026-10-17
 
-Authority: owner Discord 1560953913631318118 (2026-10-17), relayed by Mir Harness
+Authority: owner Discord <message id> (2026-10-17), relayed by Mir Harness
 Main with its fleet directive. Intent/design authority: tasks/plan.md.
 Yesterday's verdicts were treated as a baseline, never as current proof.
 Start revision: 61f74e6. The sole pre-existing dirty path,
@@ -11486,7 +11486,7 @@ The open cells are 13 (excluded dirty handoff), 19 and 21 (native runtime/trust)
 
 ## Active task: repository maintenance re-verification (2026-10-17)
 
-Authority: owner Discord 1560953913631318118 (2026-10-17), relayed by Mir Harness Main;
+Authority: owner Discord <message id> (2026-10-17), relayed by Mir Harness Main;
 parent-supplied directive `tasks/directives/repo-maintenance-fleet-2026-10-17.md`
 in Mir Harness. This cursor is the intent and bounded design authority.
 
@@ -11594,7 +11594,7 @@ Prior cursor, intent and checklist are preserved verbatim in
   ],
   "status": "in_progress",
   "evidence": "tasks/change_log.md#matrix-pass-2026-10-17",
-  "authority": "Owner Discord 1560953913631318118 (2026-10-17), parent-supplied Mir Harness fleet maintenance directive."
+  "authority": "Owner Discord <message id> (2026-10-17), parent-supplied Mir Harness fleet maintenance directive."
 }
 ```
 
@@ -11622,7 +11622,7 @@ Prior projection: tasks/change_log.md#superseded-continuity-before-matrix-pass-2
 
 ## Active task: 0.13.4 release preparation (2026-10-17)
 
-Authority: owner Discord 1561020393568079954 (2026-10-17), via Mir Harness Main, and directive `ontology-engineering-settlement-2026-10-17` (parent-supplied). This cursor is the intent and bounded design authority for commit A content only. The release brief supersedes the previous no-version-change restriction. Previous cursor: `tasks/change_log.md#superseded-cursor-before-0134-release-preparation-2026-10-17`.
+Authority: owner Discord <message id> (2026-10-17), via Mir Harness Main, and directive `ontology-engineering-settlement-2026-10-17` (parent-supplied). This cursor is the intent and bounded design authority for commit A content only. The release brief supersedes the previous no-version-change restriction. Previous cursor: `tasks/change_log.md#superseded-cursor-before-0134-release-preparation-2026-10-17`.
 
 Mirror e20d6fa release surfaces at 0.13.4. Move only the ontology-reachability note from Unreleased, follow the migration-entry pattern, refresh the lifecycle acknowledgement from a cache-free copy, and regenerate the adopter payload. Generate Codex derivatives in external scratch; repository `.codex/**` writes remain Main-owned. No capability-lock changes, commits, tags, pushes, publishing or activation here.
 
@@ -11713,7 +11713,7 @@ Evidence: `tasks/change_log.md#0134-release-preparation-2026-10-17`. All five re
   ],
   "status": "in_progress",
   "evidence": "tasks/change_log.md#ontology-reachability-2026-10-17",
-  "authority": "Owner Discord 1560995198857777253; parent-supplied Mir Harness directive ontology-engineering-settlement-2026-10-17."
+  "authority": "Owner Discord <message id>; parent-supplied Mir Harness directive ontology-engineering-settlement-2026-10-17."
 }
 ```
 
@@ -11752,7 +11752,7 @@ No owner decision or delivery action is part of this task.
 
 ## Active task: namespace fence and activation scope (2026-10-18)
 
-Intent authority: current Mir Harness Main writer brief, owner Discord 1561086355767824457
+Intent authority: current Mir Harness Main writer brief, owner Discord <message id>
 (2026-10-18), active Harness run `ontology-engineering-settlement-2026-10-17`, parent-supplied.
 This single active cursor is the bounded design authority for this task.
 Previous cursor: `tasks/change_log.md#superseded-cursor-before-namespace-fence-and-activation-scope-2026-10-18`.
@@ -11806,7 +11806,7 @@ passed. No release-lock or repository `.codex/**` writes were made.
 
 ## Active task: 0.13.6 release preparation (2026-10-18)
 
-Intent authority: current Mir Harness Main writer brief, owner Discord 1561086355767824457
+Intent authority: current Mir Harness Main writer brief, owner Discord <message id>
 and earlier delivery direction, parent-supplied. This single active cursor owns the bounded
 preparation design; this writer is authorized for content only, without commit or delivery.
 Release change `b42ec20`; mirror the 19-file preparation set and method of `5276401`.
@@ -11842,7 +11842,7 @@ Evidence: `tasks/change_log.md#0136-release-preparation-2026-10-18`.
 ## Active task: 0.13.7 release preparation (2026-10-18)
 
 Intent authority: Mir Harness Main writer brief, continuation of owner Discord
-1561203611252297729, parent-supplied. Prepare content for release change `df9f720`
+<message id>, parent-supplied. Prepare content for release change `df9f720`
 by mirroring the file set and method of preparation commit `5f5574b`. Main owns
 commit, lock binding, tag, push and attestation.
 
@@ -12001,7 +12001,7 @@ Next action: none for this pass.
 
 ## Delta re-verification 2026-10-18
 
-Authority: owner Discord 1561379127401910383 (2026-10-18), relayed by Mir Harness
+Authority: owner Discord <message id> (2026-10-18), relayed by Mir Harness
 Main, parent-supplied. Intent/design authority: the single tasks/plan.md cursor.
 Qualified target: mir-yoke:delta-re-verification-2026-10-18, repository root `.`.
 Observed HEAD: b6dcd628f171ca17507912028b89f72922451269; acceptance: 2b89087.
@@ -12191,7 +12191,7 @@ six packet fields are recorded; absolute host paths are intentionally not publis
 
 ## Active task: delta re-verification 2026-10-18
 
-Intent authority: owner Discord 1561379127401910383 (2026-10-18), relayed by
+Intent authority: owner Discord <message id> (2026-10-18), relayed by
 Mir Harness Main; parent-supplied bounded writer brief. This single cursor is
 the authority for this task design. Main owns review, gate reruns and delivery.
 
@@ -12234,7 +12234,7 @@ finalized after fresh Claude 42b386d0 and Codex 01a14fd3 attestations (21c0905).
 
 ## Active task: 0.13.8 release preparation (2026-10-19)
 
-Intent authority: owner Discord 1561401861251268689 item 3 (release Yoke 0.13.8),
+Intent authority: owner Discord <message id> item 3 (release Yoke 0.13.8),
 parent-supplied by Mir Harness Main. This single active cursor owns the bounded design.
 Verified release HEAD: 1297279307f7bbc854bef926c72898abcd77fc70.
 Predecessor: preparation commit 94500c4 and its evidence in tasks/change_log.md.
@@ -12274,9 +12274,9 @@ Previous cursor: tasks/change_log.md#superseded-cursor-before-0138-release-prepa
 
 ## 0.13.9 mapping budget change (2026-10-19)
 
-Owner Discord 1561414331802058836 (give the budget headroom; agent repositories keep growing),
-confirmed as 32 KiB in 1561414827409281077.
-Fleet evidence: Agent Hub 13,340 B and Wolha 14,143 B stayed over 12,288 B after two
+Owner Discord <message id> (give the budget headroom; agent repositories keep growing),
+confirmed as 32 KiB in <message id>.
+Fleet evidence: a private project 13,340 B and a private project 14,143 B stayed over 12,288 B after two
 meaning-preserving attempts; four further maps sit at 12,287-12,288 B. `MAPPING_BUDGET` and the
 mapping guide move to 32,768 B; the keep-list is unchanged; the check stays a warning.
 Fail-first: the updated oversize test and the new under-budget test failed (2 failed);
@@ -12284,7 +12284,7 @@ after the change `tests/test_ontology_skill.py` 294 passed.
 
 ## Mapping handoff pins (2026-10-20)
 
-Intent authority: Mir Harness owner Discord 1562070585855447051, 2026-10-20,
+Intent authority: Mir Harness owner Discord <message id>, 2026-10-20,
 approving the bounded experiment after fleet-reverify-2026-10-20 (parent-supplied).
 Design authority: tasks/plan.md, the single active cursor; previous cursor archived
 verbatim below. Qualified target: mir-yoke:plugins/mir-core/skills/ontology,
@@ -12335,7 +12335,7 @@ Existing tasks/handoffs/session-handoff-LATEST.md was not edited; the generated
 inventory necessarily includes its pre-existing current digest. Generated Codex
 files, capability lock, map, contract and installed runtime remain unchanged.
 Authority stays within the supplied checkout edits/checks; no commit, delivery,
-network, Memory Keeper, other-repository or user-runtime writes occurred.
+network, a private project, other-repository or user-runtime writes occurred.
 
 ## Superseded cursor before mapping handoff pins (2026-10-20)
 
@@ -12384,7 +12384,7 @@ No ADR conflict; installation is optional and native Windows receives no ready r
 
 ## Active task: one-command ontology handoff pins (2026-10-21)
 
-Intent authority: owner Discord 1562120317504061453, 2026-10-20,
+Intent authority: owner Discord <message id>, 2026-10-20,
 approval of both stages 1 and 2 (parent-supplied by Mir Harness Main), and the current bounded
 implementation request. This cursor owns the design. Qualified target:
 mir-yoke:ontology-mapping-handoff and mir-yoke:runtime-continuity-message.
@@ -12413,7 +12413,7 @@ SHA256 b2f1ecd01aaa88d41caac2bc2481e7f4c5a429cff3983aaa85ddfb0fc2f1b93f.
 
 Authority: requested checkout edits and local checks only; no version bump,
 release preparation, commit/tag/push, network, capability commands or lock writes,
-.codex/**, other repositories, Memory Keeper or handoff-file writes.
+.codex/**, other repositories, a private project or handoff-file writes.
 Preserve tasks/handoffs/session-handoff-LATEST.md. Main owns delivery and binding.
 Lifecycle: owner-approved; temporal: current working tree; epistemic: local state
 verified-in-repo, behavior-uptake evidence parent-supplied; verification: checked with the accepted Main-owned lock exception.
@@ -12449,7 +12449,7 @@ tasks/change_log.md#one-command-ontology-handoff-pins-2026-10-21.
 
 ## Active task: 0.13.11 release preparation (2026-10-21)
 
-Intent authority: owner Discord 1562120317504061453, 2026-10-20, approved for
+Intent authority: owner Discord <message id>, 2026-10-20, approved for
 release (parent-supplied by Mir Harness Main). This cursor owns the bounded design.
 Qualified target: mir-yoke:release-0.13.11 (patch), for release change 7d32416.
 Root: this checkout; verified base HEAD 7d32416. Mirror preparation commit 43b60d5
@@ -12472,7 +12472,7 @@ Contract source: plugins/mir-core/skills/ontology/references/common-contract.jso
 
 Authority: requested checkout edits and authorized local checks only. No commit,
 tag, push, network, capability commands, capability-lock, .codex/**, other
-repositories, Memory Keeper or handoff writes. Preserve the existing handoff diff.
+repositories, a private project or handoff writes. Preserve the existing handoff diff.
 Main owns lock binding and delivery; final release/tag/provider pins remain unknown.
 Lifecycle: prepared for release; temporal: current working tree; epistemic: verified
 locally; verification: checked with the explicitly accepted Main-owned lock exception. Approval is parent-supplied; local pins are observed.
@@ -12499,7 +12499,7 @@ failure is the explicitly accepted unchanged Main-owned lock-binding test.
 
 ## Active task: H1 handoff inventory and 0.13.12 preparation (2026-10-21)
 
-Intent authority: owner Discord 1562370913666601052 item 4, parent-supplied by
+Intent authority: owner Discord <message id> item 4, parent-supplied by
 Mir Harness Main in the bounded fix-yoke-h1 brief. This cursor owns the design.
 Qualified target: mir-yoke:handoff-h1-release-0.13.12. Verified clean base HEAD:
 a5a54ac6feb2f8381b0956a1b1b69c4a536c891f.
@@ -12522,7 +12522,7 @@ Lifecycle: prepared for release; temporal: current working tree; epistemic: loca
 verified-in-repo, design/approval parent-supplied; verification: expected lock exception.
 Authority: bounded checkout edits, local checks, canonical-source generation only.
 No commit/tag/push/network/capability commands, capability-lock edits, manual Codex
-edits, other repository writes, Memory Keeper, secrets or memory database access.
+edits, other repository writes, a private project, secrets or memory database access.
 Unknowns: Main binding, release/tag/provider pins, delivery and actual fresh recipient uptake.
 Previous cursor is archived verbatim in tasks/change_log.md under
 Superseded cursor before H1 and 0.13.12 preparation (2026-10-21).
@@ -12542,7 +12542,7 @@ this final evidence update; exact equality is checked read-only before returning
 
 ## Authority handoff and 0.13.13 preparation (2026-10-21)
 
-Intent/design authority: tasks/plan.md; owner Discord 1562445005166223525 item 2,
+Intent/design authority: tasks/plan.md; owner Discord <message id> item 2,
 relayed by Mir Harness Main. Batch F observations are parent-supplied evidence,
 not local executions or independent authority. Scope: mir-yoke only.
 
@@ -12630,7 +12630,7 @@ remain unavailable/unchecked.
 
 ## Active task: Authority handoff guidance and 0.13.13 preparation (2026-10-21)
 
-Intent authority: owner Discord 1562445005166223525 item 2, parent-supplied by
+Intent authority: owner Discord <message id> item 2, parent-supplied by
 Mir Harness Main in the current brief. This cursor owns the bounded design.
 Qualified target: mir-yoke:handoff-authority-release-0.13.13.
 Verified base HEAD: acda442ce4baa14c591896cdcf5f1cf01e02aee3 (initially clean).
@@ -12702,7 +12702,7 @@ Active hooks.json/runtime_continuity.py remain identical to HEAD; SessionStart
 stays at 2s. Main owns ADR-90/event/schema review, target adapter admission and
 delivery metadata. Native payload fixtures are evidence, not live parity proof.
 Missing events/fields, rewritten/truncated prompts and tool/file handoffs without
-final text are explicit gaps. No network, live agent/probe, Memory Keeper,
+final text are explicit gaps. No network, live agent/probe, a private project,
 binding, commit, tag, push or release was performed.
 
 Executed TDD (external owner-selected UV_CACHE_DIR and pytest scratch):
@@ -12796,7 +12796,7 @@ adapter/state and pending-admission design.
 ## Owner addendum: stateless common hooks (2026-10-22)
 
 Current intent/design authority: the current writer brief's addendum, owner decision
-1562495356552355994 (parent-supplied). It supersedes the adapter/state design below;
+<message id> (parent-supplied). It supersedes the adapter/state design below;
 the previous record remains historical evidence until closeout archives it.
 Register UserPromptSubmit and Stop in the common hook inventory for both runtimes;
 preserve SessionStart. No adapter, environment runner override, or persisted state.
@@ -13020,7 +13020,7 @@ have no diff. Task scratch is removed after these checks.
 ## Active task: Stateless mechanical handoff hooks, 0.13.14 (2026-10-22)
 
 Intent/design authority: current owner writer brief and addendum (decision
-1562495356552355994, parent-supplied). The previous adapter/state cursor is
+<message id>, parent-supplied). The previous adapter/state cursor is
 preserved in tasks/change_log.md and is superseded by this addendum.
 Qualified target: mir-yoke:mechanical-handoff-packet.
 Verified HEAD: 22125d66642c5cc87234ed610012af2e83fa776b.
@@ -13141,7 +13141,7 @@ verification. No activation or native-host parity claim.
   ],
   "status": "pending_main_acceptance",
   "evidence": "tasks/change_log.md#delta-re-verification-2026-10-18",
-  "authority": "Owner Discord 1561379127401910383 (2026-10-18), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
+  "authority": "Owner Discord <message id> (2026-10-18), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
 }
 
 ### Preserved original: tasks/checklist.md
@@ -13163,7 +13163,7 @@ Previous projection: tasks/change_log.md#superseded-continuity-before-delta-re-v
 # Session Handoff
 
 Resume pointer: tasks/plan.md is the sole active cursor; tasks/intent.json records
-owner Discord 1561379127401910383 and bounded authority. Current projection:
+owner Discord <message id> and bounded authority. Current projection:
 tasks/checklist.md. Evidence: tasks/change_log.md#delta-re-verification-2026-10-18.
 Previous pointer: tasks/change_log.md#superseded-continuity-before-delta-re-verification-2026-10-18.
 Six request cells assessed, four closed. Main regenerates the adopter inventory,
@@ -13204,7 +13204,7 @@ profile for design decisions without decompilation, code tracing or target launc
 
 ## Repo maintenance 2026-10-23
 
-Run: `repo-maintenance-2026-10-23`. Authority: owner Discord 1562969123871522900,
+Run: `repo-maintenance-2026-10-23`. Authority: owner Discord <message id>,
 relayed by Mir Harness Main in the current bounded writer brief, parent-supplied.
 Intent/design authority: the single `tasks/plan.md` cursor. The active installed
 repo-maintenance skill was read; its 22 published items plus the owner's local
@@ -13456,7 +13456,7 @@ The following final rebind/check covers this last evidence-only append as well.
 
 ## Active task: repo-maintenance-2026-10-23
 
-2026-10-23: run `repo-maintenance-2026-10-23`; authority: owner Discord 1562969123871522900, relayed by Mir Harness Main in the current writer brief (parent-supplied).
+2026-10-23: run `repo-maintenance-2026-10-23`; authority: owner Discord <message id>, relayed by Mir Harness Main in the current writer brief (parent-supplied).
 
 This single active cursor is the design authority. Re-verify checklist items 1–22
 and repository-local ontology item 23 against current evidence since acceptance
@@ -13561,7 +13561,7 @@ payload generator covers the edited bytes. Main re-runs gates and reviews every 
   ],
   "status": "complete",
   "evidence": "tasks/change_log.md#repo-maintenance-2026-10-23",
-  "authority": "Owner Discord 1562969123871522900 (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
+  "authority": "Owner Discord <message id> (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
 }
 ```
 
@@ -13776,7 +13776,7 @@ edit was performed.
 
 ## External capability intake and 0.13.27 preparation (2026-10-24)
 
-Authority: owner Discord 1563243323047547173, relayed in the current writer brief
+Authority: owner Discord <message id>, relayed in the current writer brief
 (parent-supplied); run external-capability-intake-2026-10-24.
 Single active intent and design authority: tasks/plan.md.
 
@@ -13839,7 +13839,7 @@ Main acceptance and release (2026-10-23): 7/7 cells closed.
   - Bind 0ff984b: full suite 2709 passed. Tagged v0.13.26 and pushed.
 - Provider update: from the registered fd3c2bb lock, recorded in cfbf106.
 - Attestation used fresh 0.13.26 sessions; each listed 18 `mir-*` skills.
-  - Claude headless session 2fc9996f (owner option 2, Discord 1563037835139747902) showed all four hooks:
+  - Claude headless session 2fc9996f (owner option 2, Discord <message id>) showed all four hooks:
     - SessionStart: the `(+scenarios)` line;
     - UserPromptSubmit: the packet supply;
     - Stop: a repair block;
@@ -13867,7 +13867,7 @@ Main acceptance and release (2026-10-23): 7/7 cells closed.
       "updated": "2026-10-23",
       "status": "complete",
       "evidence": "tasks/change_log.md#repo-maintenance-2026-10-23",
-      "authority": "Owner Discord 1562969123871522900 (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
+      "authority": "Owner Discord <message id> (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
     },
     {
       "goal": "Re-verify the 22-item maintenance delta since 2b89087 and fix F1 success-path test load sensitivity.",
@@ -14027,7 +14027,7 @@ no rules were shortened or deleted, and no general Korean exemption was added.
 ## Active task: external-capability-gap-fill-2026-10-24
 
 Intent/design authority: current owner brief, option 2 of the Harness external
-capability re-review report (2026-10-24), owner Discord 1563273097539485821
+capability re-review report (2026-10-24), owner Discord <message id>
 (parent-supplied). This single cursor owns the bounded design and request matrix.
 Baseline: clean c12cd1d2b19ab5941a13217afcc67bf59d67ebfd (0.13.27).
 Predecessor plan and intent are archived verbatim in tasks/change_log.md under
@@ -14056,7 +14056,7 @@ Request matrix:
 Execution: only the gapfill-1024 scratch boundary is writable. No capability-lock
 edit, commit, tag, push, consumer operation or upstream execution.
 
-Main acceptance and release (2026-10-24, owner Discord 1563281668465364993 approving option 1, parent-supplied):
+Main acceptance and release (2026-10-24, owner Discord <message id> approving option 1, parent-supplied):
 - Commits: e92f386 source; bind 5411daf (full suite 2732 passed), tagged v0.13.28, pushed, GitHub release created.
 - Provider update from the enrolled 0.13.27 provider-update lock (bda4e97); recorded in eee3ff0.
 - Claude headless session 0a5cafb4: init catalog listed all 21 `mir-*` skills; SessionStart printed the Mir continuity line; UserPromptSubmit 5, PreToolUse 5 and Stop 6 runs against 4 non-plugin registrations each.
@@ -14117,7 +14117,7 @@ in the adjacent scratch evidence directory. No commit, tag, push or lock binding
       "updated": "2026-10-23",
       "status": "complete",
       "evidence": "tasks/change_log.md#repo-maintenance-2026-10-23",
-      "authority": "Owner Discord 1562969123871522900 (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
+      "authority": "Owner Discord <message id> (2026-10-23), relayed by Mir Harness Main; parent-supplied. Single active cursor: tasks/plan.md."
     },
     {
       "goal": "Re-verify the 22-item maintenance delta since 2b89087 and fix F1 success-path test load sensitivity.",
@@ -14195,13 +14195,13 @@ in the adjacent scratch evidence directory. No commit, tag, push or lock binding
   ],
   "status": "complete",
   "evidence": "tasks/change_log.md#external-capability-gap-fill-01328-preparation-2026-10-24",
-  "authority": "Owner Discord 1563273097539485821 (parent-supplied), option 2; run external-capability-gap-fill-2026-10-24."
+  "authority": "Owner Discord <message id> (parent-supplied), option 2; run external-capability-gap-fill-2026-10-24."
 }
 ```
 
 ## External capability final fill 0.13.29 preparation (2026-10-24)
 
-Authority: owner-supplied final-fill brief, owner Discord 1563372620370681867,
+Authority: owner-supplied final-fill brief, owner Discord <message id>,
 option 3 (parent-supplied). The single active intent/design cursor is tasks/plan.md.
 Baseline a3dd2da; all changes remain uncommitted in the authorized scratch clone.
 Option 3 expressly supersedes the earlier natural-korean-skills and REA exclusions.
@@ -14508,7 +14508,7 @@ Verbatim `tasks/plan.md` content replaced by the consolidated 0.13.30 cursor.
     ## Previous round-1 cursor: capability-gaploop-01330-2026-10-24
 
     Intent authority: owner-supplied writer-r1 brief and owner Discord instruction
-    1563396738570780685 (parent-supplied). This file is the single intent/design cursor.
+    <message id> (parent-supplied). This file is the single intent/design cursor.
     Baseline: 5a1a5ac, Mir Yoke 0.13.29. Prior cursor and intent are preserved in
     [the evidence log](change_log.md#cursor-before-capability-gaploop-2026-10-24).
 
@@ -14555,7 +14555,7 @@ Verbatim `tasks/plan.md` content replaced by the consolidated 0.13.30 cursor.
 ## Active task: external-capability-gaploop-0.13.30-2026-10-24
 
 Intent authority: Mir Harness cursor run `external-capability-gap-loop-2026-10-24`
-(owner Discord 1563396738570780685: proceed with option 1 and keep verifying in a loop
+(owner Discord <message id>: proceed with option 1 and keep verifying in a loop
 until no gaps remain; parent-supplied). Baseline: 5a1a5ac, Mir Yoke 0.13.29.
 Goal: fix the installed-guidance defects of the second final review and fill every
 shippable gap from the 14 owner-named upstreams except Paperclip, as guidance only.
@@ -14565,7 +14565,7 @@ upstream clones (rounds 1-3 Codex; rounds 4-8 headless Claude Opus 5.5 at the ow
 request); Main verified each cited line and accepted only behaviour-changing findings;
 a Codex writer applied them in a scratch clone with fail-first contract tests.
 Rounds 6-8 found no P1 defect. The owner released after round 8 (Discord
-1563488289556664383) and moved always-on fluent-korean for Claude into the global
+<message id>) and moved always-on fluent-korean for Claude into the global
 instruction file instead of a Yoke hook. Superseded per-round cursors are preserved
 verbatim in [the evidence log](change_log.md#superseded-0130-round-cursors-2026-10-24).
 
@@ -14579,7 +14579,7 @@ Request matrix: each accepted finding (rounds 1-8) has a targeted assertion in
 full pytest, Ruff, Codex parity and diff check; ADR-80 bind, release, provider
 update, runtime attestation and finalize.
 
-Main acceptance and release (2026-10-24, owner Discord 1563488289556664383 approving the release after round 8, parent-supplied):
+Main acceptance and release (2026-10-24, owner Discord <message id> approving the release after round 8, parent-supplied):
 - Commits: 8bcc100 source (full suite 2827 passed plus the expected pre-bind lock failure); bind 34ccd00 (full suite 2828 passed), tagged v0.13.30, pushed, GitHub release created.
 - Provider update from the enrolled 0.13.29 provider-update lock (a5534c0); recorded in 2779c96.
 - Claude headless session f73e9128: init catalog listed all 23 `mir-*` skills; SessionStart printed the Mir continuity line; SessionStart 3, UserPromptSubmit 5, PreToolUse 5 and Stop 6 hook runs.
@@ -14738,7 +14738,7 @@ owner-authorized external temporary workspace; binding remains out of scope.
 Evidence and per-item placements are in
 [the evidence log](change_log.md#capability-remaining-01331-preparation-2026-10-24).
 
-Main acceptance and release (2026-10-24, owner Discord 1563513553972109346 approving option 1, parent-supplied):
+Main acceptance and release (2026-10-24, owner Discord <message id> approving option 1, parent-supplied):
 - Commits: daa7e35 source (full suite 2855 passed plus the expected pre-bind lock failure); bind 3f2fe1e (full suite 2856 passed), tagged v0.13.31, pushed, GitHub release created.
 - Provider update from the enrolled 0.13.30 provider-update lock (2779c96); recorded in 48d334c.
 - Claude headless session c1716994: all 23 `mir-*` skills; Mir continuity line at SessionStart; SessionStart 3, UserPromptSubmit 5, PreToolUse 5 and Stop 6 hook responses.
@@ -14977,7 +14977,7 @@ E   KeyError: 'resultType'
 
 ## B3 mir-mcp slice 2 admission (2026-10-26)
 
-Authority: owner approval Discord 1564229077840302156 is parent-supplied.
+Authority: owner approval Discord <message id> is parent-supplied.
 Intent/design authority: tasks/plan.md and ADR-91 sections 4.1, 4.6, 4.8,
 and section 9 bullets 1 and 7. Verified starting branch feat/mir-mcp and HEAD
 f715b19; the initial working tree was clean. No owner digest acknowledgement,
@@ -15104,7 +15104,7 @@ Final corrected-source results:
 ## Active task: B3 mir-mcp slice 1 (2026-10-26)
 
 Intent authority: the current owner-relayed B3 slice-1 request (Discord
-1564229077840302156, parent-supplied). Design authority: this cursor and
+<message id>, parent-supplied). Design authority: this cursor and
 `docs/decisions/adr-91-stdio-mcp-package-admission.md` sections 4.2–4.7 and
 section 9 bullets 2–6, at d05919f0e927c8c11f11c85417d76324d0026bca.
 Implement canonical guarded checker interfaces, the standalone YAML relation
@@ -15202,7 +15202,7 @@ validator and manager admission, then the release bind that clears the lock fail
 ## Active task: release 0.13.54 (round t checker fixes) (2026-10-31)
 
 Intent authority: the owner's message relayed by Mir Harness Main (parent-supplied, Discord
-1565960047412908143, option 1 of the round t report: fix T-D01..T-D05). Round t found four
+<message id>, option 1 of the round t report: fix T-D01..T-D05). Round t found four
 checker false positives and one missed source-claim re-read. Design authority: this cursor.
 Baseline: 1efd8db on `main` (v0.13.53 attested on the maintainer host and the owner PC).
 
@@ -15626,7 +15626,7 @@ the source commit.
 
 ## Active task: v0.14.2 release preparation
 
-Intent authority: owner Discord 1574707453637951510 (2026-11-24),
+Intent authority: owner Discord <message id> (2026-11-24),
 release the tested candidate now, Mac first; Windows E17 remains open for
 its next PC window. The source/version commit B brief authorizes local edits
 only. Baseline: `release/v0.14.2` at `061ecb07`.

@@ -12,6 +12,7 @@ stands in [CHANGELOG.md](../CHANGELOG.md).
   `.mir/boundary.md`.
 - 119 files are deleted by a list that the owner approved: 108 pointers and 11 empty or leftover files. The
   ledger of the archive names them.
+- Neutral words stand in the archive in place of message numbers and of the names of private projects.
 - Evidence: the message of each commit names its checks.
 
 ## 2026-12-25 - The texts that sessions receive

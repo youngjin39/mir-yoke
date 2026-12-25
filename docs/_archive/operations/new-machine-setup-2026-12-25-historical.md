@@ -158,7 +158,7 @@ The global baselines are optional and project instructions remain self-sufficien
 Apart from the shared delegation and routing values in the table, Yoke supplies no universal
 global settings file.
 
-## 5. Optional global MCP and Memory Keeper
+## 5. Optional global MCP and a private project
 
 Yoke owns/registers **no MCP server**, and publishes no `mir-mcp` package. Global
 MCP here means an operator-approved host binding, separate from Yoke packages.
@@ -192,7 +192,7 @@ Codex uses `command` and `args` under `[mcp_servers.<name>]`. Use the server's
 verified local launch command, not an invented Yoke server. See the
 [official Codex MCP reference](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
 
-Memory Keeper is an independent **opt-in**, same-host on-demand stdio supply.
+a private project is an independent **opt-in**, same-host on-demand stdio supply.
 Use the existing host environment and the [knowledge-supply schema and client](../../plugins/mir-core/skills/ontology/references/knowledge-supply.md).
 The user supplies `<mk-supply-config>` outside the repository, with an approved
 server command/args, working directory and timeout. The host-local schema template
@@ -200,7 +200,7 @@ below contains only placeholders; replace them with a separately verified server
 launch configuration (the server is not shipped by Yoke):
 
 ```json
-{"memory_keeper":{"command":["<mk-server-executable>","<mk-server-argument>"],"cwd":"<mk-server-working-directory>","timeout_sec":30}}
+{"a private project":{"command":["<mk-server-executable>","<mk-server-argument>"],"cwd":"<mk-server-working-directory>","timeout_sec":30}}
 ```
 
 Select it using

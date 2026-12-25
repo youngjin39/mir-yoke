@@ -24,8 +24,9 @@ in force. A session does not carry out a procedure that it finds here.
   lives on also gets the date of the change. Programs, settings and folders that moved as a whole keep
   their names.
 - **Bytes.** An archived file keeps its content, so its links can point to places that have moved. The
-  ledger says where a path went. A former text that was copied here has `<id>` in place of a message
-  number and `<project>` in place of a private project's name.
+  ledger says where a path went.
+- **Private text.** `<message id>` or `<id>` stands in place of a message number, and `a private project` or
+  `<project>` in place of the name of a private project. This is the one change that an archived file gets.
 - **No pointer stays behind.** The ledger and the [decision index](../decisions/INDEX.md) lead from an old
   name to its place.
 - **Deletion.** A file leaves this tree only by a list that the owner approved. A row with `deleted` as its

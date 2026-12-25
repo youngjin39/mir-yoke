@@ -351,7 +351,7 @@ No requested item remains open.
 
 ## Common v3.8: forced-mode route model guard (2026-10-02)
 
-Authority: owner Discord 1555426386900942934, 2026-10-02, and `tasks/plan.md`.
+Authority: owner Discord <message id>, 2026-10-02, and `tasks/plan.md`.
 Baseline: clean HEAD `f95dcd5`, common v3.7. No commit/tag/push, consumer writes,
 routing lock edits or generated `.codex/**` writes are authorized.
 
