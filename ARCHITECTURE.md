@@ -72,6 +72,7 @@ The detailed architecture of the main flow, with a code pointer for each stateme
 - An apply proves the bytes it replaces, refuses links and leaves unrecognized content alone.
 - Shared code is approved once per release, by a person who saw the exact bytes.
 - A digest proves which bytes are there. It proves no activation and grants no authority.
+- No inventory, version, score, difference or older decision gives authority over a project.
 - New programs are written in Rust. Python stays where the console and the capability manager need it.
 - Generated files are regenerated, not edited: `AGENTS.md`, `.codex/`, `docs/memory-map.md`,
   `tasks/lessons.md` and `config/adopter-payload.json`.
@@ -85,7 +86,6 @@ The detailed architecture of the main flow, with a code pointer for each stateme
 | What a command does | The [`mir-init` guide](docs/operations/mir-init.md) and `mir <command> --help` |
 | What a release changed | [Changelog](CHANGELOG.md) and [migration guide](MIGRATION.md) |
 | What is worked on | [`tasks/plan.md`](tasks/plan.md); evidence in [`tasks/change_log.md`](tasks/change_log.md) |
-| What was required in August 2026 | [`spec/`](spec/STATE.md), a finished snapshot |
 | What no longer applies | [`docs/_archive/`](docs/_archive/README.md) |
 
 ## Verification

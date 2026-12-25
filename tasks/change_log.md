@@ -4,14 +4,25 @@ One entry for each finished task: what changed, and the evidence. Newest first. 
 are in [the archived log](../docs/_archive/tasks/change-log-2026-12-25-historical.md). What users notice
 stands in [CHANGELOG.md](../CHANGELOG.md).
 
+## 2026-12-25 - Only documents in force stand outside the archive
+
+- The specification of August 2026, the six old rule texts of `.ai-harness/` and
+  `template_protected_paths.yaml` are in `docs/_archive/`. Rules that only they stated are in ADR-74,
+  `ARCHITECTURE.md`, `CONTRIBUTING.md` ("Rules for a change", "Releases"), `CLAUDE.md`, `tasks/plan.md` and
+  `.mir/boundary.md`.
+- 119 files are deleted by a list that the owner approved: 108 pointers and 11 empty or leftover files. The
+  ledger of the archive names them.
+- Neutral words stand in the archive in place of message numbers and of the names of private projects.
+- Evidence: the message of each commit names its checks.
+
 ## 2026-12-25 - The texts that sessions receive
 
 - Skills, hook texts, `mir-mcp` descriptions, drafts for new projects and the instruction files of this
   repository say what the programs do and leave the choice of method to the model.
 - A warning of the write guard and a finding of the check after an edit reach the model as context. No
   pattern, denial or approval rule changed.
-- `.ai-harness/failure-patterns.md` keeps one rule for each of two incidents of 2026-07-13. Their records
-  follow, word for word.
+- `CONTRIBUTING.md` holds one rule for each of two incidents of 2026-07-13: progress is the requested
+  artifact, and a guard on shell text stays narrow. Their records follow, word for word.
 - Evidence: the message of each commit names its checks.
 
 ### 2026-07-13 - Transport progress is not artifact progress; preservation must be deterministic

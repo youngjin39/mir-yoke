@@ -56,7 +56,7 @@
       "status": "superseded"
     },
     {
-      "goal": "Consolidate this Mir Yoke checkout under owner Discord message 1552179237325377586 (2026-09-23): audit the 15 fleet items, preserve ADR-86 purpose and all safety boundaries, minimize startup context, verify generated parity and read-only memory/relation health, and report remaining owner decisions without delivery or consumer writes.",
+      "goal": "Consolidate this Mir Yoke checkout under owner Discord message <message id> (2026-09-23): audit the 15 fleet items, preserve ADR-86 purpose and all safety boundaries, minimize startup context, verify generated parity and read-only memory/relation health, and report remaining owner decisions without delivery or consumer writes.",
       "updated": "2026-09-23",
       "status": "complete"
     },
@@ -76,7 +76,7 @@
       "status": "superseded"
     },
     {
-      "goal": "Clean up Mir Yoke project documents under owner Discord message 1552197111624372339 (2026-09-23): align the current documentation entry points and decision index with the supported surfaces, keep one active plan, preserve historical text and existing work, and verify document references and tests without changing behavior or delivery state.",
+      "goal": "Clean up Mir Yoke project documents under owner Discord message <message id> (2026-09-23): align the current documentation entry points and decision index with the supported surfaces, keep one active plan, preserve historical text and existing work, and verify document references and tests without changing behavior or delivery state.",
       "updated": "2026-09-23",
       "status": "complete"
     },

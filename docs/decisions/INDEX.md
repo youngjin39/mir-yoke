@@ -91,6 +91,5 @@ another record.
 | [ADR-76](../_archive/decisions/adr-76-codex-required-plugin-activation-historical.md) | superseded | ADR-89 |
 | [ADR-82](../_archive/decisions/adr-82-product-planes-capability-packs-and-composition-historical.md) | superseded | ADR-83 |
 
-Thirteen numbers held no rule: ADR-01, ADR-02, ADR-03, ADR-04, ADR-11, ADR-13, ADR-14, ADR-21, ADR-22, ADR-39, ADR-44, ADR-45 and ADR-46.
-Their files are in [`docs/_archive/pointers/decisions/`](../_archive/README.md).
+Thirteen numbers held no rule and have no file: ADR-01, ADR-02, ADR-03, ADR-04, ADR-11, ADR-13, ADR-14, ADR-21, ADR-22, ADR-39, ADR-44, ADR-45 and ADR-46.
 Other numbers have no record here.

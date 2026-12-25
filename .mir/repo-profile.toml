@@ -30,7 +30,7 @@ generated_paths = ["AGENTS.md", "**/AGENTS.md", ".codex/**", ".codex-sync/manife
 architecture_refs = ["ARCHITECTURE.md", "docs/decisions/"]
 configuration_paths = ["pyproject.toml", "config/", "plugins/", ".claude-plugin/", ".agents/plugins/"]
 verification_paths = ["tests/", "scripts/verify_context_paths.py", "scripts/verify_codex_sync.py", "tools/harness_consistency/"]
-workflow_refs = ["CLAUDE.md", ".ai-harness/", ".claude/", "tasks/intent.json", "tasks/plan.md", "tasks/handoffs/session-handoff-LATEST.md"]
+workflow_refs = ["CLAUDE.md", "CONTRIBUTING.md", ".ai-harness/deny-list.yaml", ".claude/", "tasks/intent.json", "tasks/plan.md", "tasks/handoffs/session-handoff-LATEST.md"]
 exception_refs = [".mir/boundary.md", ".mir-preserve.toml"]
 
 [preserve]

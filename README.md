@@ -106,7 +106,6 @@ the operation. The project keeps its goals, data, policy, adapters and checks.
   embeddings.
 - [Migration](MIGRATION.md) and [changelog](CHANGELOG.md): what a release changes.
 - [Contributing](CONTRIBUTING.md).
-- [Specification of August 2026](spec/STATE.md): a finished snapshot, not a current requirement.
 
 ## Work on this repository
 

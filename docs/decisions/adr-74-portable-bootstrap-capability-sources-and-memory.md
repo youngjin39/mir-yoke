@@ -63,14 +63,16 @@ to use instead.
 - Until that receipt is ready, the gate refuses ordinary changes in the repository. It lets the setup, the
   memory checks and the work on the specification pass.
 - Unchanged provider files move into a recovery folder that Git ignores, under a journal. Changed files
-  are never overwritten, and a failure puts every moved file back.
+  are never overwritten, and a failure puts every moved file back. After an interruption the next run
+  first completes or undoes the interrupted one.
 - An existing repository never runs this step ([ADR-77](adr-77-existing-repository-bootstrap-adoption.md)).
 
 ### 5. External storage
 
 An external volume is a choice of the host, never a path in a tracked file. The repository and its
 `.venv` stay on that volume, and one storage root on the same file system holds the uv cache, the Python
-installations, the tool environments and the capability home. Bootstrap refuses two different file
+installations, the tool environments and the capability home. `setup.sh` refuses a storage root inside
+the project and a path with `..` before it creates a folder. Bootstrap refuses two different file
 systems. Credentials and login state stay in the user home. No tracked file and no shared plugin depends
 on a link.
 

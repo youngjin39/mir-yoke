@@ -196,6 +196,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   install delivers has changed.
 - The capability manager has one way to apply. The Python route behind an explicit host approval
   client, which nothing started, is in `docs/_archive/before-mir-central/` with its tests.
+- The specification of August 2026 and the six old rule texts of `.ai-harness/` are in `docs/_archive/`.
+  The rules for a change are in `CONTRIBUTING.md`, and `.ai-harness/` holds the deny list. A copy of this
+  repository that `mir bootstrap` turns into a project gets no `.ai-harness/bluebricks.md`, because the
+  command rewrites that file only where it finds the released one.
 
 ### Fixed
 

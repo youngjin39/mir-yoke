@@ -61,7 +61,6 @@
         ".mir-preserve.toml",
         "AGENTS.md",
         "CLAUDE.md",
-        "app/**",
         "config/adopter-boundary.json",
         "config/adopter-boundary.schema.json",
         "config/adopter-payload.json",
@@ -77,10 +76,8 @@
         "global-rules/**",
         "harness/**",
         "harness_a.toml.example",
-        "lib/**",
         "setup.ps1",
-        "setup.sh",
-        "template_protected_paths.yaml"
+        "setup.sh"
       ],
       "exclude": [],
       "reason": "Legacy automated adopter payload and Yoke-specific harness declarations retained as optional reference and maintainer regression material outside ADR-81 supported scope."
@@ -92,11 +89,8 @@
         "docs/architecture/**",
         "docs/knowledge/**",
         "docs/operations/**",
-        "docs/patterns/**",
-        "docs/references/**",
         "docs/templates/**",
         "config/repos/**",
-        "spec/**",
         "tasks/**"
       ],
       "exclude": [],
@@ -157,13 +151,6 @@
         "docs/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md"
       ],
       "reason": "Earlier decisions remain retrievable but are outside the current authority index."
-    },
-    {
-      "id": "historical-engineering",
-      "classification": "historical",
-      "include": ["docs/harness-engineering/**"],
-      "exclude": [],
-      "reason": "Centralization-era engineering and governance prose retained for audit only."
     },
     {
       "id": "portable-plugin-provider",
