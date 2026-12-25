@@ -133,7 +133,7 @@ impl<'a> Reader<'a> {
             listed: regex(
                 r"^(?:[-*]\s+([A-Za-z_.][\w.-]*/(?:[\w./-]*/)?)(?:[\s:]|$)|([A-Za-z_.][\w.-]*/)\s*[-#])",
             )?,
-            own: regex(r"\]\(<?((?:/Users/|/home/|/Volumes/|~/|file:|[A-Za-z]:[\\/])[^)>]*)")?,
+            own: regex(r"\]\(<?((?:/(?:Users|home|Volumes)/|~/|file:|[A-Za-z]:[\\/])[^)>]*)")?,
         })
     }
 

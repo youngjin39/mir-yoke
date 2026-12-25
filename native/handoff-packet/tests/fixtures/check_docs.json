@@ -531,15 +531,15 @@
   {
    "id": "a link that works on one computer only",
    "files": {
-    "CLAUDE.md": "[a](/Users/x/a.md) [b](~/b.md) [c](file:///c.md) [d](<C:\\d.md>)\n`[e](/home/x/e.md)` [f](https://example.invalid/home/f.md)\n\n```\n[g](/Volumes/x/g.md)\n```\n",
-    "docs/guide.md": "[h](/Volumes/x/h.md)\n"
+    "CLAUDE.md": "[a](\/Users\/x/a.md) [b](~/b.md) [c](file:///c.md) [d](<C:\\d.md>)\n`[e](\/home\/x/e.md)` [f](https://example.invalid\/home\/f.md)\n\n```\n[g](\/Volumes\/x/g.md)\n```\n",
+    "docs/guide.md": "[h](\/Volumes\/x/h.md)\n"
    },
    "argv": [
     "docs"
    ],
    "want": [
     0,
-    "CLAUDE.md:1: warning: link to a computer: `/Users/x/a.md` works on one computer only\nCLAUDE.md:1: warning: link to a computer: `C:\\d.md` works on one computer only\nCLAUDE.md:1: warning: link to a computer: `file:///c.md` works on one computer only\nCLAUDE.md:1: warning: link to a computer: `~/b.md` works on one computer only\ndocs/guide.md:1: warning: link to a computer: `/Volumes/x/h.md` works on one computer only\nchecked 7 documents, 4 paths and 2 decisions: 0 findings, 5 warnings\n",
+    "CLAUDE.md:1: warning: link to a computer: `\/Users\/x/a.md` works on one computer only\nCLAUDE.md:1: warning: link to a computer: `C:\\d.md` works on one computer only\nCLAUDE.md:1: warning: link to a computer: `file:///c.md` works on one computer only\nCLAUDE.md:1: warning: link to a computer: `~/b.md` works on one computer only\ndocs/guide.md:1: warning: link to a computer: `\/Volumes\/x/h.md` works on one computer only\nchecked 7 documents, 4 paths and 2 decisions: 0 findings, 5 warnings\n",
     ""
    ]
   },
