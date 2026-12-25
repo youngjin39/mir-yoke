@@ -101,7 +101,6 @@
           ".claude/commands/analyze-design.md",
           ".claude/commands/audit-design-fit.md",
           ".claude/commands/develop-from-design.md",
-          ".claude/commands/review-code.md",
           ".claude/commands/verify-against-spec.md"
         ],
         "agents": []
@@ -118,7 +117,7 @@
       ".claude/commands/analyze-design.md": "mir-core:design",
       ".claude/commands/audit-design-fit.md": "mir-core:design",
       ".claude/commands/develop-from-design.md": "mir-core:design",
-      ".claude/commands/review-code.md": "mir-core:verify",
+      ".claude/commands/review-code.md": "mir-code:code-review",
       ".claude/commands/verify-against-spec.md": "mir-core:verify"
     }
   },

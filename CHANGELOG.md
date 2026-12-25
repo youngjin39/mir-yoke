@@ -273,8 +273,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   program, and records none when it cannot tell.
 - The generated `.codex/config.toml` carries the `env` table of an MCP server from
   `.mcp.json`. It was left out without a word. Each value is written as it stands in the
-  source: Codex does not expand `${NAME}`, so state such a value in full. An `env` that is
-  no object of strings is refused with the names of the server and the variable.
+  source, a `${NAME}` too, so state such a value in full. An `env` that is no object of
+  strings is refused with the names of the server and the variable.
 - A backslash in a role text stays a backslash in the generated `.codex/agents/<role>.toml`,
   also without a composition record and with `"instructions": "sections"`. One at the end of
   a line joined two lines; most others made a file that Codex cannot read.
@@ -282,6 +282,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   An error of a hook, of the job database or of a saved option came without the mark.
 - The refusal of a Claude sub-agent under `force_codex` names `mir executor execute`. It
   named the Python module `tools.mir_executor`, which a project no longer carries.
+- `/review-code` uses `mir-code:code-review`, the skill for diffs and code quality; where it
+  is off, `mir-core:verify`. A pack names only commands of its own plugins, so
+  `content_workspace`, which has no `mir-code`, no longer selects it: the next update of
+  such a project removes an unchanged copy and refuses at a changed one. The account copy stays.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 

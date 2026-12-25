@@ -113,11 +113,13 @@ def test_profiles_are_canonical_and_have_distinct_inventories() -> None:
         ".claude/commands/verify-against-spec.md",
     }
     for pack in config.packs.values():
-        assert pack.commands == tuple(config.commands)
         selected_skills = {
             f"{plugin}:{skill}" for plugin in pack.plugins for skill in config.plugin_skills[plugin]
         }
-        assert {config.commands[path] for path in pack.commands} <= selected_skills
+        # A pack has every command whose skill it selects, and no other.
+        assert pack.commands == tuple(
+            path for path, skill in config.commands.items() if skill in selected_skills
+        )
     assert config.resolve_profile("hybrid")[0] == "hybrid_pipeline"
     assert config.resolve_profile("infra")[0] == "infra_runtime"
     assert {
@@ -320,6 +322,7 @@ def test_review_code_uses_its_declared_skill() -> None:
     config = load_capability_config(ROOT / "config" / "capability-sources.json")
     path = ".claude/commands/review-code.md"
     skill = config.commands[path]
+    assert skill == "mir-code:code-review"
     command = (ROOT / path).read_text(encoding="utf-8")
     assert f"using {skill}." in command
     assert f"Use `{skill}`" in command
@@ -342,6 +345,7 @@ def test_should_report_and_lock_commands_when_sync_applies(tmp_path: Path) -> No
     dry_run = manager.sync("hybrid_pipeline")
     assert set(dry_run["command_changes"]) == set(manager.config.commands)
     assert set(dry_run["command_skill_map"].values()) == {
+        "mir-code:code-review",
         "mir-core:design",
         "mir-core:verify",
     }
