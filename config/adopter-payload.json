@@ -569,13 +569,13 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "d657185abf8f2d9634e5d95d9fb03db2b00f81269f958187d0c996c9e180fe00"
+      "sha256": "6c9816c366ce2de59b1af1f01263d376796eb01177bbd63751eaca744baf7a27"
     },
     {
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/README.md",
-      "sha256": "63b529e65e2b50e827daba013bbd90c91132c3f8a5d6f36536faf3752843de58"
+      "sha256": "8c498bf156d11290e9a551f4ea12778b9f115c3d883fe80cbd40db1bf02963d0"
     },
     {
       "classification": "historical",
@@ -1840,8 +1840,650 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-01-external-store.md",
+      "sha256": "e2c2368a304385eec5c72b7f5ab36692fdbf05ee23e5d6dba2a759eaf3b992fa"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-02-skill-preserve-manifest.md",
+      "sha256": "ab2a22dc0fdd4aeaa722ef379b66ce17196c6793fc5be32384b4941779e99dd5"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-03-phase-gate-policy.md",
+      "sha256": "1eb8599ac78bdcd350413567e326e72c6690c360c088b1d4ffcf785a92f0eafa"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-04-claude-md-preserve.md",
+      "sha256": "ff29c7f656237f4b2b0d4369f9afa73d414c22892b62197257185180586b9552"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-05-mir-self-llmwiki.md",
+      "sha256": "3310ae9b071b262976791d023630445df381d520739274dfce8a87c8df71fe59"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-06-stall-detection-2026-05-11.md",
+      "sha256": "77953f0d3a0e559f809ced54c73df4a4ac867e8758032a2b9071516970dc5733"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-07-review-gate-2026-05-11.md",
+      "sha256": "6288e348d3e84cd13347a8f98ebdb4f940aefacb45b60f467be3a12e1f284470"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-08-agent-routing-2026-05-12.md",
+      "sha256": "de3e4b4bc7f9c6f0fd02bf7d0bd09115ffdb13eac60465f5bfc85735b7e07f45"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-10-fleet-governance-advisory-2026-05-18.md",
+      "sha256": "5ce20069ab6085811176760ba23c415794554bbd3840f8c92e21e061c2474f6c"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-11-fleet-inventory-catalog-axis-extension-2026-05-19.md",
+      "sha256": "3552dcce0298debf4b3c246f9c625d08123239cc001f8fb9cde7688966b25c49"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-12-prompt-cache-reshape-lane-2026-05-19.md",
+      "sha256": "82b2faacab8c1ca67bac89124f063ff71a329f5e0208c4888c389336fa06bf55"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-13-harness-generator-bootstrap-2026-05-19.md",
+      "sha256": "41e2f02a5397696d09df32d84f0e2e4609971f1bcb51e78f2154bd4aad276e4a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-14-sqlite-memory-python-native-2026-05-19.md",
+      "sha256": "70d82bfe212f9cecb66f60f5bdd1074c899af1b2b052261641449853b7cc1c4a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-16-specialist-deployment-2026-05-21.md",
+      "sha256": "1427b992d5e9f59c77825d3403331bbec19b4b91d4218970ac889afd361b4be5"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-21-family-type-schema-2026-05-23.md",
+      "sha256": "715254a14b243e4a0a295e26458824cb251ed37a47cd8a9b6045c9e69ad3399e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-22-sealed-family-policy-2026-05-23.md",
+      "sha256": "1e9321d292457011b9d3e6b28f9b5e80687d0c4c70cf2d19af2e68e76ef6ee5b"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-23-active-family-dogfooding-exception-2026-05-23.md",
+      "sha256": "4f60dc34abd3655d8722a50396b1f8b14de82f2dac39a2c4130b9cc114d95387"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-25-fleet-catalog-2026-05-23.md",
+      "sha256": "c3527092b6f6d82709d61f0d71217cbbe48cada3268f7f729e3f558e18648d9d"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-26-rollout-share-pipeline-2026-05-23.md",
+      "sha256": "7e64dcbf0d92c694e0ad7012d6e671a709cd78e5f0e6c9775793e32e49434e9a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-27-back-propagation-2026-05-23.md",
+      "sha256": "514cbd1efcb4691b6d2e01f32192d71f6c2cee4a625805ce197262540e2f9223"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-33-design-complete-gate-hook-2026-05-23.md",
+      "sha256": "633c7fb4ce74f25fabea14c1f181f127a04594a236ff93f50f1b75b667f79344"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-39-template-applied-state-charter-2026-05-23.md",
+      "sha256": "52df6b6e1d394ad42f3fb330cb87f4140f04cbfe9dcce1ce0338c8f6b3a49cf3"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-40-mir-template-maintainer-charter-2026-05-23.md",
+      "sha256": "60cc7352f5ea8568f03465ebba02a10c7d45741ab4c7c042352c2b68dc6136da"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-41-verify-self-stop-hook-2026-05-23.md",
+      "sha256": "1af84d5d06f3170b7981c584ac7aebba0e8797a919a62450f5e523f3cea31d6c"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-42-verify-template-applied-state-2026-05-23.md",
+      "sha256": "c1a95890be23fff3914477761abb8d48c9d4d6d3c2edb60a6fad61717634e618"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-43-fleet-phase-4-rollout-deferral-2026-05-24.md",
+      "sha256": "a0901560961cc5b8297507ff08bd09c182a6079dc9018fe9c0c34224a1592d24"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-44-13-state-sm-migration-2026-05-24.md",
+      "sha256": "718da6c3981eac3e3045251a5cc6af9b705d29d14d8d65f89c93aa8a76ad5e20"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-45-error-taxonomy-unification-2026-05-24.md",
+      "sha256": "88aab6b18c406454e803f7ca2608994cd96c5a10b48ace3a7282a75130addead"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-46-phase-4-enforce-flip-rollout-2026-05-24.md",
+      "sha256": "0831ef8172bb865afe86ceb824a4f9bb87915366ef610d28a89bcab9e4d2ac65"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-48-central-fleet-management-and-direct-apply-2026-05-28.md",
+      "sha256": "e1ef55a2441fffda66dbb4e055e1f25cd379ae17d33f5b5a60ea0b9d623318b5"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-49-opus-4-8-alignment-and-model-tier-routing-2026-05-30.md",
+      "sha256": "389b0646697d476f8630a566b8e6b9e89c477663b261f5648143e7f32c045dea"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-52-fleet-admin-elevation-and-cross-repo-write-model-2026-06-05.md",
+      "sha256": "0b2327af13cc07e1b04a8cdd3761f4272df8436fb2a140c63abf250de988e19a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/decisions/adr-54-template-anchored-fleet-parity-manifest-2026-06-06.md",
+      "sha256": "12a75be679104cabe71fe46f41afe88a46045934c6dbe6ab2fa9e76455c4465c"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/pointers/decisions/adr-82-product-planes-capability-packs-and-composition.md",
       "sha256": "3f02b10036d4fa4556b9ceed47531bcc7f43e3191e64fdcffdcbc6390a4d806a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/README.md",
+      "sha256": "316356108d30219007addd4d96fccc60a5caf69ffeb5748b7775eb7b39869a48"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/active-agents-enforcement-gap-2026-06-03.md",
+      "sha256": "c6acac60a23fe0a93345fbcdd87a954f7183ab96ff1352d13e124f5a1ba3ff78"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/appendix-a-sources.md",
+      "sha256": "7a51c6706e95a261c07ac87b5124470da963c0e6850bfe72d3e772b335cf530b"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/README.md",
+      "sha256": "b10493c9216c9e6e020b72af56b57d5a0dd1622ae394c6832772ba6871651add"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/autonomous-execution.md",
+      "sha256": "6f30c6223ff1271b2093e5809cfbae834541ecb07e84aef62e776b84eaa5961f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/design-process.md",
+      "sha256": "fb1f47104a5297135c8f023dc2717075b604f5c0dae69f8ee1a1e19b81d15065"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/dispatchbrief-rollout-playbook-2026-05-28.md",
+      "sha256": "33e595e1b60f3ba54de58db6d4e9e72b307fa8700de58251dea97bc4c1e5f582"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/README.md",
+      "sha256": "020e66eb8371ea12e4defb1884c9c68d6973f7c1720aa8bfe31d6d9a536a5677"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/cron-runbook.md",
+      "sha256": "010c8a5fe8290944e093591d0c249f1001db7d7291e0d26ee7eeae8691520925"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/mcp-gateway-runbook.md",
+      "sha256": "c055ee12152820de27236def72973b2f5e1893a26ab6de239f87e24f1d06c3d8"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-0-application.md",
+      "sha256": "326c3e0ae4a95488bed2eee8eb794804701ea71296312b6bf6e66535443a91db"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-1-application.md",
+      "sha256": "7cad07fdafebfd0303a99bf62221dfa46aa134ddcd9a3e91c05f3cc4f0a7cb2d"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-10-application.md",
+      "sha256": "f494cde84c8f7cff4dd9228029bbdbd13e44197572be2786540397f8163e0731"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-11-application.md",
+      "sha256": "839bbd947f519f1bcd9add35b94c749c68e2739ba19921d403bbf61e5cd80319"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-12-application.md",
+      "sha256": "01d6657fc9ee1462c2d53aad20925f3a5db4a099db3e9b90e672e7a099905c2d"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-13-application.md",
+      "sha256": "52995c0d41ea4983e6b71b26489b1b6e62ce8571d757eddb7ca69ec09ca02942"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-14-application.md",
+      "sha256": "7c74a1409cfc6a5dca605d612edf9bf65a07452ff6a7ca32d71eb0522b743497"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-2-application.md",
+      "sha256": "79242bf9bdb1c3eee514c9d40dc4d7475808c86023e5759b07e37f0d1a1da1f3"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-3-application.md",
+      "sha256": "19bb8205eb4fc1e2fddf0a0b1c86e33b341a264fce71441b089cb4cd8f529eb8"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-4-application.md",
+      "sha256": "a63552e8aa12e50857f7c9609b1c435ccdfb1c6fbe7cd4f1ba006b4929411893"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-5-application.md",
+      "sha256": "7cb9ebe36e97201fe58df3fd606eaad33d4a43c150415bd0cf06c44f5e559d78"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-6-application.md",
+      "sha256": "e1807626fea01047c9c58d0b9700197919905ca426262f64b0a015da3f202c7d"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-7-application.md",
+      "sha256": "944991a2bbce0dafc2798708fbda578c9833ff85f89e027d46bf269127c6ed37"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-8-application.md",
+      "sha256": "42d148b94fde77048c8c14cbbb90c54cfb21e630b3bcd2b429c3a31504e52358"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-9-application.md",
+      "sha256": "d03fa00e392c5038e4aaacee8401304e73e214ca9cc83068cf62c464cb53b7f5"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/exceptions.md",
+      "sha256": "43edfa9bfdc52412c716a36edad2719ef087bed7b0c94606acdadc22dc9aa044"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/external-repo-operational-verification-phase.md",
+      "sha256": "52ded15fc258116d6262fe4ba1e66be742f666ab3b8e03b4720edd5da203da00"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/families-overview.md",
+      "sha256": "389fb8e3b76e95676237ed4f1a29aa3a187faaf2b70d7a64a521ace6249ba1e4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/family-type-adoption-runbooks.md",
+      "sha256": "2c813dbc3f675c5a93554210cf9b9cc5f38c5ed909a00d85f29b7383fb4ee369"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/feature-matrix.md",
+      "sha256": "9c157a9e3d1e6d4b55f3e83278cdec7cca5d741c830291a5a09e330d1f2372a4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/fleet-catalog.md",
+      "sha256": "7ddc1bed4cd1c75a2253b8ed2a845b9a71cdba788a4279b2a1d4e7db9feb6f1e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/fleet-rollout-report-contract-2026-05-28.md",
+      "sha256": "682f437a98a899a2e95da86e807f242c8fcc3491d865d0e069b499ed891dd46e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/harness-review-criteria.md",
+      "sha256": "d3864fc8ff55c15f65a23c3665d61e40dd61cb6ff42f21fe1f1c0ca4359fc8ea"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/incident-response.md",
+      "sha256": "45aedf29431da840e2439c4e67be871db9c3cc56b053283237a9cfe6a8198783"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/security-baseline.md",
+      "sha256": "37001c21f07fc678d3dfcd19260038d1c96c2cfb9a6305cb5eafb07315b1a4f3"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/share-back-runbook.md",
+      "sha256": "f2d335e6054f08672fccb6693fcb3f4ddfc522768267a30539141354fb4b1f7a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/template-cherrypick.md",
+      "sha256": "968a0c5cf9c7711e08d13f92b999080c067f4d9b1d8a0e68da97385791626011"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/bootstrap-day-0.md",
+      "sha256": "1680b3db9d7d9f02eeaa57c6e6eb717bed95914c8e6b5ec517e148e37ad67e43"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/bootstrap-interview-spec.md",
+      "sha256": "16a63b9ef4b8f7acf55e39dc51fc5a6ddd0d9d316fc488c742f22d0e1ab544f6"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/ci.md",
+      "sha256": "05965a588f5755050879b56ffba0afa40c46bb378576791a8d8ca4c46efad0bc"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/current-state.md",
+      "sha256": "82178388f3eed2e543adac3c79f54c94de755977cffdca7f268a9eb40a218167"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/upgrade-runbook.md",
+      "sha256": "87212748e81e75e0b3bcac6d3b5b46f625e919fc46ad0c2b641165dde1dede73"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/versioning.md",
+      "sha256": "3744640d83d184cd1a0ef1c1b00028342a2a8f2c573dc3f297d8a8067ca0204c"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/context-surface-reduction-fleet-design-2026-06-03.md",
+      "sha256": "c2f0a23fd041d3058da499f5d96a1a94a4dfb18350bd0d2d72c19c9307b647b9"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/mir-roles.md",
+      "sha256": "ac3176a4be8e6968017b5afb6c8e58275b8ce7c148d6295446b1efe1e7188c94"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-0-baseline.md",
+      "sha256": "6370400d22b0107d104a60b4f3d12275d6668a08195bc3311f187cdcba84bbf3"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-0-foundations.md",
+      "sha256": "1d7916d1a074e5254575c2578a8fe4b3921200ccbeeaad4853c4f749306922ba"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-1-baseline.md",
+      "sha256": "fd3a2efa046cf1a656113c42ccf79c49772228d19439a08b333c41b2da6af8d1"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-1-start-harness.md",
+      "sha256": "9e7981a1d6f431d7246a8b6ff570e4b0d4c8d9bd4d169efbd34479d0d761a257"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-10-baseline.md",
+      "sha256": "221cf610fbc0188cfd5e1fb006ad04b8c7a306ce142e8e837607ef6141c5cd80"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-10-rollout-pipeline.md",
+      "sha256": "7f7b7d556f4f77b78736b1084fd799415c088949c3eb820682dc2b6b83666d8c"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-11-back-propagation.md",
+      "sha256": "dc460d12c5fcf6c9566a97daa5d8b31be873765876e054ec84781aeb596cccf4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-11-baseline.md",
+      "sha256": "65494030da5c6bcd743a919fd63f55150e0968d1540d34acad58291fe09867c0"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-12-baseline.md",
+      "sha256": "859b5536a801c64f2186b1ce6a7f4f0f0b1cd0bd3d75e71d9a5b2ea13562e8c7"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-12-template-lifecycle.md",
+      "sha256": "663f82f52f0c964fa68fa4dbd99fca7d62303cf71e0ce89e6b0f62561743e049"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-13-applied-state-closure.md",
+      "sha256": "b159c0523c02f65210865753c8405b7184559cf2fb0d50c4273aac0bc48b4498"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-13-baseline.md",
+      "sha256": "c5c2ee99b6419a651e07850eaf40dd1b968ee59678d1e3993a116fe356cbedb4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-14-baseline.md",
+      "sha256": "dd47d3510e36b0a5d47e4bbfbc710c62c1c1e2c838463b47ed602c917e644f4d"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-14-completion-consistency.md",
+      "sha256": "e9b6cdc31d41867ff225ae9c62f8736b8771812c2ec7e0325dbc10f69b92b01f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-2-baseline.md",
+      "sha256": "72cdd2c79573171a3065f5416f541290ceb15d129f9422b1f3bef52401dfdef6"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-2-enforcement.md",
+      "sha256": "2c4b64b60d7b3e536619f5e719bffcce3b711708688287dea919de9c52ea6f71"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-3-baseline.md",
+      "sha256": "93a1a513dd65d767b700de62f1727889fa729379724fc903182bf4cfd707c804"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-3-memory-context.md",
+      "sha256": "4d41a23df32f7710f5fac48424a675aa84561d2ff45ea61fe0a33bd6043c8246"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-4-baseline.md",
+      "sha256": "0e8840fff92f0b146869bf43162f22ac3e42118ed55f97308b2225532881948e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-5-baseline.md",
+      "sha256": "07401a8e87b74a5916f3bfb0130c504f9a1d0e4ce7f9a702165b95066b153122"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-5-subagents.md",
+      "sha256": "9f177c1a586318a3526cf2e5a831c365fbb8eb28f02d199c37386b0847d9597c"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-6-baseline.md",
+      "sha256": "f3bc8aa3351d0f7d4edd495f1edaa7f68efe64644266a1ca2aa5dcdde9894d44"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-6-observability.md",
+      "sha256": "3c4c2c1ac3b780d08bf38eaa4bff174e33a539c9038e87efe2c2884e7ebf7894"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-7-baseline.md",
+      "sha256": "fb25e0e7b2a3c8dcb648beb89e27f06246d6a78da48e1d6a1bd416141124e8b8"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-7-fleet-expansion.md",
+      "sha256": "59580995840ac7b9acad99cdda48ed02adb6054785591dae384a1a5a0c305666"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-8-baseline.md",
+      "sha256": "671a5a9ddf3f0eef259afa77a49ea07d57f279eeab4bee76d923f20166d6997e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-8-garbage-collection.md",
+      "sha256": "087142ad6e7ea29d6e0d96a8463e40b9cefd1d68d8625408694204b1085dd0be"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-9-baseline.md",
+      "sha256": "9ea703a0f4a518b8a50c37c4f3ae85a2935e23cd0cbae0e6770d9814effa1989"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/pointers/harness-engineering/phase-9-fleet-catalog.md",
+      "sha256": "6102d2ef7e11e3d9de788dabbc51b0c2a08b81e7fc37e88ffa7f3b8004ada6b3"
     },
     {
       "classification": "historical",
@@ -2201,205 +2843,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/INDEX.md",
-      "sha256": "4d0f53bb90afba66032b222c1c791274f5ba85b205214e569f0b1ed6c1c3c042"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-01-external-store.md",
-      "sha256": "e2c2368a304385eec5c72b7f5ab36692fdbf05ee23e5d6dba2a759eaf3b992fa"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-02-skill-preserve-manifest.md",
-      "sha256": "ab2a22dc0fdd4aeaa722ef379b66ce17196c6793fc5be32384b4941779e99dd5"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-03-phase-gate-policy.md",
-      "sha256": "1eb8599ac78bdcd350413567e326e72c6690c360c088b1d4ffcf785a92f0eafa"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-04-claude-md-preserve.md",
-      "sha256": "ff29c7f656237f4b2b0d4369f9afa73d414c22892b62197257185180586b9552"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-05-mir-self-llmwiki.md",
-      "sha256": "3310ae9b071b262976791d023630445df381d520739274dfce8a87c8df71fe59"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-06-stall-detection-2026-05-11.md",
-      "sha256": "77953f0d3a0e559f809ced54c73df4a4ac867e8758032a2b9071516970dc5733"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-07-review-gate-2026-05-11.md",
-      "sha256": "6288e348d3e84cd13347a8f98ebdb4f940aefacb45b60f467be3a12e1f284470"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-08-agent-routing-2026-05-12.md",
-      "sha256": "de3e4b4bc7f9c6f0fd02bf7d0bd09115ffdb13eac60465f5bfc85735b7e07f45"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-10-fleet-governance-advisory-2026-05-18.md",
-      "sha256": "5ce20069ab6085811176760ba23c415794554bbd3840f8c92e21e061c2474f6c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-11-fleet-inventory-catalog-axis-extension-2026-05-19.md",
-      "sha256": "3552dcce0298debf4b3c246f9c625d08123239cc001f8fb9cde7688966b25c49"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-12-prompt-cache-reshape-lane-2026-05-19.md",
-      "sha256": "82b2faacab8c1ca67bac89124f063ff71a329f5e0208c4888c389336fa06bf55"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-13-harness-generator-bootstrap-2026-05-19.md",
-      "sha256": "41e2f02a5397696d09df32d84f0e2e4609971f1bcb51e78f2154bd4aad276e4a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-14-sqlite-memory-python-native-2026-05-19.md",
-      "sha256": "70d82bfe212f9cecb66f60f5bdd1074c899af1b2b052261641449853b7cc1c4a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-16-specialist-deployment-2026-05-21.md",
-      "sha256": "1427b992d5e9f59c77825d3403331bbec19b4b91d4218970ac889afd361b4be5"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-21-family-type-schema-2026-05-23.md",
-      "sha256": "715254a14b243e4a0a295e26458824cb251ed37a47cd8a9b6045c9e69ad3399e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-22-sealed-family-policy-2026-05-23.md",
-      "sha256": "1e9321d292457011b9d3e6b28f9b5e80687d0c4c70cf2d19af2e68e76ef6ee5b"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-23-active-family-dogfooding-exception-2026-05-23.md",
-      "sha256": "4f60dc34abd3655d8722a50396b1f8b14de82f2dac39a2c4130b9cc114d95387"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-25-fleet-catalog-2026-05-23.md",
-      "sha256": "c3527092b6f6d82709d61f0d71217cbbe48cada3268f7f729e3f558e18648d9d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-26-rollout-share-pipeline-2026-05-23.md",
-      "sha256": "7e64dcbf0d92c694e0ad7012d6e671a709cd78e5f0e6c9775793e32e49434e9a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-27-back-propagation-2026-05-23.md",
-      "sha256": "514cbd1efcb4691b6d2e01f32192d71f6c2cee4a625805ce197262540e2f9223"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-33-design-complete-gate-hook-2026-05-23.md",
-      "sha256": "633c7fb4ce74f25fabea14c1f181f127a04594a236ff93f50f1b75b667f79344"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-39-template-applied-state-charter-2026-05-23.md",
-      "sha256": "52df6b6e1d394ad42f3fb330cb87f4140f04cbfe9dcce1ce0338c8f6b3a49cf3"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-40-mir-template-maintainer-charter-2026-05-23.md",
-      "sha256": "60cc7352f5ea8568f03465ebba02a10c7d45741ab4c7c042352c2b68dc6136da"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-41-verify-self-stop-hook-2026-05-23.md",
-      "sha256": "1af84d5d06f3170b7981c584ac7aebba0e8797a919a62450f5e523f3cea31d6c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-42-verify-template-applied-state-2026-05-23.md",
-      "sha256": "c1a95890be23fff3914477761abb8d48c9d4d6d3c2edb60a6fad61717634e618"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-43-fleet-phase-4-rollout-deferral-2026-05-24.md",
-      "sha256": "a0901560961cc5b8297507ff08bd09c182a6079dc9018fe9c0c34224a1592d24"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-44-13-state-sm-migration-2026-05-24.md",
-      "sha256": "718da6c3981eac3e3045251a5cc6af9b705d29d14d8d65f89c93aa8a76ad5e20"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-45-error-taxonomy-unification-2026-05-24.md",
-      "sha256": "88aab6b18c406454e803f7ca2608994cd96c5a10b48ace3a7282a75130addead"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-46-phase-4-enforce-flip-rollout-2026-05-24.md",
-      "sha256": "0831ef8172bb865afe86ceb824a4f9bb87915366ef610d28a89bcab9e4d2ac65"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-48-central-fleet-management-and-direct-apply-2026-05-28.md",
-      "sha256": "e1ef55a2441fffda66dbb4e055e1f25cd379ae17d33f5b5a60ea0b9d623318b5"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-49-opus-4-8-alignment-and-model-tier-routing-2026-05-30.md",
-      "sha256": "389b0646697d476f8630a566b8e6b9e89c477663b261f5648143e7f32c045dea"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-52-fleet-admin-elevation-and-cross-repo-write-model-2026-06-05.md",
-      "sha256": "0b2327af13cc07e1b04a8cdd3761f4272df8436fb2a140c63abf250de988e19a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-54-template-anchored-fleet-parity-manifest-2026-06-06.md",
-      "sha256": "12a75be679104cabe71fe46f41afe88a46045934c6dbe6ab2fa9e76455c4465c"
+      "sha256": "cb82a8e738958b556ea64080cee2ab14ad43009e4524833f73a3b68d3510ed0c"
     },
     {
       "classification": "reference",
@@ -2519,445 +2963,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/harness-engineering/README.md",
-      "sha256": "316356108d30219007addd4d96fccc60a5caf69ffeb5748b7775eb7b39869a48"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/active-agents-enforcement-gap-2026-06-03.md",
-      "sha256": "c6acac60a23fe0a93345fbcdd87a954f7183ab96ff1352d13e124f5a1ba3ff78"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/appendix-a-sources.md",
-      "sha256": "7a51c6706e95a261c07ac87b5124470da963c0e6850bfe72d3e772b335cf530b"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/README.md",
-      "sha256": "b10493c9216c9e6e020b72af56b57d5a0dd1622ae394c6832772ba6871651add"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/autonomous-execution.md",
-      "sha256": "6f30c6223ff1271b2093e5809cfbae834541ecb07e84aef62e776b84eaa5961f"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/design-process.md",
-      "sha256": "fb1f47104a5297135c8f023dc2717075b604f5c0dae69f8ee1a1e19b81d15065"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/dispatchbrief-rollout-playbook-2026-05-28.md",
-      "sha256": "33e595e1b60f3ba54de58db6d4e9e72b307fa8700de58251dea97bc4c1e5f582"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/README.md",
-      "sha256": "020e66eb8371ea12e4defb1884c9c68d6973f7c1720aa8bfe31d6d9a536a5677"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/cron-runbook.md",
-      "sha256": "010c8a5fe8290944e093591d0c249f1001db7d7291e0d26ee7eeae8691520925"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/mcp-gateway-runbook.md",
-      "sha256": "c055ee12152820de27236def72973b2f5e1893a26ab6de239f87e24f1d06c3d8"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-0-application.md",
-      "sha256": "326c3e0ae4a95488bed2eee8eb794804701ea71296312b6bf6e66535443a91db"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-1-application.md",
-      "sha256": "7cad07fdafebfd0303a99bf62221dfa46aa134ddcd9a3e91c05f3cc4f0a7cb2d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-10-application.md",
-      "sha256": "f494cde84c8f7cff4dd9228029bbdbd13e44197572be2786540397f8163e0731"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-11-application.md",
-      "sha256": "839bbd947f519f1bcd9add35b94c749c68e2739ba19921d403bbf61e5cd80319"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-12-application.md",
-      "sha256": "01d6657fc9ee1462c2d53aad20925f3a5db4a099db3e9b90e672e7a099905c2d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-13-application.md",
-      "sha256": "52995c0d41ea4983e6b71b26489b1b6e62ce8571d757eddb7ca69ec09ca02942"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-14-application.md",
-      "sha256": "7c74a1409cfc6a5dca605d612edf9bf65a07452ff6a7ca32d71eb0522b743497"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-2-application.md",
-      "sha256": "79242bf9bdb1c3eee514c9d40dc4d7475808c86023e5759b07e37f0d1a1da1f3"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-3-application.md",
-      "sha256": "19bb8205eb4fc1e2fddf0a0b1c86e33b341a264fce71441b089cb4cd8f529eb8"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-4-application.md",
-      "sha256": "a63552e8aa12e50857f7c9609b1c435ccdfb1c6fbe7cd4f1ba006b4929411893"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-5-application.md",
-      "sha256": "7cb9ebe36e97201fe58df3fd606eaad33d4a43c150415bd0cf06c44f5e559d78"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-6-application.md",
-      "sha256": "e1807626fea01047c9c58d0b9700197919905ca426262f64b0a015da3f202c7d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-7-application.md",
-      "sha256": "944991a2bbce0dafc2798708fbda578c9833ff85f89e027d46bf269127c6ed37"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-8-application.md",
-      "sha256": "42d148b94fde77048c8c14cbbb90c54cfb21e630b3bcd2b429c3a31504e52358"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-9-application.md",
-      "sha256": "d03fa00e392c5038e4aaacee8401304e73e214ca9cc83068cf62c464cb53b7f5"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/exceptions.md",
-      "sha256": "43edfa9bfdc52412c716a36edad2719ef087bed7b0c94606acdadc22dc9aa044"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/external-repo-operational-verification-phase.md",
-      "sha256": "52ded15fc258116d6262fe4ba1e66be742f666ab3b8e03b4720edd5da203da00"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/families-overview.md",
-      "sha256": "389fb8e3b76e95676237ed4f1a29aa3a187faaf2b70d7a64a521ace6249ba1e4"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/family-type-adoption-runbooks.md",
-      "sha256": "2c813dbc3f675c5a93554210cf9b9cc5f38c5ed909a00d85f29b7383fb4ee369"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/feature-matrix.md",
-      "sha256": "9c157a9e3d1e6d4b55f3e83278cdec7cca5d741c830291a5a09e330d1f2372a4"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/fleet-catalog.md",
-      "sha256": "7ddc1bed4cd1c75a2253b8ed2a845b9a71cdba788a4279b2a1d4e7db9feb6f1e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/fleet-rollout-report-contract-2026-05-28.md",
-      "sha256": "682f437a98a899a2e95da86e807f242c8fcc3491d865d0e069b499ed891dd46e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/harness-review-criteria.md",
-      "sha256": "d3864fc8ff55c15f65a23c3665d61e40dd61cb6ff42f21fe1f1c0ca4359fc8ea"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/incident-response.md",
-      "sha256": "45aedf29431da840e2439c4e67be871db9c3cc56b053283237a9cfe6a8198783"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/security-baseline.md",
-      "sha256": "37001c21f07fc678d3dfcd19260038d1c96c2cfb9a6305cb5eafb07315b1a4f3"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/share-back-runbook.md",
-      "sha256": "f2d335e6054f08672fccb6693fcb3f4ddfc522768267a30539141354fb4b1f7a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/template-cherrypick.md",
-      "sha256": "968a0c5cf9c7711e08d13f92b999080c067f4d9b1d8a0e68da97385791626011"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/template-repo/bootstrap-day-0.md",
-      "sha256": "1680b3db9d7d9f02eeaa57c6e6eb717bed95914c8e6b5ec517e148e37ad67e43"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/template-repo/bootstrap-interview-spec.md",
-      "sha256": "16a63b9ef4b8f7acf55e39dc51fc5a6ddd0d9d316fc488c742f22d0e1ab544f6"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/template-repo/ci.md",
-      "sha256": "05965a588f5755050879b56ffba0afa40c46bb378576791a8d8ca4c46efad0bc"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/template-repo/current-state.md",
-      "sha256": "82178388f3eed2e543adac3c79f54c94de755977cffdca7f268a9eb40a218167"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/template-repo/upgrade-runbook.md",
-      "sha256": "87212748e81e75e0b3bcac6d3b5b46f625e919fc46ad0c2b641165dde1dede73"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/template-repo/versioning.md",
-      "sha256": "3744640d83d184cd1a0ef1c1b00028342a2a8f2c573dc3f297d8a8067ca0204c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/context-surface-reduction-fleet-design-2026-06-03.md",
-      "sha256": "c2f0a23fd041d3058da499f5d96a1a94a4dfb18350bd0d2d72c19c9307b647b9"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/mir-roles.md",
-      "sha256": "ac3176a4be8e6968017b5afb6c8e58275b8ce7c148d6295446b1efe1e7188c94"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-0-baseline.md",
-      "sha256": "6370400d22b0107d104a60b4f3d12275d6668a08195bc3311f187cdcba84bbf3"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-0-foundations.md",
-      "sha256": "1d7916d1a074e5254575c2578a8fe4b3921200ccbeeaad4853c4f749306922ba"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-1-baseline.md",
-      "sha256": "fd3a2efa046cf1a656113c42ccf79c49772228d19439a08b333c41b2da6af8d1"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-1-start-harness.md",
-      "sha256": "9e7981a1d6f431d7246a8b6ff570e4b0d4c8d9bd4d169efbd34479d0d761a257"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-10-baseline.md",
-      "sha256": "221cf610fbc0188cfd5e1fb006ad04b8c7a306ce142e8e837607ef6141c5cd80"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-10-rollout-pipeline.md",
-      "sha256": "7f7b7d556f4f77b78736b1084fd799415c088949c3eb820682dc2b6b83666d8c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-11-back-propagation.md",
-      "sha256": "dc460d12c5fcf6c9566a97daa5d8b31be873765876e054ec84781aeb596cccf4"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-11-baseline.md",
-      "sha256": "65494030da5c6bcd743a919fd63f55150e0968d1540d34acad58291fe09867c0"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-12-baseline.md",
-      "sha256": "859b5536a801c64f2186b1ce6a7f4f0f0b1cd0bd3d75e71d9a5b2ea13562e8c7"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-12-template-lifecycle.md",
-      "sha256": "663f82f52f0c964fa68fa4dbd99fca7d62303cf71e0ce89e6b0f62561743e049"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-13-applied-state-closure.md",
-      "sha256": "b159c0523c02f65210865753c8405b7184559cf2fb0d50c4273aac0bc48b4498"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-13-baseline.md",
-      "sha256": "c5c2ee99b6419a651e07850eaf40dd1b968ee59678d1e3993a116fe356cbedb4"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-14-baseline.md",
-      "sha256": "dd47d3510e36b0a5d47e4bbfbc710c62c1c1e2c838463b47ed602c917e644f4d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-14-completion-consistency.md",
-      "sha256": "e9b6cdc31d41867ff225ae9c62f8736b8771812c2ec7e0325dbc10f69b92b01f"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-2-baseline.md",
-      "sha256": "72cdd2c79573171a3065f5416f541290ceb15d129f9422b1f3bef52401dfdef6"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-2-enforcement.md",
-      "sha256": "2c4b64b60d7b3e536619f5e719bffcce3b711708688287dea919de9c52ea6f71"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-3-baseline.md",
-      "sha256": "93a1a513dd65d767b700de62f1727889fa729379724fc903182bf4cfd707c804"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-3-memory-context.md",
-      "sha256": "4d41a23df32f7710f5fac48424a675aa84561d2ff45ea61fe0a33bd6043c8246"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-4-baseline.md",
-      "sha256": "0e8840fff92f0b146869bf43162f22ac3e42118ed55f97308b2225532881948e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-5-baseline.md",
-      "sha256": "07401a8e87b74a5916f3bfb0130c504f9a1d0e4ce7f9a702165b95066b153122"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-5-subagents.md",
-      "sha256": "9f177c1a586318a3526cf2e5a831c365fbb8eb28f02d199c37386b0847d9597c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-6-baseline.md",
-      "sha256": "f3bc8aa3351d0f7d4edd495f1edaa7f68efe64644266a1ca2aa5dcdde9894d44"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-6-observability.md",
-      "sha256": "3c4c2c1ac3b780d08bf38eaa4bff174e33a539c9038e87efe2c2884e7ebf7894"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-7-baseline.md",
-      "sha256": "fb25e0e7b2a3c8dcb648beb89e27f06246d6a78da48e1d6a1bd416141124e8b8"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-7-fleet-expansion.md",
-      "sha256": "59580995840ac7b9acad99cdda48ed02adb6054785591dae384a1a5a0c305666"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-8-baseline.md",
-      "sha256": "671a5a9ddf3f0eef259afa77a49ea07d57f279eeab4bee76d923f20166d6997e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-8-garbage-collection.md",
-      "sha256": "087142ad6e7ea29d6e0d96a8463e40b9cefd1d68d8625408694204b1085dd0be"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-9-baseline.md",
-      "sha256": "9ea703a0f4a518b8a50c37c4f3ae85a2935e23cd0cbae0e6770d9814effa1989"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-9-fleet-catalog.md",
-      "sha256": "6102d2ef7e11e3d9de788dabbc51b0c2a08b81e7fc37e88ffa7f3b8004ada6b3"
+      "sha256": "a687f0419211770a590eb1332d91c023bafb282c3739ced7357934e1f68511e5"
     },
     {
       "classification": "reference",
