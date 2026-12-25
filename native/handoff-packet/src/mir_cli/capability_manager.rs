@@ -351,3 +351,66 @@ impl Drop for ProductionManager {
         let _ = self.child.wait();
     }
 }
+
+/// `mir capability`: the status of a project that is not enrolled is native, and the Python program
+/// starts only for what that reading leaves to it.
+#[cfg(unix)]
+pub struct Console<'a> {
+    host: &'a mut super::bootstrap::ProductionHost,
+    status: Option<crate::mir_core::capabilities::status::Request>,
+}
+#[cfg(unix)]
+impl<'a> Console<'a> {
+    pub fn new(host: &'a mut super::bootstrap::ProductionHost, status: bool) -> Self {
+        let request = crate::mir_core::capabilities::status::Request::default();
+        Self {
+            host,
+            status: status.then_some(request),
+        }
+    }
+    fn bridge(&mut self) -> Result<&mut ProductionManager, super::capability::Error> {
+        let failed = |e: std::io::Error| super::capability::Error::new("OSError", e.to_string());
+        let root = std::env::current_dir().map_err(failed)?;
+        let cli = std::env::current_exe().map_err(failed)?;
+        let manager = self
+            .host
+            .import_capabilities(&cli, &root, Output::Console)?;
+        manager.retain_until_rendered();
+        Ok(manager)
+    }
+}
+#[cfg(unix)]
+impl Manager for Console<'_> {
+    fn initialize(
+        &mut self,
+        project: &Path,
+        config: Option<&Path>,
+        home: Option<&Path>,
+    ) -> Result<(), super::capability::Error> {
+        let Some(request) = &mut self.status else {
+            return self.bridge()?.initialize(project, config, home);
+        };
+        request.project = project.into();
+        request.config = config.map(Path::to_owned);
+        request.home = home.map(Path::to_owned);
+        Ok(())
+    }
+    fn call(
+        &mut self,
+        method: &str,
+        args: Vec<Value>,
+        kwargs: Map<String, Value>,
+    ) -> Result<PyValue, super::capability::Error> {
+        if let Some(mut request) = self.status.take() {
+            request.profile = args.first().and_then(Value::as_str).map(str::to_owned);
+            if let Some(status) =
+                crate::mir_core::capabilities::status::read(&request, &mut *self.host)
+            {
+                return Ok(status);
+            }
+            let (config, home) = (request.config.as_deref(), request.home.as_deref());
+            self.bridge()?.initialize(&request.project, config, home)?;
+        }
+        self.bridge()?.call(method, args, kwargs)
+    }
+}

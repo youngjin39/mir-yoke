@@ -274,7 +274,8 @@ fn component_policy(version: u64) -> Value {
         "forbidden_provider_components":["agents","commands","apps","scripts","permissions",
             "runtime-policy"]})
 }
-fn integrations() -> Value {
+/// The hook and MCP projections that stay with the project (schema 3 and later).
+pub fn integrations() -> Value {
     json!({"hooks":{"source":"config/project-hooks.json","claude_target":".claude/settings.json",
         "codex_target":".codex/hooks.json","delivery":"target-local-generated",
         "plugin_package_kind":"reserved"},
@@ -282,7 +283,7 @@ fn integrations() -> Value {
         "codex_target":".codex/config.toml","delivery":"target-local-opt-in-generated",
         "plugin_package_kind":"reserved"}})
 }
-fn mcp_metadata() -> Value {
+pub fn mcp_metadata() -> Value {
     json!({"path":"plugins/mir-mcp","package_kind":"mcp-stdio",
         "files":[".claude-plugin/plugin.json",".codex-plugin/plugin.json",".mcp.claude.json",
         ".mcp.codex.json","mir_mcp.py","ontology/references/common-contract.json",
@@ -290,13 +291,25 @@ fn mcp_metadata() -> Value {
         "tools":["ontology_validate","ontology_lookup","ontology_impact","handoff_pins",
         "relations_query"]})
 }
+/// The configuration that this release ships, for a computer without a provider.
+pub fn shipped() -> Result<Config, Error> {
+    let text = include_str!("../../../../config/capability-sources.json");
+    parse(text, Path::new("config/capability-sources.json"))
+}
 pub fn load(pathname: &Path) -> Result<Config, Error> {
-    let refused = |action: &str| error(format!("{action}: {}", wire(pathname)));
     let text = read_text(pathname).map_err(|e| match e.class.as_str() {
         "UnicodeDecodeError" => e,
-        _ => refused("cannot read capability source"),
+        _ => error(format!("cannot read capability source: {}", wire(pathname))),
     })?;
-    let raw = json_text(&text).map_err(|_| refused("invalid capability source JSON"))?;
+    parse(&text, pathname)
+}
+fn parse(text: &str, pathname: &Path) -> Result<Config, Error> {
+    let raw = json_text(text).map_err(|_| {
+        error(format!(
+            "invalid capability source JSON: {}",
+            wire(pathname)
+        ))
+    })?;
     let version = if raw["schema_version"] == true {
         Some(1)
     } else {
@@ -324,7 +337,7 @@ pub fn load(pathname: &Path) -> Result<Config, Error> {
         "plugins must be a non-empty object",
     )?;
     // Keep validation finding order equal to the source's insertion order.
-    let ordered: Doc = serde_json::from_str(&text).map_err(|e| error(e.to_string()))?;
+    let ordered: Doc = serde_json::from_str(text).map_err(|e| error(e.to_string()))?;
     let mut plugins = Vec::<Plugin>::new();
     let mut skills = BTreeMap::<String, Vec<Value>>::new();
     let mut active = BTreeSet::new();
@@ -765,7 +778,7 @@ pub fn load(pathname: &Path) -> Result<Config, Error> {
             "schema 1 policy.activation_required_runtimes must require codex-cli-desktop",
         )?;
     }
-    let support = python_json::parse(&text).map_err(|e| error(e.to_string()))?;
+    let support = python_json::parse(text).map_err(|e| error(e.to_string()))?;
     let config = Config {
         schema: version,
         source_url: raw["source"]["url"].as_str().unwrap_or_default().into(),

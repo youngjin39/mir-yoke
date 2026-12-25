@@ -1,6 +1,9 @@
 //! Reached native-artifact primitives. Network reads belong to an injected host.
 #![forbid(unsafe_code)]
 
+use super::files::{Entry, Tree, refused};
+use super::mcp;
+use crate::mir_cli::bootstrap::Error;
 use serde_json::Value;
 use std::{
     ffi::OsString,
@@ -490,6 +493,127 @@ fn verify_for_warm(root: &Path, path: &Path, pin: &Value) -> io::Result<bool> {
     let mut data = Vec::new();
     file.read_to_end(&mut data)?;
     Ok(Some(crate::digest::sha256(&data).as_str()) == pin["sha256"].as_str())
+}
+
+fn require(condition: bool, message: impl Into<String>) -> Result<(), Error> {
+    if condition {
+        Ok(())
+    } else {
+        Err(refused(message))
+    }
+}
+
+/// A package as its source has it: the pinned programs of this computer, and what an install of
+/// the native MCP server wrote, are checked first and then left out.
+pub fn source_tree(
+    root: &Path,
+    plugin: &str,
+    records: &crate::python_json::Value,
+    target: &str,
+) -> Result<Tree, Error> {
+    require(!root.is_symlink(), "native artifact root is linked")?;
+    let mut tree = Tree::read(root)?;
+    let (mut present, mut server) = (Vec::new(), None);
+    for (name, relative, pin) in entries(plugin, records, target) {
+        let link = |path: &Path| matches!(tree.entries.get(path), Some(Entry::Link));
+        require(
+            !relative.ancestors().any(link),
+            "native artifact path is linked",
+        )?;
+        let Some(entry) = tree.entries.get(&relative) else {
+            continue;
+        };
+        let file = relative.file_name().unwrap_or_default().to_string_lossy();
+        let (proven, runs) = match entry {
+            Entry::File { bytes, executable } => (
+                pin["size"].as_u64() == Some(bytes.len() as u64)
+                    && pin["sha256"] == crate::digest::sha256(bytes),
+                *executable || cfg!(windows),
+            ),
+            _ => (false, false),
+        };
+        require(
+            proven,
+            format!("native artifact integrity mismatch: {file}"),
+        )?;
+        require(
+            runs || plugin != "mir-lifecycle-hooks" || name != "mir",
+            format!("native artifact is not executable: {file}"),
+        )?;
+        if plugin == mcp::NAME && name == mcp::NAME {
+            let place = format!("bin/{}{}", mcp::NAME, std::env::consts::EXE_SUFFIX);
+            server = Some((pin, runs && relative == Path::new(&place)));
+        }
+        present.push(relative);
+    }
+    if plugin == mcp::NAME {
+        let metadata = Path::new("bin/native-artifacts.json");
+        require(
+            !matches!(tree.entries.get(metadata), Some(Entry::Link)),
+            "native artifact metadata is linked",
+        )?;
+        match server {
+            Some((pin, starts)) => {
+                source_server(&mut tree, metadata, &pin, starts, target)?;
+                present.push(metadata.into());
+            }
+            None => require(
+                !tree.entries.contains_key(metadata),
+                "native artifact metadata has no installed artifact",
+            )?,
+        }
+    }
+    for path in present {
+        tree.entries.remove(&path);
+        for folder in path.ancestors().skip(1) {
+            let below = |path: &PathBuf| path.parent() == Some(folder);
+            if folder.as_os_str().is_empty() || tree.entries.keys().any(below) {
+                break;
+            }
+            tree.entries.remove(folder);
+        }
+    }
+    Ok(tree)
+}
+/// Gives the declarations of a placed MCP server the text of the source again.
+fn source_server(
+    tree: &mut Tree,
+    metadata: &Path,
+    pin: &Value,
+    starts: bool,
+    target: &str,
+) -> Result<(), Error> {
+    let bytes = match tree.entries.get(metadata) {
+        Some(Entry::File { bytes, .. }) if bytes.len() <= 4096 => bytes,
+        _ => {
+            return Err(refused("native artifact metadata is missing or oversized"));
+        }
+    };
+    let observed = mcp::closed_json_bytes(bytes)
+        .ok_or_else(|| refused("native artifact metadata is missing or invalid"))?;
+    let expected = serde_json::json!({mcp::NAME: {
+        "target": target, "sha256": pin["sha256"], "size": pin["size"],
+    }});
+    require(observed == expected, "native artifact metadata mismatch")?;
+    for runtime in ["claude", "codex"] {
+        let path = PathBuf::from(format!(".mcp.{runtime}.json"));
+        let (bytes, executable) = match tree.entries.get(&path) {
+            None => continue,
+            Some(Entry::File { bytes, executable }) => (bytes, *executable),
+            Some(_) => return Err(refused("native MCP declaration is linked")),
+        };
+        let observed = mcp::closed_json_bytes(bytes)
+            .ok_or_else(|| refused("native MCP declaration is unreadable or invalid"))?;
+        if observed == mcp::native_declaration(runtime) {
+            require(
+                starts,
+                "native MCP direct declaration has no executable placement",
+            )?;
+            let bytes = mcp::source_declaration(runtime).into();
+            tree.entries.insert(path, Entry::File { bytes, executable });
+        }
+    }
+    Ok(())
 }
 
 /// Only verified Windows cache copies are warmed; failures remain best effort.

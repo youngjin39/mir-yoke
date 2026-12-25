@@ -16,16 +16,43 @@ const FILES: [&str; 8] = [
     "shared/relations_query.py",
 ];
 
-/// The declaration of one runtime. It starts the server without an environment of its own.
+/// The declaration of one runtime, as the package has it. It starts the server without an
+/// environment of its own.
+pub fn source_declaration(runtime: &str) -> &'static str {
+    match runtime {
+        "claude" => include_str!("../../../../../plugins/mir-mcp/.mcp.claude.json"),
+        _ => include_str!("../../../../../plugins/mir-mcp/.mcp.codex.json"),
+    }
+}
 pub fn declaration(runtime: &str) -> Value {
-    let args = |script: &str| json!(["-I", "-B", "-u", script]);
-    let server = match runtime {
-        "claude" => json!({"command": "python3", "type": "stdio",
-            "args": args("${CLAUDE_PLUGIN_ROOT}/mir_mcp.py")}),
-        _ => json!({"command": "python3", "cwd": ".", "env_vars": [],
-            "args": args("./mir_mcp.py")}),
+    serde_json::from_str(source_declaration(runtime)).unwrap_or_default()
+}
+/// The declaration after an install placed the native server beside the script.
+pub fn native_declaration(runtime: &str) -> Value {
+    let root = match runtime {
+        "claude" => "${CLAUDE_PLUGIN_ROOT}",
+        _ => ".",
     };
-    json!({"mcpServers": {NAME: server}})
+    let mut declaration = declaration(runtime);
+    let server = &mut declaration["mcpServers"][NAME];
+    let suffix = std::env::consts::EXE_SUFFIX;
+    server["command"] = json!(format!("{root}/bin/{NAME}{suffix}"));
+    let script = format!("{root}/mir_mcp.py");
+    server["args"] = json!([
+        "--reference-python",
+        "python3",
+        "--reference-script",
+        script
+    ]);
+    declaration
+}
+/// How a runtime starts the server, as the receipt and the lock record it.
+pub fn launcher(runtime: &str) -> Value {
+    let mut launcher = declaration(runtime)["mcpServers"][NAME].take();
+    if let Some(launcher) = launcher.as_object_mut() {
+        launcher.retain(|key, _| key != "type" && key != "env_vars");
+    }
+    launcher
 }
 
 /// Inspects data only; the package is never imported or started.

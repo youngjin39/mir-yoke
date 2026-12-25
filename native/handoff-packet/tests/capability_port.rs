@@ -13,7 +13,10 @@ mod executable;
 mod shared_program;
 
 use digest::sha256;
-use handoff_packet::{mir_core::capabilities::native::host_target, python_json};
+use handoff_packet::{
+    mir_core::capabilities::{native::host_target, status},
+    python_json,
+};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::{
@@ -37,6 +40,8 @@ type Tree = BTreeMap<String, Value>;
 const DIFFERS: [(&str, i64, &str); 1] = [("sync/interrupted", 1, "KeyboardInterrupt: \n")];
 /// The generation marker names inodes. A case names its recipe, and the runner keeps it unread.
 const MARKER: &str = "cap/.capability-generation.json";
+/// An interpreter that shows that it was started.
+const LOUD: &str = "echo 'Python started' >&2; exit 97\n";
 const UNRECORDED: [&str; 5] = ["bin", "source.git", "calls.log", "faults", MARKER];
 
 #[test]
@@ -63,6 +68,204 @@ fn finalize() {
 fn attest() {
     replay("attest");
 }
+/// A project that is not enrolled gets its status without Python, whatever the account holds.
+#[test]
+fn unenrolled() {
+    let mut cases = recorded("status");
+    cases.retain(|case| {
+        let name = case["name"].as_str().unwrap();
+        name == "not-enrolled" || name.starts_with("provider-only")
+    });
+    assert_eq!(cases.len(), 6);
+    cases.extend(recorded("unenrolled"));
+    compare("unenrolled", &cases, &Console::with_python(LOUD));
+}
+/// What the native reading cannot vouch for, Python answers.
+#[test]
+fn what_python_still_answers() {
+    let console = Console::with_python(LOUD);
+    let run = |state: &str, argv: Value, edit: Value, more: &Value| {
+        let mut case = json!({"name": "", "remote": "A"});
+        case["state"] = json!(state);
+        (case["argv"], case["edit"]) = (argv, edit);
+        for (key, value) in more.as_object().into_iter().flatten() {
+            case[key] = value.clone();
+        }
+        console.run(&case)
+    };
+    let edited = |state: &str, path: &str, key: &str, value: Value| {
+        let mut document = remote().states[state][path]["json"].clone();
+        document[key] = value;
+        json!({"mode": "644", "json": document})
+    };
+    let lock = "project/.mir/capability-lock.json";
+    let own = "project/config/capability-sources.json";
+    let (receipt, registry) = ("cap/active.json", "cap/consumers.json");
+    let ledger = "cap/consumer-bindings.json";
+    let observed = json!({"p": {"claude-code": {"observed_mcp": {"mir-mcp": {}}}}});
+    let rowless = edited("active", registry, "consumers", json!({}));
+    let foreign = json!({"mode": "600", "json": {"schema_version": 1, "consumers": {"p": "x"}}});
+    let open = json!({"mode": "644", "json": {"consumers": {}}});
+    let mut unapproved = remote().states["hooks"][receipt].clone();
+    let fields = unapproved["json"].as_object_mut().unwrap();
+    fields.remove("consumer_digest_acknowledgements").unwrap();
+    let (guard, folder) = ("cap/.apply.lock", "dir 755");
+    let named = json!({"env": {"MIR_CAPABILITY_HOME": null}});
+    let stable = json!({"generation": "stable"});
+    let none = json!({});
+    let market = "[marketplaces.mir-yoke]\nsource_type = 'local'\nsource = '<root>/cap/active'\n";
+    let settings = json!({"mode": "644", "text": market});
+    let empty = json!({"mode": "600", "text": ""});
+    let newer = json!({"mode": "600", "json": {"schema_version": 2, "consumers": {}}});
+    for (reason, state, edit, more) in [
+        ("a lock", "active", json!({registry: rowless}), &none),
+        (
+            "a newer ledger",
+            "active",
+            json!({lock: null, registry: rowless, ledger: newer}),
+            &none,
+        ),
+        (
+            "an empty ledger",
+            "active",
+            json!({own: null, ledger: empty}),
+            &none,
+        ),
+        (
+            "a guard while the provider is away",
+            "clean",
+            json!({"cap": folder, guard: folder, "codex/config.toml": settings}),
+            &named,
+        ),
+        ("a row", "active", json!({lock: null}), &none),
+        (
+            "a ledger of another form",
+            "active",
+            json!({lock: null, registry: rowless, ledger: foreign}),
+            &none,
+        ),
+        (
+            "a guard",
+            "active",
+            json!({own: null, guard: folder}),
+            &none,
+        ),
+        ("a marker", "active", json!({own: null}), &stable),
+        (
+            "a guard of the home that Codex names",
+            "active",
+            json!({own: null, guard: folder}),
+            &named,
+        ),
+        (
+            "a receipt of another source in that home",
+            "active",
+            json!({own: null, receipt: edited("active", receipt, "source_url", json!("x"))}),
+            &named,
+        ),
+        (
+            "an open ledger",
+            "active",
+            json!({own: null, ledger: open}),
+            &none,
+        ),
+        (
+            "an empty registry",
+            "active",
+            json!({own: null, registry: {"mode": "644", "text": ""}}),
+            &none,
+        ),
+        (
+            "a registry that is a list",
+            "active",
+            json!({own: null, registry: {"mode": "644", "json": []}}),
+            &none,
+        ),
+        (
+            "a receipt that is a folder",
+            "clean",
+            json!({own: null, "cap": folder, receipt: folder}),
+            &none,
+        ),
+        (
+            "a linked provider",
+            "clean",
+            json!({own: null, "cap": folder, "cap/active": "link <root>/tmp"}),
+            &none,
+        ),
+        (
+            "unreadable settings of Codex",
+            "active",
+            json!({own: null, "codex/config.toml": {"mode": "644", "text": "="}}),
+            &none,
+        ),
+        (
+            "an unknown package",
+            "active",
+            json!({own: null, receipt: edited("active", receipt, "plugins", json!({"x": "x"}))}),
+            &none,
+        ),
+        (
+            "an unsafe native record",
+            "active",
+            json!({own: null, receipt: edited("active", receipt, "native_artifacts",
+                json!({"tool": {}}))}),
+            &none,
+        ),
+        (
+            "an observed server",
+            "mcp",
+            json!({own: null, receipt: edited("mcp", receipt, "discovery", observed)}),
+            &none,
+        ),
+        (
+            "a receipt without approvals",
+            "hooks",
+            json!({own: null, receipt: unapproved}),
+            &none,
+        ),
+    ] {
+        let outcome = run(state, json!(["status", "--json"]), edit, more);
+        let shown = format!("{outcome}");
+        assert!(shown.contains("Python started"), "{reason}: {shown}");
+        assert_eq!(outcome["calls"], json!([]), "{reason}");
+    }
+    for argv in [json!(["status", "--profile=other"]), json!(["check"])] {
+        let shown = format!("{}", run("clean", argv, json!({}), &none));
+        assert!(shown.contains("Python started"), "{shown}");
+    }
+    // A runtime that writes to the home while it is asked.
+    let tool = "#!/bin/sh\necho >> \"<root>/cap/active.json\"\necho '[]'\n";
+    let edit = json!({own: null, "tools": folder, "tools/claude": {"mode": "755", "text": tool}});
+    let path = json!({"env": {"PATH": "<root>/tools:/usr/bin:/bin"}});
+    let shown = format!("{}", run("active", json!(["status"]), edit, &path));
+    assert!(shown.contains("Python started"), "{shown}");
+    // The command line itself needs no Python.
+    for argv in [
+        json!(["--help"]),
+        json!(["sync", "--help"]),
+        json!(["status", "--none"]),
+    ] {
+        let shown = format!("{}", run("clean", argv, json!({}), &none));
+        assert!(
+            shown.contains("usage: mir capability") && !shown.contains("Python"),
+            "{shown}"
+        );
+    }
+}
+#[test]
+fn folders_of_a_cloud_service() {
+    let folder = |parts: &[&str]| std::iter::once(&"/").chain(parts).collect::<PathBuf>();
+    for (parts, shared) in [
+        (["Users", "a", "Library", "CloudStorage", "x"], true),
+        (["users", "a", "library", "Mobile Documents", "x"], true),
+        (["Users", "a", "Library", "Caches", "CloudStorage"], false),
+        (["Users", "Library", "CloudStorage", "x", "y"], false),
+        (["srv", "a", "Library", "CloudStorage", "x"], false),
+    ] {
+        assert_eq!(status::synchronised(&folder(&parts)), shared, "{parts:?}");
+    }
+}
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -87,10 +290,13 @@ fn dumped(value: &Value) -> String {
     python_json::Value::from(value).json_sorted(true) + "\n"
 }
 
+fn recorded(family: &str) -> Vec<Value> {
+    serde_json::from_str(&fixture(&format!("cases/{family}.json"))).unwrap()
+}
 fn replay(family: &str) {
-    let cases: Vec<Value> =
-        serde_json::from_str(&fixture(&format!("cases/{family}.json"))).unwrap();
-    let console = Console::new();
+    compare(family, &recorded(family), &Console::new());
+}
+fn compare(family: &str, cases: &[Value], console: &Console) {
     let next = Mutex::new(cases.iter());
     let failures = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -588,8 +794,8 @@ impl Console {
         ] {
             cleaner.times(&fs::read_to_string(document).unwrap_or_default());
         }
-        if let Ok(ledger) = fs::read_to_string(root.join("cap/consumer-bindings.json")) {
-            let ledger = python_json::parse(&ledger).unwrap();
+        let ledger = fs::read_to_string(root.join("cap/consumer-bindings.json"));
+        if let Ok(ledger) = python_json::parse(&ledger.unwrap_or_default()) {
             let rows = ledger["consumers"].as_object().unwrap().iter();
             cleaner.learn(
                 "binding",

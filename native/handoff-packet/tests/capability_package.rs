@@ -6,7 +6,11 @@ use handoff_packet::{
         Error,
         capability_config::{Kind, acknowledgements, load},
     },
-    mir_core::capabilities::{files::Tree, package},
+    mir_core::capabilities::{
+        files::{self, Tree},
+        mcp, native, package,
+    },
+    python_json,
 };
 use serde_json::{Value, json};
 use std::{
@@ -319,6 +323,152 @@ fn mcp_package_is_closed() {
             m["mcpServers"]["mir-mcp"]["env_vars"] = json!(["PATH"]);
         });
     });
+}
+
+/// What the check says after a change of the folder.
+type Refusal<'a> = (&'a str, &'a dyn Fn(&Path));
+#[test]
+fn placed_programs_are_no_part_of_a_package() {
+    let sha = |text: &str| {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("x"), text).unwrap();
+        files::file_digest(&temp.path().join("x")).unwrap()
+    };
+    let pin = json!({"url": "https://example.invalid/x", "sha256": sha("program"), "size": 7});
+    let record = |plugin: &str, path: &str| {
+        json!({"plugin": plugin, "install_path": path,
+        "targets": {"here": pin}})
+    };
+    let place = |path: &Path, mode: u32| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "program").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let view = |name: &str, records: &Value, change: &dyn Fn(&Path)| {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin = temp.path().canonicalize().unwrap().join(name);
+        copy(&repository().join("plugins").join(name), &plugin);
+        change(&plugin);
+        native::source_tree(&plugin, name, &python_json::Value::from(records), "here")
+            .and_then(|tree| tree.digest())
+            .map_err(|error| {
+                assert_eq!(error.class, "CapabilityError");
+                error.message
+            })
+    };
+
+    let hooks = "mir-lifecycle-hooks";
+    let source = view(hooks, &json!({}), &|_| ()).unwrap();
+    let records = json!({"mir": record(hooks, "bin/deep/mir"), "tool": record(hooks, "tool")});
+    let mir = |p: &Path| p.join("bin/deep/mir");
+    let placed = view(hooks, &records, &|p| {
+        place(&mir(p), 0o755);
+        place(&p.join("tool"), 0o644);
+    });
+    assert_eq!(placed.unwrap(), source);
+    let beside = view(hooks, &records, &|p| {
+        place(&mir(p), 0o755);
+        fs::write(p.join("bin/own"), "").unwrap();
+    });
+    assert_ne!(
+        beside.unwrap(),
+        source,
+        "only the declared file and empty folders go"
+    );
+    let refusals: [Refusal; 5] = [
+        ("native artifact integrity mismatch: mir", &|p| {
+            place(&mir(p), 0o755);
+            fs::write(mir(p), "Program").unwrap();
+        }),
+        ("native artifact integrity mismatch: mir", &|p| {
+            fs::create_dir_all(mir(p)).unwrap();
+        }),
+        ("native artifact is not executable: mir", &|p| {
+            place(&mir(p), 0o644)
+        }),
+        ("native artifact path is linked", &|p| {
+            fs::rename(p.join("hooks"), p.join("bin")).unwrap();
+            symlink("bin", p.join("bin/deep")).unwrap();
+        }),
+        ("native artifact root is linked", &|p| {
+            fs::rename(p, p.with_extension("moved")).unwrap();
+            symlink(p.with_extension("moved"), p).unwrap();
+        }),
+    ];
+    for (expected, change) in refusals {
+        assert_eq!(view(hooks, &records, change).unwrap_err(), expected);
+    }
+
+    // The native MCP server also leaves its record and, when it starts directly, its declarations.
+    let server = mcp::NAME;
+    let source = view(server, &json!({}), &|_| ()).unwrap();
+    let records = json!({server: record(server, "bin/mir-mcp")});
+    let note = |p: &Path| p.join("bin/native-artifacts.json");
+    let note_text = json!({server: {"target": "here", "sha256": pin["sha256"], "size": 7}});
+    let args = |script: &str| {
+        json!([
+            "--reference-python",
+            "python3",
+            "--reference-script",
+            script
+        ])
+    };
+    let root = "${CLAUDE_PLUGIN_ROOT}";
+    let claude = json!({"mcpServers": {server: {"command": format!("{root}/bin/mir-mcp"),
+        "args": args(&format!("{root}/mir_mcp.py")), "type": "stdio"}}});
+    let codex = json!({"mcpServers": {server: {"command": "./bin/mir-mcp",
+        "args": args("./mir_mcp.py"), "cwd": ".", "env_vars": []}}});
+    let install = |p: &Path, mode: u32| {
+        place(&p.join("bin/mir-mcp"), mode);
+        fs::write(note(p), note_text.to_string()).unwrap();
+    };
+    let direct = |p: &Path, mode: u32| {
+        install(p, mode);
+        fs::write(p.join(".mcp.claude.json"), claude.to_string()).unwrap();
+        fs::write(p.join(".mcp.codex.json"), codex.to_string()).unwrap();
+    };
+    assert_eq!(
+        view(server, &records, &|p| install(p, 0o644)).unwrap(),
+        source
+    );
+    assert_eq!(
+        view(server, &records, &|p| direct(p, 0o755)).unwrap(),
+        source
+    );
+    let refusals: [Refusal; 7] = [
+        (
+            "native MCP direct declaration has no executable placement",
+            &|p| direct(p, 0o644),
+        ),
+        ("native artifact metadata has no installed artifact", &|p| {
+            fs::create_dir(p.join("bin")).unwrap();
+            fs::write(note(p), "{}").unwrap();
+        }),
+        ("native artifact metadata is missing or oversized", &|p| {
+            place(&p.join("bin/mir-mcp"), 0o755);
+        }),
+        ("native artifact metadata is missing or invalid", &|p| {
+            install(p, 0o755);
+            fs::write(note(p), "[]").unwrap();
+        }),
+        ("native artifact metadata mismatch", &|p| {
+            install(p, 0o755);
+            edit(&note(p), |note| note[server]["size"] = json!(8));
+        }),
+        ("native artifact metadata is linked", &|p| {
+            fs::create_dir(p.join("bin")).unwrap();
+            fs::write(note(p), "{}").unwrap();
+            fs::rename(note(p), p.join("note")).unwrap();
+            symlink("../note", note(p)).unwrap();
+        }),
+        ("native MCP declaration is unreadable or invalid", &|p| {
+            install(p, 0o755);
+            fs::write(p.join(".mcp.codex.json"), "{").unwrap();
+        }),
+    ];
+    for (expected, change) in refusals {
+        assert_eq!(view(server, &records, change).unwrap_err(), expected);
+    }
 }
 
 #[test]
