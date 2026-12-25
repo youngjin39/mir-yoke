@@ -1,5 +1,6 @@
 """Refusals of the capability manager on its own documents, project files and paths."""
 
+import hashlib
 import shutil
 from functools import partial
 from subprocess import CompletedProcess
@@ -8,7 +9,8 @@ import pytest
 from support_capability_generation import legacy_apply as legacy_apply
 from support_capability_generation import legacy_apply_documents
 
-from mir.core.capabilities import manager
+from mir.core.capabilities import manager, native
+from mir.core.capabilities.config import CapabilityConfigError
 
 AGENT = ".claude/agents/fixture-0.md"
 OTHER_AGENT = ".claude/agents/fixture-1.md"
@@ -174,3 +176,42 @@ def test_derivative_failure_is_reported_or_raised(legacy_apply, monkeypatch, fau
     expected = "fixture detail" if fault == "failed" else "requires"
     with pytest.raises(manager.CapabilityError, match=expected):
         regenerate()
+
+
+def test_unknown_profile_names_the_choices(legacy_apply):
+    home, _ = legacy_apply
+    with pytest.raises(CapabilityConfigError, match="unknown capability profile .*code_app"):
+        home._profile("fixture-unknown", None, False)
+
+
+def native_record(path):
+    return {"plugin": "mir-mcp", "install_path": path, "targets": {}}
+
+
+@pytest.mark.parametrize(
+    ("records", "reason"),
+    [
+        ({"": native_record("bin/one")}, "invalid native artifact entry"),
+        ({"one": []}, "invalid native artifact entry"),
+        ({"one": native_record("bin/one"), "two": native_record("bin/one")}, "overlapping"),
+        ({"one": native_record("bin/one"), "two": native_record("bin/one/two")}, "overlapping"),
+        ({"one": native_record("bin/one/two"), "two": native_record("bin/one")}, "overlapping"),
+    ],
+)
+def test_native_records_refuse_a_nameless_entry_and_shared_paths(records, reason):
+    with pytest.raises(ValueError, match=reason):
+        native.validate_artifacts(records, {"mir-mcp"})
+
+
+def test_native_placement_without_declarations_leaves_an_empty_source_view(tmp_path, monkeypatch):
+    monkeypatch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
+    body, target = b"fixture", "aarch64-apple-darwin"
+    source, root = tmp_path / "source", tmp_path / "plugin"
+    source.write_bytes(body)
+    root.mkdir()
+    pin = {"url": str(source), "sha256": hashlib.sha256(body).hexdigest(), "size": len(body)}
+    records = {"mir-mcp": native_record("bin/mir-mcp") | {"targets": {target: pin}}}
+    native.place_artifacts(root, "mir-mcp", records, target=target)
+    assert (root / "bin/mir-mcp").read_bytes() == body
+    with native.source_tree(root, "mir-mcp", records, target=target) as view:
+        assert view != root and list(view.rglob("*")) == []

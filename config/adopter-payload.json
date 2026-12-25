@@ -281,7 +281,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/validate.yml",
-      "sha256": "1865911480da1fc2ace9359e44f0e94ca1bdd81380f128624e2eba677763ca34"
+      "sha256": "2057c401e6da7027bd49eb754be1036ef10607b6238ae7c8ca436e9ecd050376"
     },
     {
       "classification": "reference",
@@ -569,7 +569,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "6244697ac08a3861901b807b7e3f258c61d871d72571cd0597db037cbf04ba91"
+      "sha256": "d6e9eebe40bbe5a2ab81edd65aaeba5988f0752775ab7b8154faf5332789a6c8"
     },
     {
       "classification": "historical",
@@ -582,6 +582,12 @@
       "disposition": "remove",
       "path": "docs/_archive/architecture/embedding-index-lifecycle-shape-historical.md",
       "sha256": "68698735cc1e3e726c382e94fb2b4a4e4f217c800e8c72f85fb2ea1efccc4332"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/src/mir/core/capabilities/config.py",
+      "sha256": "45c6e54f00cfd0b9f2e7be0b1ca9d238aa57cd348be3b467e23a5c403bea5b0e"
     },
     {
       "classification": "historical",
@@ -600,6 +606,18 @@
       "disposition": "remove",
       "path": "docs/_archive/before-mir-central/src/mir/core/capabilities/manager.py",
       "sha256": "3c1a8da1d2df7deabda7b953f4c9f67859cdb72ce4fe34daa4c6ed67ad23c53f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/src/mir/core/capabilities/mcp.py",
+      "sha256": "6ae864d369ab6c799fe49caa04cd64044b4378adec91ec0ca8d0e324e71738b7"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/src/mir/core/capabilities/native.py",
+      "sha256": "d3e1aee94d568ce2bab1c9c7c5c65c734e0a97ee54ed7d96ca73fef66c2fa730"
     },
     {
       "classification": "historical",
@@ -624,6 +642,12 @@
       "disposition": "remove",
       "path": "docs/_archive/before-mir-central/tests/test_capability_host_approval.py",
       "sha256": "a424e65543943c3386a9b8b03953e3d60b3cd0147866efae0a014ea4e460f484"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/tests/test_capability_native_strict.py",
+      "sha256": "7f053055942f5fc61f496ada0ed63bd98fd6fddd90b79d70580af958c3260ec4"
     },
     {
       "classification": "historical",
@@ -13127,7 +13151,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/config.py",
-      "sha256": "45c6e54f00cfd0b9f2e7be0b1ca9d238aa57cd348be3b467e23a5c403bea5b0e"
+      "sha256": "ecc86fd728835a8d49ff2597f5bc0661a53c5f7803cc5d4b6331060106e47037"
     },
     {
       "classification": "optional-consumer-tool",
@@ -13139,13 +13163,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/mcp.py",
-      "sha256": "6ae864d369ab6c799fe49caa04cd64044b4378adec91ec0ca8d0e324e71738b7"
+      "sha256": "6e043fcec9e094038420fc4dce817ac023606153c00d7279c32dc2a8767a0ad7"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/native.py",
-      "sha256": "d3e1aee94d568ce2bab1c9c7c5c65c734e0a97ee54ed7d96ca73fef66c2fa730"
+      "sha256": "9470f5b1a1ecb930d8836c3b3b88fb96ac18b2d465196a183dfc42b6c2d35db5"
     },
     {
       "classification": "optional-consumer-tool",
@@ -14230,12 +14254,6 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
-      "path": "tests/test_capability_native_strict.py",
-      "sha256": "7f053055942f5fc61f496ada0ed63bd98fd6fddd90b79d70580af958c3260ec4"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
       "path": "tests/test_capability_peer_detach.py",
       "sha256": "0b7378a764a74b6c29c63f79c26b25c6cce6ab7bbbd6e7e935a19652bd2c6e2f"
     },
@@ -14291,7 +14309,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_state_checks.py",
-      "sha256": "91ea375bd32d0a958a1510f4640f85df3eabf2a2db148a51a2d0f97dfb7e8655"
+      "sha256": "e6bcdc96fa3fb1aec8b1efd0a9028e3bf3ff6a0776ee6029f79086a9f95c4705"
     },
     {
       "classification": "template-maintainer-tool",
