@@ -332,3 +332,4 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | tasks/log/ | deleted | empty | an empty log and its keep file; finished work is in tasks/change_log.md |
 | 2026-12-25 | tasks/handoffs/.runtime-snapshot.RZsZXH | deleted | leftover | an interrupted hook left it |
 | 2026-12-25 | src/__init__.py | deleted | empty | no program read it; the package is src/mir |
+| 2026-12-26 | tests/test_phase_doc_completeness.py | docs/_archive/before-mir-central/tests/test_phase_doc_completeness.py | tests | checks the sections of `phase-*.md` documents, and no such document is left; `phase_doc_globs` of `config/harness-consistency.json` is empty for the same reason |

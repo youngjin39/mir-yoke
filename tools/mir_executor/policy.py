@@ -372,7 +372,7 @@ def default_global_policy_path() -> pathlib.Path:
 def _overlay_policy_path() -> pathlib.Path:
     """Return the env-named overlay, else the rendered policy (Mir Harness ADR-88).
 
-    A variable naming a missing file (such as the retired home_server path) used to drop
+    A variable naming a missing file (such as a retired path of this computer) used to drop
     the overlay silently, so every route resolved to null; fall back and warn instead.
     """
     overlay_env = os.environ.get(POLICY_ENV_VAR)

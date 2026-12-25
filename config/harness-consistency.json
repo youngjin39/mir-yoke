@@ -271,10 +271,7 @@
         ".claude/settings.json",
         ".claude/settings.local.json"
       ],
-      "phase_doc_globs": [
-        "docs/harness-engineering/phase-*.md",
-        "docs/harness-engineering/applications/phase-*.md"
-      ],
+      "phase_doc_globs": [],
       "live_claim_keywords": [
         "land",
         "landed",
