@@ -271,6 +271,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   the runtime that ran. The hook looked for two variables that no hook gets, so it took every
   Codex session for a Claude session. It takes the runtime from the plugin cache that holds its
   program, and records none when it cannot tell.
+- The generated `.codex/config.toml` carries the `env` table of an MCP server from
+  `.mcp.json`. It was left out without a word. Each value is written as it stands in the
+  source: Codex does not expand `${NAME}`, so state such a value in full. An `env` that is
+  no object of strings is refused with the names of the server and the variable.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 
