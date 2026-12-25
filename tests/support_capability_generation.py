@@ -1,10 +1,9 @@
-"""Generation records and the converted apply for the capability tests."""
+"""Generation records and the apply fixture for the capability tests."""
 
 import json
 import os
 
 import pytest
-from support_host_approval import apply_public_transaction
 
 from mir.core.capabilities import manager
 
@@ -187,20 +186,3 @@ def legacy_apply(tmp_path, monkeypatch):
 
 def legacy_apply_documents(home):
     return home.active_receipt_path, home.registry_path, home.consumer_bindings_path, home.lock_path
-
-
-def converted_generation(home):
-    return json.loads(edge_marker(home).read_bytes())
-
-
-def converted_payload(home):
-    return (
-        home_bytes(home.active_path),
-        tuple(path.read_bytes() for path in legacy_apply_documents(home)),
-    )
-
-
-def run_converted(home):
-    result = apply_public_transaction(home, "update")
-    assert result["account_pointer"] == {"status": "unchanged"}
-    return result

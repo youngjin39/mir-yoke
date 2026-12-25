@@ -9,26 +9,98 @@ from types import SimpleNamespace
 
 import pytest
 from support_capability_generation import legacy_apply as legacy_apply
-from support_host_approval import (
-    ACTIVE,
-    CORE,
-    PEER,
-    REMOTE,
-    captured_enrollment,
-    lagging_row,
-    planning_inputs,
-    provider,
-)
-from support_host_approval import converted_guard as converted_guard
-from support_host_approval import converted_plan as converted_plan
-from support_host_approval import guarded_prior as guarded_prior
-from support_host_approval import legacy_prior as legacy_prior
-from support_host_approval import prior_checkpoint as prior_checkpoint
 
 from mir.core.capabilities import manager as module
 
+ORIGIN = "https://github.com/fixture-lab/fixture-provider.git"
+ACTIVE = "b" * 40
+LOCK = ".mir/capability-lock.json"
+CONFIG = "config/capability-sources.json"
+CORE = "mir-core"
+PEER = "fixture-peer"
 PEER_BINDING = "b" * 64
 POSIX = pytest.mark.skipif(os.name != "posix", reason="detached reads require POSIX keys")
+
+
+def put(root, relative, value):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value) if not isinstance(value, str) else value)
+    return path
+
+
+def provider(root):
+    profiles = ["code_app", "hybrid_pipeline", "infra_runtime", "content_workspace"]
+    agents = [f".claude/agents/fixture-{index}.md" for index in range(len(profiles))]
+    plugins = {name: {"path": f"plugins/{name}", "skills": [name]} for name in (CORE, PEER)}
+    for agent in agents:
+        put(root, agent, "# Fixture agent\n")
+    for runtime in ("claude", "codex"):
+        entries = []
+        for name, plugin in plugins.items():
+            manifest = {"name": name, "version": "1.0.0"}
+            source = f"./{plugin['path']}"
+            entry = {"name": name, "source": source, "version": "1.0.0"}
+            if runtime == "codex":
+                manifest["skills"] = "./skills/"
+                entry = {
+                    "name": name,
+                    "source": {"source": "local", "path": source},
+                    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+                }
+            put(root, f"{plugin['path']}/.{runtime}-plugin/plugin.json", manifest)
+            put(root, f"{plugin['path']}/skills/{name}/SKILL.md", "# Fixture\n")
+            entries.append(entry)
+        marketplace = ".claude-plugin" if runtime == "claude" else ".agents/plugins"
+        put(root, f"{marketplace}/marketplace.json", {"name": "mir-yoke", "plugins": entries})
+    put(root, LOCK, {})
+    return put(
+        root,
+        CONFIG,
+        {
+            "schema_version": 1,
+            "source": {"url": ORIGIN, "ref": "main"},
+            "plugins": plugins,
+            "agents": {"allowlist": agents},
+            "profiles": {
+                "aliases": {"default": profiles[0]},
+                "packs": {
+                    name: {"plugins": [CORE], "agents": [agent]}
+                    for name, agent in zip(profiles, agents, strict=True)
+                },
+            },
+            "required_project_paths": ["AGENTS.md"],
+            "runtime_support": {
+                "supported": ["claude-code", "codex-cli", "codex-desktop"],
+                "unsupported": {"codex-ide-extension": "fixture"},
+            },
+            "policy": {"activation_required_runtimes": ["codex-cli-desktop"]},
+        },
+    )
+
+
+def captured_enrollment(config, entry, *, binding=None):
+    plugins = {
+        name: {"path": config.plugins[name], "sha256": digest}
+        for name, digest in entry["plugins"].items()
+    }
+    lock = {
+        "schema_version": 1,
+        "source": {"url": config.source_url, "ref": config.source_ref, "commit": entry["commit"]},
+        "profile": entry["profile"],
+        "plugins": plugins,
+        "agents": {
+            path: {"project_path": path, "sha256": "a" * 64}
+            for path in config.resolve_profile(entry["profile"])[1].agents
+        },
+        "registration": {"status": "active"},
+        "synced_at": "fixture",
+    }
+    if binding is not None:
+        lock.update(schema_version=2, consumer_binding=binding)
+        for name, metadata in plugins.items():
+            metadata["package_kind"] = config.plugin_kinds[name]
+    return json.dumps(lock).encode()
 
 
 @pytest.fixture
@@ -245,67 +317,6 @@ def test_legacy_apply_removes_reserved_marker_on_migration(legacy_apply, tmp_pat
 
 
 @POSIX
-@pytest.mark.parametrize("schema", [1, 2])
-def test_converted_plan_removes_reserved_marker_on_migration(converted_plan, schema):
-    work, home, candidate = converted_plan
-    inputs = planning_inputs(work, schema=schema)
-    peer = str(work.root / "fixture-peer")
-    hashes = {CORE: "a" * 64, PEER: "d" * 64}
-    row = lagging_row(inputs, peer, {PEER: hashes[PEER]}, commit=REMOTE)
-    row.update(profile="code_app", detached=False, fixture_note="keep")
-    lock = captured_enrollment(candidate, row, binding=row["binding"])
-    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
-        inputs[field][peer] = lock
-    plan = home._converted_registration_plan(
-        candidate, REMOTE, "code_app", [CORE], hashes, **inputs
-    )
-    assert row["detached"] is False
-    migrated = json.loads(plan.registry)
-    assert migrated["schema_version"] == 3
-    assert migrated["consumers"][peer] == {
-        key: value for key, value in row.items() if key != "detached"
-    }
-    receipt = dict(schema_version=2, commit=REMOTE, plugins=hashes)
-    pending = module.copy(home)
-    pending.config = candidate
-    assert (
-        pending._schema2_active_union(migrated, receipt, hashes, bindings=json.loads(plan.bindings))
-        == hashes
-    )
-
-
-@POSIX
-@pytest.mark.parametrize("marker", [False, True])
-def test_converted_plan_refuses_marked_lagging_peer(converted_plan, marker):
-    work, home, candidate = converted_plan
-    inputs = planning_inputs(work, schema=3)
-    inputs["registry"]["active_commit"] = ACTIVE
-    peer = str(work.root / "fixture-peer")
-    lagging_row(inputs, peer, {PEER: "old digest"})
-    hashes = {CORE: "a" * 64, PEER: "d" * 64}
-    args = (candidate, REMOTE, "code_app", [CORE], hashes)
-    assert set(home._converted_registration_plan(*args, **inputs).registration_union) == set(hashes)
-    inputs["registry"]["consumers"][peer]["detached"] = marker
-    with pytest.raises(module.CapabilityError) as caught:
-        home._converted_registration_plan(*args, **inputs)
-    assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
-
-
-@POSIX
-@pytest.mark.parametrize("marker", [False, True])
-def test_converted_prior_refuses_marked_lagging_peer(prior_checkpoint, marker):
-    state = prior_checkpoint
-    prior = state.capture()
-    peer = str(state.work.root / "fixture-peer")
-    row = lagging_row(prior, peer, {CORE: "0" * 64})
-    assert dict(state.verify(prior).plugins) == {CORE: prior["materialized_plugins"][CORE]}
-    row["detached"] = marker
-    with pytest.raises(module.CapabilityError) as caught:
-        state.verify(prior)
-    assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
-
-
-@POSIX
 @pytest.mark.parametrize("marker", [False, True])
 def test_old_source_preflight_refuses_marked_schema3_registry(published, marker):
     home, registry, receipt, bindings, peer, _ = published
@@ -475,9 +486,7 @@ def test_detached_key_refuses_caller_root_overlap_by_path_parts(published):
 
 
 @POSIX
-@pytest.mark.parametrize(
-    "anchor", ["_capability_home_anchor", "_codex_home_anchor", "user_home", "_host_state_root"]
-)
+@pytest.mark.parametrize("anchor", ["_capability_home_anchor", "_codex_home_anchor", "user_home"])
 def test_detached_key_refuses_protected_anchor_overlap(published, tmp_path, monkeypatch, anchor):
     home, _, _, _, _, _ = published
     configured = tmp_path / "fixture-parent" / "Fixture-Anchor"
@@ -537,1066 +546,10 @@ def test_detached_schema3_never_opens_peer_lock(published, monkeypatch, absent):
     assert read_union(published) == receipt["plugins"]
 
 
-@pytest.fixture
-def converted_prior_with_peers(prior_checkpoint):
-    state = prior_checkpoint
-    prior = state.capture()
-    peer = str(state.work.root / "fixture-active-peer")
-    stale = str(state.work.root / "fixture-lagging-peer")
-    hashes = prior["materialized_plugins"]
-    row = lagging_row(prior, peer, {PEER: hashes[PEER]}, commit=ACTIVE)
-    row["profile"] = "code_app"
-    lagging_row(prior, stale, {CORE: "fixture-historical-digest"}, binding="c" * 64)
-    config = module.load_capability_config(
-        state.manager.active_path / "config/capability-sources.json",
-        text=prior["active_config"].decode(),
-    )
-    lock = captured_enrollment(config, row, binding=row["binding"])
-    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
-        prior[field][peer] = lock
-    expected = {name: hashes[name] for name in (CORE, PEER)}
-    prior["registry"]["active_plugins"] = expected
-    prior["receipt"] = json.dumps(dict(json.loads(prior["receipt"]), plugins=expected)).encode()
-    prior["runtime_registration"] = dict.fromkeys(
-        prior["runtime_registration"],
-        ("mir-yoke", str(state.manager.active_path), tuple(sorted(expected))),
-    )
-    return state, prior, peer, stale
-
-
-def prior_without_peer_capture(prior, peer):
-    return prior | {
-        field: {key: value for key, value in prior[field].items() if key != peer}
-        for field in ("project_locks", "verified_project_paths", "verified_active_trees")
-    }
-
-
-def verify_with_peer(state, prior, observe_peer, *, observe=None, derive=None):
-    if observe is None:
-
-        def observe(config, *, legacy):
-            assert not legacy
-            return prior["runtime_registration"]
-
-    if derive is None:
-
-        def derive(operation, receipt, *, current_records):
-            return prior["materialized_plugins"], {}
-
-    with state.manager._converted_apply_guard():
-        return state.manager._verify_converted_prior(
-            prior, client=state.client, observe=observe, derive=derive, observe_peer=observe_peer
-        )
-
-
-def observe_unexpected_peer(peer):
-    pytest.fail(f"classified peer before proving prior state: {Path(peer).name}")
-
-
-def test_intact_converted_prior_preserves_result_and_refusals(converted_prior_with_peers):
-    state, prior, peer, _ = converted_prior_with_peers
-    base = state.verify(prior)
-    assert base.approval_id == state.approval_id
-    assert base.plugins == tuple(sorted(prior["registry"]["active_plugins"].items()))
-    assert base.registration == tuple(sorted(prior["runtime_registration"].items()))
-    prior["project_locks"][peer] = prior["verified_project_paths"][peer] = b"{}"
-    with pytest.raises(module.CapabilityError) as caught:
-        state.verify(prior)
-    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
-
-
-def test_detached_converted_prior_intact_observation_matches_strict_proof(
-    converted_prior_with_peers,
-):
-    state, prior, peer, _ = converted_prior_with_peers
-    base = state.verify(prior)
-    state.calls.clear()
-    lock = json.loads(prior["project_locks"][peer])
-    lock["source"]["ref"] = "fixture-project-ref"
-
-    def observe_peer(key):
-        assert key == peer
-        assert len(state.calls) == 1
-        return module._ConvertedPeerObservation(lock)
-
-    assert verify_with_peer(state, prior_without_peer_capture(prior, peer), observe_peer) == base
-
-
-@POSIX
-@pytest.mark.parametrize("fault", ["persisted", "missing", "drift", "schema", "source-url"])
-def test_detached_converted_prior_preserves_exact_shared_union(
-    converted_prior_with_peers, monkeypatch, fault
-):
-    state, prior, peer, _ = converted_prior_with_peers
-    base = state.verify(prior)
-    state.calls.clear()
-    lock = json.loads(prior["project_locks"][peer])
-    prior = prior_without_peer_capture(prior, peer)
-    row = prior["registry"]["consumers"][peer]
-    if fault == "persisted":
-        row.update(detached=True, profile="fixture-retired-profile")
-        row["plugins"] = {PEER: "d" * 64, "fixture-retired": "e" * 64}
-    elif fault == "drift":
-        lock["profile"] = "fixture-drift"
-    elif fault == "schema":
-        lock["schema_version"] = 3
-        match_fields = module.CapabilityManager._consumer_lock_fields_match
-
-        def require_supported_schema(self, candidate, *args):
-            assert candidate["schema_version"] in (1, 2)
-            return match_fields(self, candidate, *args)
-
-        monkeypatch.setattr(
-            module.CapabilityManager, "_consumer_lock_fields_match", require_supported_schema
-        )
-    elif fault == "source-url":
-        lock["source"]["url"] = "https://example.invalid/fixture-other.git"
-
-    def observe_peer(key):
-        assert key == peer and fault != "persisted"
-        assert len(state.calls) == 1
-        return module._ConvertedPeerObservation(None if fault == "missing" else lock)
-
-    detached = verify_with_peer(state, prior, observe_peer)
-    assert detached.detached_peers == (peer,)
-    assert detached._replace(detached_peers=()) == base
-    assert ("detached" in row) is (fault == "persisted")
-
-
-@pytest.mark.parametrize(
-    ("fault", "pair"),
-    [
-        ("config", ("mismatch", "active-config")),
-        ("receipt-union", ("mismatch", "registry")),
-        ("active-registration", ("mismatch", "registry")),
-        ("active-row-pin", ("mismatch", "registry")),
-        ("ledger", ("invalid", "bindings")),
-        ("lagging-ledger", ("invalid", "bindings")),
-        ("lagging-row-shape", ("invalid", "registry")),
-        ("marker", ("invalid", "registry")),
-        ("runtime", ("mismatch", "runtime-registration")),
-        ("approval", ("missing", "fixture-approval")),
-        ("materialization", ("mismatch", "materialized-plugins")),
-        ("shared-read", ("invalid", "prior-state")),
-    ],
-)
-def test_detached_converted_prior_rejects_shared_corruption_before_classification(
-    converted_prior_with_peers, fault, pair
-):
-    state, prior, peer, stale = converted_prior_with_peers
-    prior = prior_without_peer_capture(prior, peer)
-    shared_error = module.CapabilityError("fixture shared read", reason=pair[0], member=pair[1])
-    if fault == "config":
-        prior["active_config"] += b" "
-    elif fault == "receipt-union":
-        prior["receipt"] = json.dumps(dict(json.loads(prior["receipt"]), plugins={})).encode()
-    elif fault == "active-registration":
-        prior["registry"]["active_plugins"] = {}
-    elif fault == "active-row-pin":
-        prior["registry"]["consumers"][peer]["plugins"] = {PEER: "0" * 64}
-    elif fault == "ledger":
-        prior["bindings"][peer] = "0" * 64
-    elif fault == "lagging-ledger":
-        prior["bindings"][stale] = "0" * 64
-    elif fault == "lagging-row-shape":
-        prior["registry"]["consumers"][stale]["profile"] = None
-    elif fault == "marker":
-        prior["registry"]["consumers"][peer]["detached"] = False
-    elif fault == "runtime":
-        prior["runtime_registration"].pop("claude-code")
-    elif fault == "approval":
-
-        def refuse(*args):
-            from mir.core.capabilities.host_approval_client import HostApprovalRefusal
-
-            raise HostApprovalRefusal(*pair)
-
-        state.client.active = refuse
-
-    def derive(operation, receipt, *, current_records):
-        if fault == "shared-read":
-            raise shared_error
-        hashes = prior["materialized_plugins"]
-        return (hashes | {PEER: "0" * 64} if fault == "materialization" else hashes), {}
-
-    with pytest.raises(module.CapabilityError) as caught:
-        verify_with_peer(state, prior, observe_unexpected_peer, derive=derive)
-    assert (caught.value.reason, caught.value.member) == pair
-    if fault == "shared-read":
-        assert caught.value is shared_error
-
-
-@pytest.mark.parametrize("fault", ["missing", "provenance", "native", "marked"])
-def test_detached_converted_prior_keeps_strict_caller_enrollment(converted_prior_with_peers, fault):
-    state, prior, peer, _ = converted_prior_with_peers
-    prior = prior_without_peer_capture(prior, peer)
-    current = str(state.work.project)
-    lock = json.loads(prior["project_locks"][current])
-    if fault == "provenance":
-        lock["source"]["url"] = "https://example.invalid/fixture-other.git"
-    elif fault == "native":
-        lock["native_artifacts"] = {"fixture-bin": []}
-    elif fault == "marked":
-        prior["registry"]["consumers"][current]["detached"] = True
-    data = None if fault == "missing" else json.dumps(lock).encode()
-    prior["project_locks"][current] = prior["verified_project_paths"][current] = data
-    with pytest.raises(module.CapabilityError) as caught:
-        verify_with_peer(state, prior, observe_unexpected_peer)
-    assert (caught.value.reason, caught.value.member) == (
-        "invalid",
-        "registry" if fault == "marked" else "project-lock",
-    )
-
-
-@pytest.mark.parametrize("schema", [1, 2])
-def test_detached_schema12_converted_migration_still_refuses_peer_fault(
-    legacy_prior, guarded_prior, monkeypatch, schema
-):
-    from support_host_approval import installed_prior_runtime_inputs
-
-    state, install, _ = guarded_prior
-    prior = legacy_prior(schema)
-    manager = state.manager
-    current = str(state.work.project)
-    peer = state.work.root / "fixture-legacy-peer"
-    peer.mkdir()
-    rows = prior["registry"]["consumers"]
-    rows[str(peer)] = dict(rows[current])
-    verify = manager._verify_converted_prior
-    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
-        prior[field][str(peer)] = prior[field][current]
-    with manager._converted_apply_guard():
-        intact = verify(prior, client=state.client, observe_peer=observe_unexpected_peer)
-    assert intact.plugins == tuple(sorted(json.loads(prior["receipt"])["plugins"].items()))
-    install(prior)
-    inputs = installed_prior_runtime_inputs(state, prior)
-    calls = []
-
-    def inject_observer(*args, **kwargs):
-        calls.append(True)
-        return verify(*args, **kwargs, observe_peer=observe_unexpected_peer)
-
-    def reach_migration(*args, **kwargs):
-        pytest.fail("migration proceeded with a missing peer lock")
-
-    monkeypatch.setattr(manager, "_verify_converted_prior", inject_observer)
-    with manager._converted_apply_guard() as lease, pytest.raises(module.CapabilityError) as caught:
-        manager._capture_and_verify_converted_prior(
-            prior, client=state.client, inputs=inputs, lease=lease, continuation=reach_migration
-        )
-    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
-    assert calls == [True]
-
-
-def test_detached_converted_prior_omitted_capture_cannot_create_detachment(
-    converted_prior_with_peers,
-):
-    state, prior, peer, _ = converted_prior_with_peers
-    prior = prior_without_peer_capture(prior, peer)
-    with pytest.raises(module.CapabilityError) as caught:
-        state.verify(prior)
-    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
-    for invalid in (None, {"lock": None}, module._ConvertedPeerObservation([])):
-        with pytest.raises(module.CapabilityError) as caught:
-            verify_with_peer(state, prior, lambda key, invalid=invalid: invalid)
-        assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
-
-
-def test_legacy_prior_with_schema3_registry_requires_peer_capture(legacy_prior, prior_checkpoint):
-    state = prior_checkpoint
-    prior = legacy_prior(registry_schema=3)
-    current = str(state.work.project)
-    peer = str(state.work.root / "fixture-legacy-peer")
-    row = prior["registry"]["consumers"][current]
-    prior["registry"]["consumers"][peer] = dict(row)
-    prior["bindings"][peer] = row["binding"]
-    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
-        prior[field][peer] = prior[field][current]
-    with state.manager._converted_apply_guard():
-        intact = state.manager._verify_converted_prior(
-            prior, client=state.client, observe_peer=observe_unexpected_peer
-        )
-        assert intact.detached_peers == ()
-        with pytest.raises(module.CapabilityError) as caught:
-            state.manager._verify_converted_prior(
-                prior_without_peer_capture(prior, peer),
-                client=state.client,
-                observe_peer=observe_unexpected_peer,
-            )
-    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
-
-
-@pytest.mark.parametrize("field", ["source", "schema_version"])
-def test_detached_converted_prior_wraps_peer_lock_type_error(converted_prior_with_peers, field):
-    state, prior, peer, _ = converted_prior_with_peers
-    error = TypeError("fixture malformed lock")
-
-    class BrokenLock(dict):
-        def get(self, key, default=None):
-            if key == field:
-                raise error
-            return super().get(key, default)
-
-    lock = BrokenLock(json.loads(prior["project_locks"][peer]))
-    del lock["source"]["ref"]
-    with pytest.raises(module.CapabilityError) as caught:
-        verify_with_peer(
-            state,
-            prior_without_peer_capture(prior, peer),
-            lambda key: module._ConvertedPeerObservation(lock),
-        )
-    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
-    assert caught.value.__cause__ is error
-
-
-@pytest.mark.parametrize("where", ["observer", "normalization"])
-def test_detached_converted_prior_propagates_observation_errors(converted_prior_with_peers, where):
-    state, prior, peer, _ = converted_prior_with_peers
-    error = (
-        TypeError("fixture observer fault")
-        if where == "observer"
-        else module.CapabilityError("fixture lock refusal", reason="mismatch", member="fixture")
-    )
-
-    class RefusingLock(dict):
-        def get(self, key, default=None):
-            raise error
-
-    def observe_peer(key):
-        if where == "observer":
-            raise error
-        return module._ConvertedPeerObservation(RefusingLock())
-
-    with pytest.raises(type(error)) as caught:
-        verify_with_peer(state, prior_without_peer_capture(prior, peer), observe_peer)
-    assert caught.value is error
-
-
-@POSIX
-def test_detached_converted_prior_reads_peer_ledger_outside_the_sample_guard(
-    converted_prior_with_peers,
-):
-    state, prior, peer, _ = converted_prior_with_peers
-    base = state.verify(prior)
-    lock = json.loads(prior["project_locks"][peer])
-
-    class IndexRefusing(dict):
-        def __getitem__(self, key):
-            if key == peer:
-                raise KeyError(key)
-            return super().__getitem__(key)
-
-    prior = prior_without_peer_capture(prior, peer)
-    prior["bindings"] = IndexRefusing(prior["bindings"])
-
-    def observe_peer(key):
-        assert key == peer
-        return module._ConvertedPeerObservation(lock)
-
-    assert verify_with_peer(state, prior, observe_peer) == base
-
-
-def test_converted_prior_without_observer_stops_at_first_marker(prior_checkpoint):
-    state = prior_checkpoint
-    prior = state.capture()
-    row = lagging_row(prior, str(state.work.root / "fixture-peer"), {CORE: "0" * 64})
-    row["detached"] = True
-
-    class Unsearchable(dict):
-        def __contains__(self, key):
-            raise TypeError("fixture row cannot be searched")
-
-    later = str(state.work.root / "fixture-later-peer")
-    lagging_row(prior, later, {CORE: "0" * 64})
-    prior["registry"]["consumers"][later] = Unsearchable(prior["registry"]["consumers"][later])
-    with pytest.raises(module.CapabilityError) as caught:
-        state.verify(prior)
-    assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
-
-
-@pytest.fixture
-def guarded_peer(converted_prior_with_peers, guarded_prior):
-    from support_host_approval import installed_prior_runtime_inputs
-
-    state, prior, peer, _ = converted_prior_with_peers
-    _, install, _ = guarded_prior
-    install(prior)
-    lock_path = Path(peer) / ".mir/capability-lock.json"
-    lock_path.parent.mkdir(parents=True)
-    lock_path.write_bytes(prior["project_locks"][peer])
-    manager = state.manager
-
-    def verify(*, continuation=lambda *_args, **_kwargs: None):
-        inputs = installed_prior_runtime_inputs(state, prior)
-        with manager._converted_apply_guard() as lease:
-            return manager._capture_and_verify_converted_prior(
-                prior,
-                inputs=inputs,
-                lease=lease,
-                client=state.client,
-                continuation=continuation,
-            )[1]
-
-    return state, prior, lock_path, verify
-
-
-def assert_peer_path_refused(verify):
-    with pytest.raises(module.CapabilityError) as caught:
-        verify()
-    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
-    assert str(caught.value) == "invalid peer lock path"
-    assert caught.value.__cause__ is None
-    assert caught.value.__context__ is None
-
-
-@POSIX
-def test_guarded_converted_peer_matches_strict_capture(guarded_peer, monkeypatch):
-    state, prior, lock, verify = guarded_peer
-    expected = state.verify(prior)
-    parent = lock.parent.stat()
-    active, open_fd = state.client.active, os.open
-    events = []
-
-    def prove(*args):
-        result = active(*args)
-        events.append("shared proof")
-        return result
-
-    def record(path, *args, **kwargs):
-        fd = kwargs.get("dir_fd")
-        if path == str(lock) or (
-            path == lock.name and fd is not None and os.path.samestat(os.fstat(fd), parent)
-        ):
-            events.append("peer lock open")
-        return open_fd(path, *args, **kwargs)
-
-    monkeypatch.setattr(state.client, "active", prove)
-    monkeypatch.setattr(os, "open", record)
-    assert verify() == expected
-    assert events == ["shared proof", "peer lock open"]
-
-
-@POSIX
-@pytest.mark.parametrize("fault", ["deleted", "moved", "lock", "edited", "malformed"])
-def test_detached_converted_prior_handles_deleted_moved_or_edited_peer(guarded_peer, fault):
-    state, prior, lock, verify = guarded_peer
-    expected = state.verify(prior)
-    root = lock.parent.parent
-    if fault == "deleted":
-        shutil.rmtree(root)
-    elif fault == "moved":
-        root.rename(root.with_name("fixture-moved-peer"))
-    elif fault == "lock":
-        lock.unlink()
-    elif fault == "malformed":
-        lock.write_bytes(b"{")
-    else:
-        lock.write_text(json.dumps(dict(json.loads(lock.read_bytes()), profile="fixture-edited")))
-    assert verify() == expected._replace(detached_peers=(str(root),))
-
-
-@POSIX
-def test_detached_converted_prior_does_not_open_persisted_peer_lock(guarded_peer, monkeypatch):
-    state, prior, lock, verify = guarded_peer
-    root = lock.parent.parent
-    prior["registry"]["consumers"][str(root)]["detached"] = True
-    state.manager.registry_path.write_text(json.dumps(prior["registry"]))
-    parent = lock.parent.stat()
-    open_fd, probe = os.open, os.stat
-
-    def no_peer_open(path, *args, **kwargs):
-        fd = kwargs.get("dir_fd")
-        assert Path(path) not in (root, lock) and Path(path).name != root.name
-        assert not (path == lock.name and fd is not None and os.path.samestat(os.fstat(fd), parent))
-        return open_fd(path, *args, **kwargs)
-
-    def no_absolute_peer_probe(path, *args, **kwargs):
-        assert path != str(root)
-        return probe(path, *args, **kwargs)
-
-    def select(_verified, captures, _recheck, *, read_selected_peers):
-        read_selected_peers(ACTIVE, captures=captures)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(os, "open", no_peer_open)
-        patch.setattr(os, "stat", no_absolute_peer_probe)
-        assert verify(continuation=select).detached_peers == (str(root),)
-
-
-@POSIX
-@pytest.mark.parametrize("alias", ["link", "hardlink", "caller-mir"])
-def test_detached_converted_peer_alias_never_enters_history(guarded_peer, alias):
-    state, prior, lock, verify = guarded_peer
-    root = lock.parent.parent
-    caller = state.manager.lock_path
-    if alias == "link":
-        root.rename(root.with_name("fixture-link-target"))
-        root.symlink_to(root.with_name("fixture-link-target"), target_is_directory=True)
-    elif alias == "hardlink":
-        lock.unlink()
-        os.link(caller, lock)
-    else:
-        peer = str(caller.parent / "fixture-absent-peer")
-        for rows in (prior["registry"]["consumers"], prior["bindings"]):
-            rows[peer] = rows.pop(str(root))
-        state.manager.registry_path.write_text(json.dumps(prior["registry"]))
-        state.manager.consumer_bindings_path.write_text(
-            json.dumps({"schema_version": 1, "consumers": prior["bindings"]})
-        )
-    assert_peer_path_refused(verify)
-
-
-@POSIX
-@pytest.mark.parametrize("fault", ["ancestor", "absent", "transient-link"])
-def test_guarded_converted_peer_rechecks_named_directories(guarded_peer, monkeypatch, fault):
-    _, _, lock, verify = guarded_peer
-    root = lock.parent.parent
-    moved = root.with_name("fixture-original-peer")
-    open_fd, probe = os.open, os.stat
-    if fault == "absent":
-        shutil.rmtree(root)
-    fired = []
-
-    def change(path, *args, **kwargs):
-        if path == root.name and kwargs.get("dir_fd") is not None and not fired:
-            fired.append(path)
-            try:
-                return probe(path, *args, **kwargs)
-            finally:
-                if fault != "absent":
-                    root.rename(moved)
-                if fault == "transient-link":
-                    root.symlink_to(moved, target_is_directory=True)
-                else:
-                    root.mkdir()
-
-        return probe(path, *args, **kwargs)
-
-    def restore(path, flags, *args, **kwargs):
-        try:
-            return open_fd(path, flags, *args, **kwargs)
-        finally:
-            if fault == "transient-link" and path == root.name and fired:
-                root.unlink()
-                moved.rename(root)
-
-    monkeypatch.setattr(os, "stat", change)
-    monkeypatch.setattr(os, "open", restore)
-    assert_peer_path_refused(verify)
-    assert fired == [root.name]
-
-
-@POSIX
-def test_guarded_converted_peer_checks_new_protected_home(guarded_peer, monkeypatch):
-    state, _, lock, verify = guarded_peer
-    manager = state.manager
-    home = lock.parents[2] / "fixture-new-host-home"
-    monkeypatch.setattr(manager, "_host_state_root", home)
-    monkeypatch.setattr(manager, "_host_state_identity", None)
-    home.mkdir()
-    actual = home.stat()
-    root = lock.parent.parent
-    probe, fstat = os.stat, os.fstat
-    original = root.stat()
-
-    def alias(info):
-        if os.path.samestat(info, original):
-            fields = list(info)
-            fields[1:3] = [actual.st_ino, actual.st_dev]
-            return os.stat_result(fields)
-        return info
-
-    monkeypatch.setattr(os, "stat", lambda *args, **kwargs: alias(probe(*args, **kwargs)))
-    monkeypatch.setattr(os, "fstat", lambda fd: alias(fstat(fd)))
-    assert_peer_path_refused(verify)
-
-
-@POSIX
-@pytest.mark.parametrize(
-    "errors",
-    [
-        (RuntimeError("fixture close detail"),),
-        (KeyboardInterrupt(),),
-        (KeyboardInterrupt(), SystemExit("fixture second control")),
-        (KeyboardInterrupt(), RuntimeError("fixture second ordinary")),
-        (RuntimeError("fixture first ordinary"), KeyboardInterrupt()),
-    ],
-    ids=["ordinary", "control", "two-control", "control-ordinary", "ordinary-control"],
-)
-def test_guarded_converted_peer_closes_all_descriptors(guarded_peer, monkeypatch, errors):
-    state, _, lock, verify = guarded_peer
-    root = lock.parent.parent
-    open_fd, close, active = os.open, os.close, state.client.active
-    opened, sampled = set(), set()
-    failed = []
-    ready = False
-    origin = None
-
-    def prove(*args):
-        nonlocal ready
-        result = active(*args)
-        ready = True
-        return result
-
-    def record(path, *args, **kwargs):
-        nonlocal origin
-        fd = open_fd(path, *args, **kwargs)
-        parent = kwargs.get("dir_fd")
-        if ready and path == "/" and origin is None:
-            origin = fd
-        if fd == origin or parent in opened:
-            opened.add(fd)
-        if path == root.name or parent in sampled:
-            sampled.add(fd)
-        return fd
-
-    def fail(fd):
-        close(fd)
-        opened.discard(fd)
-        if fd in sampled:
-            sampled.remove(fd)
-            if len(failed) < len(errors):
-                error = errors[len(failed)]
-                failed.append(error)
-                raise error
-
-    monkeypatch.setattr(state.client, "active", prove)
-    monkeypatch.setattr(os, "open", record)
-    monkeypatch.setattr(os, "close", fail)
-    control = next((error for error in errors if not isinstance(error, Exception)), None)
-    if control is not None:
-        with pytest.raises(type(control)) as caught:
-            verify()
-        assert caught.value is control
-    else:
-        assert_peer_path_refused(verify)
-    assert origin is not None and failed == list(errors)
-    assert not opened and not sampled
-
-
-@POSIX
-@pytest.mark.parametrize("fault", ["runtime", "fingerprint", "marketplace"])
-def test_guarded_converted_peer_waits_for_shared_proof(guarded_peer, monkeypatch, fault):
-    state, prior, lock, verify = guarded_peer
-    manager = state.manager
-    if fault == "runtime":
-        monkeypatch.setattr(manager, "_observe_prior_runtime", lambda *_args, **_kwargs: {})
-        expected = ("mismatch", "runtime-registration")
-    elif fault == "fingerprint":
-        active = state.client.active
-
-        def change(*args):
-            receipt = manager.active_receipt_path
-            receipt.write_bytes(receipt.read_bytes() + b" ")
-            return active(*args)
-
-        monkeypatch.setattr(state.client, "active", change)
-        expected = ("mismatch", "prior-state")
-    else:
-        from support_host_approval import restrict_prior_marketplaces
-
-        plugins = {CORE: prior["materialized_plugins"][CORE]}
-        prior["registry"]["active_plugins"] = plugins
-        peer = prior["registry"]["consumers"][str(lock.parents[1])]
-        peer["plugins"] = plugins
-        project_lock = json.loads(lock.read_bytes())
-        project_lock["plugins"] = {CORE: {"path": f"plugins/{CORE}", "sha256": plugins[CORE]}}
-        lock.write_text(json.dumps(project_lock))
-        manager.registry_path.write_text(json.dumps(prior["registry"]))
-        receipt = dict(json.loads(prior["receipt"]), plugins=plugins)
-        manager.active_receipt_path.write_text(json.dumps(receipt))
-        prior["runtime_registration"] = {
-            runtime: (name, root, (CORE,))
-            for runtime, (name, root, _) in prior["runtime_registration"].items()
-        }
-        restrict_prior_marketplaces(manager, {PEER})
-        expected = ("invalid", module._MARKETPLACE_PATHS[0])
-    open_fd = os.open
-    peer_opens = []
-
-    def record_peer_open(path, *args, **kwargs):
-        if Path(path).name == lock.parents[1].name:
-            peer_opens.append(path)
-        return open_fd(path, *args, **kwargs)
-
-    with monkeypatch.context() as patch, pytest.raises(module.CapabilityError) as caught:
-        patch.setattr(os, "open", record_peer_open)
-        verify()
-    assert (caught.value.reason, caught.value.member) == expected
-    assert not peer_opens
-    if fault == "marketplace":
-        assert str(caught.value) == "unregistered plugin"
-        assert len(state.calls) == 1
-
-
-@POSIX
-@pytest.mark.parametrize(
-    "edit", ["format", "material", "type", "irrelevant", "absent-then-present"]
-)
-def test_guarded_converted_peer_checks_lock_reread(guarded_peer, monkeypatch, edit):
-    state, prior, lock, verify = guarded_peer
-    expected = state.verify(prior)
-    contents = json.loads(lock.read_bytes())
-    parent = lock.parent.stat()
-    probe = os.stat
-    probes = []
-
-    if edit == "absent-then-present":
-        lock.unlink()
-
-    def rewrite(path, *args, **kwargs):
-        fd = kwargs.get("dir_fd")
-        if path == lock.name and fd is not None and os.path.samestat(os.fstat(fd), parent):
-            probes.append(path)
-            if len(probes) == 2:
-                if edit == "material":
-                    contents["profile"] = "fixture-changed"
-                if edit == "type":
-                    contents["schema_version"] = float(contents["schema_version"])
-                if edit == "irrelevant":
-                    contents["fixture_note"] = "irrelevant"
-                lock.write_text(json.dumps(contents, indent=2))
-        return probe(path, *args, **kwargs)
-
-    captured = {}
-
-    def capture(_verified, captures, _recheck, **_kwargs):
-        key = str(lock.parents[1])
-        for field in ("project_locks", "verified_project_paths"):
-            captured[field] = captures[field][key]
-
-    monkeypatch.setattr(os, "stat", rewrite)
-    if edit == "absent-then-present":
-        assert_peer_path_refused(verify)
-        assert len(probes) == 2
-    else:
-        detached = () if edit in {"format", "irrelevant"} else (str(lock.parents[1]),)
-        assert verify(continuation=capture) == expected._replace(detached_peers=detached)
-        assert len(probes) == 3
-        if not detached:
-            rewritten = json.dumps(contents, indent=2).encode("utf-8")
-            assert captured == dict(project_locks=rewritten, verified_project_paths=rewritten)
-
-
-def save_guarded_peer_rows(state, prior, old, new, *, persisted=False):
-    manager = state.manager
-    rows = prior["registry"]["consumers"]
-    rows[new] = rows.pop(old)
-    if persisted:
-        rows[new]["detached"] = True
-    prior["bindings"][new] = prior["bindings"].pop(old)
-    manager.registry_path.write_text(json.dumps(prior["registry"]))
-    manager.consumer_bindings_path.write_text(
-        json.dumps({"schema_version": 1, "consumers": prior["bindings"]})
-    )
-
-
 def replace_stat_identity(info, target):
     fields = list(info)
     fields[1:3] = [target.st_ino, target.st_dev]
     return os.stat_result(fields)
-
-
-@POSIX
-@pytest.mark.parametrize(
-    "anchor",
-    [
-        "caller",
-        "caller-mir",
-        "capability",
-        "codex",
-        "claude",
-        "host",
-        "shared-config",
-        "materialized-package",
-    ],
-)
-def test_guarded_persisted_peer_checks_every_protected_identity(guarded_peer, monkeypatch, anchor):
-    state, prior, lock, verify = guarded_peer
-    manager = state.manager
-    root = lock.parents[1]
-    protected = {
-        "caller": manager.project_root,
-        "caller-mir": manager.lock_path.parent,
-        "capability": manager._capability_home_anchor,
-        "codex": manager._codex_home_anchor,
-        "claude": manager.user_home / ".claude",
-        "host": manager._host_state_root,
-        "shared-config": manager.active_path / "config",
-        "materialized-package": manager.active_path / manager.config.plugins[CORE],
-    }[anchor]
-    protected.mkdir(parents=True, exist_ok=True)
-    info, probe = protected.stat(), os.stat
-    save_guarded_peer_rows(state, prior, str(root), str(root), persisted=True)
-
-    def alias(path, *args, **kwargs):
-        observed = probe(path, *args, **kwargs)
-        if path == root.name and kwargs.get("dir_fd") is not None:
-            return replace_stat_identity(observed, info)
-        return observed
-
-    open_fd, peer_opens = os.open, []
-
-    def record_peer_open(path, *args, **kwargs):
-        if Path(path).name == root.name:
-            peer_opens.append(path)
-        return open_fd(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "stat", alias)
-    monkeypatch.setattr(os, "open", record_peer_open)
-    assert_peer_path_refused(verify)
-    assert not peer_opens
-
-
-@POSIX
-@pytest.mark.parametrize("fault", ["symlink", "ancestor", "non-directory", "appeared"])
-def test_guarded_persisted_peer_refuses_ambiguous_metadata(guarded_peer, monkeypatch, fault):
-    state, prior, lock, verify = guarded_peer
-    root = lock.parents[1]
-    path = root / "fixture-nested-peer" if fault == "ancestor" else root
-    save_guarded_peer_rows(state, prior, str(root), str(path), persisted=True)
-    shutil.rmtree(root)
-    fired = []
-    if fault == "symlink":
-        root.symlink_to(state.manager._codex_home_anchor, target_is_directory=True)
-    elif fault == "non-directory":
-        root.touch()
-    elif fault == "ancestor":
-        path.mkdir(parents=True)
-
-    probe = os.stat
-
-    def change(name, *args, **kwargs):
-        if (
-            fault in {"ancestor", "appeared"}
-            and name == path.name
-            and kwargs.get("dir_fd") is not None
-            and not fired
-        ):
-            fired.append(name)
-            try:
-                return probe(name, *args, **kwargs)
-            finally:
-                if fault == "ancestor":
-                    root.rename(root.with_name("fixture-moved-ancestor"))
-                else:
-                    path.mkdir()
-        return probe(name, *args, **kwargs)
-
-    monkeypatch.setattr(os, "stat", change)
-    assert_peer_path_refused(verify)
-    if fault in {"ancestor", "appeared"}:
-        assert fired == [path.name]
-
-
-@POSIX
-@pytest.mark.parametrize("persisted", [False, True], ids=["sampled", "persisted"])
-@pytest.mark.parametrize("spelling", ["literal", "normalized"])
-def test_guarded_peer_checks_lexical_overlap_when_both_names_are_absent(
-    guarded_peer, monkeypatch, persisted, spelling
-):
-    state, prior, lock, verify = guarded_peer
-    root = lock.parents[1]
-    shutil.rmtree(root)
-    anchor = root / "fixture-missing-home"
-    peer = root if spelling == "literal" else root.with_name(root.name.upper())
-    monkeypatch.setattr(state.manager, "_host_state_root", anchor)
-    monkeypatch.setattr(state.manager, "_host_state_identity", None)
-    save_guarded_peer_rows(state, prior, str(root), str(peer), persisted=persisted)
-    if persisted and spelling == "literal":
-        with pytest.raises(module.CapabilityError, match="invalid detached consumer row") as caught:
-            verify()
-        assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
-    else:
-        assert_peer_path_refused(verify)
-
-
-@POSIX
-@pytest.mark.parametrize("alias", ["protected-ancestor", "captured-directory", "materialized-tree"])
-def test_guarded_sampled_peer_refuses_directory_alias_before_missing_lock(
-    guarded_peer, monkeypatch, alias
-):
-    state, _, lock, verify = guarded_peer
-    root = lock.parents[1]
-    manager = state.manager
-    if alias == "protected-ancestor":
-        protected = root.with_name("fixture-other-spelling")
-        protected.mkdir()
-        monkeypatch.setattr(manager, "_host_state_root", protected / "fixture-missing-home")
-        monkeypatch.setattr(manager, "_host_state_identity", None)
-    elif alias == "captured-directory":
-        protected = manager.active_path / "config"
-    else:
-        protected = manager.active_path / manager.config.plugins[CORE]
-    original, target = root.stat(), protected.stat()
-    probe, fstat = os.stat, os.fstat
-    shutil.rmtree(lock.parent)
-
-    def changed(info):
-        if os.path.samestat(info, original):
-            return replace_stat_identity(info, target)
-        return info
-
-    monkeypatch.setattr(os, "stat", lambda *args, **kwargs: changed(probe(*args, **kwargs)))
-    monkeypatch.setattr(os, "fstat", lambda fd: changed(fstat(fd)))
-    assert_peer_path_refused(verify)
-
-
-@POSIX
-def test_guarded_peer_refuses_changed_protected_pin(guarded_peer, monkeypatch):
-    state, _, lock, verify = guarded_peer
-    home = lock.parents[2] / "fixture-protected-state"
-    home.mkdir()
-    monkeypatch.setattr(state.manager, "_host_state_root", home)
-    monkeypatch.setattr(state.manager, "_host_state_identity", (-1, -1))
-    assert_peer_path_refused(verify)
-
-
-@POSIX
-@pytest.mark.parametrize("entry", ["directory", "leaf"])
-def test_guarded_peer_binds_open_descriptor_to_named_probe(guarded_peer, monkeypatch, entry):
-    _, _, lock, verify = guarded_peer
-    target = lock if entry == "leaf" else lock.parents[1]
-    original, fstat = target.stat(), os.fstat
-    fired = []
-
-    def changed(fd):
-        info = fstat(fd)
-        if os.path.samestat(info, original):
-            fired.append(fd)
-            fields = list(info)
-            fields[1] += 1
-            return os.stat_result(fields)
-        return info
-
-    monkeypatch.setattr(os, "fstat", changed)
-    assert_peer_path_refused(verify)
-    assert fired
-
-
-@POSIX
-@pytest.mark.parametrize("first_leaf", ["stable", "removed", "replaced"])
-def test_guarded_peer_checks_every_sampled_leaf_for_cross_peer_alias(
-    guarded_peer, monkeypatch, first_leaf
-):
-    state, prior, lock, verify = guarded_peer
-    root = lock.parents[1]
-    other = root.with_name("fixture-second-peer")
-    rows = prior["registry"]["consumers"]
-    rows[str(other)] = dict(rows[str(root)])
-    prior["bindings"][str(other)] = prior["bindings"][str(root)]
-    state.manager.registry_path.write_text(json.dumps(prior["registry"]))
-    state.manager.consumer_bindings_path.write_text(
-        json.dumps({"schema_version": 1, "consumers": prior["bindings"]})
-    )
-    other_lock = other / ".mir" / lock.name
-    other_lock.parent.mkdir(parents=True)
-    os.link(lock, other_lock)
-    replacement = lock.with_name("fixture-replacement-lock")
-    replacement.write_bytes(lock.read_bytes())
-    parent, probe = lock.parent.stat(), os.stat
-    probes = []
-
-    def change(path, *args, **kwargs):
-        fd = kwargs.get("dir_fd")
-        if path == lock.name and fd is not None and os.path.samestat(os.fstat(fd), parent):
-            probes.append(path)
-            if len(probes) == 2 and first_leaf != "stable":
-                if first_leaf == "removed":
-                    lock.unlink()
-                else:
-                    replacement.rename(lock)
-        return probe(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "stat", change)
-    assert_peer_path_refused(verify)
-    assert len(probes) == (2 if first_leaf == "stable" else 3)
-
-
-@POSIX
-def test_guarded_peer_preserves_shared_root_drift_during_walk(guarded_peer, monkeypatch):
-    state, _, _, verify = guarded_peer
-    project = state.manager.project_root
-    open_fd = os.open
-    fired = []
-
-    def change(path, *args, **kwargs):
-        if path == project.name and state.calls and not fired:
-            fired.append(path)
-            project.rename(project.with_name("fixture-displaced-caller"))
-        return open_fd(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "open", change)
-    with pytest.raises(module.CapabilityError) as caught:
-        verify()
-    assert (caught.value.reason, caught.value.member) == ("mismatch", "prior-state")
-    assert fired
-
-
-@POSIX
-def test_guarded_peer_rechecks_shared_proof_after_verifier_without_samples(
-    guarded_peer, monkeypatch
-):
-    state, prior, lock, verify = guarded_peer
-    root = str(lock.parents[1])
-    save_guarded_peer_rows(state, prior, root, root, persisted=True)
-    manager = state.manager
-    verify_prior = manager._verify_converted_prior
-
-    def change(*args, **kwargs):
-        plan = verify_prior(*args, **kwargs)
-        receipt = manager.active_receipt_path
-        receipt.write_bytes(receipt.read_bytes() + b" ")
-        return plan
-
-    monkeypatch.setattr(manager, "_verify_converted_prior", change)
-    with pytest.raises(module.CapabilityError) as caught:
-        verify()
-    assert (caught.value.reason, caught.value.member) == ("mismatch", "prior-state")
-
-
-@POSIX
-def test_guarded_peer_refuses_directory_alias_after_first_lock_is_absent(guarded_peer, monkeypatch):
-    state, prior, lock, verify = guarded_peer
-    root = lock.parents[1]
-    other = root.with_name("fixture-second-peer")
-    other_mir = other / ".mir"
-    other_mir.mkdir(parents=True)
-    lock.unlink()
-    rows = prior["registry"]["consumers"]
-    rows[str(other)] = dict(rows[str(root)])
-    prior["bindings"][str(other)] = prior["bindings"][str(root)]
-    state.manager.registry_path.write_text(json.dumps(prior["registry"]))
-    state.manager.consumer_bindings_path.write_text(
-        json.dumps({"schema_version": 1, "consumers": prior["bindings"]})
-    )
-    aliases = [(other.stat(), root.stat()), (other_mir.stat(), lock.parent.stat())]
-    probe, fstat = os.stat, os.fstat
-
-    def alias(info):
-        for original, target in aliases:
-            if os.path.samestat(info, original):
-                return replace_stat_identity(info, target)
-        return info
-
-    monkeypatch.setattr(os, "stat", lambda *args, **kwargs: alias(probe(*args, **kwargs)))
-    monkeypatch.setattr(os, "fstat", lambda fd: alias(fstat(fd)))
-    assert_peer_path_refused(verify)
-
-
-@pytest.fixture
-def detached_candidate(guarded_prior, monkeypatch):
-    from support_host_approval import CONFIG
-    from support_host_approval import prepared_candidate as prepared_candidate
-
-    fixture = prepared_candidate.__wrapped__(guarded_prior, monkeypatch)
-    work = fixture.state.work
-    prior = fixture.state.capture()
-    candidate_path = work.next_provider / CONFIG
-    config = json.loads(candidate_path.read_bytes())
-    config["profiles"]["packs"]["code_app"]["plugins"] = [CORE]
-    candidate_path.write_text(json.dumps(config))
-    return fixture, prior
 
 
 def observe_candidate_peer(monkeypatch, lock):
@@ -1621,1570 +574,6 @@ def observe_candidate_peer(monkeypatch, lock):
     monkeypatch.setattr(os, "open", record)
     monkeypatch.setattr(Path, "open", record_path)
     return reads
-
-
-def add_candidate_peer(fixture, prior, name, *, commit, plugins, binding=PEER_BINDING):
-    from support_host_approval import CONFIG
-
-    work = fixture.state.work
-    root = work.root / name
-    lock = root / ".mir/capability-lock.json"
-    config = module.load_capability_config(
-        (work.next_provider if commit == REMOTE else work.provider) / CONFIG,
-        skip_inline_acknowledgements=True,
-    )
-    row = lagging_row(prior, str(root), plugins, binding=binding, commit=commit)
-    row["profile"] = "code_app"
-    if commit != ACTIVE and PEER in plugins:
-        expected = prior["registry"]["active_plugins"] | {PEER: prior["materialized_plugins"][PEER]}
-        prior["registry"]["active_plugins"] = expected
-        prior["receipt"] = json.dumps(dict(json.loads(prior["receipt"]), plugins=expected)).encode()
-        prior["runtime_registration"] = {
-            runtime: (name, path, tuple(sorted(expected)))
-            for runtime, (name, path, _) in prior["runtime_registration"].items()
-        }
-    live = dict(
-        row, plugins={key: value for key, value in plugins.items() if key in config.plugins}
-    )
-    lock.parent.mkdir(parents=True)
-    lock.write_bytes(captured_enrollment(config, live, binding=binding))
-    return str(root), row, lock
-
-
-@POSIX
-@pytest.mark.parametrize("intact", [True, False], ids=["intact-control", "local-drift"])
-def test_detached_lagging_peer_at_candidate_commit_uses_names_only(
-    detached_candidate, monkeypatch, intact
-):
-    from mir.core.capabilities.manager import GitClient
-
-    fixture, prior = detached_candidate
-    hashes = prior["materialized_plugins"]
-    peer, row, lock = add_candidate_peer(
-        fixture, prior, "fixture-candidate-peer", commit=REMOTE, plugins={PEER: hashes[PEER]}
-    )
-    if not intact:
-        lock.write_bytes(b"{")
-    _, _, other_lock = add_candidate_peer(
-        fixture, prior, "fixture-other-peer", commit="7" * 40, plugins={}, binding="c" * 64
-    )
-    fixture.enroll(prior)
-    candidate_reads = observe_candidate_peer(monkeypatch, lock)
-    other_reads = observe_candidate_peer(monkeypatch, other_lock)
-    other_root_opens = observe_candidate_peer(monkeypatch, other_lock.parents[1])
-    other_mir_opens = observe_candidate_peer(monkeypatch, other_lock.parent)
-    fixture.prepare(prior, "update")
-    [(verified, admission, _)] = fixture.continued
-    assert other_reads == other_root_opens == other_mir_opens == []
-    assert len(candidate_reads) == 1
-    assert verified[1].detached_peers == ()
-    prospective = json.loads(admission.plan.registry)
-    assert prospective["consumers"][peer] == (row if intact else row | {"detached": True})
-    assert prospective["active_plugins"] == hashes
-    if intact:
-        state, work = fixture.state, fixture.state.work
-        previewed = []
-        monkeypatch.setattr(
-            state.client, "preview", lambda proof: previewed.append(proof), raising=False
-        )
-        assert work.manager(state.client, git=GitClient(work.run)).update()["ready_to_apply"]
-        [preview] = previewed
-        assert preview["registration_union"] == admission.inputs["registration_union"]
-
-
-@POSIX
-def test_detached_converted_admits_exact_candidate_union(detached_candidate, monkeypatch):
-    fixture, prior = detached_candidate
-    state = fixture.state
-    manager = state.manager
-    hashes = prior["materialized_plugins"]
-    peer, row, lock = add_candidate_peer(
-        fixture,
-        prior,
-        "fixture-history",
-        commit=REMOTE,
-        plugins={PEER: "9" * 64, "fixture-retired": "8" * 64},
-    )
-    lock.write_bytes(b"{")
-    fixture.enroll(prior)
-    before = {
-        path: path.read_bytes()
-        for path in (
-            manager.registry_path,
-            manager.lock_path,
-            manager.active_receipt_path,
-            manager.consumer_bindings_path,
-        )
-    }
-    admission = module.CapabilityManager._converted_admit
-    observed = []
-
-    def check_admission(self, *args, **kwargs):
-        captures = kwargs["capture"]()
-        for field in ("project_locks", "verified_project_paths"):
-            assert peer not in captures[field]
-        fixture_admit = state.client.admit
-
-        def admit(proof):
-            assert proof["registration_union"] == sorted(hashes)
-            assert all(path.read_bytes() == data for path, data in before.items())
-            observed.append(proof["registration_union"])
-            return fixture_admit(proof)
-
-        monkeypatch.setattr(state.client, "admit", admit)
-        return admission(self, *args, **kwargs)
-
-    monkeypatch.setattr(module.CapabilityManager, "_converted_admit", check_admission)
-    fixture.prepare(prior, "update")
-    [(_, admitted, _)] = fixture.continued
-    prospective = json.loads(admitted.plan.registry)
-    assert observed == [sorted(hashes)]
-    assert prospective["active_plugins"] == hashes
-    assert prospective["consumers"][peer] == row | {"detached": True}
-    assert all(path.read_bytes() == data for path, data in before.items())
-
-
-@POSIX
-def test_detached_preview_intersects_history_without_peer_open(detached_candidate, monkeypatch):
-    from mir.core.capabilities.manager import GitClient
-
-    fixture, prior = detached_candidate
-    state, work = fixture.state, fixture.state.work
-    peer, row, lock = add_candidate_peer(
-        fixture,
-        prior,
-        "fixture-preview-peer",
-        commit=REMOTE,
-        plugins={PEER: "9" * 64, "fixture-retired": "8" * 64},
-    )
-    lock.write_bytes(b"{")
-    fixture.enroll(prior)
-    committed = state.manager.registry_path
-    original = json.loads(committed.read_bytes())
-    assert original["consumers"][peer] == row
-
-    seen = []
-    monkeypatch.setattr(state.client, "preview", lambda proof: seen.append(proof), raising=False)
-    manager = work.manager(state.client, git=GitClient(work.run))
-    reads = observe_candidate_peer(monkeypatch, lock)
-    pending = manager.update()
-    assert (pending["ready_to_apply"], pending["member"]) == (False, "consumers")
-    assert seen == []
-    original["consumers"][peer] = row | {"detached": True}
-    committed.write_text(json.dumps(original))
-    assert manager.update()["ready_to_apply"]
-    [proof] = seen
-    assert proof["registration_union"] == sorted((CORE, PEER))
-    assert reads == []
-
-
-@POSIX
-@pytest.mark.parametrize("historical", [False, True], ids=["matching", "historical-digest"])
-def test_detached_returning_converted_caller_reuses_binding(
-    detached_candidate, monkeypatch, historical
-):
-    fixture, prior = detached_candidate
-    manager = fixture.state.manager
-    caller = str(manager.project_root)
-    row = prior["registry"]["consumers"][caller]
-    row["detached"] = True
-    if historical:
-        row["plugins"] = {CORE: "9" * 64}
-    fixture.enroll(prior)
-    if historical:
-        lock = json.loads(manager.lock_path.read_bytes())
-        lock["plugins"][CORE]["path"] = "plugins/fixture-historical"
-        manager.lock_path.write_text(json.dumps(lock))
-    before = manager.registry_path.read_bytes()
-    plan = module.CapabilityManager._converted_registration_plan
-
-    def check_marker(self, *args, **kwargs):
-        captured_row = kwargs["registry"]["consumers"][caller]
-        assert captured_row["detached"] is True
-        result = plan(self, *args, **kwargs)
-        assert captured_row["detached"] is True
-        return result
-
-    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", check_marker)
-    fixture.prepare(prior, "sync")
-    [(verified, admission, _)] = fixture.continued
-    assert caller not in verified[1].detached_peers
-    assert admission.plan.registration_union == (CORE,)
-    fresh = json.loads(admission.plan.registry)["consumers"][caller]
-    assert fresh == {
-        "commit": ACTIVE,
-        "profile": row["profile"],
-        "plugins": {CORE: prior["materialized_plugins"][CORE]},
-        "binding": row["binding"],
-    }
-    assert json.loads(admission.plan.bindings)[caller] == row["binding"]
-    assert manager.registry_path.read_bytes() == before
-    assert json.loads(before)["consumers"][caller]["detached"] is True
-
-
-@POSIX
-def test_detached_candidate_does_not_resample_peer_that_returns_after_prior(
-    detached_candidate, monkeypatch
-):
-    fixture, prior = detached_candidate
-    hashes = prior["materialized_plugins"]
-    peer, row, lock = add_candidate_peer(
-        fixture, prior, "fixture-returning-peer", commit=ACTIVE, plugins={CORE: hashes[CORE]}
-    )
-    restored = lock.read_bytes()
-    lock.unlink()
-    fixture.enroll(prior)
-    sampled_after_return = observe_candidate_peer(monkeypatch, lock)
-    work = fixture.state.work
-
-    def git(argv, **kwargs):
-        if not lock.exists():
-            lock.write_bytes(restored)
-        return work.run(argv, **kwargs)
-
-    fixture.prepare(prior, "sync", git=git)
-    [(verified, admission, _)] = fixture.continued
-    assert verified[1].detached_peers == (peer,)
-    assert sampled_after_return == []
-    assert json.loads(admission.plan.registry)["consumers"][peer] == row | {"detached": True}
-    assert lock.read_bytes() == restored
-
-
-@POSIX
-def test_detached_candidate_refuses_alias_to_prior_live_peer(detached_candidate, monkeypatch):
-    fixture, prior = detached_candidate
-    core = {CORE: prior["materialized_plugins"][CORE]}
-    _, _, live = add_candidate_peer(
-        fixture, prior, "fixture-prior-peer", commit=ACTIVE, plugins=core
-    )
-    _, _, candidate = add_candidate_peer(
-        fixture, prior, "fixture-candidate-peer", commit=REMOTE, plugins=core, binding="c" * 64
-    )
-    fixture.enroll(prior)
-    work = fixture.state.work
-    aliased = False
-    reads = observe_candidate_peer(monkeypatch, candidate)
-    planned = []
-    plan = module.CapabilityManager._converted_registration_plan
-
-    def record_plan(self, *args, **kwargs):
-        planned.append(True)
-        return plan(self, *args, **kwargs)
-
-    def git(argv, **kwargs):
-        nonlocal aliased
-        if not aliased:
-            candidate.unlink()
-            os.link(live, candidate)
-            aliased = True
-        return work.run(argv, **kwargs)
-
-    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", record_plan)
-    with pytest.raises(module.CapabilityError) as caught:
-        fixture.prepare(prior, "update", git=git)
-    assert aliased and (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
-    assert reads == planned == []
-    assert ("admit", REMOTE) not in fixture.trace
-
-
-@POSIX
-@pytest.mark.parametrize("fault", [None, "url", "same-commit-history-url"])
-def test_detached_returning_caller_checks_historical_url(detached_candidate, fault):
-    from support_host_approval import ORIGIN
-
-    fixture, prior = detached_candidate
-    manager = fixture.state.manager
-    caller = str(manager.project_root)
-    row = prior["registry"]["consumers"][caller]
-    row["detached"] = True
-    lagging = fault != "same-commit-history-url"
-    if not lagging:
-        row["plugins"] = {CORE: "9" * 64}
-    fixture.enroll(prior, lagging=lagging)
-    lock = json.loads(manager.lock_path.read_bytes())
-    lock["source"]["url"] = "https://example.invalid/fixture.git" if fault else ORIGIN
-    manager.lock_path.write_text(json.dumps(lock))
-    if fault:
-        with pytest.raises(module.CapabilityError) as error:
-            fixture.prepare(prior, "sync")
-        assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
-        assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
-        return
-    fixture.prepare(prior, "sync")
-    [(_, admission, _)] = fixture.continued
-    assert admission.plan.registration_union == (CORE,)
-    fresh = json.loads(admission.plan.registry)["consumers"][caller]
-    assert fresh["commit"] == ACTIVE
-    assert fresh["binding"] == row["binding"] and "detached" not in fresh
-
-
-def standalone_admission(converted_plan, converted_guard, monkeypatch):
-    from support_host_approval import FETCH_ORIGIN, LOCK, admission_verdict
-
-    work, manager, candidate = converted_plan
-    _, _, client = converted_guard
-    captures = planning_inputs(work, schema=3)
-    captures["registry"]["active_commit"] = REMOTE
-    hashes = {CORE: "a" * 64}
-    current = str(work.project)
-    row = lagging_row(captures, current, hashes, commit=REMOTE, binding="c" * 64)
-    row["profile"] = "code_app"
-    lock = captured_enrollment(candidate, row, binding=row["binding"])
-    captures["project_locks"][current] = captures["verified_project_paths"][current] = lock
-    admitted = []
-
-    def admit(proof):
-        admitted.append(proof)
-        return admission_verdict(work)
-
-    monkeypatch.setattr(client, "admit", admit)
-
-    def capture():
-        assert (work.capability / ".apply.lock").is_dir()
-        return captures
-
-    def invoke(*, borrowed=False, **verified):
-        if not borrowed:
-            return manager._converted_guarded_admission(*args, **options, **verified)
-        with manager._converted_apply_guard(generation=False) as lease:
-            return manager._converted_guarded_admission_with_lease(
-                *args, **options, lease=lease, **verified
-            )
-
-    args = candidate, "code_app", [CORE], hashes
-    options = dict(
-        client=client,
-        capture=capture,
-        export_tree=work.next_provider,
-        export_lock=work.next_provider / LOCK,
-        export_proof=(FETCH_ORIGIN, REMOTE),
-    )
-
-    return SimpleNamespace(
-        work=work,
-        manager=manager,
-        candidate=candidate,
-        captures=captures,
-        hashes=hashes,
-        current=current,
-        admitted=admitted,
-        invoke=invoke,
-    )
-
-
-@POSIX
-def test_detached_admission_refuses_verdict_in_capture(
-    converted_plan, converted_guard, monkeypatch
-):
-    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
-    del probe.captures["registry"]["consumers"][probe.current]
-    del probe.captures["bindings"][probe.current]
-    for field in ("project_locks", "verified_project_paths"):
-        probe.captures[field][probe.current] = None
-    peer = str(probe.work.root / "fixture-candidate-peer")
-    lagging_row(probe.captures, peer, probe.hashes, commit=REMOTE)
-    probe.captures["detached_peers"] = (peer,)
-    with pytest.raises(module.CapabilityError) as error:
-        probe.invoke()
-    assert (error.value.reason, error.value.member) == ("invalid", "registry")
-    assert probe.admitted == []
-
-
-@POSIX
-@pytest.mark.parametrize("field", ["returning_caller", "verified_prior_enrollment"])
-def test_detached_admission_refuses_caller_return_in_capture(
-    converted_plan, converted_guard, monkeypatch, field
-):
-    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
-    probe.captures[field] = True
-    with pytest.raises(module.CapabilityError) as error:
-        probe.invoke()
-    assert (error.value.reason, error.value.member) == ("invalid", "registry")
-    assert probe.admitted == []
-
-
-@POSIX
-@pytest.mark.parametrize("prior_enrollment", [False, True], ids=["no-proof", "binding-only"])
-@pytest.mark.parametrize("omit_lock", [False, True], ids=["with-lock", "omitted-lock"])
-def test_detached_admission_refuses_unverified_caller_return(
-    converted_plan, converted_guard, monkeypatch, prior_enrollment, omit_lock
-):
-    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
-    row = probe.captures["registry"]["consumers"][probe.current]
-    proof = (
-        {"verified_prior_enrollment": module._ConvertedPriorEnrollment(row["binding"])}
-        if (prior_enrollment)
-        else {}
-    )
-    row["detached"] = True
-    if omit_lock:
-        for field in ("project_locks", "verified_project_paths"):
-            del probe.captures[field][probe.current]
-    with pytest.raises(module.CapabilityError) as error:
-        if prior_enrollment:
-            probe.manager._converted_registration_plan(
-                probe.candidate, REMOTE, "code_app", [CORE], probe.hashes, **probe.captures, **proof
-            )
-        else:
-            probe.invoke()
-    assert (error.value.reason, error.value.member) == (
-        ("missing", "current-project-lock") if omit_lock else ("invalid", "registry")
-    )
-    assert probe.admitted == []
-
-
-@POSIX
-@pytest.mark.parametrize("borrowed", [False, True], ids=["ordinary", "lease"])
-@pytest.mark.parametrize("verdict", ["valid-peers", "return-with-lock", "return-with-none"])
-def test_detached_admission_rejects_separately_supplied_verdict(
-    converted_plan, converted_guard, monkeypatch, borrowed, verdict
-):
-    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
-    if verdict == "valid-peers":
-        del probe.captures["registry"]["consumers"][probe.current]
-        del probe.captures["bindings"][probe.current]
-        for field in ("project_locks", "verified_project_paths"):
-            probe.captures[field][probe.current] = None
-        peer = str(probe.work.root / "fixture-candidate-peer")
-        lagging_row(probe.captures, peer, probe.hashes, commit=REMOTE)
-        proof = {"detached_peers": (peer,)}
-    else:
-        row = probe.captures["registry"]["consumers"][probe.current]
-        row["detached"] = True
-        if verdict == "return-with-none":
-            for field in ("project_locks", "verified_project_paths"):
-                probe.captures[field][probe.current] = None
-        proof = {
-            "verified_prior_enrollment": module._ConvertedPriorEnrollment(row["binding"], True)
-        }
-
-    with pytest.raises(TypeError, match=next(iter(proof))):
-        probe.invoke(borrowed=borrowed, **proof)
-    assert probe.admitted == []
-
-
-@POSIX
-@pytest.mark.parametrize("change", ["alias", "fingerprint", "directory"])
-def test_detached_candidate_rechecks_attached_sample_before_admission(
-    detached_candidate, monkeypatch, change
-):
-    fixture, prior = detached_candidate
-    manager = fixture.state.manager
-    core = {CORE: prior["materialized_plugins"][CORE]}
-    _, _, first = add_candidate_peer(fixture, prior, "fixture-first", commit=REMOTE, plugins=core)
-    _, _, second = add_candidate_peer(
-        fixture, prior, "fixture-second", commit=REMOTE, plugins=core, binding="c" * 64
-    )
-    fixture.enroll(prior)
-    first_parent, second_parent = first.parent.stat(), second.parent.stat()
-    identity = module._converted_entry_identity
-    original = first.read_bytes()
-    first_pins = []
-    changed = []
-    planned = []
-    plan = module.CapabilityManager._converted_registration_plan
-
-    def probe(parent, name, **kwargs):
-        pin = identity(parent, name, **kwargs)
-        if name == first.name and os.path.samestat(os.fstat(parent), first_parent):
-            first_pins.append(pin)
-        if (
-            name == second.name
-            and os.path.samestat(os.fstat(parent), second_parent)
-            and not changed
-        ):
-            if change == "alias":
-                first.unlink()
-                first.symlink_to(manager.lock_path)
-            elif change == "fingerprint":
-                first.write_bytes(original + b"\n")
-            else:
-                first.parent.rename(first.parent.with_name("fixture-old"))
-                first.parent.mkdir()
-                first.write_bytes(original)
-            changed.append(pin is not None)
-        return pin
-
-    def record_plan(self, *args, **kwargs):
-        planned.append(True)
-        return plan(self, *args, **kwargs)
-
-    monkeypatch.setattr(module, "_converted_entry_identity", probe)
-    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", record_plan)
-    with pytest.raises(module.CapabilityError) as error:
-        fixture.prepare(prior, "update")
-    assert changed == [True]
-    if change == "directory":
-        initial, after_read, after_replacement = first_pins
-        assert initial is not None and initial == after_read == after_replacement
-    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
-    assert planned == [] and not fixture.continued
-    assert all(step != "admit" for step, _ in fixture.trace)
-
-
-@POSIX
-@pytest.mark.parametrize("failure", ["close", "late-check", "later-sample"])
-@pytest.mark.parametrize("control", [False, True], ids=["ordinary", "control"])
-def test_detached_candidate_closes_transferred_descriptors(
-    detached_candidate, monkeypatch, failure, control
-):
-    fixture, prior = detached_candidate
-    core = {CORE: prior["materialized_plugins"][CORE]}
-    _, _, first = add_candidate_peer(fixture, prior, "fixture-first", commit=REMOTE, plugins=core)
-    _, _, second = add_candidate_peer(
-        fixture, prior, "fixture-second", commit=REMOTE, plugins=core, binding="c" * 64
-    )
-    fixture.enroll(prior)
-    first_parent, second_parent = first.parent.stat(), second.parent.stat()
-    open_fd, close_fd = os.open, os.close
-    identity = module._converted_entry_identity
-    opened, peer_scopes, sampled = {}, [], set()
-    first_probes, failures, faulted = [], [], []
-    close_error = OSError("fixture first close")
-    next_error = KeyboardInterrupt() if control else OSError("fixture second close")
-    prior_error = OSError("fixture peer observation")
-
-    def open_path(path, *args, **kwargs):
-        fd = open_fd(path, *args, **kwargs)
-        parent = kwargs.get("dir_fd")
-        if path == "/":
-            opened[fd] = set()
-        elif parent in opened:
-            opened[fd] = opened[parent]
-        if fd in opened:
-            opened[fd].add(fd)
-            if path in (first.parents[1].name, second.parents[1].name):
-                peer_scopes.append(opened[fd])
-            if path == first.parents[1].name or parent in sampled:
-                sampled.add(fd)
-        return fd
-
-    def close_path(fd):
-        close_fd(fd)
-        if fd in opened:
-            opened.pop(fd).remove(fd)
-        if fd in sampled:
-            sampled.remove(fd)
-            if len(failures) < 2:
-                error = (close_error, next_error)[len(failures)]
-                failures.append(error)
-                raise error
-
-    def probe(parent, name, **kwargs):
-        if name == first.name:
-            info = os.fstat(parent)
-            if os.path.samestat(info, first_parent):
-                first_probes.append(True)
-                if failure == "late-check" and len(first_probes) == 3:
-                    faulted.append(failure)
-                    raise prior_error
-            if os.path.samestat(info, second_parent) and failure == "later-sample":
-                faulted.append(failure)
-                raise prior_error
-        return identity(parent, name, **kwargs)
-
-    monkeypatch.setattr(os, "open", open_path)
-    monkeypatch.setattr(os, "close", close_path)
-    monkeypatch.setattr(module, "_converted_entry_identity", probe)
-    with pytest.raises(KeyboardInterrupt if control else module.CapabilityError) as error:
-        fixture.prepare(prior, "update")
-    assert failures == [close_error, next_error]
-    assert len(peer_scopes) == 2 and all(not scope for scope in peer_scopes)
-    assert not sampled
-    assert faulted == ([] if failure == "close" else [failure])
-    if control:
-        assert error.value is next_error
-    else:
-        assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
-        expected_cause = {
-            "close": close_error,
-            "late-check": prior_error,
-            "later-sample": None,
-        }[failure]
-        assert error.value.__cause__ is expected_cause
-    assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
-
-
-@POSIX
-def test_detached_candidate_rechecks_protected_receipt_after_selection(
-    detached_candidate, monkeypatch
-):
-    fixture, prior = detached_candidate
-    manager = fixture.state.manager
-    core = {CORE: prior["materialized_plugins"][CORE]}
-    _, peer_row, _ = add_candidate_peer(
-        fixture, prior, "fixture-candidate-peer", commit=REMOTE, plugins=core
-    )
-    fixture.enroll(prior)
-    receipt = manager.active_receipt_path
-    original = receipt.read_bytes()
-    binding = module.CapabilityManager._converted_caller_binding
-    plan = module.CapabilityManager._converted_registration_plan
-    observed = []
-
-    def bind(lock, row, ledger):
-        checked = binding(lock, row, ledger)
-        if row == peer_row:
-            assert receipt.read_bytes() == original
-            receipt.write_bytes(original + b"\n")
-            observed.append("selected")
-        return checked
-
-    def record_plan(self, *args, **kwargs):
-        observed.append("planned")
-        return plan(self, *args, **kwargs)
-
-    monkeypatch.setattr(module.CapabilityManager, "_converted_caller_binding", staticmethod(bind))
-    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", record_plan)
-    with pytest.raises(module.CapabilityError) as error:
-        fixture.prepare(prior, "update")
-    assert observed == ["selected"]
-    assert (error.value.reason, error.value.member) == ("mismatch", "prior-state")
-    assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
-
-
-@POSIX
-def test_detached_off_commit_history_is_not_a_lagging_drop(detached_candidate):
-    fixture, prior = detached_candidate
-    peer, row, _ = add_candidate_peer(
-        fixture, prior, "fixture-old", commit="7" * 40, plugins={"fixture-retired": "8" * 64}
-    )
-    row["detached"] = True
-    fixture.enroll(prior)
-    fixture.prepare(prior, "update")
-    [(_, admission, _)] = fixture.continued
-    assert admission.plan.lagging_dropped == ()
-    assert admission.plan.registration_union == (CORE,)
-    assert json.loads(admission.plan.registry)["consumers"][peer] == row
-
-
-@POSIX
-@pytest.mark.parametrize("fault", ["unknown", "caller", "marker-value"])
-def test_detached_plan_refuses_invalid_verified_set(
-    converted_plan, converted_guard, monkeypatch, fault
-):
-    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
-    row = probe.captures["registry"]["consumers"][probe.current]
-    peer = str(probe.work.root / "fixture-peer")
-    if fault == "marker-value":
-        lagging_row(probe.captures, peer, probe.hashes, commit=REMOTE)["detached"] = 1
-    with pytest.raises(module.CapabilityError) as error:
-        probe.manager._converted_registration_plan(
-            probe.candidate,
-            REMOTE,
-            "code_app",
-            [CORE],
-            probe.hashes,
-            verified_prior_enrollment=module._ConvertedPriorEnrollment(row["binding"]),
-            detached_peers=(probe.current if fault == "caller" else peer,),
-            **probe.captures,
-        )
-    assert (error.value.reason, error.value.member) == ("invalid", "registry")
-
-
-@POSIX
-def test_detached_prior_refuses_caller_return_without_continuation(guarded_prior):
-    state, install, verify = guarded_prior
-    prior = state.capture()
-    prior["registry"]["consumers"][str(state.work.project)]["detached"] = True
-    install(prior)
-    with pytest.raises(module.CapabilityError) as error:
-        verify(prior)
-    assert (error.value.reason, error.value.member) == ("invalid", "registry")
-
-
-@POSIX
-@pytest.mark.parametrize("fault", ["marker-value", "selected-path", "missing", "binding"])
-def test_detached_returning_caller_refuses_invalid_own_evidence(
-    detached_candidate, monkeypatch, fault
-):
-    fixture, prior = detached_candidate
-    manager = fixture.state.manager
-    row = prior["registry"]["consumers"][str(manager.project_root)]
-    row["detached"] = 1 if fault == "marker-value" else True
-    fixture.enroll(prior)
-    if fault == "missing":
-        manager.lock_path.unlink()
-    elif fault != "marker-value":
-        lock = json.loads(manager.lock_path.read_bytes())
-        if fault == "binding":
-            lock["consumer_binding"] = "9" * 64
-        else:
-            lock["plugins"][CORE]["path"] = "plugins/fixture-elsewhere"
-        manager.lock_path.write_text(json.dumps(lock))
-    planned = []
-    plan = module.CapabilityManager._converted_registration_plan
-
-    def record_plan(self, *args, **kwargs):
-        planned.append(True)
-        return plan(self, *args, **kwargs)
-
-    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", record_plan)
-    with pytest.raises(module.CapabilityError) as error:
-        fixture.prepare(prior, "sync")
-    assert (error.value.reason, error.value.member) == {
-        "marker-value": ("invalid", "registry"),
-        "selected-path": ("invalid", "project-lock"),
-        "missing": ("invalid", "project-lock"),
-        "binding": ("invalid", "current-enrollment"),
-    }[fault]
-    assert planned == [] and not fixture.continued
-    assert all(step != "admit" for step, _ in fixture.trace)
-
-
-@POSIX
-def test_detached_candidate_can_reobserve_its_own_prior_pins(detached_candidate, monkeypatch):
-    fixture, prior = detached_candidate
-    core = {CORE: prior["materialized_plugins"][CORE]}
-    peer, row, lock = add_candidate_peer(
-        fixture, prior, "fixture-peer", commit=ACTIVE, plugins=core
-    )
-    fixture.enroll(prior)
-    reads = observe_candidate_peer(monkeypatch, lock)
-    fixture.prepare(prior, "sync")
-    [(verified, admission, _)] = fixture.continued
-    assert len(reads) == 2
-    assert verified[1].detached_peers == ()
-    assert json.loads(admission.plan.registry)["consumers"][peer] == row
-
-
-@POSIX
-@pytest.mark.parametrize("intact", [True, False], ids=["attached", "detached"])
-def test_detached_candidate_preserves_prior_capture_maps(detached_candidate, monkeypatch, intact):
-    fixture, prior = detached_candidate
-    core = {CORE: prior["materialized_plugins"][CORE]}
-    peer, row, lock = add_candidate_peer(
-        fixture, prior, "fixture-peer", commit=REMOTE, plugins=core
-    )
-    if not intact:
-        lock.write_bytes(b"{")
-    fixture.enroll(prior)
-    capture = module.CapabilityManager._capture_and_verify_converted_prior
-    mappings = []
-    fields = ("project_locks", "verified_project_paths")
-
-    def record_capture(self, *args, continuation, **kwargs):
-        def inspect(verified, captured, recheck, **reader):
-            before = [captured[field].copy() for field in fields]
-            continuation(verified, captured, recheck, **reader)
-            mappings.append((before, [captured[field].copy() for field in fields]))
-
-        return capture(self, *args, continuation=inspect, **kwargs)
-
-    monkeypatch.setattr(
-        module.CapabilityManager, "_capture_and_verify_converted_prior", record_capture
-    )
-    fixture.prepare(prior, "update")
-    [(before, after)] = mappings
-    assert before == after
-    assert all(peer not in field for field in after)
-    [(_, admission, _)] = fixture.continued
-    expected = row if intact else row | {"detached": True}
-    assert json.loads(admission.plan.registry)["consumers"][peer] == expected
-
-
-@pytest.fixture
-def detached_publication(guarded_prior, monkeypatch):
-    from support_capability_generation import guard_stable
-    from support_host_approval import CONFIG, public_transaction_manager
-    from support_host_approval import prepared_candidate as prepared_candidate
-    from support_host_approval import private_transaction as private_transaction
-
-    prepared = prepared_candidate.__wrapped__(guarded_prior, monkeypatch)
-    case = private_transaction.__wrapped__(prepared, monkeypatch)
-
-    def configure(
-        *,
-        peers=True,
-        history=False,
-        marked=True,
-        extra_plugin=False,
-        same_commit=True,
-        second_peer=False,
-        prior_origin=None,
-        returning=False,
-    ):
-        state = case.state
-        prior = state.capture()
-        current = str(state.work.project)
-        active_commit = REMOTE if same_commit else ACTIVE
-        prior["registry"]["active_commit"] = active_commit
-        prior["registry"]["consumers"][current]["commit"] = active_commit
-        state.metadata["export_commit"] = active_commit
-        receipt = json.loads(prior["receipt"])
-        receipt.update(commit=active_commit, export_commit=active_commit)
-        if prior_origin is not None:
-            import hashlib
-
-            config = json.loads(prior["active_config"])
-            config["source"]["url"] = prior_origin
-            prior["active_config"] = data = json.dumps(config).encode()
-            (state.work.provider / CONFIG).write_bytes(data)
-            receipt.update(
-                provider=prior_origin,
-                source_url=prior_origin,
-                config_sha256=hashlib.sha256(data).hexdigest(),
-            )
-            state.metadata["provider"] = prior_origin
-        lock = peer = None
-        rows = {}
-        if peers:
-            plugins = receipt["plugins"]
-            if extra_plugin:
-                plugins = plugins | {PEER: prior["materialized_plugins"][PEER]}
-            peer, row, lock = add_candidate_peer(
-                prepared, prior, "fixture-peer", commit=active_commit, plugins=plugins
-            )
-            receipt["plugins"] = prior["registry"]["active_plugins"]
-            rows[peer] = row
-            lagging, row, _ = add_candidate_peer(
-                prepared,
-                prior,
-                "fixture-lagging",
-                commit=ACTIVE if same_commit else "7" * 40,
-                plugins={CORE: plugins[CORE]},
-            )
-            rows[lagging] = row
-        if second_peer:
-            second, row, _ = add_candidate_peer(
-                prepared, prior, "fixture-second", commit=active_commit, plugins=receipt["plugins"]
-            )
-            rows[second] = row
-        if history:
-            retained = str(state.work.root / "fixture-history")
-            rows[retained] = lagging_row(
-                prior, retained, {"fixture-retired": "9" * 64}, binding="c" * 64
-            )
-            rows[retained]["detached"] = True
-        receipt["discovery"] = {key: {"fixture": "discovered"} for key in rows}
-        receipt["installation_sessions"] = {key: {"claude": "fixture-peer-session"} for key in rows}
-        if returning:
-            prior["registry"]["consumers"][current]["detached"] = True
-            receipt["discovery"][current] = {"fixture": "stale-caller-discovery"}
-        prior["receipt"] = json.dumps(receipt).encode()
-        prepared.enroll(prior)
-        if prior_origin is not None:
-            caller = json.loads(prior["project_locks"][current])
-            caller["source"]["url"] = prior_origin
-            data = json.dumps(caller).encode()
-            prior["project_locks"][current] = prior["verified_project_paths"][current] = data
-            state.manager.lock_path.write_bytes(data)
-        path = state.work.next_provider / CONFIG
-        candidate = json.loads(path.read_bytes())
-        pack = candidate["profiles"]["packs"]["code_app"]
-        pack["plugins"] = [CORE, PEER] if extra_plugin else [CORE]
-        path.write_text(json.dumps(candidate))
-        bound = case.configure(prior)
-        if extra_plugin:
-            candidate = json.loads(path.read_bytes())
-            candidate["profiles"]["packs"]["code_app"]["plugins"] = [CORE]
-            path.write_text(json.dumps(candidate))
-        home = public_transaction_manager(case, prior, bound)
-        start = guard_stable(home) if marked else None
-        return SimpleNamespace(
-            case=case,
-            home=home,
-            bound=bound,
-            start=start,
-            peer=peer,
-            lock=lock,
-            rows=rows,
-            receipt=receipt,
-        )
-
-    return configure
-
-
-def change_peer_at_publication(monkeypatch, case, point, *, inventory_drift=None):
-    from contextlib import contextmanager
-
-    from support_host_approval import competing_root_lock
-
-    manager = module.CapabilityManager
-    stage = manager._converted_stage_guarded
-    begin = module._GenerationTransition._generation_begin
-    install = manager._converted_install_and_verify
-    client = case.case.state.client
-    verify, commit = client.verify_bytes, client.commit
-    original = case.lock.read_bytes()
-    changes = []
-    inventory = None
-
-    def change():
-        changes.append(point)
-        case.lock.write_bytes(b"{")
-        if inventory_drift == "digest":
-            inventory[CORE] = "0" * 64
-        elif inventory_drift == "names":
-            del inventory[PEER]
-
-    @contextmanager
-    def staged(owner, *args, expected_plugins, **kwargs):
-        nonlocal inventory
-        inventory = expected_plugins
-        with stage(owner, *args, expected_plugins=expected_plugins, **kwargs) as path:
-            if point == "stage":
-                change()
-            yield path
-
-    def busy(transition):
-        begin(transition)
-        if point == "published":
-            change()
-
-    def verified(*args):
-        if point == "stage" and args[1] == "published":
-            case.lock.write_bytes(original)
-        verify(*args)
-
-    def runtime(owner, *args, **kwargs):
-        if point == "published":
-            case.lock.write_bytes(original)
-        result = install(owner, *args, **kwargs)
-        if point == "runtime":
-            change()
-        return result
-
-    def committing(**kwargs):
-        if point == "runtime":
-            case.lock.write_bytes(original)
-        verdict = commit(**kwargs)
-        if point == "commit":
-            with competing_root_lock(case.case.state.work.state) as exclusive:
-                with pytest.raises(BlockingIOError):
-                    exclusive()
-                change()
-        return verdict
-
-    monkeypatch.setattr(manager, "_converted_stage_guarded", staged)
-    monkeypatch.setattr(module._GenerationTransition, "_generation_begin", busy)
-    monkeypatch.setattr(manager, "_converted_install_and_verify", runtime)
-    monkeypatch.setattr(client, "verify_bytes", verified)
-    monkeypatch.setattr(client, "commit", committing)
-    return changes
-
-
-@POSIX
-@pytest.mark.parametrize("marked", [True, False], ids=["marked", "unmarked"])
-def test_detached_converted_intact_publication_matches_base(detached_publication, marked):
-    from hashlib import sha256
-
-    from support_capability_generation import converted_generation, converted_payload, run_converted
-
-    case = detached_publication(marked=marked)
-    result = run_converted(case.home)
-    assert result["applied"] and result["cleanup"].complete, result
-    assert result["registration_status"] == "restart-required"
-    assert (
-        not {"reason", "diagnostics", "detached_peers", "detached_plugins_dropped"} & result.keys()
-    )
-    receipt, registry, ledger, caller = [json.loads(path.read_bytes()) for path in case.case.paths]
-    assert {key: registry["consumers"][key] for key in case.rows} == case.rows
-    assert receipt["discovery"] == case.receipt["discovery"]
-    current = str(case.home.project_root)
-    assert receipt["installation_sessions"] == case.receipt["installation_sessions"] | {
-        current: {module._RUNTIMES[0]: "fixture-session"}
-    }
-    assert receipt["plugins"] == registry["active_plugins"] == case.receipt["plugins"]
-    assert ledger["consumers"] == {
-        key: row["binding"] for key, row in registry["consumers"].items()
-    }
-    assert caller["consumer_binding"] == ledger["consumers"][current]
-    assert (case.home.active_path / "plugins/mir-core/bin/project-hooks").read_bytes() == (
-        b"fixture host payload"
-    )
-    assert all(names == {CORE} for names in case.bound.runtime.names.values())
-    tree, documents = converted_payload(case.home)
-    observed = repr((sorted(tree.items()), documents, result, case.bound.runtime.events))
-    stable = observed.replace(str(case.case.state.work.root), "fixture-root")
-    # The accepted base produced these bytes with either generation mode.
-    assert sha256(stable.encode()).hexdigest() == (
-        "502672f32df02e08126673988538faace38aec7e5ab01cbcad132e5222a31a14"
-    )
-    if marked:
-        marker = converted_generation(case.home)
-        assert marker["phase"] == "stable" and marker["epoch"] != case.start["epoch"]
-
-
-@POSIX
-@pytest.mark.parametrize("point", ["stage", "published", "runtime", "commit"])
-def test_detached_converted_peer_changes_during_stage_runtime_or_commit(
-    detached_publication, monkeypatch, point
-):
-    from support_capability_generation import converted_generation, run_converted
-
-    case = detached_publication()
-    changes = change_peer_at_publication(monkeypatch, case, point)
-    result = run_converted(case.home)
-    assert changes == [point]
-    assert result["applied"] and result["cleanup"].complete, result
-    receipt, registry = [json.loads(path.read_bytes()) for path in case.case.paths[:2]]
-    assert registry["consumers"][case.peer] == case.rows[case.peer] | {"detached": True}
-    assert case.peer not in receipt["discovery"]
-    assert case.peer not in receipt["installation_sessions"]
-    assert set(receipt["discovery"]) == case.rows.keys() - {case.peer}
-    assert receipt["plugins"] == registry["active_plugins"] == case.receipt["plugins"]
-    assert all(names == {CORE} for names in case.bound.runtime.names.values())
-    marker = converted_generation(case.home)
-    assert marker["phase"] == "stable" and marker["epoch"] != case.start["epoch"]
-
-
-@POSIX
-@pytest.mark.parametrize("point", ["stage", "published", "runtime", "commit"])
-@pytest.mark.parametrize("drift", ["names", "digest"])
-def test_detached_converted_late_refresh_preserves_admitted_union(
-    detached_publication, monkeypatch, point, drift
-):
-    from support_capability_generation import converted_payload, run_converted
-
-    case = detached_publication(extra_plugin=drift == "names")
-    before = converted_payload(case.home)
-    changes = change_peer_at_publication(monkeypatch, case, point, inventory_drift=drift)
-    result = run_converted(case.home)
-    assert changes == [point]
-    assert not result["applied"] and result["reason"] == "mismatch", result
-    assert result["recovery"].complete == (point != "commit"), result
-    assert converted_payload(case.home) == before
-    assert all(
-        names == case.receipt["plugins"].keys() for names in case.bound.runtime.names.values()
-    )
-
-
-@POSIX
-@pytest.mark.parametrize("refusal", ["approval", "union"])
-def test_detached_converted_refused_commit_preserves_previous_registry_and_receipt(
-    detached_publication, monkeypatch, refusal
-):
-    from support_capability_generation import converted_payload, run_converted
-
-    from mir.core.capabilities.host_approval_client import HostApprovalRefusal
-
-    case = detached_publication()
-    changes = change_peer_at_publication(
-        monkeypatch, case, "commit", inventory_drift="digest" if refusal == "union" else None
-    )
-    client = case.case.state.client
-    commit = client.commit
-    write = module._write_converted_file
-    writes = []
-
-    def refuse(**kwargs):
-        commit(**kwargs)
-        raise HostApprovalRefusal("mismatch", "fixture-approval")
-
-    def record(state, path, payload, **options):
-        if path in case.case.paths and not options.get("restore"):
-            writes.append(path)
-        return write(state, path, payload, **options)
-
-    if refusal == "approval":
-        monkeypatch.setattr(client, "commit", refuse)
-    monkeypatch.setattr(module, "_write_converted_file", record)
-    before = converted_payload(case.home)
-    result = run_converted(case.home)
-    assert changes == ["commit"]
-    assert not result["applied"] and result["recovery"].active_restored, result
-    assert result["recovery"].pending == (case.case.fixture.guard,), result
-    assert not writes and converted_payload(case.home) == before
-    assert not {"detached_peers", "detached_plugins_dropped"} & result.keys()
-
-
-@POSIX
-def test_detached_converted_result_uses_committed_state_without_warning(
-    detached_publication, monkeypatch
-):
-    from support_capability_generation import run_converted
-
-    case = detached_publication(history=True)
-    change_peer_at_publication(monkeypatch, case, "commit")
-    result = run_converted(case.home)
-    assert result["applied"] and result["cleanup"].complete, result
-    registry = json.loads(case.home.registry_path.read_bytes())
-    detached = sorted(key for key, row in registry["consumers"].items() if row.get("detached"))
-    assert detached == sorted([case.peer, str(case.case.state.work.root / "fixture-history")])
-    assert result["detached_peers"] == detached
-    assert result["detached_plugins_dropped"] == ["fixture-retired"]
-    assert not {"warning", "warnings", "reason", "member", "diagnostics"} & result.keys()
-    receipt = json.loads(case.home.active_receipt_path.read_bytes())
-    assert not set(detached) & receipt["discovery"].keys()
-    assert not set(detached) & receipt["installation_sessions"].keys()
-
-
-@POSIX
-def test_detached_converted_zero_samples_still_rechecks_shared_state(
-    detached_publication, monkeypatch
-):
-    from contextlib import contextmanager
-
-    from support_capability_generation import converted_generation, run_converted
-
-    case = detached_publication(peers=False)
-    stage = module.CapabilityManager._converted_stage_guarded
-    receipt = case.home.active_receipt_path
-    checks = []
-
-    @contextmanager
-    def changed(owner, *args, **kwargs):
-        with stage(owner, *args, **kwargs) as path:
-            checks.append(path)
-            receipt.write_bytes(receipt.read_bytes() + b"\n")
-            yield path
-
-    monkeypatch.setattr(module.CapabilityManager, "_converted_stage_guarded", changed)
-    result = run_converted(case.home)
-    assert len(checks) == 1
-    assert (result["applied"], result["reason"], result["member"]) == (
-        False,
-        "mismatch",
-        "prior-state",
-    )
-    assert not case.bound.runtime.events
-    marker = converted_generation(case.home)
-    assert marker["phase"] == "interrupted" and marker["prior_epoch"] == case.start["epoch"]
-
-
-@POSIX
-@pytest.mark.parametrize("fault", ["formatting", "published-alias", "source", "hard-link"])
-def test_detached_converted_final_sample_checks_lock_evidence(
-    detached_publication, monkeypatch, fault
-):
-    from support_capability_generation import converted_payload, run_converted
-
-    case = detached_publication()
-    client = case.case.state.client
-    commit = client.commit
-    before = converted_payload(case.home)
-    alias = case.lock.with_name("fixture-link")
-
-    def after_verdict(**kwargs):
-        verdict = commit(**kwargs)
-        if fault == "formatting":
-            lock = json.loads(case.lock.read_bytes())
-            case.lock.write_text(json.dumps(lock, sort_keys=True, indent=2))
-        elif fault == "published-alias":
-            case.lock.unlink()
-            os.link(case.home.active_path / "config/capability-sources.json", case.lock)
-        elif fault == "hard-link":
-            os.link(case.lock, alias)
-        else:
-            lock = json.loads(case.lock.read_bytes())
-            lock["source"]["url"] = "https://example.invalid/another"
-            case.lock.write_text(json.dumps(lock))
-        return verdict
-
-    monkeypatch.setattr(client, "commit", after_verdict)
-    result = run_converted(case.home)
-    if fault == "hard-link":
-        assert alias.samefile(case.lock) and case.lock.stat().st_nlink == 2
-    if fault in {"published-alias", "hard-link"}:
-        assert not result["applied"], result
-        assert (result["reason"], result["member"]) == ("invalid", "project-lock")
-        assert converted_payload(case.home) == before
-    else:
-        assert result["applied"], result
-        assert result.get("detached_peers") == ([case.peer] if fault == "source" else None)
-
-
-@POSIX
-@pytest.mark.parametrize("when", ["persisted", "before-busy", "published"])
-def test_detached_converted_resamples_detached_root_under_commit_lock(
-    detached_publication, monkeypatch, when
-):
-    from support_capability_generation import converted_payload, run_converted
-
-    case = detached_publication(history=when == "persisted")
-    key = (
-        case.peer
-        if when != "persisted"
-        else next(key for key, row in case.rows.items() if row.get("detached"))
-    )
-    root = Path(key)
-    client = case.case.state.client
-    commit = client.commit
-    before = converted_payload(case.home)
-    point = {"before-busy": "stage", "published": "published"}.get(when)
-    if point is None:
-        root.mkdir()
-    else:
-        changes = change_peer_at_publication(monkeypatch, case, point)
-        commit = client.commit
-
-    def alias(**kwargs):
-        verdict = commit(**kwargs)
-        if root.exists():
-            root.rename(root.with_name("fixture-displaced"))
-        root.symlink_to(case.home.project_root, target_is_directory=True)
-        return verdict
-
-    forbidden_opens = []
-
-    def forbid_open(name, *args, **kwargs):
-        if Path(os.fsdecode(name)).name == root.name:
-            forbidden_opens.append(name)
-            raise AssertionError("persisted peer root was opened")
-        return open_fd(name, *args, **kwargs)
-
-    if point is None:
-        open_fd = os.open
-        monkeypatch.setattr(os, "open", forbid_open)
-        monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd | {forbid_open})
-    monkeypatch.setattr(client, "commit", alias)
-    result = run_converted(case.home)
-
-    assert not forbidden_opens
-    if point is not None:
-        assert changes == [point], result
-    assert root.is_symlink()
-    assert not result["applied"], result
-    assert (result["reason"], result["member"]) == ("invalid", "project-lock")
-    assert converted_payload(case.home) == before
-
-
-@POSIX
-@pytest.mark.parametrize("initial", ["malformed", "absent", "attached", "persisted"])
-def test_detached_converted_final_batch_closes_all_named_checks(
-    detached_publication, monkeypatch, initial
-):
-    from support_capability_generation import converted_payload, run_converted
-
-    case = detached_publication(history=initial == "persisted", second_peer=True)
-    if initial == "persisted":
-        root = next(Path(key) for key, row in case.rows.items() if row.get("detached"))
-    else:
-        root = Path(case.peer)
-    client = case.case.state.client
-    commit = client.commit
-    before = converted_payload(case.home)
-    identity = module._converted_entry_identity
-    final, fired = False, []
-
-    def after_verdict(**kwargs):
-        nonlocal final
-        verdict = commit(**kwargs)
-        if initial == "malformed":
-            case.lock.write_bytes(b"{")
-        elif initial == "absent":
-            case.lock.unlink()
-        final = True
-        return verdict
-
-    def probe(parent, name, **options):
-        if final and not fired and name == "fixture-second":
-            fired.append(name)
-            if initial == "persisted":
-                root.symlink_to(case.home.project_root, target_is_directory=True)
-            else:
-                if initial != "absent":
-                    case.lock.unlink()
-                case.lock.symlink_to(case.home.lock_path)
-        return identity(parent, name, **options)
-
-    monkeypatch.setattr(client, "commit", after_verdict)
-    monkeypatch.setattr(module, "_converted_entry_identity", probe)
-    result = run_converted(case.home)
-
-    assert fired == ["fixture-second"]
-    assert not result["applied"], result
-    assert (result["reason"], result["member"]) == ("invalid", "project-lock")
-    assert converted_payload(case.home) == before
-
-
-@POSIX
-@pytest.mark.parametrize("target", ["root", "dot-mir", "leaf"])
-def test_detached_converted_final_sample_rejects_replaced_identity(
-    detached_publication, monkeypatch, target
-):
-    from support_capability_generation import converted_payload, run_converted
-
-    case = detached_publication()
-    path = {"root": case.lock.parents[1], "dot-mir": case.lock.parent, "leaf": case.lock}[target]
-    client = case.case.state.client
-    commit = client.commit
-    before = converted_payload(case.home)
-    original = case.lock.read_bytes()
-
-    def replace(**kwargs):
-        verdict = commit(**kwargs)
-        path.rename(path.with_name("fixture-displaced"))
-        case.lock.parent.mkdir(parents=True, exist_ok=True)
-        case.lock.write_bytes(original)
-        return verdict
-
-    monkeypatch.setattr(client, "commit", replace)
-    result = run_converted(case.home)
-
-    assert case.lock.read_bytes() == original
-    assert not result["applied"], result
-    assert (result["reason"], result["member"]) == ("invalid", "project-lock")
-    assert converted_payload(case.home) == before
-
-
-@POSIX
-@pytest.mark.parametrize(
-    ("history", "drift"),
-    [
-        (False, "inventory"),
-        (True, "inventory"),
-        (False, "runtime"),
-        (True, "runtime"),
-        (True, "historical"),
-        (True, "historical-with-detach"),
-    ],
-)
-def test_detached_converted_post_install_refuses_registration_drift(
-    detached_publication, monkeypatch, history, drift
-):
-    from contextlib import contextmanager
-
-    from support_capability_generation import converted_payload, run_converted
-
-    case = detached_publication(history=history)
-    before = converted_payload(case.home)
-    manager = module.CapabilityManager
-    stage = manager._converted_stage_guarded
-    install = manager._converted_install_and_verify
-    inventory, changed = None, []
-
-    @contextmanager
-    def staged(owner, *args, expected_plugins, **options):
-        nonlocal inventory
-        inventory = expected_plugins
-        with stage(owner, *args, expected_plugins=expected_plugins, **options) as path:
-            yield path
-
-    def installed(owner, *args, **options):
-        registration = install(owner, *args, **options)
-        if drift in {"historical", "historical-with-detach"}:
-            assert "fixture-retired" not in inventory
-            inventory["fixture-retired"] = "9" * 64
-            if drift == "historical-with-detach":
-                case.lock.write_bytes(b"{")
-        else:
-            plugins = inventory if drift == "inventory" else registration["plugins"]
-            assert plugins[CORE] != "0" * 64
-            plugins[CORE] = "0" * 64
-        changed.append(drift)
-        return registration
-
-    monkeypatch.setattr(manager, "_converted_stage_guarded", staged)
-    monkeypatch.setattr(manager, "_converted_install_and_verify", installed)
-    result = run_converted(case.home)
-
-    assert changed == [drift]
-    assert not result["applied"], result
-    assert (result["reason"], result["member"]) == ("mismatch", "registry")
-    assert all(event != "commit" for event, _ in case.case.events)
-    assert converted_payload(case.home) == before
-
-
-@POSIX
-@pytest.mark.parametrize("checkpoint", ["candidate-selection", "late-sampling"])
-def test_detached_converted_peer_batch_closes_with_shared_recheck(
-    detached_publication, monkeypatch, checkpoint
-):
-    from support_capability_generation import run_converted
-
-    late = checkpoint == "late-sampling"
-    case = detached_publication(peers=late)
-    receipt = case.home.active_receipt_path
-    registry = case.home.registry_path
-    old_registry = registry.read_bytes()
-    manager = module.CapabilityManager
-    client = case.case.state.client
-    capture, commit = manager._capture_and_verify_converted_prior, client.commit
-    probe = module._converted_entry_identity
-    changed, final = [], False
-
-    def drift():
-        changed.append(checkpoint)
-        receipt.write_bytes(receipt.read_bytes() + b"\n")
-
-    def capture_and_change(owner, *args, continuation, **options):
-        def selected(*args, read_selected_peers, **kwargs):
-            def read(*args, **kwargs):
-                drift()
-                return read_selected_peers(*args, **kwargs)
-
-            return continuation(*args, read_selected_peers=read, **kwargs)
-
-        return capture(owner, *args, continuation=selected, **options)
-
-    def committing(**kwargs):
-        nonlocal final
-        verdict = commit(**kwargs)
-        final = True
-        return verdict
-
-    def probe_and_change(parent, name, **options):
-        identity = probe(parent, name, **options)
-        if final and not changed and name == case.lock.name:
-            drift()
-        return identity
-
-    if late:
-        monkeypatch.setattr(client, "commit", committing)
-        monkeypatch.setattr(module, "_converted_entry_identity", probe_and_change)
-    else:
-        monkeypatch.setattr(manager, "_capture_and_verify_converted_prior", capture_and_change)
-    result = run_converted(case.home)
-
-    assert changed == [checkpoint]
-    if not late:
-        assert "admit" not in [event for event, _ in case.case.events]
-    assert not result["applied"], result
-    assert (result["reason"], result["member"]) == ("mismatch", "prior-state")
-    assert registry.read_bytes() == old_registry
-
-
-@POSIX
-def test_detached_converted_unapplied_write_does_not_report_pending_markers(
-    detached_publication, monkeypatch
-):
-    from support_capability_generation import converted_payload, run_converted
-
-    case = detached_publication()
-    change_peer_at_publication(monkeypatch, case, "commit")
-    before = converted_payload(case.home)
-    write = module._write_converted_file
-    attempted = []
-
-    def refuse(state, path, payload, **options):
-        if path == case.home.registry_path and not options.get("restore"):
-            assert json.loads(payload)["consumers"][case.peer]["detached"] is True
-            attempted.append(path)
-            raise OSError("fixture registry write refusal")
-        return write(state, path, payload, **options)
-
-    monkeypatch.setattr(module, "_write_converted_file", refuse)
-    result = run_converted(case.home)
-
-    assert attempted == [case.home.registry_path]
-    assert not result["applied"], result
-    assert not {"detached_peers", "detached_plugins_dropped"} & result.keys()
-    assert converted_payload(case.home) == before
-
-
-@POSIX
-def test_detached_converted_metadata_rejects_published_root_identity(
-    detached_publication, monkeypatch
-):
-    from support_capability_generation import converted_payload, run_converted
-
-    case = detached_publication(history=True)
-    root = next(Path(key) for key, row in case.rows.items() if row.get("detached"))
-    root.mkdir()
-    client = case.case.state.client
-    commit, stat_path = client.commit, os.stat
-    before = converted_payload(case.home)
-    published, probes = None, []
-
-    def committing(**kwargs):
-        nonlocal published
-        verdict = commit(**kwargs)
-        published = case.home.active_path.stat()
-        return verdict
-
-    def alias(name, *args, **options):
-        info = stat_path(name, *args, **options)
-        if published is not None and name == root.name and options.get("dir_fd") is not None:
-            probes.append(name)
-            return replace_stat_identity(info, published)
-        return info
-
-    monkeypatch.setattr(os, "stat", alias)
-    monkeypatch.setattr(client, "commit", committing)
-    result = run_converted(case.home)
-
-    assert probes
-    assert not result["applied"], result
-    assert (result["reason"], result["member"]) == ("invalid", "project-lock")
-    assert converted_payload(case.home) == before
-
-
-@POSIX
-def test_detached_converted_late_lagging_lock_uses_prior_source(detached_publication):
-    from support_capability_generation import run_converted
-
-    source = "https://github.com/fixture-lab/fixture-prior.git"
-    case = detached_publication(same_commit=False, prior_origin=source)
-    assert json.loads(case.lock.read_bytes())["source"]["url"] == source
-    result = run_converted(case.home)
-
-    assert result["applied"], result
-    assert "detached_peers" not in result
-    registry = json.loads(case.home.registry_path.read_bytes())
-    assert registry["active_commit"] == REMOTE
-    assert registry["consumers"][case.peer] == case.rows[case.peer]
-
-
-def test_detached_converted_refresh_drops_only_still_lagging_names(published):
-    home, registry, _, bindings, peer, _ = published
-    registry["consumers"][peer].update(commit=REMOTE, plugins={"fixture-retired": "9" * 64})
-    registry["consumers"]["fixture-other"] = {
-        "commit": REMOTE,
-        "plugins": {"fixture-still-lagging": "8" * 64},
-    }
-    plan = module._ConvertedRegistrationPlan(
-        (CORE,),
-        json.dumps(registry).encode(),
-        json.dumps(bindings).encode(),
-        ("fixture-retired", "fixture-still-lagging"),
-    )
-
-    refreshed = home._converted_refresh_plan(plan, {peer}, registry["active_plugins"])
-
-    assert json.loads(refreshed.registry)["consumers"][peer]["detached"] is True
-    assert refreshed.lagging_dropped == ("fixture-still-lagging",)
-    assert home._converted_refresh_plan(refreshed, {peer}, registry["active_plugins"]) is refreshed
-    inventory = registry["active_plugins"] | {"fixture-unrelated": "7" * 64}
-    assert home._converted_refresh_plan(refreshed, {peer}, inventory) is refreshed
-    inventory["fixture-still-lagging"] = "8" * 64
-    with pytest.raises(module.CapabilityError) as caught:
-        home._converted_refresh_plan(refreshed, {peer}, inventory)
-    assert (caught.value.reason, caught.value.member) == ("mismatch", "registry")
-
-
-@POSIX
-@pytest.mark.parametrize("field", ["schema_version", "consumer_binding", "source"])
-def test_detached_converted_late_sampler_requires_bound_lock_under_schema2_selection(
-    detached_publication, monkeypatch, field
-):
-    from dataclasses import replace
-
-    from support_capability_generation import run_converted
-
-    case = detached_publication()
-    client = case.case.state.client
-    commit = client.commit
-    normalize = module.CapabilityManager._converted_lock_with_export_ref
-    final = False
-
-    def committing(**kwargs):
-        nonlocal final
-        verdict = commit(**kwargs)
-        lock = json.loads(case.lock.read_bytes())
-        lock[field] = {
-            "schema_version": 1,
-            "consumer_binding": "9" * 64,
-            "source": {**lock["source"], "url": "https://example.invalid/fixture"},
-        }[field]
-        case.lock.write_text(json.dumps(lock))
-        final = True
-        return verdict
-
-    def normalize_under_schema2(owner, lock):
-        if final:
-            owner.config = replace(owner.config, source_schema_version=2)
-        return normalize(owner, lock)
-
-    monkeypatch.setattr(client, "commit", committing)
-    monkeypatch.setattr(
-        module.CapabilityManager, "_converted_lock_with_export_ref", normalize_under_schema2
-    )
-    result = run_converted(case.home)
-
-    assert result["applied"], result
-    assert result.get("detached_peers") == [case.peer], result
 
 
 @pytest.fixture
@@ -3473,39 +862,91 @@ def test_direct_prior_requires_runtime_membership_witnesses(direct_legacy_prior,
         assert_direct_prior_refusal(fixture.home, member)
 
 
-@pytest.mark.parametrize("qualified", [False, True])
-def test_direct_prior_runtime_observer_keeps_default_membership_rules(
-    direct_legacy_prior, qualified
+@pytest.mark.parametrize(
+    ("runtime", "fault"),
+    [
+        *(
+            (runtime, fault)
+            for runtime in ("claude", "codex")
+            for fault in ("status", "plugin-source", "identity", "marketplace-name")
+        ),
+        ("claude", "install-path"),
+        ("claude", "marketplace-source"),
+        ("codex", "two-lists"),
+    ],
+)
+def test_direct_prior_refuses_ambiguous_runtime_rows(
+    direct_legacy_prior, monkeypatch, runtime, fault
 ):
+    fixture = direct_legacy_prior
+    home, row, market = fixture.home, fixture.plugins[runtime][0], fixture.markets[runtime]
+    if fault == "status":
+        row["status"] = "fixture-paused"
+    elif fault == "plugin-source":
+        row["source"] = "./plugins/fixture-other"
+    elif fault == "identity":
+        row["name"] = "fixture-other"
+    elif fault == "marketplace-name":
+        market["name"] = ""
+    elif fault == "install-path":
+        row["installPath"] = str(home.user_home / "fixture-elsewhere" / CORE / "1.0.0")
+    elif fault == "marketplace-source":
+        del market["installLocation"]
+    else:
+        run = home.command_runner
+
+        def two_lists(argv, **options):
+            result = run(argv, **options)
+            if tuple(argv[1:]) == ("plugin", "list", "--json"):
+                payload = json.loads(result.stdout)
+                if "installed" in payload:
+                    result.stdout = json.dumps(payload | {"plugins": payload["installed"]})
+            return result
+
+        monkeypatch.setattr(home, "command_runner", two_lists)
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, module._RUNTIMES[0 if runtime == "claude" else 1])
+
+
+def test_direct_prior_refuses_a_plugin_without_its_marketplace(direct_legacy_prior, monkeypatch):
+    home = direct_legacy_prior.home
+    run = home.command_runner
+
+    def no_marketplace(argv, **options):
+        result = run(argv, **options)
+        if Path(argv[0]).name == "claude" and argv[2] == "marketplace":
+            result.stdout = "[]"
+        return result
+
+    monkeypatch.setattr(home, "command_runner", no_marketplace)
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, "runtime-registration")
+
+
+def test_direct_prior_accepts_own_sources_and_rows_of_other_marketplaces(direct_legacy_prior):
+    fixture = direct_legacy_prior
+    home, (claude,), (codex,) = fixture.home, *fixture.plugins.values()
+    cache = home.user_home / ".claude/plugins/cache/mir-yoke" / CORE
+    claude.update(source=f"./plugins/{CORE}", installPath=str(cache / "1.0.0"))
+    codex["source"] = dict(source="local", path=str(home.active_path / "plugins" / CORE))
+    fixture.plugins["claude"].append(dict(id=f"{CORE}@fixture-market", enabled=True, scope="user"))
+    fixture.plugins["codex"].append(dict(pluginId=f"{CORE}@fixture-market", enabled=True))
+    fixture.persist_codex()
+    with home._capability_apply_guard():
+        assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
+
+
+def test_direct_prior_accepts_marketplace_qualified_names(direct_legacy_prior):
     fixture = direct_legacy_prior
     home = fixture.home
     for runtime, identity in (("claude", "id"), ("codex", "pluginId")):
         row = fixture.plugins[runtime][0]
         del row[identity]
         row["name"] = CORE
-        if qualified:
-            row["marketplaceName"] = "mir-yoke"
-
-    def read_list(runtime, *args):
-        executable = "claude" if runtime == module._RUNTIMES[0] else "codex"
-        result = home.command_runner(
-            [home.which(executable), *args], cwd=home._runtime_cwd(executable), check=False
-        )
-        return json.loads(result.stdout)
+        row["marketplaceName"] = "mir-yoke"
 
     with home._capability_apply_guard():
-        if qualified:
-            assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
-        else:
-            observed = home._observe_prior_runtime(
-                module._RUNTIMES,
-                inputs=SimpleNamespace(homes={module._RUNTIMES[0]: home.user_home / ".claude"}),
-                config=home.config,
-                reads=(read_list, home._codex_config),
-            )
-            assert observed == dict.fromkeys(
-                module._RUNTIMES, ("mir-yoke", str(home.active_path), (CORE,))
-            )
+        assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
 
 
 @pytest.mark.parametrize("fault", ["scope-market", "scope-plugin", "bare-key", "symlink"])
@@ -4017,22 +1458,6 @@ def test_direct_prior_keeps_the_aggregate_member_for_a_codex_comparison_failure(
         assert_direct_prior_refusal(fixture.home, "runtime-registration")
 
 
-def test_direct_prior_runtime_observer_default_keeps_callback_exceptions(direct_legacy_prior):
-    home = direct_legacy_prior.home
-
-    def read_list(runtime, *args):
-        raise RuntimeError("fixture callback")
-
-    with pytest.raises(RuntimeError) as caught:
-        home._observe_prior_runtime(
-            module._RUNTIMES,
-            inputs=SimpleNamespace(homes={module._RUNTIMES[0]: home.user_home / ".claude"}),
-            config=home.config,
-            reads=(read_list, home._codex_config),
-        )
-    assert type(caught.value) is RuntimeError
-
-
 @POSIX
 def test_direct_prior_refuses_a_fifo_caller_lock_without_opening_it(direct_legacy_prior):
     import signal
@@ -4109,6 +1534,38 @@ def test_direct_legacy_schema3_intact_apply_keeps_base_result_and_writes(direct_
     assert receipt["discovery"] == fixture.receipt["discovery"]
     assert receipt["installation_sessions"][fixture.peer] == {"claude": "fixture-peer-session"}
     assert fixture.peer_lock.is_file()
+
+
+@POSIX
+def test_receipt_of_an_approved_release_is_no_evidence_until_an_apply_replaces_it(
+    direct_legacy_apply,
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    assert home.status()["active_integrity"] is True
+    approval = dict(
+        approval_id="a" * 64,
+        provider=ORIGIN,
+        export_commit=fixture.receipt["commit"],
+        source_commit="b" * 40,
+        release_kind="candidate",
+        release_tag="fixture-tag",
+        native_build_commits={},
+    )
+    receipt = fixture.receipt | approval | {"schema_version": 3}
+    module._atomic_write_json(home.active_receipt_path, receipt)
+
+    status = home.status()
+    assert status["active_integrity"] is False and status["ready"] is False
+    assert home._rollback_runtime_registration((CORE,), receipt) is False
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, "active-receipt")
+
+    assert fixture.apply()["status"] == "restart-required"
+    written = module._read_json(home.active_receipt_path)
+    assert written["schema_version"] == 2
+    assert not approval.keys() & written.keys()
+    assert home.status()["active_integrity"] is True
 
 
 def test_direct_legacy_schema3_defers_unused_prior_refusal_on_intact_path(direct_legacy_apply):
@@ -5042,7 +2499,7 @@ def test_detached_legacy_faulted_peer_refuses_alias_of_protected_ancestor(
 
 @POSIX
 @pytest.mark.parametrize(
-    "case", ["state-parent", "nul-key", "unreadable-anchor", "root-lstat-error", "absent-root"]
+    "case", ["nul-key", "unreadable-anchor", "root-lstat-error", "absent-root"]
 )
 def test_detached_legacy_peer_sample_types_anchor_and_key_faults(
     direct_legacy_apply, monkeypatch, case
@@ -5052,19 +2509,7 @@ def test_detached_legacy_peer_sample_types_anchor_and_key_faults(
     registry = module._read_json(home.registry_path)
     key, row = fixture.peer, registry["consumers"][fixture.peer]
     peer_root, stat_path = fixture.peer_lock.parents[1], os.stat
-    if case == "state-parent":
-        state = peer_root.with_name("fixture-state")
-        (state / "root").mkdir(parents=True)
-        monkeypatch.setattr(home, "_host_state_root", state / "root")
-        shutil.rmtree(fixture.peer_lock.parent)
-        info, probe = state.stat(), os.lstat
-
-        def aliased(path, *args, **kwargs):
-            observed = probe(path, *args, **kwargs)
-            return replace_stat_identity(observed, info) if Path(path) == peer_root else observed
-
-        monkeypatch.setattr(os, "lstat", aliased)
-    elif case == "nul-key":
+    if case == "nul-key":
         key = str(peer_root.with_name("fixture\0peer"))
     elif case == "unreadable-anchor":
 
@@ -5303,34 +2748,12 @@ def test_detached_peer_can_return_only_through_own_authenticated_apply(direct_le
 
 
 @POSIX
-@pytest.mark.parametrize("cohort", ["legacy", "converted"])
 def test_detached_host_mutants_preserve_intact_outputs_and_legacy_refusals(
-    request, monkeypatch, capsys, cohort
+    direct_legacy_apply, monkeypatch, capsys
 ):
-    if cohort == "converted":
-        from support_capability_generation import run_converted
-
-        case = request.getfixturevalue("detached_publication")(history=True)
-        home = case.home
-        result = run_converted(home)
-        assert result["applied"] and result["cleanup"].complete, result
-        rows = json.loads(home.registry_path.read_bytes())["consumers"]
-        retained = [key for key, row in rows.items() if row.get("detached") is True]
-        receipt = json.loads(home.active_receipt_path.read_bytes())
-        assert retained and not set(retained) & receipt["discovery"].keys()
-        assert receipt["discovery"][case.peer] == case.receipt["discovery"][case.peer]
-        lock = home._load_lock()
-        current = str(home.project_root)
-        stale = dict.fromkeys([*retained, current], attestation(home, lock))
-        save_discovery(home, receipt["discovery"] | stale)
-        assert home._discovery_evidence(lock)["status"] == "verified"
-        for key in retained:
-            assert home._discovery_evidence(lock, consumer_key=key)["status"] == "incomplete"
-        return
-
     from mir.cli import capability as cli
 
-    fixture = request.getfixturevalue("direct_legacy_apply")
+    fixture = direct_legacy_apply
     home = fixture.home
     # Every peer intact: base result and receipt evidence, including the peer's.
     result = fixture.apply()
@@ -5402,25 +2825,8 @@ def test_detached_status_marker_is_exact_and_never_ready(direct_legacy_apply, mo
 
 
 @POSIX
-@pytest.mark.parametrize("cohort", ["legacy", "converted"])
-def test_detached_receipt_evidence_never_crosses_a_commit(request, cohort):
-    if cohort == "converted":
-        from support_capability_generation import run_converted
-
-        source = "https://github.com/fixture-lab/fixture-prior.git"
-        case = request.getfixturevalue("detached_publication")(
-            same_commit=False, prior_origin=source
-        )
-        assert case.receipt["commit"] != REMOTE and case.receipt["discovery"]
-        result = run_converted(case.home)
-        assert result["applied"] and result["cleanup"].complete, result
-        receipt = json.loads(case.home.active_receipt_path.read_bytes())
-        assert receipt["export_commit"] == REMOTE
-        assert receipt["discovery"] == {}
-        assert receipt["installation_sessions"].keys() == {str(case.home.project_root)}
-        return
-
-    fixture = request.getfixturevalue("direct_legacy_apply")
+def test_detached_receipt_evidence_never_crosses_a_commit(direct_legacy_apply):
+    fixture = direct_legacy_apply
     home = fixture.home
     previous = dict(fixture.receipt, commit="9" * 40)
     previous["discovery"] = dict(previous["discovery"], **{fixture.caller: {"claude": "stale"}})
@@ -5457,83 +2863,15 @@ def test_detached_reserved_marker_below_schema3_keeps_receipt_evidence(
 
 
 @POSIX
-def test_detached_converted_caller_returns_through_its_own_apply(detached_publication):
-    from support_capability_generation import run_converted
-
-    case = detached_publication(returning=True)
-    home = case.home
-    current = str(home.project_root)
-    before = json.loads(home.registry_path.read_bytes())["consumers"][current]
-    assert before["detached"] is True
-    assert json.loads(home.active_receipt_path.read_bytes())["discovery"][current]
-
-    result = run_converted(home)
-
-    assert result["applied"] and result["cleanup"].complete, result
-    assert "detached_peers" not in result
-    receipt, registry, ledger, caller = [json.loads(path.read_bytes()) for path in case.case.paths]
-    row = registry["consumers"][current]
-    assert "detached" not in row and row["binding"] == before["binding"]
-    assert ledger["consumers"][current] == caller["consumer_binding"] == before["binding"]
-    assert current not in receipt["discovery"]
-    assert receipt["discovery"][case.peer] == case.receipt["discovery"][case.peer]
-
-
-@POSIX
-def test_detached_converted_status_and_cli_report_persisted_rows(
-    detached_publication, monkeypatch, capsys
-):
-    from support_capability_generation import run_converted
-
+def test_detached_result_fields_reach_the_cli_payload(direct_legacy_apply, monkeypatch, capsys):
     from mir.cli import capability as cli
 
-    case = detached_publication(history=True)
-    home = case.home
-    assert run_converted(home)["applied"]
-    monkeypatch.setattr(home, "which", lambda _executable: None)
-    registry = home._load_registry()
-    retained = sorted(key for key, row in registry["consumers"].items() if row.get("detached"))
-    assert retained
-    receipt = json.loads(home.active_receipt_path.read_bytes())
-    receipt["discovery"][str(home.project_root)] = attestation(home, home._load_lock())
-    home.active_receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
-    control = home.status()
-    assert control["consumer"] == {"status": "enrolled", "integration": "active"}
-    assert control["discovery"]["status"] == "verified"
-    registry["consumers"][str(home.project_root)]["detached"] = True
-    home.registry_path.write_text(json.dumps(registry), encoding="utf-8")
-    monkeypatch.setattr(cli, "CapabilityManager", lambda *_args, **_kwargs: home)
-
-    status = home.status()
-    assert cli.main(["status", "--json", "--project-root", str(home.project_root)]) == 0
-    payload = json.loads(capsys.readouterr().out)
-
-    for report in (status, payload):
-        assert report["consumer"] == {"status": "enrolled", "integration": "detached"}
-        assert report["ready"] is False
-        assert report["discovery"]["status"] == "incomplete"
-    assert {key: payload[key] for key in status} == json.loads(json.dumps(status))
-
-
-@POSIX
-@pytest.mark.parametrize("cohort", ["legacy", "converted"])
-def test_detached_result_fields_reach_the_cli_payload(request, monkeypatch, capsys, cohort):
-    from mir.cli import capability as cli
-
-    if cohort == "converted":
-        case = request.getfixturevalue("detached_publication")(history=True)
-        home, command = case.home, "update"
-        expected = dict(
-            detached_peers=[str(case.case.state.work.root / "fixture-history")],
-            detached_plugins_dropped=["fixture-retired"],
-        )
-    else:
-        fixture = request.getfixturevalue("direct_legacy_apply")
-        home, command = fixture.home, "sync"
-        fixture.peer_lock.unlink()
-        # The CLI sync entry reaches the real legacy apply; sync forwarding has its own test.
-        monkeypatch.setattr(home, "sync", lambda *_args, **_kwargs: fixture.apply())
-        expected = dict(detached_peers=[fixture.peer], detached_plugins_dropped=[])
+    fixture = direct_legacy_apply
+    home, command = fixture.home, "sync"
+    fixture.peer_lock.unlink()
+    # The CLI sync entry reaches the real legacy apply; sync forwarding has its own test.
+    monkeypatch.setattr(home, "sync", lambda *_args, **_kwargs: fixture.apply())
+    expected = dict(detached_peers=[fixture.peer], detached_plugins_dropped=[])
     monkeypatch.setattr(cli, "CapabilityManager", lambda *_args, **_kwargs: home)
 
     argv = [command, "--apply", "--json", "--project-root", str(home.project_root)]

@@ -145,19 +145,6 @@ def test_a_missing_copy_or_a_bad_record_is_an_error_and_no_way_to_the_network(
         GitClient(runner).resolve(URL, "main")
 
 
-def test_a_client_with_its_own_environment_reads_the_address(record, repository):
-    """The converted transport proves the origin of its bytes: no local copy stands in for it."""
-    record({URL: str(repository)})
-    seen = []
-
-    def runner(args, **kwargs):
-        seen.append(args)
-        return subprocess.CompletedProcess(args, 0, f"{'a' * 40}\trefs/heads/main\n", "")
-
-    assert GitClient(runner, env={}).resolve(URL, "main") == "a" * 40
-    assert URL in seen[0]
-
-
 @pytest.mark.parametrize("held", ["good", "tampered", "absent"])
 def test_native_file_comes_from_the_local_copy_and_keeps_its_digest(
     held, record, tmp_path, monkeypatch, capsys

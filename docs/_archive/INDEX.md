@@ -296,3 +296,11 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | docs/decisions/adr-45-error-taxonomy-unification-2026-05-24.md | docs/_archive/pointers/decisions/adr-45-error-taxonomy-unification-2026-05-24.md | empty-stub | the file held a number and no rule |
 | 2026-12-25 | docs/decisions/adr-46-phase-4-enforce-flip-rollout-2026-05-24.md | docs/_archive/pointers/decisions/adr-46-phase-4-enforce-flip-rollout-2026-05-24.md | empty-stub | the file held a number and no rule |
 | 2026-12-25 | docs/harness-engineering/README.md (former body) | docs/_archive/pointers/harness-engineering/README.md | pointer | former body; the file at the original path is current |
+| 2026-12-25 | tests/test_capability_host_approval.py | docs/_archive/before-mir-central/tests/test_capability_host_approval.py | tests | tests only the host-approval route of the capability manager, which no program starts |
+| 2026-12-25 | tests/test_host_approval_client.py | docs/_archive/before-mir-central/tests/test_host_approval_client.py | tests | tests only the verifier client of that route |
+| 2026-12-25 | tests/test_host_release_approval.py | docs/_archive/before-mir-central/tests/test_host_release_approval.py | tests | tests only the reader of the approval record; `tests/fixtures/host-release-approval/` stays, a verifier outside this repository reads it |
+| 2026-12-25 | tests/support_host_approval.py | docs/_archive/before-mir-central/tests/support_host_approval.py | tests | fixtures of the three files above |
+| 2026-12-25 | tests/test_capability_generation.py (former body) | docs/_archive/before-mir-central/tests/test_capability_generation.py | tests | the cases of the ordinary way stay; the cases of the host-approval route are here |
+| 2026-12-25 | tests/test_capability_peer_detach.py (former body) | docs/_archive/before-mir-central/tests/test_capability_peer_detach.py | tests | the cases of the ordinary way stay; the cases of the host-approval route are here |
+| 2026-12-25 | tests/support_capability_generation.py (former body) | docs/_archive/before-mir-central/tests/support_capability_generation.py | tests | three helpers of the host-approval route left |
+| 2026-12-25 | tests/test_local_source.py (former body) | docs/_archive/before-mir-central/tests/test_local_source.py | tests | one case of the host-approval route left |

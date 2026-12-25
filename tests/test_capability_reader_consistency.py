@@ -163,6 +163,16 @@ def test_reader_quiescent_marketplace_tamper_keeps_real_verdict(
     assert_spy_live(forbid, home.capability_home)
 
 
+@pytest.mark.parametrize("operation", PREVIEWS)
+def test_reader_preview_of_a_lasting_enrollment_split_is_not_ready(reader, operation):
+    registry, _, _ = rebind(reader, "e" * 64)
+    assert preview(reader.build(), operation)["ready_to_apply"] is True
+    reader.writer.edit(reader.home.registry_path, registry)
+    result = preview(reader.build(), operation)
+    assert result["ready_to_apply"] is False and "reason" not in result
+    assert result == reader.control(operation)
+
+
 def test_reader_unmarked_home_guard_present_retries_then_busy(reader, forbid):
     home = reader.home
     guard = home.capability_home / GUARD
