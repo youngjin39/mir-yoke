@@ -2675,7 +2675,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-executor-sync.md",
-      "sha256": "f778cb9a91e947306091810e71f802602de2a212264e892b9122b87856340dff"
+      "sha256": "9c1bdd5233c775641d7c3f85a605784659ae06b2c662a57d9666880852dce559"
     },
     {
       "classification": "reference",
@@ -2711,7 +2711,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/windows-wsl-reference-adaptation.md",
-      "sha256": "ec3275d3446482d13348531a2667761477497f7f42f6a505d799a5b6aa18f3fd"
+      "sha256": "57ae5286e4b91c25699fc42f8779f96df721865ccc1cd4165023e1ffbcee15e5"
     },
     {
       "classification": "reference",

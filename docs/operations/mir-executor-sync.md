@@ -111,6 +111,7 @@ The `PreToolUse` hook of the lifecycle plugin checks each `Agent` and `Task` cal
 
 `.claude/hooks/sub-agent-policy-gate.sh` is the launcher for such a gate. It runs a regular `.mir/bin/delegation-gate` and blocks with exit 2 when that file is missing, a link or
 broken. A project that takes its jobs from the plugin does not register it a second time.
+The file stays in the package for a project with a gate of its own: it refuses the call when the program is missing.
 
 ## Settings of a project
 
