@@ -569,7 +569,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "4a8c15af24ec74939b7b2a4b631dcaf6d2a970a9a3f63a21bb42e2ea9733e4ba"
+      "sha256": "3cdb4c3fd063e62d8e417ae357e2f69b3986139b6a419a882a09f4fe0a17c481"
     },
     {
       "classification": "historical",
@@ -886,8 +886,26 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-74-portable-bootstrap-capability-sources-and-memory-2026-12-25-historical.md",
+      "sha256": "f4c9be51a18648012390f55e37496eca92324c9012a2d5ed1414e81ba9b7c3c2"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-75-global-plugin-migration-gate-2026-12-25-historical.md",
+      "sha256": "b9ededea33e9c30e38db1e12c82858b940b8e0837cf91014126036524492163f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/decisions/adr-76-codex-required-plugin-activation-historical.md",
       "sha256": "cd436f89670f41d62bd33062b06d20b517daa495b20969f584a4834e7be2e7dd"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-77-existing-repository-bootstrap-adoption-2026-12-25-historical.md",
+      "sha256": "8d4e9c3e66c8b122dc23337e34930b6989d02ee0857f7362d57401e4cfa91df2"
     },
     {
       "classification": "historical",
@@ -906,6 +924,12 @@
       "disposition": "remove",
       "path": "docs/_archive/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces-2026-12-25-historical.md",
       "sha256": "aa134d996d726abe90e59383b55ac5eea43c9d93ad14631a4035d797117f24b6"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene-2026-12-25-historical.md",
+      "sha256": "67806c21928a310a5be9b3bb15b0a09cd7c5f3916541f7fcec193bb5ee2b49d3"
     },
     {
       "classification": "historical",
@@ -2135,7 +2159,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/INDEX.md",
-      "sha256": "ddd8024585c77d3fa0a05a7bfd6c8d0fb683c4f94b1635c4672e125c9a31eabd"
+      "sha256": "4d0f53bb90afba66032b222c1c791274f5ba85b205214e569f0b1ed6c1c3c042"
     },
     {
       "classification": "historical",
@@ -2351,25 +2375,25 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-74-portable-bootstrap-capability-sources-and-memory.md",
-      "sha256": "f4c9be51a18648012390f55e37496eca92324c9012a2d5ed1414e81ba9b7c3c2"
+      "sha256": "218ac17ee98fdd51b9266dec85dfa7b43f4de03c3aac4da9c9361d03231d6dc2"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-75-global-plugin-migration-gate.md",
-      "sha256": "b9ededea33e9c30e38db1e12c82858b940b8e0837cf91014126036524492163f"
+      "sha256": "0c8f9cbe0281bd54fab709c6e84ddede0362e4041ebc343929c3f168899d51c9"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-77-existing-repository-bootstrap-adoption.md",
-      "sha256": "8d4e9c3e66c8b122dc23337e34930b6989d02ee0857f7362d57401e4cfa91df2"
+      "sha256": "94ccf19f99e80a3a138c913b0d06d26b73f03705cef24fee9f771851537e756b"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-78-public-template-identity-and-non-authority.md",
-      "sha256": "b675e66260423f9b6fefa1c0e6423f524a611ae79eee5b6d877fde9e10576896"
+      "sha256": "83ec371db3ee2a01e64779648cf01f003bf01d433ddc556a60775e58ced6bf69"
     },
     {
       "classification": "reference",
@@ -2387,7 +2411,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-81-minimal-starter-support-boundary.md",
-      "sha256": "6dc42def58a9f3968cc0ef5b24d55fcf611fb9f015c490557db3836ba651c4fa"
+      "sha256": "5c5aecf7f70fb50e1b7bae254315f1f7554a16354994c4823a579334aedcdf51"
     },
     {
       "classification": "reference",
@@ -2399,7 +2423,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md",
-      "sha256": "67806c21928a310a5be9b3bb15b0a09cd7c5f3916541f7fcec193bb5ee2b49d3"
+      "sha256": "62dd9f1e297afc9fe70a41de08c4b69c2ce011833335d828798318193eb570fa"
     },
     {
       "classification": "reference",

@@ -27,13 +27,13 @@ decision for how the platform reaches a project.
 | [ADR-85](adr-85-global-policy-inheritance-and-agent-contracts.md) — Global Policy Inheritance and Cross-Runtime Agent Contracts | Approval, permissions, models and delegation belong to the operator's global settings. The Main owns integration. |
 | [ADR-83](adr-83-project-agent-kit-recipe-and-supported-surfaces.md) — Project Agent Kit Recipe and Supported Surfaces | The Project Agent Kit recipe creates a project-owned foundation in an empty directory, and gives its record form. |
 | [ADR-79](adr-79-agent-guided-platform-scope.md) — Agent-Guided Platform Scope and Supported Bootstrap Boundary | macOS is the first platform. Linux, WSL and native Windows have their own homes and evidence. |
-| [ADR-84](adr-84-harness-upgrade-guidance-and-runtime-hygiene.md) — Harness Upgrade Guidance and Runtime Hygiene | Context, memory and embedding rules of the console. |
+| [ADR-84](adr-84-harness-upgrade-guidance-and-runtime-hygiene.md) — Harness Upgrade Guidance and Runtime Hygiene | Context, memory and embedding rules of the console, and what generated runtime files leave to the operator. |
 | [ADR-81](adr-81-minimal-starter-support-boundary.md) — Minimal Starter Support Boundary | `starter/` holds four Markdown files: the way without an install. |
 | [ADR-80](adr-80-release-runtime-isolation-and-adopter-ownership.md) — Release Runtime Isolation and Adopter Ownership | A release runs isolated from the checkout. A delivery from the local commit is allowed. |
 | [ADR-78](adr-78-public-template-identity-and-non-authority.md) — Mir Yoke Public Template Identity and Non-Authority | Mir Yoke is public, runs no service and has no authority over a repository that uses it. |
-| [ADR-77](adr-77-existing-repository-bootstrap-adoption.md) — Preservation-First Existing-Repository Bootstrap Adoption | `mir bootstrap-adoption` records an existing repository without changing it. |
+| [ADR-77](adr-77-existing-repository-bootstrap-adoption.md) — Preservation-First Existing-Repository Bootstrap Adoption | `mir bootstrap-adoption` checks an existing repository against its own manifest and writes only a local receipt. |
 | [ADR-75](adr-75-global-plugin-migration-gate.md) — Global Plugin Migration Gate for Existing Repositories | A host is searched for skills of the same name before the first global activation. |
-| [ADR-74](adr-74-portable-bootstrap-capability-sources-and-memory.md) — Portable Bootstrap, Capability Sources, and Required Memory | Every project has working memory: SQLite with FTS5, built from tracked Markdown. External storage is a host profile. |
+| [ADR-74](adr-74-portable-bootstrap-capability-sources-and-memory.md) — Portable Bootstrap, Capability Sources, and Required Memory | Capabilities have one source and a pinned commit. Memory is SQLite with FTS5, built from tracked Markdown. External storage is a choice of the host. |
 | [ADR-73](adr-73-proportional-guidance-first-harness.md) — Proportional, Guidance-First Harness | Work is proportional and guidance comes first. A hard block needs deterministic evidence. |
 | [ADR-69](adr-69-codex-exec-ban-mcp-only.md) — Raw Codex Exec Ban | Raw `codex exec` is prohibited in every delegated route. |
 
