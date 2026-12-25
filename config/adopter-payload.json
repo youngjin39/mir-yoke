@@ -12599,7 +12599,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/README.md",
-      "sha256": "5ab990516ebc525e2337a1fb887684b0dfc7880062b7b57671cd796e3e9d22e3"
+      "sha256": "0bd4fd824b00e72a52d1ba85cb135cd9fc7436dc6950096af5ef424f83d27fef"
     },
     {
       "classification": "reference",
@@ -14567,7 +14567,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_project_agent_kit.py",
-      "sha256": "0c76b92ddea9e0bd8aca9e7c1b61243b68369855116a08abf11080b9bc029689"
+      "sha256": "84f891b42fe4b825c4bee9a1edbf0be5395596751a7640b7c233a583e7716530"
     },
     {
       "classification": "template-maintainer-tool",
