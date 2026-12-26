@@ -129,6 +129,8 @@ pub struct State<'a> {
     pub receipt: Value,
     pub registry: Value,
     records: Result<Value, Error>,
+    /// The own project may come back to the account that it left.
+    pub returning: bool,
 }
 /// The marketplaces and the packages of the active provider, each with its digest.
 pub struct Contents {
@@ -143,7 +145,18 @@ impl<'a> State<'a> {
             records: records(&receipt, &at.config, false),
             receipt,
             registry: at.registry()?,
+            returning: false,
         })
+    }
+    /// A provider that no receipt describes yet, with the native programs of its source.
+    pub fn candidate(at: &'a Reader, records: &Value) -> Self {
+        Self {
+            at,
+            receipt: Value::Null,
+            registry: Value::Null,
+            records: Ok(records.clone()),
+            returning: false,
+        }
     }
     /// Is this an enrollment of 0.8.0 or older? The Python program knows those.
     pub fn older(&self) -> bool {
@@ -170,20 +183,19 @@ impl<'a> State<'a> {
     }
     fn contents(&self) -> Result<Contents, Error> {
         let (active, config) = (&self.at.active, &self.at.config);
-        let markets = package::validate_marketplaces(active, config)?;
-        let markets = markets.map(|(path, digest)| (path, object([("sha256", text(&digest))])));
+        let markets = super::plan::markets(active, config)?;
         let mut plugins = Vec::new();
         for plugin in &config.plugins {
             let digest = self.digest(&active.join(&plugin.path), plugin, false)?;
             plugins.push((plugin.name.as_str(), text(&digest)));
         }
         Ok(Contents {
-            markets: object(markets),
+            markets,
             plugins: object(plugins),
         })
     }
     /// The active provider, when it holds exactly what its receipt says and what `approvals` allow.
-    fn proven(&self, approvals: &Value) -> Result<Option<Contents>, Error> {
+    pub fn proven(&self, approvals: &Value) -> Result<Option<Contents>, Error> {
         let contents = match self.contents() {
             Err(error) if ["CapabilityError", "OSError"].contains(&error.class.as_str()) => {
                 return Ok(None);
@@ -269,10 +281,11 @@ impl<'a> State<'a> {
                 same(&row["sha256"], digest) && (plugin.kind != Kind::McpStdio || whole())
             })
         });
-        Ok(pinned && same(&lock["marketplaces"], &contents.markets) && self.union(&contents))
+        let markets = same(&lock["marketplaces"], &contents.markets);
+        Ok(pinned && markets && self.union(&contents.plugins))
     }
     /// Is the set of active packages the union of what the registered projects select?
-    fn union(&self, contents: &Contents) -> bool {
+    pub fn union(&self, inventory: &Value) -> bool {
         let (registry, receipt) = (&self.registry, &self.receipt);
         let active = rows(receipt.get("plugins")).map(|row| row.0.to_owned());
         same(&registry["schema_version"], &Value::from(&json!(3)))
@@ -280,56 +293,16 @@ impl<'a> State<'a> {
             && same(&registry["active_commit"], &receipt["commit"])
             && receipt["plugins"].truthy()
             && same(&registry["active_plugins"], &receipt["plugins"])
-            && self.registered(&contents.plugins) == Some(active.collect())
+            && self.registered(inventory) == Some(active.collect())
     }
     /// The packages that the rows of the registry select, when every row is sound.
     fn registered(&self, inventory: &Value) -> Option<BTreeSet<String>> {
         let bindings = self.at.bindings().ok()?;
-        let mut names = BTreeSet::new();
-        for (root, row) in rows(self.registry.get("consumers")) {
-            let plugins = row.get("plugins").filter(|plugins| plugins.is_object());
-            let (detached, profile) = (self.detached(Some(row)), &row["profile"]);
-            let admitted = if detached {
-                profile.as_text().is_some() && self.apart(root, row)
-            } else {
-                let profile = profile.as_str();
-                profile.is_some_and(|profile| self.at.config.resolve_profile(profile).is_ok())
-            };
-            let sound = plugins.is_some()
-                && admitted
-                && hex(&row["commit"], 40)
-                && hex(&bindings[root], 64)
-                && row["binding"] == bindings[root]
-                && rows(plugins).all(|row| hex(row.1, 64));
-            if !sound {
-                return None;
-            }
-            // A project that left may name a package that the provider no longer has.
-            let plugins = rows(plugins).map(|row| row.0);
-            let plugins = plugins.filter(|name| !detached || inventory.get(name).is_some());
-            names.extend(plugins.map(str::to_owned));
-        }
-        Some(names)
-    }
-    /// A project that left the account while others stayed. Its row must not name a folder that a
-    /// reader or a writer uses.
-    fn apart(&self, root: &str, row: &Value) -> bool {
-        let path = Path::new(root);
-        let plain: PathBuf = path.components().collect();
-        let anchors = [
-            &self.at.project,
-            &self.at.home,
-            &self.at.codex,
-            &self.at.user.join(".claude"),
-        ];
-        row["detached"] == Value::Bool(true)
-            && path.is_absolute()
-            && plain.as_os_str() == path.as_os_str()
-            && !path.iter().any(|part| part == "..")
-            && !root.contains('\0')
-            && !anchors
-                .iter()
-                .any(|a| path.starts_with(a) || a.starts_with(path))
+        let rows = &self.registry["consumers"];
+        let names = self
+            .at
+            .registered(rows, &bindings, inventory, self.returning);
+        names.ok()
     }
     /// Do the lock, the row and the binding of the project agree, on packages that are whole?
     pub fn enrolled(&self, lock: &Value, binding: &Value) -> bool {
@@ -369,7 +342,7 @@ impl<'a> State<'a> {
 }
 /// Is this the package that the project was enrolled with? What the lock records about a server
 /// comes from the release that enrolled it, so there only the form counts.
-fn locked(config: &Config, plugin: &Plugin, row: &Value, digest: &Value) -> bool {
+pub fn locked(config: &Config, plugin: &Plugin, row: &Value, digest: &Value) -> bool {
     let expected = metadata(config, plugin, digest);
     let keys: Vec<_> = rows(Some(&expected)).map(|row| row.0).collect();
     if !exact(row, &keys)
@@ -434,6 +407,37 @@ pub fn consumer_integrity(lock: Option<&Value>, row: Option<&Value>, plugins: &[
             digest.as_text().is_some() && required[name] == *digest
         })
 }
+/// Is the project not enrolled yet, or enrolled with every part in agreement?
+pub fn current(reader: &Reader, lock: Option<&Value>, registry: &Value) -> Result<bool, Error> {
+    if reader.config.schema < 3 {
+        return Ok(true);
+    }
+    let bindings = reader.bindings();
+    let binding = bindings.and_then(|bindings| binding(reader, lock, registry, &bindings));
+    match binding {
+        Err(error) if error.mro.is_empty() => Err(error),
+        binding => Ok(binding.is_ok()),
+    }
+}
+/// The binding of an enrolled project; none for a project that is not enrolled yet.
+pub fn binding(
+    reader: &Reader,
+    lock: Option<&Value>,
+    registry: &Value,
+    bindings: &Value,
+) -> Result<Option<Value>, Error> {
+    let binding = &bindings[reader.key.as_str()];
+    let row = registry["consumers"].get(&reader.key);
+    if lock.is_none() && row.is_none_or(Value::is_null) && binding.is_null() {
+        return Ok(None);
+    }
+    if let Some(lock) = lock
+        && State::read(reader)?.enrolled(lock, binding)
+    {
+        return Ok(Some(binding.clone()));
+    }
+    Err(refused("current consumer enrollment is invalid"))
+}
 /// What the lock and the receipt record about the server beside its digest.
 pub fn contract(config: &Config) -> serde_json::Value {
     let mut contract = capability_config::mcp_metadata();
@@ -444,7 +448,7 @@ pub fn contract(config: &Config) -> serde_json::Value {
     contract
 }
 /// The server packages of the receipt.
-fn packages(config: &Config, digests: &Value) -> Value {
+pub fn packages(config: &Config, digests: &Value) -> Value {
     let mut package = contract(config);
     package["sha256"] = digests[mcp::NAME].to_serde();
     Value::from(&json!({mcp::NAME: package}))

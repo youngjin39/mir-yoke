@@ -31,6 +31,11 @@ pub fn text(text: &str) -> Value {
 pub fn texts<'a>(texts: impl IntoIterator<Item = &'a str>) -> Value {
     Value::Array(texts.into_iter().map(text).collect())
 }
+pub fn set(document: &mut Value, key: &str, value: Value) {
+    if let Value::Object(fields) = document {
+        fields.insert(key.into(), value);
+    }
+}
 /// The rows of a document that is an object; every other value has none.
 pub fn rows(value: Option<&Value>) -> impl Iterator<Item = (&str, &Value)> {
     let rows = value.and_then(Value::as_object).into_iter();
@@ -49,6 +54,25 @@ pub fn hex(value: &Value, length: usize) -> bool {
     value
         .as_str()
         .is_some_and(|text| text.len() == length && text.bytes().all(digit))
+}
+
+/// A new folder that only the account can read; it leaves with its value.
+#[cfg(unix)]
+pub fn private_folder(prefix: &str, parent: &Path) -> io::Result<tempfile::TempDir> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::Permissions::from_mode(0o700);
+    let mut folder = tempfile::Builder::new();
+    folder.prefix(prefix).rand_bytes(8).permissions(mode);
+    folder.tempdir_in(parent)
+}
+/// Fresh bytes of the system as hexadecimal text.
+pub fn random(bytes: usize) -> Result<String, Error> {
+    let source = Path::new("/dev/urandom");
+    let mut held = vec![0; bytes];
+    let read =
+        fs::File::open(source).and_then(|mut file| io::Read::read_exact(&mut file, &mut held));
+    read.map_err(|error| failed(source, &error))?;
+    Ok(held.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// Is this path a folder without a link on the way (`true`), or absent (`false`)?

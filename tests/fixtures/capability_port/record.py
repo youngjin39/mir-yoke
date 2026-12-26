@@ -290,6 +290,15 @@ class Cleaner:
                 number = 1 + sum(token.startswith(f"<{kind}:") for token in self.tokens.values())
                 self.tokens[value] = f"<{kind}:{number}>"
 
+    def learn_documents(self, root: Path, lock: Path) -> None:
+        for document in (lock, root / "cap/active.json"):
+            if document.is_file():
+                self.learn("time", TIME.findall(document.read_text(encoding="utf-8")))
+        ledger = root / "cap/consumer-bindings.json"
+        with contextlib.suppress(OSError, ValueError, AttributeError):  # A damaged ledger has none.
+            held = json.loads(ledger.read_text(encoding="utf-8"))["consumers"]
+            self.learn("binding", [value for value in held.values() if len(value) == 64])
+
     def __call__(self, text: str) -> str:
         for pattern, name in RANDOM:
             text = pattern.sub(name, text)
@@ -364,36 +373,38 @@ class Recorder:
         (root / "calls.log").touch()
         if case.get("faults"):
             (root / "faults").write_text(
-                "".join(f"{f}\n" for f in case["faults"]), encoding="utf-8"
+                "".join(f"{self.tree.expand(fault, root)}\n" for fault in case["faults"]),
+                encoding="utf-8",
             )
         if "generation" in case:
             write_marker(root / "cap", case["generation"])
             marker = (root / MARKER).read_bytes()
         plain = Cleaner(root, self.remote.tokens())
         start = self.tree.read(root, plain)
-        argv = [self.tree.expand(word, root) for word in case["argv"]]
-        done = subprocess.run(
-            [*self.program, "capability", *argv],
-            cwd=root / case.get("cwd", "project"),
-            env=self.environment(root, case.get("env", {})),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            check=False,
-            timeout=120,
-        )
+
+        def program(argv: list[str], words: list[str], more: dict[str, str]):
+            return subprocess.run(
+                [*words, "capability", *(self.tree.expand(word, root) for word in argv)],
+                cwd=root / case.get("cwd", "project"),
+                env=self.environment(root, {**case.get("env", {}), **more}),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                check=False,
+                timeout=120,
+            )
+
+        if "stops" in case:
+            words = [sys.executable, str(HERE / "stops.py")]
+            done = program(case["argv"], words, {"MIR_CASE_STOPS": " ".join(case["stops"])})
+        else:
+            done = program(case["argv"], self.program, {})
         out, err = done.stdout.decode(), done.stderr.decode()
         if "generation" in case and (root / MARKER).read_bytes() != marker:
             raise SystemExit(f"{case['name']}: the generation record changed")
         clean = Cleaner(root, self.remote.tokens(), json.dumps(start))
-        ledger = root / "cap/consumer-bindings.json"
         lock = root / case.get("cwd", "project") / ".mir/capability-lock.json"
         clean.learn("time", TIME.findall(out))
-        for document in (lock, root / "cap/active.json"):
-            if document.is_file():
-                clean.learn("time", TIME.findall(document.read_text(encoding="utf-8")))
-        with contextlib.suppress(OSError, ValueError, AttributeError):  # A damaged ledger has none.
-            held = json.loads(ledger.read_text(encoding="utf-8"))["consumers"]
-            clean.learn("binding", [value for value in held.values() if len(value) == 64])
+        clean.learn_documents(root, lock)
         if err.startswith("Traceback "):
             err = f"<traceback>\n{err.splitlines()[-1]}\n"
         calls = [
@@ -403,8 +414,24 @@ class Recorder:
         if case.get("polls"):  # A bounded wait: how often it asked is time, what it asked is not.
             calls = [json.loads(one) for one in dict.fromkeys(map(json.dumps, calls))]
         changes = difference(start, self.tree.read(root, clean))
-        if "partly" in case:  # Which entries a failed removal took depends on the folder order.
-            changes = {k: v for k, v in changes.items() if not k.startswith(f"{case['partly']}/")}
+        then = []
+        for step in case.get("then", ()):  # What the operator does by hand, or the next command.
+            if isinstance(step, str):
+                subprocess.run(["/bin/sh", "-ec", step], cwd=root, check=True)
+                continue
+            again = program(step, self.program, {})
+            then.append({"exit": again.returncode, "stderr": clean(again.stderr.decode())})
+        if then:
+            clean = Cleaner(root, self.remote.tokens(), json.dumps(start))
+            clean.learn_documents(root, lock)
+            then.append({"changes": difference(start, self.tree.read(root, clean))})
+        # Which entries a failed removal took depends on the folder order. What a hard stop leaves
+        # of a temporary folder is not looked at either.
+        partly = case.get("partly", [])
+        partly = tuple(f"{path}/" for path in ([partly] if isinstance(partly, str) else partly))
+        for found in (changes, *(step["changes"] for step in then[-1:])):
+            for path in [path for path in found if path.startswith(partly)]:
+                del found[path]
         record = {
             key: case[key]
             for key in (
@@ -419,6 +446,8 @@ class Recorder:
                 "generation",
                 "polls",
                 "partly",
+                "stops",
+                "then",
                 "argv",
             )
             if key in case
@@ -432,6 +461,8 @@ class Recorder:
             "calls": calls,
             "changes": changes,
         }
+        if then:
+            record["afterwards"] = then
         for path in root.rglob("*"):
             if path.is_dir() and not path.is_symlink():
                 path.chmod(0o755)

@@ -4,8 +4,9 @@
 //! `finalize` the lock of the project and then the receipt. Nothing is taken back: a stop between
 //! the two leaves a lock that is active beside a receipt without the finalization.
 #![forbid(unsafe_code)]
+use super::disk::Disk;
 use super::enrollment::{self, State};
-use super::files::{object, refused, rows, text, texts};
+use super::files::{object, refused, rows, set, text, texts};
 use super::reader::{Reader, Request, elsewhere};
 use super::{mcp, status};
 use crate::mir_cli::bootstrap::{Error, Host};
@@ -245,7 +246,7 @@ fn finalized(
 }
 
 /// The name that the runtime gives its running session.
-fn session(runtime: &str) -> Result<Option<String>, Error> {
+pub fn session(runtime: &str) -> Result<Option<String>, Error> {
     let names = if runtime == "claude-code" {
         ["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"]
     } else {
@@ -264,11 +265,6 @@ fn member(document: &Value, key: &str) -> Option<Value> {
     let member = document.get(key).cloned().unwrap_or_else(|| object([]));
     member.is_object().then_some(member)
 }
-fn set(document: &mut Value, key: &str, value: Value) {
-    if let Value::Object(fields) = document {
-        fields.insert(key.into(), value);
-    }
-}
 /// Replaces a state document at once. From the first write on, a fault is a refusal: the Python
 /// program must not start on what is half written.
 fn write(
@@ -277,10 +273,9 @@ fn write(
     document: &Value,
     host: &mut impl Host,
 ) -> Result<(), Error> {
-    if crate::executor_process_unix::interruption() != 0 {
-        return Err(refused("interrupted"));
-    }
+    let stoppable = true;
+    let mut disk = Disk { host, stoppable };
+    disk.go_on()?;
     reader.safe()?;
-    let written = host.atomic_write_json(path, document);
-    written.map_err(|error| refused(error.message))
+    disk.document(path, document)
 }

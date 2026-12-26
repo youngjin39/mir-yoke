@@ -155,13 +155,23 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
-- `mir capability status`, `check`, `attest` and `finalize`, and `sync` and `update` without
-  `--apply`, answer without Python on macOS and Linux; so does `mir capability --help`. Python
-  still starts for the applies, for a project that release 0.8.0 or an older one enrolled, and to
-  write a capability home that has a generation marker.
-- An interrupt ends `mir capability attest` and `finalize` by the signal and without a traceback;
+- `mir capability` answers without Python on macOS and Linux. Python still starts for a project
+  that release 0.8.0 or an older one enrolled, and to write a capability home that has a
+  generation marker.
+- An interrupt ends a writing `mir capability` command by the signal and without a traceback;
   the guard folder of the capability home is gone by then. When the disk refuses a state file,
-  or the home changes its place meanwhile, they answer with one line and exit 1.
+  or the home changes its place meanwhile, it answers with one line and exit 1.
+- When `mir capability sync --apply` or `update --apply` fails, each managed file gets its bytes
+  and its mode back. The undo gave mode 600 to files that had another one, and it made a file out
+  of a link that the project keeps in place of an agent that it owns.
+- A second fault during that undo no longer ends it. Each remaining step is tried once, and the
+  answer is `local rollback was incomplete:` with every failed step, its path and its cause. The
+  state documents and the packages of the runtimes go back only when the previous provider is in
+  its place again; until then it stays in `.active.previous`.
+- An interrupt after the last file of an apply waits until the previous provider and the guard
+  folder are removed. Before, it left them, and every later apply refused. A cleanup that fails
+  says that the new state is active and names the folder that is left.
+- `mir capability` fetches a published program with `curl`.
 - `mir capability` names a package that the active provider has and the configuration of the
   project does not declare. It ended with a `KeyError` before.
 - The bootstrap refuses a capability configuration whose `repo_kinds` is not

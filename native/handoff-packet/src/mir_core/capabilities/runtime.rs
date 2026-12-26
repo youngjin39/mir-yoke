@@ -3,7 +3,7 @@
 use super::enrollment::State;
 use super::files::{folder, object, refused, rows, text, texts};
 use super::package;
-use super::reader::elsewhere;
+use super::reader::{Reader, elsewhere};
 use crate::mir_cli::bootstrap::{CommandRequest, Error, Host, capability_config::Kind};
 use crate::python_json::{self, Text, Value};
 use serde_json::json;
@@ -106,15 +106,14 @@ impl State<'_> {
             Ok(evidence)
         };
         let codex = runtime == "codex-cli-desktop";
-        let (user, home) = (&self.at.user, &self.at.codex);
+        let home = &self.at.codex;
         let Some(program) = host.which(if codex { "codex" } else { "claude" }) else {
             return failed("cli-missing");
         };
         if codex && (folder(home) != Some(true) || folder(&home.join("plugins/cache")).is_none()) {
             return failed("codex-home-unsafe");
         }
-        let cwd = if codex { home } else { user };
-        let cwd = if cwd.is_dir() { cwd } else { &self.at.project };
+        let cwd = self.at.beside(codex);
         let program = program.to_str().ok_or_else(elsewhere)?;
         let words = ["plugin", "list", "--json"];
         let (code, printed, told) = run(host, program, &words, cwd, &[])?;
@@ -131,11 +130,7 @@ impl State<'_> {
             Err(error) if error.exception == "JSONDecodeError" => return failed("invalid-json"),
             Err(_) => return Err(elsewhere()),
         };
-        let listed = ["installed", "plugins"]
-            .iter()
-            .find_map(|key| payload.get(key)?.as_array());
-        let listed = payload.as_array().or(listed).into_iter().flatten();
-        let listed: Vec<_> = listed.filter(|row| row.is_object()).collect();
+        let listed = listed_rows(&payload);
 
         let mut verified = true;
         let mut evidence = Vec::<(&str, Value)>::new();
@@ -278,15 +273,29 @@ impl State<'_> {
         }
     }
 }
+impl Reader {
+    /// The folder in which a runtime is started.
+    pub fn beside(&self, codex: bool) -> &Path {
+        let home = if codex { &self.codex } else { &self.user };
+        if home.is_dir() { home } else { &self.project }
+    }
+}
+pub fn listed_rows(payload: &Value) -> Vec<&Value> {
+    let listed = ["installed", "plugins"]
+        .iter()
+        .find_map(|key| payload.get(key)?.as_array());
+    let listed = payload.as_array().or(listed).into_iter().flatten();
+    listed.filter(|row| row.is_object()).collect()
+}
 fn enabled(row: &Value) -> bool {
     row["enabled"] == Value::Bool(true) || row["status"].as_str() == Some("enabled")
 }
-fn row_name(row: &Value) -> Option<&str> {
+pub fn row_name(row: &Value) -> Option<&str> {
     let field = |key: &str| row.get(key)?.as_str().filter(|text| !text.is_empty());
     let identifier = || field("id").or_else(|| field("pluginId"));
     field("name").or_else(|| identifier()?.split('@').next())
 }
-fn row_path(row: &Value) -> Option<&str> {
+pub fn row_path(row: &Value) -> Option<&str> {
     let field = |key: &&str| row.get(key)?.as_str().filter(|text| !text.is_empty());
     ["installedPath", "installPath", "installed_path", "path"]
         .iter()

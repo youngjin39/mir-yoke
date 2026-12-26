@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,7 +16,9 @@ from provider import (
     AGENTS,
     HOOK_EVENTS,
     NATIVE,
+    NATIVE_SERVER,
     PLATFORM,
+    RELEASED,
     REVIEW,
     RUN,
     SOURCES,
@@ -2829,3 +2832,225 @@ writer(
     ATTESTING,
     to_lock("plugins", "x", value={}),
 )
+
+
+# --- An apply that stops between two changes ------------------------------------------------------
+# `stops.py` counts the changes. The update below makes these, in this order.
+RETIRING = [
+    "guard", "stage", "old-provider-aside", "new-provider", "agent", "command", "retired-command",
+    "derived-files", "receipt", "registry", "ledger", "lock", "old-provider", "stage-again",
+    "guard-again",
+]  # fmt: skip
+# What an operator does after a hard stop: the guard goes, the old provider and the files of the
+# project come back. After the lock only the guard and the old provider have to go.
+HANDS_BACK = """rmdir cap/.apply.lock
+if [ -d cap/.active.previous ]; then rm -rf cap/active; mv cap/.active.previous cap/active; fi
+for file in agents/fixture-main commands/run commands/review; do
+  git --git-dir=source.git show "A:.claude/$file.md" > "project/.claude/$file.md"
+done"""
+HANDS_FORWARD = "rmdir cap/.apply.lock; rm -rf cap/.active.previous"
+AGAIN = ["update", "--apply", "--json"]
+
+
+def stop(name: str, argv: str, pinned_by: str, **more: object) -> None:
+    left = ["tmp/mir-capability-check-<random>", "cap/tmp/apply-<random>"]
+    case(f"stops/{name}", pinned_by, argv, partly=left, **more)
+    CASES[-1]["argv"].pop(0)
+
+
+undone = "cli:should_restore_local_state_when_apply_is_interrupted"
+for number, change in enumerate(RETIRING, 1):
+    if number <= RETIRING.index("lock") + 1:
+        for how, name in (("fault", "refused"), ("INT", "interrupted")):
+            stop(
+                f"{name}-before-{change}",
+                "update --apply",
+                undone,
+                remote="retired",
+                stops=[f"{number}:{how}"],
+            )
+    hands = HANDS_BACK if number <= RETIRING.index("lock") + 1 else HANDS_FORWARD
+    stop(
+        f"killed-before-{change}",
+        "update --apply",
+        "backup_cleanup:backup_cleanup_and_rename_failure_reports_blocked",
+        remote="retired",
+        stops=[f"{number}:KILL"],
+        then=[AGAIN, hands, AGAIN] if number > 1 else [AGAIN],
+    )
+# An interrupt while a runtime works. The words are those of the update above.
+WORDS = [
+    "claude plugin marketplace add <root>/cap/active --scope user",
+    *(f"claude plugin uninstall mir-{name}@mir-yoke --scope user" for name in ("core", "extra", "mcp")),
+    *(f"claude plugin install mir-{name}@mir-yoke --scope user" for name in ("core", "extra")),
+    "claude plugin list --json",
+    "codex plugin marketplace add <root>/cap/active --json",
+    *(f"codex plugin remove mir-{name}@mir-yoke --json" for name in ("core", "extra", "mcp")),
+    *(f"codex plugin add mir-{name}@mir-yoke --json" for name in ("core", "extra")),
+    "codex plugin list --json",
+]  # fmt: skip
+for words in WORDS:
+    program, _, *what = words.split()
+    what = "-".join(what[: 2 if what[0] == "marketplace" else 1]) + (
+        f"-{what[1].partition('@')[0]}" if what[1].startswith("mir-") else ""
+    )
+    stop(
+        f"interrupted-during-{program}-{what}",
+        "update --apply",
+        undone,
+        remote="retired",
+        faults=[f"once|{words}|INT|"],
+    )
+# A first enrollment has nothing to go back to: provider, documents and packages leave again.
+for number, change in enumerate(
+    ["home", "guard", "temporary", "stage", "new-provider", "agent", "command", "other-command",
+     "derived-files", "receipt", "registry", "ledger", "lock"], 1,
+):  # fmt: skip
+    stop(
+        f"first-refused-before-{change}",
+        "sync --apply",
+        "cli:sync_apply_fails_when_required_codex_cli_is_missing",
+        state="clean",
+        stops=[f"{number}:fault"],
+    )
+
+
+# --- Applies on what is seldom there --------------------------------------------------------------
+def rare(name: str, pinned_by: str, argv: str, *edits: Edit, **more: object) -> None:
+    case(f"applies/{name}", pinned_by, argv, edit=both(*edits), **more)
+    CASES[-1]["argv"].pop(0)
+
+
+def registering(change: str) -> dict:
+    """Something happens while Claude is told where the provider is: the apply is on its way."""
+    script = f'{DURING}[ "$3" != add ] || {{ {change}; }}\nexec "$MIR_CASE_ROOT/bin/claude" "$@"\n'
+    path = {"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"}
+    return {"env": path, "edit": write("other/claude", script, 0o755)}
+
+
+def late(name: str, pinned_by: str, argv: str, change: str, *edits: Edit, **more: object) -> None:
+    held = registering(change)
+    rare(name, pinned_by, argv, held.pop("edit"), *edits, **held, **more)
+
+
+SYNC, UPDATE = "sync --apply", "update --apply"
+SAMPLED = "peer_detach:detached_legacy_peer_sample_classifies_local_faults"
+AMBIGUOUS = "peer_detach:detached_legacy_peer_walk_refuses_ambiguous_entries"
+LATE = "peer_detach:detached_legacy_schema3_late_peer_change_preserves_runtime_plan"
+RECHECKED = "peer_detach:detached_legacy_late_detachment_rechecks_shared_state"
+# A peer that is not what it was, before the apply.
+for name, pin, edits in [
+    ("whose-folder-is-gone", SAMPLED, [lambda root: shutil.rmtree(root / "peer")]),
+    ("whose-state-is-gone", SAMPLED, [lambda root: shutil.rmtree(root / "peer/.mir")]),
+    ("with-a-damaged-lock", SAMPLED, [write(f"peer/{LOCK}", "{")]),
+    ("with-another-binding", SAMPLED, [patch(f"peer/{LOCK}", "consumer_binding", value="c" * 64)]),
+    ("with-another-profile", SAMPLED, [patch(f"peer/{LOCK}", "profile", value="infra_runtime")]),
+    ("that-is-a-link", SAMPLED, [link("peer", "moved")]),
+    ("whose-state-is-a-link", AMBIGUOUS, [link("peer/.mir", "moved")]),
+    ("whose-lock-is-a-link", AMBIGUOUS, [link(f"peer/{LOCK}", "moved")]),
+    ("whose-lock-is-a-folder", AMBIGUOUS, [remove(f"peer/{LOCK}"), folder(f"peer/{LOCK}")]),
+    ("that-is-a-file", AMBIGUOUS, [link("peer", "moved"), remove("peer"), write("peer", "")]),
+]:
+    rare(f"peer-{name}", pin, SYNC, *edits, state="two")
+    rare(f"peer-{name}-at-an-update", pin, UPDATE, *edits, state="two", remote="B")
+# A second name of the own lock. The tree of a case does not hold that, so `git` makes it.
+rare(
+    "peer-whose-lock-is-the-own-one",
+    SAMPLED,
+    SYNC,
+    write(
+        "other/git",
+        f'{DURING}ln -f project/{LOCK} peer/{LOCK}\ncd "$OLDPWD"\n'
+        'exec "$MIR_CASE_ROOT/bin/git" "$@"\n',
+        0o755,
+    ),
+    state="two",
+    env={"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"},
+)
+# One that changes while the apply works.
+gone = f"rm -f peer/{LOCK}"
+late("peer-gone-late", LATE, SYNC, gone, state="two")
+late("peer-gone-late-at-an-update", LATE, UPDATE, gone, state="two", remote="B")
+late(
+    "peer-link-late",
+    RECHECKED,
+    SYNC,
+    "[ -d moved ] || { mv peer moved; ln -s moved peer; }",
+    state="two",
+)
+late(
+    "peer-gone-late-with-other-packages",
+    "peer_detach:detached_legacy_schema3_late_union_change_is_refused",
+    "sync --profile infra_runtime --apply",
+    gone,
+    state="two",
+)
+late(
+    "peer-gone-late-and-a-changed-registry",
+    RECHECKED,
+    SYNC,
+    f"{gone}; printf ' ' >> cap/consumers.json",
+    state="two",
+)
+late(
+    "peer-gone-late-without-a-proof",
+    "peer_detach:detached_legacy_late_fault_with_refused_proof_refuses",
+    SYNC,
+    gone,
+    write("runtime/codex/installed", ""),
+    state="two",
+)
+late("own-lock-changed-late", RECHECKED, SYNC, f"printf ' ' >> project/{LOCK}")
+
+# What is in the way of the provider.
+PRIOR = "backup_cleanup:backup_cleanup_failure_preserves_committed_state"
+rare("backup-that-is-a-file", PRIOR, SYNC, write("cap/.active.previous", ""))
+rare("backup-that-is-a-link", PRIOR, SYNC, lambda r: (r / "cap/.active.previous").symlink_to("x"))
+rare("provider-that-is-a-file", PRIOR, SYNC, write("cap/active", ""), state="clean")
+rare("provider-that-is-a-link", PRIOR, SYNC, link("cap/active", "moved"))
+rare("stage-folder-that-is-a-file", PRIOR, SYNC, write("cap/tmp", ""), state="clean")
+
+# The derived files of the project.
+DERIVATIVES = "cli:apply_rejects_symlinked_codex_before_derivative_generation"
+GENERATOR = "security:agent_derivative_generator_selection"
+GENERATE = "scripts/generate_codex_derivatives"
+
+
+def linked(path: str) -> Edit:
+    return lambda root: (root / "project" / path).symlink_to(root / "elsewhere")
+
+
+rare("linked-instructions", DERIVATIVES, UPDATE, remove("project/AGENTS.md"), linked("AGENTS.md"),
+     remote="B")  # fmt: skip
+rare("linked-tools", DERIVATIVES, UPDATE, linked("tools"), remote="B")
+rare("linked-codex-folder", DERIVATIVES, UPDATE, link("project/.codex", "moved"), remote="B")
+rare("linked-nested-instructions", DERIVATIVES, UPDATE, write("project/src/a/CLAUDE.md", ""),
+     linked("src/a/AGENTS.md"), remote="B")  # fmt: skip
+rare("linked-instructions-without-a-source", DERIVATIVES, UPDATE, folder("project/src/a"),
+     linked("src/a/AGENTS.md"), remote="B")  # fmt: skip
+rare("linked-generator", GENERATOR, UPDATE, link(f"project/{GENERATE}.sh", "moved"), remote="B")
+PYTHON = "from pathlib import Path\nPath('python.txt').write_text('derived\\n')\n"
+rare("python-generator", GENERATOR, UPDATE, write(f"project/{GENERATE}.py", PYTHON), remote="B")
+rare(
+    "python-generator-that-fails",
+    GENERATOR,
+    UPDATE,
+    write(f"project/{GENERATE}.py", "raise SystemExit('broken')\n"),
+    remote="B",
+)
+
+# The server that this source released: it starts by itself, or the script stays its launcher.
+STARTS = "mcp:direct_registration_requires_source_build_and_start_probe"
+OF_THE_RELEASE = tree_digest({**REVISIONS["A"], **REVISIONS["released"]}, "plugins/mir-mcp")
+SERVED = [acknowledge("mir-mcp", digest=OF_THE_RELEASE), write(f"native/{RELEASED}", NATIVE_SERVER)]
+for name, env in {"starts": {}, "does-not-start": {"MIR_CASE_ANSWER": "7"}}.items():
+    rare(
+        f"server-that-{name}",
+        STARTS,
+        "sync --mcp --apply",
+        *SERVED,
+        state="clean",
+        remote="released",
+        env={**WITH_NATIVE, **env},
+        then=[["status", "--json"], ["sync", "--mcp", "--apply"]],
+    )

@@ -46,6 +46,8 @@ LIFECYCLE = "plugins/mir-lifecycle-hooks"
 # These two follow the living plugin: the program accepts only the hook table of its own release.
 LIVING = [f"{LIFECYCLE}/hooks/{name}" for name in ("hooks.json", "windows_hook.py")]
 NATIVE = "#!/bin/sh\nexit 0\n"
+NATIVE_SERVER = '#!/bin/sh\nexit "${MIR_CASE_ANSWER:-0}"\n'
+RELEASED = f"download/native-{'a' * 12}/mir-mcp"
 INTEGRATIONS = {
     "hooks": {
         "source": "config/project-hooks.json",
@@ -148,7 +150,11 @@ def plugin(name: str, version: str, skills: dict[str, str]) -> dict[str, str]:
     }
 
 
-def mcp_plugin() -> dict[str, str]:
+def published(document: object) -> str:
+    return json.dumps(document, indent=2) + "\n"
+
+
+def mcp_plugin(form=text) -> dict[str, str]:
     shared = {"name": "mir-mcp", "version": "1.0.0", "description": "Fixture server"}
     root = {"type": "string", "minLength": 1, "maxLength": 4096}
     paths = {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3}
@@ -188,8 +194,8 @@ def mcp_plugin() -> dict[str, str]:
                 "interface": {"displayName": "Fixture", "shortDescription": "Fixture server"},
             }
         ),
-        ".mcp.claude.json": text({"mcpServers": {"mir-mcp": claude}}),
-        ".mcp.codex.json": text({"mcpServers": {"mir-mcp": codex}}),
+        ".mcp.claude.json": form({"mcpServers": {"mir-mcp": claude}}),
+        ".mcp.codex.json": form({"mcpServers": {"mir-mcp": codex}}),
         "mir_mcp.py": f'"""Fixture server."""\nINPUT_SCHEMAS = {schemas!r}\n',
         "ontology/references/common-contract.json": "{}\n",
         "ontology/scripts/ontology_check.py": "# Fixture\n",
@@ -310,6 +316,28 @@ def revisions() -> dict[str, dict[str, object]]:
                             },
                         }
                     }
+                }
+            )
+        },
+        "released": {
+            # An apply knows its own change of these two only in the bytes that are published.
+            **{path: body for path, body in mcp_plugin(published).items() if "/.mcp." in path},
+            ".mir/capability-lock.json": text(
+                {
+                    "source": {"commit": "a" * 40},
+                    "native_artifacts": {
+                        "mir-mcp": {
+                            "plugin": "mir-mcp",
+                            "install_path": "bin/mir-mcp",
+                            "targets": {
+                                TARGET: {
+                                    "url": f"https://example.invalid/native/{RELEASED}",
+                                    "size": len(NATIVE_SERVER),
+                                    "sha256": hashlib.sha256(NATIVE_SERVER.encode()).hexdigest(),
+                                }
+                            },
+                        }
+                    },
                 }
             )
         },

@@ -115,6 +115,10 @@ pub trait Host: Sized {
                 error
             })
     }
+    /// The account installer is about to change this path; an error stops it there.
+    fn before_change(&mut self, _: &str, _: &Path, _to: Option<&Path>) -> Result<(), Error> {
+        Ok(())
+    }
     fn resolve(&mut self, path: &Path) -> Result<PathBuf, Error>;
     fn expanduser(&mut self, path: &Path) -> Result<PathBuf, Error>;
     fn is_dir(&mut self, path: &Path) -> bool;

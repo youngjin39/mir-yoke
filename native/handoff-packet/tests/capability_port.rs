@@ -34,21 +34,24 @@ use std::{
 type Tree = BTreeMap<String, Value>;
 
 /// Cases in which the console differs from the record, each with the outcome that it has instead.
-/// - The Python program ends an interrupted apply by the signal. The bridge ends normally and hands
-///   the console a `KeyboardInterrupt`. The native writer (S6) ends by the signal and takes the row
-///   away.
+/// - An undo that is not complete names each step that failed.
+/// - `mir run-python` does not repeat the last words of a script that ends with them.
+/// - A disk that refuses is told in one line. The Python program ended with a traceback.
 /// - The Python program ended with a `KeyError` when the receipt has a package that the
 ///   configuration does not declare. That is a refusal now, on purpose.
-/// - An interrupt ends both programs by the signal. The Python program also printed where it was.
-const DIFFERS: [(&str, i64, &str); 7] = [
-    ("sync/interrupted", 1, "KeyboardInterrupt: \n"),
-    ("writers/interrupted-attest", -2, ""),
-    ("writers/interrupted-attest-apply", -2, ""),
-    ("writers/interrupted-finalize", -2, ""),
-    ("writers/interrupted-finalize-apply", -2, ""),
+const DIFFERS: [(&str, i64, &str); 5] = [
+    ("sync/refused-always", 1, REFUSED),
     ("unenrolled/undeclared-package", 1, UNDECLARED),
     ("enrolled/undeclared-package", 1, UNDECLARED),
+    ("applies/stage-folder-that-is-a-file", 1, IN_THE_WAY),
+    ("applies/python-generator-that-fails", 1, UNTOLD),
 ];
+const REFUSED: &str = "ERROR: capability apply failed and local rollback was incomplete: runtime \
+    plugin registration failed\n- the packages of the runtimes: codex-cli-desktop does not have \
+    those of before\n";
+const IN_THE_WAY: &str = "ERROR: [Errno 17] File exists: '<root>/cap/tmp'\n";
+const UNTOLD: &str = "ERROR: capability apply failed and local rollback was incomplete: agent \
+    derivative regeneration failed: unknown error\n";
 const UNDECLARED: &str = "ERROR: the active provider has a package that this configuration does \
     not declare: mir-extra\n";
 /// The generation marker names inodes. A case names its recipe, and the runner keeps it unread.
@@ -73,13 +76,79 @@ fn previews() {
         compare(family, &cases, &Console::with_python(LOUD));
     }
 }
+/// So is every apply, except the one on an enrollment of an older release.
 #[test]
-fn sync() {
-    replay("sync");
+fn applies() {
+    for family in ["sync", "update"] {
+        let (older, cases): (Vec<_>, Vec<_>) = recorded(family)
+            .into_iter()
+            .partition(|case| case["name"].as_str().unwrap().starts_with("older-"));
+        compare(family, &cases, &Console::with_python(LOUD));
+        compare(family, &older, &Console::new());
+    }
 }
+/// Peers that are gone, names that lead elsewhere, a server that starts by itself. Only a script of
+/// the project that is written in Python needs an interpreter.
 #[test]
-fn update() {
-    replay("update");
+fn applies_on_what_is_seldom_there() {
+    let (python, cases): (Vec<_>, Vec<_>) = recorded("applies")
+        .into_iter()
+        .partition(|case| case["name"].as_str().unwrap().contains("python-generator"));
+    compare("applies", &cases, &Console::with_python(LOUD));
+    compare("applies", &python, &Console::new());
+}
+/// A published program comes with `curl`, which reads no settings and follows nothing but HTTPS.
+#[test]
+fn a_program_is_fetched_with_curl() {
+    let url = "https://example.invalid/native/tool";
+    let words = "--disable --fail --silent --show-error --globoff --location --proto =https \
+        --connect-timeout 30 --speed-limit 1 --speed-time 30 --url";
+    let program = "cap/active/plugins/mir-core/bin/tool";
+    let skipped = |why: &str| {
+        format!("Warning: native artifact tool skipped: {why}; native runtime unavailable\n")
+    };
+    // The account names a place for the source, but none for the program.
+    let source = json!({"mode": "644", "json": {"schema_version": 1,
+        "copies": {"https://example.invalid/fixture.git": "<root>/source.git"}}});
+    let mismatch = "native artifact integrity mismatch: tmp<random>";
+    for (answer, told, placed) in [
+        ("cat \"$MIR_CASE_ROOT/native/tool\"", String::new(), true),
+        ("printf 'other bytes here\\n'", skipped(mismatch), false),
+        (
+            "cat /dev/zero",
+            skipped("native artifact exceeds recorded size"),
+            false,
+        ),
+        (
+            "echo 'curl: (22) error: 404' >&2; echo more >&2; exit 22",
+            skipped("curl: (22) error: 404"),
+            false,
+        ),
+        ("exit 7", skipped("curl failed"), false),
+    ] {
+        let script = format!(
+            "#!/bin/sh\nprintf 'curl\\t%s\\n' \"$*\" >> \"$MIR_CASE_ROOT/calls.log\"\n{answer}\n"
+        );
+        let outcome = Console::with_python(LOUD).run(&json!({"name": "", "remote": "native",
+            "state": "clean", "argv": ["sync", "--apply"],
+            "edit": {"other": "dir 755", "other/curl": {"mode": "755", "text": script},
+                "local-source.json": source},
+            "env": {"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"}}));
+        assert_eq!(outcome["stderr"], told, "{answer}");
+        let calls = outcome["calls"].as_array().unwrap();
+        let calls: Vec<_> = calls.iter().filter(|call| call[0] == "curl").collect();
+        assert_eq!(
+            calls,
+            [&json!(["curl", format!("{words} {url}")])],
+            "{answer}"
+        );
+        assert_eq!(
+            outcome["changes"].get(program).is_some(),
+            placed,
+            "{answer}"
+        );
+        assert_eq!(outcome["exit"], 0, "{answer}");
+    }
 }
 /// The first writers: the whole of `attest` and `finalize`.
 #[test]
@@ -137,8 +206,16 @@ fn what_python_still_answers() {
             json!(["status", "--json"]),
             json!({"project/config/capability-sources.json": sources}),
         ),
-        ("an enrollment of an older release", json!(["check"]), older),
-        ("a writer", json!(["sync", "--apply"]), json!({})),
+        (
+            "an enrollment of an older release",
+            json!(["check"]),
+            older.clone(),
+        ),
+        (
+            "an apply on an enrollment of an older release",
+            json!(["sync", "--apply"]),
+            older,
+        ),
         (
             "a writer on an older configuration",
             json!(["finalize", "--apply"]),
@@ -174,6 +251,8 @@ fn a_marked_home_goes_to_python() {
             json!(["attest", "--runtime", "claude-code", "--apply"]),
         ),
         ("busy", json!(["finalize", "--apply"])),
+        ("stable", json!(["sync", "--apply"])),
+        ("interrupted", json!(["update", "--apply"])),
     ] {
         let case = json!({"name": "", "remote": "A", "state": "attested", "argv": argv,
             "edit": {}, "generation": phase});
@@ -198,23 +277,31 @@ fn one_writer_at_a_time() {
             .unwrap()
             .to_owned()
     };
+    let finalize = "finalize --apply --after-restart --json";
     for (first, second) in [(&native, &python), (&python, &native), (&native, &native)] {
-        let script = format!(
-            "#!/bin/sh\nif [ -z \"$MIR_SECOND\" ]; then\n  MIR_SECOND=1 '{}' capability finalize \
-            --apply --after-restart --json > \"$MIR_CASE_ROOT/tmp/second\" 2>&1\n\
-            fi\nexec \"$MIR_CASE_ROOT/bin/claude\" \"$@\"\n",
-            path(second)
-        );
-        let case = json!({"name": "", "remote": "A", "state": "attested",
-            "argv": ["finalize", "--apply", "--after-restart", "--json"],
-            "edit": {"other": "dir 755", "other/claude": {"mode": "755", "text": script}},
-            "env": {"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"}});
-        let outcome = first.run(&case);
-        assert_eq!(outcome["exit"], 0, "{outcome}");
-        let heard = &outcome["changes"]["tmp/second"]["text"];
-        let active = "ERROR: another capability apply is active: <root>/cap/.apply.lock\n";
-        assert_eq!(*heard, active, "{outcome}");
-        assert!(outcome["changes"].get("cap/.apply.lock").is_none());
+        for (remote, work, more) in [
+            ("A", finalize, finalize),
+            ("A", finalize, "sync --apply --json"),
+            ("B", "update --apply --json", finalize),
+            ("A", "sync --apply --json", "update --apply --json"),
+        ] {
+            let script = format!(
+                "#!/bin/sh\nheard=\"$MIR_CASE_ROOT/tmp/second\"\nif [ ! -e \"$heard\" ]; then\n  \
+                (cd \"$MIR_CASE_ROOT/project\"; '{}' capability {more}) > \"$heard\" 2>&1\n\
+                fi\nexec \"$MIR_CASE_ROOT/bin/claude\" \"$@\"\n",
+                path(second)
+            );
+            let case = json!({"name": "", "remote": remote, "state": "attested",
+                "argv": work.split(' ').collect::<Vec<_>>(),
+                "edit": {"other": "dir 755", "other/claude": {"mode": "755", "text": script}},
+                "env": {"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"}});
+            let outcome = first.run(&case);
+            assert_eq!(outcome["exit"], 0, "{outcome}");
+            let heard = &outcome["changes"]["tmp/second"]["text"];
+            let active = "ERROR: another capability apply is active: <root>/cap/.apply.lock\n";
+            assert_eq!(*heard, active, "{work} / {more}");
+            assert!(outcome["changes"].get("cap/.apply.lock").is_none());
+        }
     }
 }
 /// The home leaves its place while a runtime answers: the writer does not follow.
@@ -262,20 +349,21 @@ fn a_disk_that_refuses() {
     assert_eq!(outcome["stderr"], told, "{outcome}");
     assert_eq!(outcome["changes"], json!({}));
 }
+/// Not a test of its own: the program of a case with `stops`.
+#[test]
+fn stops_where_a_case_says() {
+    if let Ok(words) = std::env::var("MIR_CASE_WORDS") {
+        stop::run(&words);
+    }
+}
 /// An interrupt between the two files of `finalize`: the lock is active, the receipt is as before,
 /// the guard is gone and the program ends by the signal. The records `after-a-stop-between-the-
 /// files` hold what the next command says of that.
 #[test]
 fn a_stop_between_the_two_files() {
-    const NAME: &str = "a_stop_between_the_two_files";
-    if std::env::var_os("MIR_CASE_STOP").is_some() {
-        return stop::between_the_files();
-    }
-    let program = std::env::current_exe().unwrap();
-    let script = format!("exec '{}' --exact {NAME} --quiet\n", program.display());
-    let case = json!({"name": "", "remote": "A", "state": "attested", "argv": ["finalize"],
-        "edit": {}, "env": {"MIR_CASE_STOP": "1"}});
-    let outcome = Console::with_program(&script).run(&case);
+    let case = json!({"name": "", "remote": "A", "state": "attested", "edit": {},
+        "argv": ["finalize", "--apply", "--after-restart"], "stops": ["3:INT"]});
+    let outcome = Console::with_python(LOUD).run(&case);
     assert_eq!(outcome["exit"], -2, "{outcome}");
     let changes = outcome["changes"].as_object().unwrap();
     assert_eq!(
@@ -284,6 +372,328 @@ fn a_stop_between_the_two_files() {
     );
     let registration = &changes["project/.mir/capability-lock.json"]["json"]["registration"];
     assert_eq!(registration["status"], "active");
+}
+/// An apply that stops before any of its changes. The Python program made the same changes in the
+/// same order; what it left, and what the next commands say of it, is in the records.
+#[test]
+fn stops() {
+    let cases = recorded("stops");
+    let native = Console::with_python(LOUD);
+    compare("stops", &cases, &native);
+    // The Python program goes on from where the native one stopped, too.
+    let mut python = Console::python();
+    python.stopping.clone_from(&native.stopping);
+    let killed = |case: &Value| case["then"].is_array();
+    let killed: Vec<_> = cases.into_iter().filter(killed).collect();
+    compare("stops", &killed, &python);
+}
+/// An update to a source with one command less, or another case of it, stopped on the way.
+fn stopped(more: Value) -> Value {
+    let mut case = json!({"name": "", "remote": "retired", "state": "active", "edit": {},
+        "argv": ["update", "--apply"]});
+    let more = more.as_object().unwrap().clone();
+    case.as_object_mut().unwrap().extend(more);
+    Console::with_python(LOUD).run(&case)
+}
+/// The changes of that update to a disk are: 1 guard, 2 stage, 3 old provider aside, 4 new provider,
+/// 5 agent, 6 command, 7 retired command, 8 derived files, 9 receipt, 10 registry, 11 ledger, 12
+/// lock, 13 old provider removed, 14 stage removed, 15 guard removed. A fault at 12 begins the undo:
+/// 13 new provider removed, 14 old provider back, 15 agent, 16 command, 17 retired command, 18
+/// derived files, 19 registry, 20 receipt.
+const LOCK: &str = "12:fault";
+fn full(path: &str) -> String {
+    format!("[Errno 28] No space left on device: '<root>/{path}'")
+}
+/// Bytes, modes and links are as before, and a file that the apply does not manage is not touched.
+/// The Python program gave its own mode to each file and made a file out of a foreign link.
+#[test]
+fn an_undo_gives_back_what_was_there() {
+    let state = &remote().states["active"];
+    let mut edit = Map::new();
+    let with = |path: &str, mode: &str| {
+        let mut entry = state[path].clone();
+        match entry.as_str() {
+            Some(text) => entry = json!(text.replacen("file 600", &format!("file {mode}"), 1)),
+            None => entry["mode"] = json!(mode),
+        }
+        assert_ne!(entry, state[path], "{path}");
+        (path.to_owned(), entry)
+    };
+    edit.extend([
+        with("project/.claude/agents/fixture-main.md", "644"),
+        with("project/.claude/commands/run.md", "755"),
+        with("project/.claude/commands/review.md", "640"),
+        with("project/.mir/capability-lock.json", "644"),
+        with("cap/active.json", "644"),
+        with("cap/consumers.json", "664"),
+    ]);
+    let local = "project/.claude/agents/fixture-local.md";
+    edit.insert(local.into(), json!("link ../../own.md"));
+    edit.insert(
+        "project/own.md".into(),
+        json!({"mode": "644", "text": "own"}),
+    );
+    let told = "ERROR: capability apply failed and local rollback was complete: ";
+    let told = format!("{told}{}\n", full("project/.mir/capability-lock.json"));
+    for (stop, exit, told) in [(LOCK, 1, &*told), ("12:INT", -2, "")] {
+        let outcome = stopped(json!({"stops": [stop], "edit": edit}));
+        assert_eq!(outcome["changes"], json!({}), "{stop}");
+        assert_eq!(outcome["exit"], exit, "{stop}");
+        assert_eq!(outcome["stderr"], told, "{stop}");
+    }
+}
+/// A second fault, inside the undo: each other step is done, and the failed ones are named.
+#[test]
+fn an_undo_that_fails_goes_on() {
+    let whole = stopped(json!({}));
+    let documents = ["cap/active.json", "cap/consumers.json"];
+    let (agent, command) = (".claude/agents/fixture-main.md", ".claude/commands/run.md");
+    let (agent, command) = (format!("project/{agent}"), format!("project/{command}"));
+    let retired = "project/.claude/commands/review.md";
+    let derive = "project/scripts/generate_codex_derivatives.sh";
+    let packages = |cause| format!("the packages of the runtimes: {cause}");
+    let mixed = packages("the provider of before does not agree with its documents");
+    let unbound = packages("active provider configuration is missing or unbound");
+    let back = full("cap/.active.previous' -> '<root>/cap/active");
+    let begun = "capability apply failed and local rollback was incomplete";
+    let begun = format!(
+        "ERROR: {begun}: {}",
+        full("project/.mir/capability-lock.json")
+    );
+    for (number, failed, left) in [
+        (13, vec![full("cap/active")], &documents[..]),
+        (14, vec![back], &documents[..]),
+        (15, vec![full(&agent)], &[&agent]),
+        (16, vec![full(&command)], &[&command]),
+        (17, vec![full(retired)], &[retired]),
+        (18, vec![full(derive)], &[]),
+        (19, vec![full(documents[1]), mixed], &documents[1..]),
+        (20, vec![full(documents[0]), unbound], &documents[..1]),
+    ] {
+        let fault = format!("{number}:fault");
+        let outcome = stopped(json!({"stops": [LOCK, fault]}));
+        assert_eq!(outcome["exit"], 1, "{number}");
+        let told = format!("{begun}\n- {}\n", failed.join("\n- "));
+        assert_eq!(outcome["stderr"], told, "{number}");
+        let changes = outcome["changes"].as_object().unwrap();
+        let own = |path: &&String| {
+            (path.starts_with("cap/") || path.starts_with("project/"))
+                && !path.starts_with("cap/active/")
+                && !path.starts_with("cap/.active.previous")
+                && *path != "cap/active"
+        };
+        assert_eq!(
+            changes.keys().filter(own).collect::<Vec<_>>(),
+            left,
+            "{number}"
+        );
+        for path in left {
+            assert_eq!(changes[*path], whole["changes"][*path], "{number} {path}");
+        }
+        // The packages of the runtimes follow the documents.
+        let calls = outcome["calls"].as_array().unwrap();
+        let undo = calls
+            .iter()
+            .skip_while(|call| call[1] != "<root>/project/.mir/capability-lock.json");
+        let asked = undo
+            .filter(|call| call[0] == "claude" || call[0] == "codex")
+            .count();
+        assert_eq!(asked > 0, (15..=18).contains(&number), "{number}");
+        if number > 14 {
+            continue;
+        }
+        // The provider of before is complete beside its place.
+        let kept = "cap/.active.previous/";
+        let kept = changes
+            .iter()
+            .filter_map(|row| Some((row.0.strip_prefix(kept)?, row.1)));
+        let held = remote().states["active"].iter();
+        let held = held.filter_map(|row| Some((row.0.strip_prefix("cap/active/")?, row.1)));
+        assert_eq!(
+            kept.collect::<Vec<_>>(),
+            held.collect::<Vec<_>>(),
+            "{number}"
+        );
+    }
+    // An interrupt does not hide what is left.
+    let outcome = stopped(json!({"stops": ["12:INT", "15:fault"]}));
+    assert_eq!(outcome["exit"], 1, "{outcome}");
+    let told = "ERROR: capability apply failed and local rollback was incomplete: interrupted\n- ";
+    assert_eq!(outcome["stderr"], format!("{told}{}\n", full(&agent)));
+}
+/// The documents of before name the bytes of before, so the file that did not go back is a changed
+/// target of the next command.
+#[test]
+fn a_file_that_does_not_go_back_is_a_changed_target() {
+    let agent = "project/.claude/agents/fixture-main.md";
+    let outcome = stopped(json!({"remote": "B", "stops": ["11:fault", "14:fault"]}));
+    let (begun, faults) = outcome["stderr"]
+        .as_str()
+        .unwrap()
+        .split_once('\n')
+        .unwrap();
+    assert!(begun.contains("rollback was incomplete"), "{begun}");
+    assert_eq!(faults, format!("- {}\n", full(agent)));
+    let changes = outcome["changes"].as_object().unwrap();
+    assert_eq!(changes.keys().collect::<Vec<_>>(), [agent]);
+    let next =
+        |argv: Value| stopped(json!({"remote": "B", "argv": argv, "edit": outcome["changes"]}));
+    let check = &next(json!(["check", "--json"]))["stdout"]["json"];
+    let agent = agent.strip_prefix("project/").unwrap();
+    assert_eq!(check["agent_changes"][agent], "diverged", "{check:#}");
+    assert_eq!(check["ready_to_apply"], false);
+    let told = "ERROR: project-local agents diverged from the trusted source or prior lock; refusing \
+        overwrite: ";
+    let outcome = next(json!(["update", "--apply"]));
+    assert_eq!(outcome["stderr"], format!("{told}{agent}\n"));
+}
+/// The lock is written, so the apply is done. An interrupt waits for the end of the cleanup.
+#[test]
+fn a_stop_during_the_cleanup() {
+    let whole = stopped(json!({}));
+    let again = json!([["update", "--apply"]]);
+    for number in 13..=15 {
+        let stops = [format!("{number}:INT")];
+        let outcome = stopped(json!({"stops": stops, "then": again}));
+        assert_eq!(
+            (&outcome["exit"], &outcome["stderr"]),
+            (&json!(-2), &json!("")),
+            "{number}"
+        );
+        assert_eq!(outcome["changes"], whole["changes"], "{number}");
+        assert_eq!(
+            outcome["afterwards"][0],
+            json!({"exit": 0, "stderr": ""}),
+            "{number}"
+        );
+    }
+    let (backup, stage) = ("cap/.active.previous", "cap/tmp/apply-<random>");
+    let guard = "cap/.apply.lock";
+    let moved = format!(
+        "{}' -> '<root>/cap/.active.stale-<random>'",
+        full(backup).trim_end_matches('\'')
+    );
+    let blocked = format!(
+        "Warning: the new state is active, but the provider of before is left in \
+        <root>/{backup}: {moved}; the next apply refuses until somebody removes that folder\n"
+    );
+    let prior = "ERROR: a prior capability backup exists; inspect it before applying\n";
+    let active = format!("ERROR: another capability apply is active: <root>/{guard}\n");
+    for (stops, exit, told, left, next) in [
+        (
+            vec!["13:fault"],
+            0,
+            String::new(),
+            "cap/.active.stale-<random>",
+            "",
+        ),
+        (
+            vec!["13:fault", "14:fault"],
+            0,
+            blocked.clone(),
+            backup,
+            prior,
+        ),
+        (
+            vec!["14:fault"],
+            0,
+            format!("Warning: <root>/{stage} is left: {}\n", full(stage)),
+            stage,
+            "",
+        ),
+        (
+            vec!["15:fault"],
+            1,
+            format!(
+                "ERROR: the work is done, but <root>/{guard} is left: {}\n",
+                full(guard)
+            ),
+            guard,
+            &*active,
+        ),
+        (
+            vec!["14:INT", "15:fault"],
+            1,
+            format!(
+                "ERROR: the work is done, but <root>/{guard} is left: {}\n",
+                full(guard)
+            ),
+            guard,
+            &*active,
+        ),
+    ] {
+        let outcome = stopped(json!({"stops": stops, "then": again}));
+        assert_eq!(
+            (&outcome["exit"], &outcome["stderr"]),
+            (&json!(exit), &json!(told)),
+            "{stops:?}"
+        );
+        let mut changes = outcome["changes"].as_object().unwrap().clone();
+        assert!(changes.contains_key(left), "{stops:?}");
+        changes.retain(|path, _| !path.starts_with(left));
+        assert_eq!(json!(changes), whole["changes"], "{stops:?}");
+        let exit = i32::from(!next.is_empty());
+        assert_eq!(
+            outcome["afterwards"][0],
+            json!({"exit": exit, "stderr": next}),
+            "{stops:?}"
+        );
+    }
+    // An old provider that the disk really keeps, and an interrupt on top.
+    let folder = "cap/active/plugins/mir-core/skills";
+    let outcome = stopped(json!({"stops": ["13:INT", "14:fault"], "edit": {folder: "dir 555"}}));
+    assert_eq!(
+        (&outcome["exit"], &outcome["stderr"]),
+        (&json!(-2), &json!(blocked))
+    );
+}
+/// Somebody else works in the same folders. A retired file that is not the known one any more is
+/// not removed, and a folder that took the place of another one stays as it is.
+#[test]
+fn somebody_else_changes_something_meanwhile() {
+    let retired = ".claude/commands/review.md";
+    let failed = "ERROR: capability apply failed and local rollback was";
+    let swap = |name| format!("mv {name} was; mkdir {name}; echo own > {name}/own");
+    let own = json!({"mode": "644", "text": "own\n"});
+    for (stop, words, told, replaced) in [
+        (
+            "6:else",
+            format!("echo own > project/{retired}"),
+            format!("{failed} complete: retired file changed: {retired}\n"),
+            None,
+        ),
+        (
+            "9:else",
+            swap("project"),
+            format!(
+                "{failed} incomplete: project root identity changed\n- <root>/project: it is \
+                another folder now\n"
+            ),
+            Some("project"),
+        ),
+        (
+            "8:else",
+            swap("cap"),
+            format!(
+                "{failed} incomplete: capability home identity changed\n- <root>/cap/active: \
+                capability home identity changed\n"
+            ),
+            Some("cap"),
+        ),
+    ] {
+        let outcome = stopped(json!({"stops": [stop], "env": {"MIR_CASE_ELSE": words}}));
+        assert_eq!(outcome["exit"], 1, "{stop}");
+        assert_eq!(outcome["stderr"], told, "{stop}");
+        let Some(name) = replaced else {
+            assert_eq!(outcome["changes"], json!({}), "{stop}");
+            continue;
+        };
+        let changes = outcome["changes"].as_object().unwrap();
+        let there = changes.iter().filter(|row| !row.1.is_null());
+        let there = there.filter(|row| row.0.starts_with("cap/") || row.0.starts_with("project/"));
+        let there: Vec<_> = there.collect();
+        assert_eq!(there, [(&format!("{name}/own"), &own)], "{stop}");
+    }
 }
 /// The place of the home without a name differs by system, so no record can hold it.
 #[test]
@@ -350,9 +760,6 @@ fn dumped(value: &Value) -> String {
 fn recorded(family: &str) -> Vec<Value> {
     serde_json::from_str(&fixture(&format!("cases/{family}.json"))).unwrap()
 }
-fn replay(family: &str) {
-    compare(family, &recorded(family), &Console::new());
-}
 fn compare(family: &str, cases: &[Value], console: &Console) {
     let next = Mutex::new(cases.iter());
     let failures = Mutex::new(Vec::new());
@@ -373,12 +780,39 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
                         expected["exit"] = json!(exit);
                         expected["stderr"] = json!(stderr);
                     }
-                    let actual = console.run(case);
-                    for key in ["exit", "stdout", "stderr", "calls", "changes"] {
+                    // What refused to derive the files refuses in the undo as well.
+                    let told = expected["stderr"].as_str().unwrap();
+                    let cause = told.strip_prefix(
+                        "ERROR: capability apply failed and local rollback \
+                        was incomplete: ",
+                    );
+                    if let Some(cause) = cause.filter(|cause| cause.contains("deriv")) {
+                        expected["stderr"] = json!(format!("{told}- the derived files: {cause}"));
+                    }
+                    let mut actual = console.run(case);
+                    // An interrupt ends the program by its signal and without a word.
+                    if case["stderr"] == "<traceback>\nKeyboardInterrupt\n" {
+                        assert_eq!(case["exit"], -2, "{name}");
+                        expected["stderr"] = json!("");
+                    }
+                    if case.get("stops").is_some() {
+                        as_told(&mut expected, &mut actual);
+                    }
+                    let mut keys = vec!["exit", "stdout", "stderr", "calls", "changes"];
+                    keys.extend(expected.get("afterwards").map(|_| "afterwards"));
+                    for key in keys {
                         if actual[key] != expected[key] {
+                            let shown = |value: &Value| format!("{value:#}");
+                            let (held, now) = (shown(&expected[key]), shown(&actual[key]));
+                            let differs = |a: &str, b: &str| {
+                                let lines: BTreeSet<_> = b.lines().collect();
+                                let lines = a.lines().filter(|line| !lines.contains(line));
+                                lines.collect::<Vec<_>>().join("\n")
+                            };
                             failures.lock().unwrap().push(format!(
-                                "{name}: {key}\n--- recorded\n{:#}\n--- now\n{:#}",
-                                expected[key], actual[key]
+                                "{name}: {key}\n--- only recorded\n{}\n--- only now\n{}",
+                                differs(&held, &now),
+                                differs(&now, &held)
                             ));
                         }
                     }
@@ -394,6 +828,37 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
         cases.len(),
         failures.join("\n")
     );
+}
+
+/// The Python program ends with a traceback where this one has a line, or nothing after a signal. An
+/// undo of this program leaves the files alone that are as before. This program is a test here, so
+/// its standard output has more.
+fn as_told(expected: &mut Value, actual: &mut Value) {
+    let told = expected["stderr"].as_str().unwrap();
+    let told = match told.strip_prefix("<traceback>\n") {
+        Some(fault) => fault.replacen("OSError", "ERROR", 1),
+        None => told.to_owned(),
+    };
+    expected["stderr"] = json!(told);
+    actual["stdout"] = expected["stdout"].clone();
+    // The checkout of this program is gone before the guard is.
+    let checkout = "tmp/mir-capability-check-<random>";
+    if actual["changes"].get(checkout).is_none() {
+        let ends = expected.get_mut("afterwards").and_then(Value::as_array_mut);
+        let ends = ends.into_iter().flatten();
+        let ends = ends.filter_map(|end| end.get_mut("changes")?.as_object_mut());
+        ends.for_each(|changes| drop(changes.remove(checkout)));
+        expected["changes"]
+            .as_object_mut()
+            .unwrap()
+            .remove(checkout);
+    }
+    let calls = expected["calls"].as_array_mut().unwrap();
+    let mut now = actual["calls"].as_array().unwrap().iter().peekable();
+    calls.retain(|call| {
+        let next = now.next_if(|now| *now == call);
+        next.is_some() || call[0] != "write"
+    });
 }
 
 /// The provider: one bare repository that holds every recorded revision.
@@ -612,6 +1077,24 @@ impl Cleaner {
         });
         self.learn("time", time.find_iter(text).map(|m| m.as_str().to_owned()));
     }
+    /// The times and the bindings that the documents have now.
+    fn documents(&mut self, root: &Path, project: &Path) {
+        for document in [
+            project.join(".mir/capability-lock.json"),
+            root.join("cap/active.json"),
+        ] {
+            self.times(&fs::read_to_string(document).unwrap_or_default());
+        }
+        let ledger = fs::read_to_string(root.join("cap/consumer-bindings.json"));
+        if let Ok(ledger) = python_json::parse(&ledger.unwrap_or_default()) {
+            let rows = ledger["consumers"]
+                .as_object()
+                .into_iter()
+                .flat_map(|o| o.iter());
+            let bindings = rows.filter_map(|row| row.1.as_str().map(str::to_owned));
+            self.learn("binding", bindings.filter(|binding| binding.len() == 64));
+        }
+    }
     fn clean(&self, text: &str) -> String {
         static RANDOM: OnceLock<[(Regex, &str); 4]> = OnceLock::new();
         let random = RANDOM.get_or_init(|| {
@@ -785,6 +1268,8 @@ fn printed(text: &str) -> Value {
 /// The console with the interpreter that it starts for the parts that are not native yet.
 struct Console {
     folder: tempfile::TempDir,
+    /// The native program that stops where a case says; see `stops_where_a_case_says`.
+    stopping: PathBuf,
 }
 impl Console {
     fn new() -> Self {
@@ -806,7 +1291,7 @@ impl Console {
         let program = folder.path().join("mir");
         executable::write(&program, format!("#!/bin/sh\n{script}")).unwrap();
         fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
-        Self { folder }
+        Self::in_folder(folder)
     }
     fn with_python(script: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
@@ -814,7 +1299,19 @@ impl Console {
         let python = folder.path().join("python");
         executable::write(&python, format!("#!/bin/sh\n{script}")).unwrap();
         fs::set_permissions(python, fs::Permissions::from_mode(0o755)).unwrap();
-        Self { folder }
+        Self::in_folder(folder)
+    }
+    fn in_folder(folder: tempfile::TempDir) -> Self {
+        let stopping = folder.path().join("stopping");
+        let test = std::env::current_exe().unwrap();
+        let script = format!(
+            "#!/bin/sh\nMIR_CASE_WORDS=\"$*\" exec '{}' --exact stops_where_a_case_says --quiet \
+            --nocapture\n",
+            test.display()
+        );
+        executable::write(&stopping, script).unwrap();
+        fs::set_permissions(&stopping, fs::Permissions::from_mode(0o755)).unwrap();
+        Self { folder, stopping }
     }
 
     fn run(&self, case: &Value) -> Value {
@@ -846,7 +1343,8 @@ impl Console {
         let main = &remote.commits[text("remote").unwrap()];
         fs::write(root.join("source.git/refs/heads/main"), format!("{main}\n")).unwrap();
         fs::write(root.join("calls.log"), "").unwrap();
-        let faults: String = strings(&case["faults"]).map(|f| format!("{f}\n")).collect();
+        let faults = strings(&case["faults"]).map(|fault| remote.expand(fault, root) + "\n");
+        let faults: String = faults.collect();
         if !faults.is_empty() {
             fs::write(root.join("faults"), faults).unwrap();
         }
@@ -858,16 +1356,27 @@ impl Console {
         assert_eq!(start, state, "the start tree of {}", case["name"]);
 
         let cwd = root.join(text("cwd").unwrap_or("project"));
-        // The record was made with this umask; the program follows the signal of its child.
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", "umask 022; exec \"$0\" capability \"$@\""]);
-        command.arg(self.folder.path().join("mir"));
-        command.args(strings(&case["argv"]).map(|word| remote.expand(word, root)));
-        command.current_dir(&cwd).env_clear();
-        for (name, value) in environment(root, &case["env"]) {
-            command.env(name, value);
-        }
-        let output = command.output().unwrap();
+        let console = self.folder.path().join("mir");
+        let run = |program: &Path, argv: &Value, stops: Option<&Value>| {
+            // The record was made with this umask; the program follows the signal of its child.
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", "umask 022; exec \"$0\" capability \"$@\""]);
+            command.arg(program);
+            command.args(strings(argv).map(|word| remote.expand(word, root)));
+            command.current_dir(&cwd).env_clear();
+            for (name, value) in environment(root, &case["env"]) {
+                command.env(name, value);
+            }
+            if let Some(stops) = stops {
+                let stops: Vec<_> = strings(stops).collect();
+                command.env("MIR_CASE_STOPS", stops.join(" "));
+            }
+            command.output().unwrap()
+        };
+        let output = match case.get("stops") {
+            Some(stops) => run(&self.stopping, &case["argv"], Some(stops)),
+            None => run(&console, &case["argv"], None),
+        };
         let (out, err) = (
             String::from_utf8(output.stdout).unwrap(),
             String::from_utf8(output.stderr).unwrap(),
@@ -877,21 +1386,7 @@ impl Console {
         }
         let mut cleaner = Cleaner::new(root, json!(start).to_string());
         cleaner.times(&out);
-        for document in [
-            cwd.join(".mir/capability-lock.json"),
-            root.join("cap/active.json"),
-        ] {
-            cleaner.times(&fs::read_to_string(document).unwrap_or_default());
-        }
-        let ledger = fs::read_to_string(root.join("cap/consumer-bindings.json"));
-        if let Ok(ledger) = python_json::parse(&ledger.unwrap_or_default()) {
-            let rows = ledger["consumers"]
-                .as_object()
-                .into_iter()
-                .flat_map(|o| o.iter());
-            let bindings = rows.filter_map(|row| row.1.as_str().map(str::to_owned));
-            cleaner.learn("binding", bindings.filter(|binding| binding.len() == 64));
-        }
+        cleaner.documents(root, &cwd);
         let log = fs::read_to_string(root.join("calls.log")).unwrap();
         let mut calls: Vec<Vec<String>> = log
             .lines()
@@ -901,14 +1396,41 @@ impl Console {
             let mut seen = BTreeSet::new();
             calls.retain(|call| seen.insert(call.clone()));
         }
-        let after = read(root, &cleaner);
-        let mut changes = Map::new();
-        for path in start.keys().chain(after.keys()) {
-            let partly = text("partly").is_some_and(|p| path.starts_with(&format!("{p}/")));
-            if start.get(path) != after.get(path) && !partly {
-                let entry = after.get(path).cloned().unwrap_or_default();
-                changes.insert(path.clone(), entry);
+        let partly: Vec<_> = match &case["partly"] {
+            Value::String(path) => vec![format!("{path}/")],
+            paths => strings(paths).map(|path| format!("{path}/")).collect(),
+        };
+        let changed = |after: Tree| {
+            let mut changes = Map::new();
+            for path in start.keys().chain(after.keys()) {
+                let partly = partly.iter().any(|partly| path.starts_with(partly));
+                if start.get(path) != after.get(path) && !partly {
+                    let entry = after.get(path).cloned().unwrap_or_default();
+                    changes.insert(path.clone(), entry);
+                }
             }
+            changes
+        };
+        let changes = changed(read(root, &cleaner));
+        // What an operator does by hand after a stop, and the commands that follow.
+        let mut afterwards = Vec::new();
+        for step in case["then"].as_array().into_iter().flatten() {
+            if let Some(hands) = step.as_str() {
+                let hands = Command::new("/bin/sh")
+                    .args(["-ec", hands])
+                    .current_dir(root)
+                    .status();
+                assert!(hands.unwrap().success(), "{}", case["name"]);
+                continue;
+            }
+            let output = run(&console, step, None);
+            let told = cleaner.clean(std::str::from_utf8(&output.stderr).unwrap());
+            afterwards.push(json!({"exit": output.status.code(), "stderr": told}));
+        }
+        if !afterwards.is_empty() {
+            let mut cleaner = Cleaner::new(root, json!(start).to_string());
+            cleaner.documents(root, &cwd);
+            afterwards.push(json!({"changes": changed(read(root, &cleaner))}));
         }
         for path in walk(root) {
             if path.is_dir() && !path.is_symlink() {
@@ -921,6 +1443,7 @@ impl Console {
             "stderr": cleaner.clean(&err),
             "calls": calls,
             "changes": changes,
+            "afterwards": afterwards,
         })
     }
 }
@@ -968,58 +1491,158 @@ fn environment(root: &Path, extra: &Value) -> BTreeMap<String, String> {
     environment
 }
 
-/// `finalize` in this process, with a host that gets an interrupt with the first file in place.
+/// The native console in this process, with a host that notes each change among the program calls,
+/// as `stops.py` does for the Python program, and stops where the case says.
 mod stop {
-    use handoff_packet::mir_cli::bootstrap::{
-        CommandOutput, CommandRequest, Error, Host, ProductionHost,
+    use handoff_packet::mir_cli::{
+        bootstrap::{CommandOutput, CommandRequest, Error, Host, ProductionHost},
+        capability::{self, Manager},
     };
-    use handoff_packet::mir_core::capabilities::{attest, reader::Request};
+    use handoff_packet::mir_core::capabilities::{apply, attest, reader::Request};
+    use handoff_packet::python_json;
+    use serde_json::{Map, Value};
+    use std::io::Write;
     use std::path::{Path, PathBuf};
 
-    pub fn between_the_files() {
-        let request = Request {
-            project: std::env::current_dir().unwrap().canonicalize().unwrap(),
-            ..Request::default()
+    pub fn run(words: &str) -> ! {
+        let stops = std::env::var("MIR_CASE_STOPS").unwrap();
+        let stops = stops.split_whitespace().map(|stop| {
+            let (number, how) = stop.split_once(':').unwrap();
+            (number.parse().unwrap(), how.to_owned())
+        });
+        let mut console = Stopping {
+            request: Request::default(),
+            host: Stopped {
+                host: ProductionHost::default(),
+                stops: stops.collect(),
+                root: std::env::var_os("MIR_CASE_ROOT").unwrap().into(),
+                count: 0,
+            },
         };
-        let mut host = Stopped(ProductionHost::default());
-        let result = attest::finalize(&request, true, true, &mut host);
-        panic!("the interrupt did not end the program: {result:?}");
+        let words: Vec<_> = words.split_whitespace().skip(1).collect();
+        let (code, out, err) = match capability::main(&words, &mut console) {
+            Ok(output) => output,
+            Err(error) => (
+                1,
+                vec![],
+                format!("{}: {error}\n", error.class).into_bytes(),
+            ),
+        };
+        // The harness of the tests keeps what `print!` says, but not this.
+        std::io::stdout().write_all(&out).unwrap();
+        std::io::stderr().write_all(&err).unwrap();
+        std::process::exit(code)
     }
-    struct Stopped(ProductionHost);
-    impl Host for Stopped {
-        fn replace(&mut self, source: &Path, destination: &Path) -> Result<(), Error> {
-            self.0.replace(source, destination)?;
-            let pid = std::process::id().to_string();
-            let mut kill = std::process::Command::new("/bin/kill");
-            assert!(kill.args(["-INT", &pid]).status().unwrap().success());
+    struct Stopping {
+        request: Request,
+        host: Stopped,
+    }
+    impl Manager for Stopping {
+        fn initialize(
+            &mut self,
+            project: &Path,
+            config: Option<&Path>,
+            home: Option<&Path>,
+        ) -> Result<(), Error> {
+            self.request = Request {
+                project: project.into(),
+                config: config.map(Path::to_owned),
+                home: home.map(Path::to_owned),
+            };
             Ok(())
         }
+        fn call(
+            &mut self,
+            method: &str,
+            args: Vec<Value>,
+            _: Map<String, Value>,
+        ) -> Result<python_json::Value, Error> {
+            let (request, host) = (&self.request, &mut self.host);
+            match method {
+                "finalize" => attest::finalize(request, true, true, host),
+                _ => {
+                    let profile = args.first().and_then(Value::as_str);
+                    apply::apply(request, method, (profile, None), host)
+                }
+            }
+        }
+    }
+    struct Stopped {
+        host: ProductionHost,
+        stops: Vec<(usize, String)>,
+        root: PathBuf,
+        count: usize,
+    }
+    impl Host for Stopped {
+        fn before_change(
+            &mut self,
+            verb: &str,
+            path: &Path,
+            to: Option<&Path>,
+        ) -> Result<(), Error> {
+            self.count += 1;
+            let shown = [Some(path), to].into_iter().flatten();
+            let shown: Vec<_> = shown.map(|path| path.display().to_string()).collect();
+            let log = std::fs::OpenOptions::new()
+                .append(true)
+                .open(self.root.join("calls.log"));
+            writeln!(log.unwrap(), "{verb}\t{}", shown.join("\t")).unwrap();
+            let stop = self.stops.iter().find(|stop| stop.0 == self.count);
+            match stop.map(|stop| stop.1.as_str()) {
+                None => (),
+                Some("fault") => {
+                    let shown = shown.join("' -> '");
+                    let told = format!("[Errno 28] No space left on device: '{shown}'");
+                    return Err(Error::new("CapabilityError", told));
+                }
+                // Somebody else works at that moment.
+                Some("else") => {
+                    let words = std::env::var("MIR_CASE_ELSE").unwrap();
+                    let mut other = std::process::Command::new("/bin/sh");
+                    let other = other.args(["-ec", &words]).current_dir(&self.root);
+                    assert!(other.status().unwrap().success());
+                }
+                Some(signal) => {
+                    let pid = std::process::id().to_string();
+                    let mut kill = std::process::Command::new("/bin/kill");
+                    let kill = kill.args([&format!("-{signal}"), &pid]).status();
+                    assert!(kill.unwrap().success());
+                }
+            }
+            Ok(())
+        }
+        fn now_iso(&mut self) -> Result<String, Error> {
+            self.host.now_iso()
+        }
+        fn replace(&mut self, source: &Path, destination: &Path) -> Result<(), Error> {
+            self.host.replace(source, destination)
+        }
         fn env(&mut self, name: &str) -> Option<String> {
-            self.0.env(name)
+            self.host.env(name)
         }
         fn which(&mut self, name: &str) -> Option<PathBuf> {
-            self.0.which(name)
+            self.host.which(name)
         }
         fn resolve(&mut self, path: &Path) -> Result<PathBuf, Error> {
-            self.0.resolve(path)
+            self.host.resolve(path)
         }
         fn expanduser(&mut self, path: &Path) -> Result<PathBuf, Error> {
-            self.0.expanduser(path)
+            self.host.expanduser(path)
         }
         fn is_dir(&mut self, path: &Path) -> bool {
-            self.0.is_dir(path)
+            self.host.is_dir(path)
         }
         fn writable(&mut self, path: &Path) -> bool {
-            self.0.writable(path)
+            self.host.writable(path)
         }
         fn device(&mut self, path: &Path) -> Result<u64, Error> {
-            self.0.device(path)
+            self.host.device(path)
         }
         fn run(&mut self, request: &CommandRequest) -> Result<CommandOutput, Error> {
-            self.0.run(request)
+            self.host.run(request)
         }
         fn platform_system(&mut self) -> String {
-            self.0.platform_system()
+            self.host.platform_system()
         }
     }
 }

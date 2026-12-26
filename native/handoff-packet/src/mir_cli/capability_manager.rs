@@ -1,6 +1,6 @@
 use super::capability::Manager;
 #[cfg(unix)]
-use crate::mir_core::capabilities::{attest, plan, reader::Request, status};
+use crate::mir_core::capabilities::{apply, attest, plan, reader::Request, status};
 use crate::python_json::{self as py, Text, Value as PyValue};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -354,8 +354,7 @@ impl Drop for ProductionManager {
     }
 }
 
-/// `mir capability`: the commands that only read are native, and so are `attest` and `finalize`.
-/// The Python program starts for the others, and for what these leave to it.
+/// `mir capability`. The Python program starts only for what the native commands leave to it.
 #[cfg(unix)]
 pub struct Console<'a> {
     host: &'a mut super::bootstrap::ProductionHost,
@@ -409,6 +408,7 @@ impl Manager for Console<'_> {
             "check" | "sync" | "update" if !apply => {
                 Some(plan::preview(&request, method, (first, server), host))
             }
+            "sync" | "update" => Some(apply::apply(&request, method, (first, server), host)),
             "attest" => {
                 let list = |at: usize| {
                     let list = args.get(at).and_then(Value::as_array).into_iter().flatten();

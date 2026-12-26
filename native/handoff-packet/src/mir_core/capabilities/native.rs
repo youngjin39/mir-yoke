@@ -391,30 +391,94 @@ impl ArtifactHost for LocalArtifactHost {
         })
     }
     fn warm(&mut self, path: &Path) {
-        let Ok(mut child) = Command::new(path)
-            .arg("--mir-warmup")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            return;
-        };
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => return,
-                Ok(None) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return;
-                }
+        let _ = answers(path, Duration::from_secs(30));
+    }
+}
+/// Does the program start and end well within this time?
+pub fn answers(program: &Path, time: Duration) -> Result<(), String> {
+    let mut command = Command::new(program);
+    command.arg("--mir-warmup").stdin(Stdio::null());
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = command.spawn().map_err(|e| placement_io(&e, program))?;
+    let deadline = Instant::now() + time;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                let code = status.code();
+                return Err(code.map_or_else(|| status.to_string(), |code| format!("exit {code}")));
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("no answer after {} seconds", time.as_secs()));
             }
         }
     }
+}
+/// Reads the programs from this computer, or from their published address with `curl`.
+pub struct Downloads;
+impl ArtifactHost for Downloads {
+    fn read(&mut self, url: &str, size: u64) -> Result<Vec<u8>, String> {
+        let copy = local_copy(url)?.filter(|path| path.is_file());
+        match copy.map_or_else(|| local_source(url), |path| Ok(Some(path)))? {
+            Some(path) => read(url, size).map_err(|error| placement_io(&error, &path)),
+            None => download(url, size),
+        }
+    }
+    fn warm(&mut self, path: &Path) {
+        LocalArtifactHost.warm(path);
+    }
+    fn temporary_name(&mut self) -> OsString {
+        let name = super::files::random(4);
+        name.map_or_else(
+            |_| LocalArtifactHost.temporary_name(),
+            |name| format!("tmp{name}").into(),
+        )
+    }
+}
+/// No setting of the computer or of the account takes part. A transfer that stands still for 30
+/// seconds ends.
+fn download(url: &str, size: u64) -> Result<Vec<u8>, String> {
+    let words = [
+        "--disable",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--globoff",
+        "--location",
+        "--proto",
+        "=https",
+        "--connect-timeout",
+        "30",
+        "--speed-limit",
+        "1",
+        "--speed-time",
+        "30",
+        "--url",
+        url,
+    ];
+    let mut command = Command::new("curl");
+    command.args(words).stdin(Stdio::null());
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|e| format!("curl: {e}"))?;
+    let mut data = Vec::new();
+    let output = child.stdout.take().ok_or("curl has no output")?;
+    let read = output.take(size.saturating_add(1)).read_to_end(&mut data);
+    if data.len() as u64 > size {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("native artifact exceeds recorded size".into());
+    }
+    let ended = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
+    read.map_err(|e| format!("curl: {e}"))?;
+    if ended.status.success() {
+        return Ok(data);
+    }
+    let told = String::from_utf8_lossy(&ended.stderr);
+    let told = told.lines().next().unwrap_or("curl failed");
+    Err(told.trim().to_owned())
 }
 
 /// A missing target means the caller's host has no supported native target.
@@ -792,6 +856,10 @@ pub fn place_artifacts(
     let normalized = normalized_root(&absolute_root);
     let root = normalized.as_ref().unwrap_or(&absolute_root);
     for (name, relative, pin) in entries(plugin, records, target) {
+        // The console of the account runs where it was built; elsewhere the hooks do without it.
+        if pin.is_null() && plugin == "mir-lifecycle-hooks" && name == "mir" {
+            continue;
+        }
         let destination = root.join(&relative);
         let mut temporary_file: Option<PlacementTemporary> = None;
         let mut created = Vec::new();

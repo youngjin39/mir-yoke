@@ -87,12 +87,13 @@ pub fn hold_interrupt() -> libc::sighandler_t {
         before
     }
 }
-/// Gives the interrupt its action back. One that came meanwhile acts now.
-pub fn release_interrupt(before: libc::sighandler_t) {
+/// Gives the interrupt its action back. One that came meanwhile acts now, unless the program has
+/// more to tell than that it was interrupted.
+pub fn release_interrupt(before: libc::sighandler_t, act: bool) {
     // SAFETY: `before` is what `signal` returned for this signal; `raise` has no memory effect.
     unsafe {
         libc::signal(libc::SIGINT, before);
-        if interruption() != 0 {
+        if act && interruption() != 0 {
             libc::raise(libc::SIGINT);
         }
     }

@@ -206,6 +206,12 @@ impl Reader {
         };
         Ok((reader, candidate))
     }
+    /// Reads the settings of Codex again.
+    pub fn refresh(&mut self, host: &mut impl Host) -> Result<(), Error> {
+        self.settings = settings(&self.codex)?;
+        self.source = source(self.settings.as_ref(), host)?;
+        Ok(())
+    }
     pub fn receipt_path(&self) -> PathBuf {
         self.home.join("active.json")
     }

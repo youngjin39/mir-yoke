@@ -7,6 +7,7 @@
   "kinds": "7d9f8c3bfc3021d4dbd71b17e3987be5f86c465f",
   "kinds-unexpected": "5a072f5acfa1780a2fe4f0bbd142f66d7e23c3a5",
   "native-local": "e79de9659cedef72e556bb99d8836c71eb0c2308",
+  "released": "bc6f9d4704d30ecc16d8e4125b80ab07450883c3",
   "native-broken": "628fa63e38ee9263e5819ecbd190ef32096772d2",
   "smaller": "e79478651550f3c541045d95f3ffbae69733ac5c",
   "letters": "e14ac99f59478bf76d6db49c3552d5eded4fa20c",
@@ -104,6 +105,11 @@
   },
   "native-local": {
    ".mir/capability-lock.json": "{\n  \"native_artifacts\": {\n    \"tool\": {\n      \"install_path\": \"bin/tool\",\n      \"plugin\": \"mir-core\",\n      \"targets\": {\n        \"<target>\": {\n          \"sha256\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n          \"size\": 1,\n          \"url\": \"file:///tool\"\n        }\n      }\n    }\n  }\n}\n"
+  },
+  "released": {
+   ".mir/capability-lock.json": "{\n  \"native_artifacts\": {\n    \"mir-mcp\": {\n      \"install_path\": \"bin/mir-mcp\",\n      \"plugin\": \"mir-mcp\",\n      \"targets\": {\n        \"<target>\": {\n          \"sha256\": \"99c83e0ebee87193e3fc81f7f377410bef1e6b6754208b012e75c86e1cd18356\",\n          \"size\": 39,\n          \"url\": \"https://example.invalid/native/download/native-aaaaaaaaaaaa/mir-mcp\"\n        }\n      }\n    }\n  },\n  \"source\": {\n    \"commit\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n  }\n}\n",
+   "plugins/mir-mcp/.mcp.claude.json": "{\n  \"mcpServers\": {\n    \"mir-mcp\": {\n      \"command\": \"python3\",\n      \"args\": [\n        \"-I\",\n        \"-B\",\n        \"-u\",\n        \"${CLAUDE_PLUGIN_ROOT}/mir_mcp.py\"\n      ],\n      \"type\": \"stdio\"\n    }\n  }\n}\n",
+   "plugins/mir-mcp/.mcp.codex.json": "{\n  \"mcpServers\": {\n    \"mir-mcp\": {\n      \"command\": \"python3\",\n      \"args\": [\n        \"-I\",\n        \"-B\",\n        \"-u\",\n        \"./mir_mcp.py\"\n      ],\n      \"cwd\": \".\",\n      \"env_vars\": []\n    }\n  }\n}\n"
   },
   "native-broken": {
    ".mir/capability-lock.json": "0\n"
