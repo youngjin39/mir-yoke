@@ -1,6 +1,7 @@
 # Controlled experiments
 
 Inspired by karpathy/autoresearch at 228791f.
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).
 
 Use for an authorized, bounded performance comparison, not routine correctness checks.
 
@@ -19,6 +20,17 @@ Use for an authorized, bounded performance comparison, not routine correctness c
 4. Weigh measured gain against complexity and maintenance cost. Main recommends the
    disposition and owns dispatch under the target's authority; a metric alone does
    not select, retain or authorize a change.
+
+Before you report a number, rule out that it measured something else:
+
+- The work happened inside the timed part, and its output is correct. Count errors;
+  rejections are fast and retries are slow.
+- Every side ran with production settings. One side on defaults compares settings.
+- The sides alternated, at least five runs each. Give the median and range; a gap
+  smaller than the spread is no measurable difference.
+- The gain is possible: removing a part that takes 10% of the time gives at most 11%.
+- You can name what limits the result, from a profile or counters of a separate run.
+  Without that, the verdict is inconclusive.
 
 Keep this procedure advisory. Do not disable permissions, continue indefinitely,
 commit/reset autonomously or automatically retain candidates. Add no training
