@@ -5309,7 +5309,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/capability_port.rs",
-      "sha256": "f4acd5693d0b5ef760c2b1f6d5f44275fd6ab7346843ed5365ffdac57b6856f6"
+      "sha256": "d6903e42f316580cdd10dd23b16722f7ecc3fa4ce2597d8bf4eed309aecf6491"
     },
     {
       "classification": "template-maintainer-tool",

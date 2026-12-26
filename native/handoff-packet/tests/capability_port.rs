@@ -1967,11 +1967,16 @@ mod stop {
                     let other = other.args(["-ec", &words]).current_dir(&self.root);
                     assert!(other.status().unwrap().success());
                 }
+                // Sent by the thread that makes the change, so its handler has run when this
+                // returns. A signal from another process can reach it one change later.
                 Some(signal) => {
-                    let pid = std::process::id().to_string();
-                    let mut kill = std::process::Command::new("/bin/kill");
-                    let kill = kill.args([&format!("-{signal}"), &pid]).status();
-                    assert!(kill.unwrap().success());
+                    let signal = match signal {
+                        "INT" => libc::SIGINT,
+                        "KILL" => libc::SIGKILL,
+                        other => panic!("a case names an unknown stop: {other}"),
+                    };
+                    // SAFETY: `raise` takes a number and touches no memory of this program.
+                    assert_eq!(unsafe { libc::raise(signal) }, 0);
                 }
             }
             Ok(())
