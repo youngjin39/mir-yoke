@@ -298,6 +298,11 @@ class Cleaner:
         with contextlib.suppress(OSError, ValueError, AttributeError):  # A damaged ledger has none.
             held = json.loads(ledger.read_text(encoding="utf-8"))["consumers"]
             self.learn("binding", [value for value in held.values() if len(value) == 64])
+        registry = root / "cap/consumers.json"  # A stop between the two leaves it only there.
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError, KeyError):
+            held = json.loads(registry.read_text(encoding="utf-8"))["consumers"].values()
+            found = [row.get("binding") for row in held if isinstance(row, dict)]
+            self.learn("binding", [one for one in found if isinstance(one, str) and len(one) == 64])
 
     def __call__(self, text: str) -> str:
         for pattern, name in RANDOM:
@@ -414,6 +419,7 @@ class Recorder:
         if case.get("polls"):  # A bounded wait: how often it asked is time, what it asked is not.
             calls = [json.loads(one) for one in dict.fromkeys(map(json.dumps, calls))]
         changes = difference(start, self.tree.read(root, clean))
+        out, err = clean(out), clean(err)
         then = []
         for step in case.get("then", ()):  # What the operator does by hand, or the next command.
             if isinstance(step, str):
@@ -456,8 +462,8 @@ class Recorder:
             "remote": case.get("remote", "A"),
             "edit": difference(before, start),
             "exit": done.returncode,
-            "stdout": printed(clean(out)),
-            "stderr": clean(err),
+            "stdout": printed(out),
+            "stderr": err,
             "calls": calls,
             "changes": changes,
         }

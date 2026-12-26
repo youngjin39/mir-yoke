@@ -2,8 +2,10 @@
 //! the registry, its binding, the receipt of the account and the bytes of the active provider.
 #![forbid(unsafe_code)]
 use super::files::{
-    exact, file_digest, folder, hex, object, read_json, real_file, refused, rows, same, text,
+    exact, file_digest, folder, hex, object, random, read_json, real_file, refused, rows, same,
+    text,
 };
+use super::older::form;
 use super::reader::Reader;
 use super::{mcp, native, package};
 use crate::mir_cli::bootstrap::{
@@ -158,19 +160,13 @@ impl<'a> State<'a> {
             returning: false,
         }
     }
-    /// Is this an enrollment of 0.8.0 or older? The Python program knows those.
-    pub fn older(&self) -> bool {
-        let second = Value::from(&json!(2));
-        self.at.config.schema < 3 || same(&self.registry["schema_version"], &second)
-    }
     pub fn row(&self, key: &str) -> Option<&Value> {
         let row = self.registry["consumers"].get(key);
         row.filter(|row| row.is_object())
     }
     /// Rows with the `detached` field came with the third form of the registry.
     pub fn detached(&self, row: Option<&Value>) -> bool {
-        let third = same(&self.registry["schema_version"], &Value::from(&json!(3)));
-        third && row.is_some_and(|row| row.get("detached").is_some())
+        form(&self.registry, 3) && row.is_some_and(|row| row.get("detached").is_some())
     }
     pub fn digest(&self, root: &Path, plugin: &Plugin, bytes: bool) -> Result<String, Error> {
         let records = self.records.as_ref().map_err(Error::clone)?;
@@ -180,6 +176,13 @@ impl<'a> State<'a> {
         } else {
             package::validate_plugin(&tree, &plugin.name, plugin.kind)
         }
+    }
+    /// The digest that 0.8.0 recorded. It had only packages with skills.
+    pub fn first_digest(&self, root: &Path, plugin: &Plugin) -> Result<String, Error> {
+        let records = self.records.as_ref().map_err(Error::clone)?;
+        let tree = native::source_tree(root, &plugin.name, records, &self.at.target)?;
+        package::validate_plugin(&tree, &plugin.name, Kind::Skills)?;
+        tree.first_digest()
     }
     fn contents(&self) -> Result<Contents, Error> {
         let (active, config) = (&self.at.active, &self.at.config);
@@ -194,24 +197,34 @@ impl<'a> State<'a> {
             plugins: object(plugins),
         })
     }
-    /// The active provider, when it holds exactly what its receipt says and what `approvals` allow.
-    pub fn proven(&self, approvals: &Value) -> Result<Option<Contents>, Error> {
+    /// The active provider, when it is whole and `approvals` allow these packages of it.
+    pub fn held<'n>(
+        &self,
+        approvals: &Value,
+        names: impl Iterator<Item = &'n str>,
+    ) -> Result<Option<Contents>, Error> {
         let contents = match self.contents() {
             Err(error) if ["CapabilityError", "OSError"].contains(&error.class.as_str()) => {
                 return Ok(None);
             }
             contents => contents?,
         };
+        let approved = self.at.approve(approvals, &contents.plugins, names);
+        Ok(approved.is_ok().then_some(contents))
+    }
+    /// The active provider, when it holds exactly what its receipt says and what `approvals` allow.
+    pub fn proven(&self, approvals: &Value) -> Result<Option<Contents>, Error> {
         let (receipt, config) = (&self.receipt, &self.at.config);
-        let actual = |name: &str| &contents.plugins[name];
         let active = rows(receipt.get("plugins")).map(|row| row.0);
-        let approved = self.at.approve(approvals, &contents.plugins, active);
+        let Some(contents) = self.held(approvals, active)? else {
+            return Ok(None);
+        };
+        let actual = |name: &str| &contents.plugins[name];
         let server = config.plugin(mcp::NAME).is_none_or(|_| {
             let packages = packages(config, &contents.plugins);
             same(&receipt["mcp_packages"], &packages)
         });
-        let proven = approved.is_ok()
-            && server
+        let proven = server
             && same(&receipt["materialized_plugins"], &contents.plugins)
             && same(&receipt["marketplaces"], &contents.markets)
             && receipt["plugins"].is_object()
@@ -265,12 +278,30 @@ impl<'a> State<'a> {
         plugins: &[String],
     ) -> Result<bool, Error> {
         let Some(lock) = lock else { return Ok(false) };
-        let config = &self.at.config;
-        let second = |document: &Value| same(&document["schema_version"], &Value::from(&json!(2)));
-        if !lock["plugins"].is_object() || !second(lock) || !second(&self.receipt) {
+        let (config, receipt) = (&self.at.config, &self.receipt);
+        let (new, first) = (form(receipt, 2), form(receipt, 1));
+        let known = match form(lock, 2) {
+            true => new,
+            // The lock of 0.8.0 knows no marketplace; nor does its receipt, which may be gone.
+            false => {
+                let without = first && receipt["materialized_plugins"].is_null();
+                let without = without && receipt["marketplaces"].is_null();
+                let receipt = new || without || receipt["schema_version"].is_null();
+                config.schema < 3 && lock["marketplaces"].is_null() && receipt
+            }
+        };
+        if !known || !lock["plugins"].is_object() {
             return Ok(false);
         }
-        let Some(contents) = self.proven(&self.at.approvals)? else {
+        let contents = if new {
+            self.proven(&self.at.approvals)?
+        } else {
+            let active = rows(receipt.get("plugins")).map(|row| row.0);
+            let own = plugins.iter().map(String::as_str);
+            let own = own.filter(|_| receipt.is_null());
+            self.held(&self.at.approvals, active.chain(own))?
+        };
+        let Some(contents) = contents else {
             return Ok(false);
         };
         let pinned = plugins.iter().all(|name| {
@@ -281,19 +312,29 @@ impl<'a> State<'a> {
                 same(&row["sha256"], digest) && (plugin.kind != Kind::McpStdio || whole())
             })
         });
-        let markets = same(&lock["marketplaces"], &contents.markets);
-        Ok(pinned && markets && self.union(&contents.plugins))
+        let markets = form(lock, 1) || same(&lock["marketplaces"], &contents.markets);
+        Ok(pinned && markets && (!new || self.union(&contents.plugins)?))
     }
     /// Is the set of active packages the union of what the registered projects select?
-    pub fn union(&self, inventory: &Value) -> bool {
+    pub fn union(&self, inventory: &Value) -> Result<bool, Error> {
         let (registry, receipt) = (&self.registry, &self.receipt);
+        let commit = &receipt["commit"];
+        if !hex(commit, 40)
+            || !same(&registry["active_commit"], commit)
+            || !receipt["plugins"].truthy()
+            || !same(&registry["active_plugins"], &receipt["plugins"])
+        {
+            return Ok(false);
+        }
+        let selected = if form(registry, 3) {
+            self.registered(inventory)
+        } else if let (true, Ok(bindings)) = (form(registry, 2), self.at.bindings()) {
+            self.selected(&registry["consumers"], commit, inventory, &bindings, None)?
+        } else {
+            None
+        };
         let active = rows(receipt.get("plugins")).map(|row| row.0.to_owned());
-        same(&registry["schema_version"], &Value::from(&json!(3)))
-            && hex(&receipt["commit"], 40)
-            && same(&registry["active_commit"], &receipt["commit"])
-            && receipt["plugins"].truthy()
-            && same(&registry["active_plugins"], &receipt["plugins"])
-            && self.registered(inventory) == Some(active.collect())
+        Ok(selected == Some(active.collect()))
     }
     /// The packages that the rows of the registry select, when every row is sound.
     fn registered(&self, inventory: &Value) -> Option<BTreeSet<String>> {
@@ -304,25 +345,20 @@ impl<'a> State<'a> {
             .registered(rows, &bindings, inventory, self.returning);
         names.ok()
     }
-    /// Do the lock, the row and the binding of the project agree, on packages that are whole?
-    pub fn enrolled(&self, lock: &Value, binding: &Value) -> bool {
+    /// Do the lock and the row of a project say the same, on packages that are whole?
+    pub fn matches(&self, lock: &Value, row: &Value, binding: &Value) -> bool {
         let (config, url) = (&self.at.config, &self.at.config.source_url);
-        let Some(row) = self.row(&self.at.key) else {
-            return false;
-        };
+        let bound = config.schema >= 3;
         let source =
             json!({"url": url, "ref": config.source_ref, "commit": row["commit"].as_str()});
-        let names = |value: &Value| -> Vec<String> {
-            let mut names: Vec<_> = rows(Some(value)).map(|row| row.0.to_owned()).collect();
-            names.sort();
-            names
+        let names = |value: &Value| -> BTreeSet<String> {
+            rows(Some(value)).map(|row| row.0.to_owned()).collect()
         };
-        hex(binding, 64)
-            && lock["consumer_binding"] == *binding
-            && row["binding"] == *binding
-            && hex(&row["commit"], 40)
-            && same(&lock["source"], &Value::from(&source))
-            && same(&lock["schema_version"], &Value::from(&json!(2)))
+        lock["source"]["commit"] == row["commit"]
+            && (!bound
+                || same(&lock["source"], &Value::from(&source))
+                    && form(lock, 2)
+                    && lock["consumer_binding"] == *binding)
             && lock["plugins"].is_object()
             && row["plugins"].is_object()
             && names(&lock["plugins"]) == names(&row["plugins"])
@@ -335,7 +371,12 @@ impl<'a> State<'a> {
                     let gone = !root.exists() && !root.is_symlink();
                     let whole =
                         gone || native::source_tree(&root, name, records, &self.at.target).is_ok();
-                    whole && locked(config, plugin, &lock["plugins"][name], digest)
+                    let held = &lock["plugins"][name];
+                    let same = match bound {
+                        true => locked(config, plugin, held, digest),
+                        false => held["sha256"] == *digest,
+                    };
+                    whole && same
                 })
             })
     }
@@ -409,32 +450,48 @@ pub fn consumer_integrity(lock: Option<&Value>, row: Option<&Value>, plugins: &[
 }
 /// Is the project not enrolled yet, or enrolled with every part in agreement?
 pub fn current(reader: &Reader, lock: Option<&Value>, registry: &Value) -> Result<bool, Error> {
-    if reader.config.schema < 3 {
-        return Ok(true);
-    }
     let bindings = reader.bindings();
-    let binding = bindings.and_then(|bindings| binding(reader, lock, registry, &bindings));
+    let binding = bindings.and_then(|bindings| match reader.config.schema < 3 {
+        true => Ok(Value::Null), // A configuration of that time knows no binding.
+        false => binding(reader, lock, registry, &bindings),
+    });
     match binding {
         Err(error) if error.mro.is_empty() => Err(error),
         binding => Ok(binding.is_ok()),
     }
 }
-/// The binding of an enrolled project; none for a project that is not enrolled yet.
+/// The binding of an enrolled project. One that is not enrolled yet gets a new one, and so does one
+/// of 0.8.0 whose lock is whole.
 pub fn binding(
     reader: &Reader,
     lock: Option<&Value>,
     registry: &Value,
     bindings: &Value,
-) -> Result<Option<Value>, Error> {
+) -> Result<Value, Error> {
     let binding = &bindings[reader.key.as_str()];
     let row = registry["consumers"].get(&reader.key);
-    if lock.is_none() && row.is_none_or(Value::is_null) && binding.is_null() {
-        return Ok(None);
+    let row = row.filter(|row| !row.is_null());
+    let new = || random(32).map(|binding| text(&binding));
+    let Some(row) = row else {
+        return if lock.is_none() && binding.is_null() {
+            new()
+        } else {
+            Err(refused("current consumer enrollment is invalid"))
+        };
+    };
+    if (form(registry, 1) || form(registry, 2))
+        && binding.is_null()
+        && reader.genuine(&reader.key, row)?
+    {
+        return new();
     }
     if let Some(lock) = lock
-        && State::read(reader)?.enrolled(lock, binding)
+        && hex(binding, 64)
+        && row["binding"] == *binding
+        && hex(&row["commit"], 40)
+        && State::read(reader)?.matches(lock, row, binding)
     {
-        return Ok(Some(binding.clone()));
+        return Ok(binding.clone());
     }
     Err(refused("current consumer enrollment is invalid"))
 }

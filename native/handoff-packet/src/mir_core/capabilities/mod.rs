@@ -18,6 +18,8 @@ pub mod mcp;
 pub mod native;
 #[cfg(unix)]
 pub mod observation;
+#[cfg(unix)]
+mod older;
 pub mod package;
 #[cfg(unix)]
 mod peers;

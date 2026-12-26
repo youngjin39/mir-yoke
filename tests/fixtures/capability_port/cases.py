@@ -24,6 +24,7 @@ from provider import (
     SOURCES,
     TARGET,
     URL,
+    older_sources,
     revisions,
     sources,
     text,
@@ -229,6 +230,10 @@ STATES: dict[str, dict] = {
     "mcp-attested": {"after": "attest/mcp-both"},
     "mcp-active": {"after": "finalize/mcp"},
     "smaller": {"after": "update/smaller"},
+    "first": {"after": "older/first-form"},
+    "first-two": {"after": "older/first-form-of-a-peer"},
+    "second": {"after": "older/second-form"},
+    "mixed": {"after": "sync/older-enrollment"},
 }
 
 
@@ -1587,16 +1592,6 @@ def to_row(*keys: object, value: object) -> Edit:
     return patch(ROWS, *OWN, *keys, value=value)
 
 
-def second_form() -> str:
-    """The configuration as an older release has it: no server, commands or integrations."""
-    held = sources()
-    del held["plugins"]["mir-mcp"], held["agents"]["provider_local"]
-    del held["commands"], held["project_integrations"]
-    for pack in held["profiles"]["packs"].values():
-        del pack["commands"]
-    return text({**held, "schema_version": 2})
-
-
 enrolled("lock-without-row", FAKE, patch(ROWS, *OWN, value=None))
 enrolled("row-without-lock", FAKE, remove(f"project/{LOCK}"))
 enrolled("row-that-is-text", FAKE, patch(ROWS, *OWN, value="x"))
@@ -1618,7 +1613,7 @@ enrolled(
     "row-of-another-commit-with-an-older-configuration",
     FAKE,
     remove(f"project/{LOCK}"),
-    write(f"project/{SOURCES}", second_form()),
+    write(f"project/{SOURCES}", text(older_sources(2))),
     patch(ROWS, "active_commit", value="0" * 40),
 )
 enrolled(
@@ -1639,7 +1634,7 @@ enrolled(
     "detached-row-of-an-older-form-without-a-lock",
     FAKE,
     remove(f"project/{LOCK}"),
-    write(f"project/{SOURCES}", second_form()),
+    write(f"project/{SOURCES}", text(older_sources(2))),
     patch(ROWS, "schema_version", value=2),
     to_row("detached", value=True),
 )
@@ -2437,7 +2432,7 @@ for name, edits, more in (
     ("newer", (), {"remote": "B"}),
     ("same", (), {}),
     ("no-commit", (to_lock("source", "commit", value="x"),), {"remote": "B"}),
-    ("older-form", (write(f"project/{SOURCES}", second_form()),), {"remote": "B"}),
+    ("older-form", (write(f"project/{SOURCES}", text(older_sources(2))),), {"remote": "B"}),
     ("a-list", (to_lock("plugins", value=[]),), {"remote": "B"}),
     ("checked", (), {"remote": "B", "argv": "check"}),
 ):
@@ -2611,7 +2606,7 @@ preview("enrollment-native", SPLIT, state="native", remote="native")
 preview(
     "second-form-without-a-binding",
     SPLIT,
-    write(f"project/{SOURCES}", second_form()),
+    write(f"project/{SOURCES}", text(older_sources(2))),
     to_lock("consumer_binding", value="x"),
 )
 for name, keys, value in (
@@ -2852,9 +2847,11 @@ HANDS_FORWARD = "rmdir cap/.apply.lock; rm -rf cap/.active.previous"
 AGAIN = ["update", "--apply", "--json"]
 
 
+PARTLY = ["tmp/mir-capability-check-<random>", "cap/tmp/apply-<random>"]
+
+
 def stop(name: str, argv: str, pinned_by: str, **more: object) -> None:
-    left = ["tmp/mir-capability-check-<random>", "cap/tmp/apply-<random>"]
-    case(f"stops/{name}", pinned_by, argv, partly=left, **more)
+    case(f"stops/{name}", pinned_by, argv, partly=PARTLY, **more)
     CASES[-1]["argv"].pop(0)
 
 
@@ -3265,6 +3262,56 @@ for name, edits, more in [
 ]:
     rare(f"peer-detached-and-{name}", WITNESS, SYNC, left, *edits, state="two", **more)
 
+ANSWERS = [
+    ("a-market-in-an-object", "claude", MARKETS, r's/^\(.*\)$/{"marketplaces": \1}/'),
+    ("a-source-as-codex-names-it", "claude", PACKAGES, ALSO.format('"marketplaceSource": {}')),
+    ("a-foreign-package-without-a-name", "claude", PACKAGES, r's/\]$/, {"id": "@other"}]/'),
+    ("a-foreign-package-without-a-market", "claude", PACKAGES, r's/\]$/, {"id": "a@"}]/'),
+    ("a-foreign-package-of-two-markets", "claude", PACKAGES, r's/\]$/, {"id": "a@b@c"}]/'),
+    ("a-package-of-a-doubled-market", "claude", PACKAGES, ALSO.format('"marketplaceName": "a@b"')),
+    (
+        "an-install-path-of-codex",
+        "codex",
+        PACKAGES,
+        's|"enabled": true|"enabled": true, "installPath": "plugins/mir-core"|',
+    ),
+]
+for name, runtime, words, change in ANSWERS:
+    rare(f"peer-detached-and-{name}", WITNESS, SYNC, left, answering(runtime, words, change),
+         state="two", env=BESIDE)  # fmt: skip
+rare("peer-with-a-package-that-nobody-declares", SAMPLED, SYNC,
+     patch("cap/consumers.json", "consumers", "<root>/peer", "plugins", "x", value="0" * 64),
+     state="two")  # fmt: skip
+# The settings of Codex, where another program or a person wrote.
+SETTINGS = "codex/config.toml"
+SETTLED = "enabled = true\n"
+
+
+def settings(old: str, new: str) -> Edit:
+    def edit(root: Path) -> None:
+        body = (root / SETTINGS).read_text(encoding="utf-8")
+        assert old in body
+        (root / SETTINGS).write_text(body.replace(old, new, 1), encoding="utf-8")
+
+    return edit
+
+
+for name, edit in {
+    "a-link": link(SETTINGS, "moved"),
+    "a-market-of-a-project": settings('"local"\n', '"local"\nscope = "project"\n'),
+    "a-market-of-the-user": settings('"local"\n', '"local"\nscope = "user"\n'),
+    "a-market-of-another-kind": settings('"local"', '"git"'),
+    "a-market-elsewhere": settings('source = "', 'source = "/x'),
+    "a-package-of-a-project": settings(SETTLED, f'{SETTLED}scope = "project"\n'),
+    "a-package-that-is-off": settings(SETTLED, "enabled = false\n"),
+    "a-foreign-package": settings("[plugins.", '[plugins."a@b"]\n[plugins.'),
+    "a-package-without-a-market": settings("[plugins.", '[plugins."a"]\n[plugins.'),
+    "a-package-without-a-name": settings("[plugins.", '[plugins."@b"]\n[plugins.'),
+    "a-package-of-an-empty-market": settings("[plugins.", '[plugins."a@"]\n[plugins.'),
+    "one-package-more": settings("[plugins.", f'[plugins."x@mir-yoke"]\n{SETTLED}[plugins.'),
+}.items():
+    rare(f"peer-detached-and-settings-with-{name}", WITNESS, SYNC, left, edit, state="two")
+
 for name, keys in {
     "peer-without-a-source-name": ("source", "ref"),
     "peer-with-another-source": ("source", "url"),
@@ -3338,3 +3385,323 @@ rare(
     remote="released",
     env=WITH_NATIVE,
 )
+
+
+# --- Enrollments of 0.8.0 or older ----------------------------------------------------------------
+def older(name: str, pinned_by: str, argv: str, *edits: Edit, **more: object) -> None:
+    case(f"older/{name}", pinned_by, argv, edit=both(*edits), **more)
+    CASES[-1]["argv"].pop(0)
+
+
+def configured(form: int, *projects: str) -> Edit:
+    held = REVISIONS[("first", "second")[form - 1]][SOURCES]
+    return both(*(write(f"{project}/{SOURCES}", held) for project in projects))
+
+
+def as_080(root: Path) -> None:
+    """The account as 0.8.0 left it: every document in its first form, and the provider without its
+    configuration."""
+
+    def change(path: str, form: int, *gone: str) -> None:
+        document = json.loads((root / path).read_text(encoding="utf-8"))
+        held = {key: value for key, value in document.items() if key not in gone}
+        for package in held["plugins"].values() if path.endswith(LOCK) else ():
+            del package["package_kind"]
+        (root / path).write_text(text({**held, "schema_version": form}), encoding="utf-8")
+
+    change("cap/active.json", 1, "marketplaces", "materialized_plugins", "config_sha256")
+    change("cap/consumers.json", 1, "active_plugins")
+    for project in ("project", "peer"):
+        if (root / project / LOCK).exists():
+            change(f"{project}/{LOCK}", 1, "marketplaces", "commands")
+    (root / "cap/consumer-bindings.json").unlink()
+    shutil.rmtree(root / "cap/active/config")
+
+
+REAL = "legacy_080:update_real_080"
+FORGED = "legacy_080:update_refuses_forged_080"
+READABLE = "security:previous_public_schema1_capability_source_remains_readable"
+GENUINE = "security:partial_or_invented_legacy_enrollment_state_is_rejected"
+ITSELF = {"schema_version": 1, "consumers": {"<root>/project": "d" * 64}}
+NOBODY = {"schema_version": 1, "consumers": {"<root>/other": "d" * 64}}
+MATRIX = "security:legacy_and_bound_marketplace_evidence_compatibility_matrix"
+FIRST = {"remote": "first"}
+older("first-form", READABLE, SYNC, configured(1, "project", "peer"), state="clean", **FIRST)
+older("first-form-of-a-peer", READABLE, SYNC, state="first", cwd="peer", **FIRST)
+older(
+    "second-form",
+    "security:should_keep_schema2_sources_readable_without_managed_commands",
+    SYNC,
+    configured(2, "project", "peer"),
+    state="clean",
+    remote="second",
+)
+SEEN = (
+    "--observed-skill mir-core:run --observed-skill mir-core:keep --observed-skill mir-extra:review"
+)
+ATTEST = f"attest --runtime codex-cli-desktop {SEEN} --apply"
+FINALIZE = "finalize --after-restart --apply"
+for state, edits, more in [
+    ("first", [], FIRST),
+    ("second", [], {"remote": "second"}),
+    ("080", [as_080], {"state": "first", **FIRST}),
+    ("mixed", [], {}),
+]:
+    more = {"state": state, **more}
+    for name, argv, words in [
+        ("status", "status", {}),
+        ("check", "check", {}),
+        ("sync", "sync", {}),
+        ("sync-apply", SYNC, {"then": [["status", "--json"]]}),
+        ("attest", ATTEST, {"env": CODEX, "then": [FINALIZE.split(), ["status", "--json"]]}),
+        ("finalize", FINALIZE, {}),
+    ]:
+        older(f"{state}-{name}", MATRIX, argv, *edits, **words, **more)
+    # The source moved on to a release of today.
+    for name, argv in [("update", "update"), ("update-apply", UPDATE)]:
+        remote = {"remote": "B" if state == "mixed" else "A"}
+        older(f"{state}-{name}", REAL, argv, *edits, **{**more, **remote})
+CACHE = "cap/active/plugins/mir-core/skills/run/__pycache__/x.pyc"
+# What is no whole enrollment of 0.8.0.
+ROW = ("consumers", "<root>/project")
+for name, pin, edits in [
+    ("without-a-lock", FORGED, [remove(f"project/{LOCK}")]),
+    ("without-a-row", FORGED, [patch(ROWS, *ROW, value=None)]),
+    ("without-agents", FORGED, [to_lock("agents", value={})]),
+    ("another-digest", FORGED, [to_lock("plugins", "mir-core", "sha256", value="0" * 64)]),
+    ("another-root", FORGED, [patch(RECEIPT, "materialized_root", value="<root>/project")]),
+    ("another-provider", FORGED, [write("cap/active/plugins/mir-core/skills/run/SKILL.md", "x")]),
+    ("another-source", FORGED, [patch(RECEIPT, "source_url", value="other")]),
+    ("another-commit", FORGED, [patch(RECEIPT, "commit", value="0" * 40)]),
+    ("another-receipt", FORGED, [patch(RECEIPT, "plugins", "mir-core", value="0" * 64)]),
+    ("no-receipt", FORGED, [remove(RECEIPT)]),
+    ("more-in-the-row", GENUINE, [to_row("x", value=1)]),
+    ("a-short-commit", GENUINE, [to_row("commit", value="0")]),
+    ("a-short-commit-everywhere", GENUINE, [
+        to_row("commit", value="0"),
+        to_lock("source", "commit", value="0"),
+        patch(ROWS, "active_commit", value="0"),
+        patch(RECEIPT, "commit", value="0"),
+    ]),
+    ("a-python-cache", GENUINE, [write(CACHE, "x")]),
+    ("packages-as-a-list", GENUINE, [to_row("plugins", value=[])]),
+    ("a-binding-in-the-row", GENUINE, [to_row("binding", value="0" * 64)]),
+    ("another-profile-in-the-row", GENUINE, [to_row("profile", value="infra_runtime")]),
+    ("one-package-less", GENUINE, [to_row("plugins", "mir-extra", value=None)]),
+    ("another-package", GENUINE, [
+        to_row("plugins", "x", value="0" * 64),
+        to_lock("plugins", "x", value={"path": "plugins/x", "sha256": "0" * 64}),
+    ]),
+    ("a-short-digest", GENUINE, [
+        to_row("plugins", "mir-core", value="0"),
+        to_lock("plugins", "mir-core", "sha256", value="0"),
+    ]),
+    ("more-in-the-lock", GENUINE, [to_lock("x", value=1)]),
+    ("more-of-a-package", GENUINE, [to_lock("plugins", "mir-core", "x", value=1)]),
+    ("a-lock-of-the-second-form", GENUINE, [to_lock("schema_version", value=2)]),
+    ("a-lock-of-another-source", GENUINE, [to_lock("source", "url", value="other")]),
+    ("a-lock-of-another-name", GENUINE, [to_lock("source", "ref", value="other")]),
+    ("a-lock-of-another-commit", GENUINE, [to_lock("source", "commit", value="0" * 40)]),
+    ("no-profile", GENUINE, [to_lock("profile", value=1), to_row("profile", value=1)]),
+    ("another-agent", GENUINE, [
+        to_lock("agents", ".claude/agents/x.md",
+                value={"project_path": ".claude/agents/x.md", "sha256": "0" * 64}),
+    ]),
+    ("an-agent-elsewhere", GENUINE, [to_lock("agents", AGENTS[0], "project_path", value="x")]),
+    ("an-agent-of-a-short-digest", GENUINE, [to_lock("agents", AGENTS[2], "sha256", value="0")]),
+    ("a-kept-agent-of-a-short-digest", GENUINE,
+     [to_lock("agents", AGENTS[0], "sha256", value="0")]),
+    ("an-odd-registration", GENUINE, [to_lock("registration", "status", value="x")]),
+    ("no-time", GENUINE, [to_lock("synced_at", value=1)]),
+    ("a-linked-lock-folder", GENUINE, [link("project/.mir", "moved")]),
+    ("a-linked-configuration", REAL, [link(f"project/{SOURCES}", "moved.json")]),
+    ("a-linked-folder", REAL, [link("project/.claude/commands", "moved")]),
+    ("an-edited-agent", REAL, [write(f"project/{AGENTS[2]}", "mine\n")]),
+    ("an-agent-that-is-gone", REAL, [remove(f"project/{AGENTS[2]}")]),
+    ("a-ledger-that-is-damaged", REAL, [write(BINDINGS, "{")]),
+    ("another-name-in-the-ledger", REAL, [write(BINDINGS, text(NOBODY), 0o600)]),
+    ("its-own-name-in-the-ledger", REAL, [write(BINDINGS, text(ITSELF), 0o600)]),
+    ("a-registry-of-another-form", REAL, [patch(ROWS, "schema_version", value=4)]),
+]:  # fmt: skip
+    edits = [folder("project/.claude/commands")] * (name == "a-linked-folder") + edits
+    older(f"080-with-{name}", pin, UPDATE, as_080, *edits, state="first")
+
+# Two projects of 0.8.0. The registry stays in an older form until both have a binding.
+ONE_BY_ONE = OLDER
+older("080-two-update-apply", ONE_BY_ONE, UPDATE, as_080, state="first-two", remote="A")
+older("080-two-sync-apply", ONE_BY_ONE, SYNC, as_080, state="first-two", **FIRST)
+older("mixed-sync-apply-of-the-other", ONE_BY_ONE, SYNC, state="mixed", cwd="peer")
+older(
+    "mixed-status-of-the-other",
+    ONE_BY_ONE,
+    "status",
+    state="mixed",
+    cwd="peer",
+)
+
+
+def to_peer(*keys: object, value: object) -> Edit:
+    return patch(f"peer/{LOCK}", *keys, value=value)
+
+
+for name, edits in {
+    "a-changed-lock-of-0.8.0": [to_peer("synced_at", value=1)],
+    "an-agent-of-a-short-digest": [to_peer("agents", AGENTS[0], "sha256", value="0")],
+    "a-peer-that-is-gone": [lambda root: shutil.rmtree(root / "peer")],
+    "a-linked-peer": [link("peer", "moved")],
+    "a-linked-lock-folder": [link("peer/.mir", "moved")],
+    "a-linked-lock": [link(f"peer/{LOCK}", "moved")],
+    "a-lock-that-is-damaged": [write(f"peer/{LOCK}", "{")],
+    "another-commit-of-the-peer": [patch(ROWS, *PEER, "commit", value="0" * 40)],
+    "no-packages-of-the-peer": [patch(ROWS, *PEER, "plugins", value={})],
+    "a-row-that-is-text": [patch(ROWS, *PEER, value="x")],
+    "a-package-that-nobody-has": [patch(ROWS, *PEER, "plugins", "x", value="0" * 64)],
+    "another-digest-of-the-peer": [patch(ROWS, *PEER, "plugins", "mir-core", value="0" * 64)],
+    "another-spelling-of-the-peer": [renamed(ROWS, "peer", "./peer")],
+    "another-name-in-the-ledger": [patch(BINDINGS, "consumers", "<root>/other", value="d" * 64)],
+    "another-set-of-packages": [patch(ROWS, "active_plugins", "mir-core", value="c" * 64)],
+    "a-mark-without-a-meaning": [patch(ROWS, *PEER, "detached", value="x")],
+    "a-form-of-0.8.0": [patch(ROWS, "schema_version", value=1)],
+}.items():
+    for operation, argv in [("status", "status"), ("sync-apply", SYNC)]:
+        older(f"mixed-{operation}-with-{name}", GENUINE, argv, *edits, state="mixed")
+older("mixed-sync-apply-with-a-python-cache", GENUINE, SYNC, write(CACHE, "x"), state="mixed")
+older("mixed-sync-apply-with-a-damaged-server", GENUINE, SYNC,
+      lambda root: (root / "cap/active/plugins/mir-mcp/x").symlink_to("y"),
+      state="mixed")  # fmt: skip
+# With a configuration of an older form the rows alone say what is active.
+KNOWN_PEER = write(
+    BINDINGS, text({"schema_version": 1, "consumers": {"<root>/peer": "d" * 64}}), 0o600
+)
+for name, edits in {
+    "a-peer-that-is-gone": [lambda root: shutil.rmtree(root / "peer")],
+    "another-spelling-of-the-peer": [renamed(ROWS, "peer", "./peer")],
+    "another-commit-of-the-peer": [patch(ROWS, *PEER, "commit", value="0" * 40)],
+    "packages-as-a-list": [patch(ROWS, *PEER, "plugins", value=[])],
+    "no-packages-of-the-peer": [patch(ROWS, *PEER, "plugins", value={})],
+    "a-package-that-nobody-has": [patch(ROWS, *PEER, "plugins", "x", value="0" * 64)],
+    "a-package-without-a-digest": [patch(ROWS, *PEER, "plugins", "x", value=[])],
+    "another-digest-of-the-peer": [patch(ROWS, *PEER, "plugins", "mir-core", value="0" * 64)],
+    "a-binding-and-another-digest-in-the-lock": [
+        KNOWN_PEER,
+        to_peer("plugins", "mir-core", "sha256", value="0" * 64),
+    ],
+    "a-binding-and-another-commit-in-the-lock": [
+        KNOWN_PEER,
+        to_peer("source", "commit", value="0" * 40),
+    ],
+    "another-name-in-the-ledger": [write(BINDINGS, text(NOBODY), 0o600)],
+    "a-binding": [KNOWN_PEER],
+}.items():
+    older(f"first-two-status-with-{name}", MATRIX, "status", *edits, state="first-two")
+# The same from the other side: here the peer is the one that has a binding.
+for name, edits in {
+    "another-commit-in-the-lock": [to_lock("source", "commit", value="0" * 40)],
+    "a-lock-of-another-source": [to_lock("source", "url", value="other")],
+    "a-lock-of-0.8.0": [to_lock("schema_version", value=1)],
+    "another-binding-in-the-lock": [to_lock("consumer_binding", value="0" * 64)],
+    "another-binding-in-the-row": [to_row("binding", value="0" * 64)],
+    "one-package-less": [to_lock("plugins", "mir-extra", value=None)],
+    "another-path-of-a-package": [to_lock("plugins", "mir-core", "path", value="x")],
+    "packages-as-a-list": [to_lock("plugins", value=[])],
+    "a-provider-that-is-a-link": [
+        lambda root: (root / "cap/active/plugins/mir-core/skills/x").symlink_to("run")
+    ],
+}.items():
+    older(f"mixed-peer-with-{name}", GENUINE, SYNC, *edits, state="mixed", cwd="peer")
+
+# A project with a configuration of an older form, in an account of today.
+KEEPS = "peer_detach:old_source_apply_on_detached_schema3_registry_keeps_base_outcome"
+REFUSES = "peer_detach:old_source_preflight_refuses_unbound_or_malformed_marker"
+OLD_SOURCE = configured(2, "project")
+older("back-status", KEEPS, "status", OLD_SOURCE, state="two")
+older("back-check", KEEPS, "check", OLD_SOURCE, state="two")
+older("back-attest", KEEPS, ATTEST, OLD_SOURCE, state="two", env=CODEX)
+older("back-sync-apply", KEEPS, SYNC, OLD_SOURCE, state="two", then=[["status", "--json"]])
+older("back-check-with-a-ledger-that-is-damaged", REFUSES, "check", OLD_SOURCE,
+      write(BINDINGS, "{"), state="two")  # fmt: skip
+for schema in (1, 2):
+    older(
+        f"marks-that-leave-with-form-{schema}",
+        "peer_detach:legacy_apply_removes_reserved_marker_on_migration",
+        SYNC,
+        patch(ROWS, "schema_version", value=schema),
+        patch(ROWS, *PEER, "detached", value=False),
+        patch(ROWS, *PEER, "note", value="keep"),
+        state="two",
+    )
+
+# An enrollment that such a configuration writes has no binding. The way out is an update, which
+# takes the configuration of the source.
+for schema in (1, 2):
+    for state, name in (("clean", "nobody"), ("two", "back")):
+        more = {"state": state, "then": [UPDATE.split(), ["status", "--json"]]}
+        older(
+            f"{name}-update-with-form-{schema}", REAL, UPDATE, configured(schema, "project"), **more
+        )
+    older(f"nobody-sync-with-form-{schema}", READABLE, "sync", configured(schema, "project"),
+          state="clean", remote=("first", "second")[schema - 1])  # fmt: skip
+older("nobody-update-from-an-older-source", READABLE, UPDATE, state="clean", **FIRST)
+older("080-update-from-an-older-source", READABLE, UPDATE, as_080, state="first", **FIRST)
+older("080-preview-from-an-older-source", READABLE, "update", as_080, state="first", **FIRST)
+older("080-two-sync", ONE_BY_ONE, "sync", as_080, state="first-two", **FIRST)
+
+# The evidence of 0.8.0 without a part of it.
+for name, edits in {
+    "no-receipt": [remove(RECEIPT)],
+    "marketplaces-in-the-lock": [to_lock("marketplaces", value={})],
+    "marketplaces-in-the-receipt": [patch(RECEIPT, "marketplaces", value={})],
+    "packages-in-the-receipt": [patch(RECEIPT, "materialized_plugins", value={})],
+    "a-receipt-of-another-form": [patch(RECEIPT, "schema_version", value=3)],
+    "a-receipt-of-no-form": [patch(RECEIPT, "schema_version", value=None)],
+    "a-lock-of-another-form": [to_lock("schema_version", value=3)],
+    "a-lock-of-the-second-form": [to_lock("schema_version", value=2)],
+    "another-provider": [write("cap/active/plugins/mir-core/skills/run/SKILL.md", "x")],
+    "another-package-in-the-receipt": [patch(RECEIPT, "plugins", "mir-core", value="0" * 64)],
+}.items():
+    older(f"080-status-with-{name}", MATRIX, "status", as_080, *edits, state="first")
+older("first-status-with-a-lock-of-0.8.0", MATRIX, "status", to_lock("schema_version", value=1),
+      to_lock("marketplaces", value=None), state="first")  # fmt: skip
+
+# An apply that fails: the packages of 0.8.0 do not come back.
+BACK = "mcp:legacy_mcp_only_receipt_still_restores_without_provider_renewal"
+FAILING = {"faults": [f"once|{CODEX_ADD}|1|cannot add"]}
+NO_ROWS = {"schema_version": 3, "active_commit": None, "consumers": []}
+older("rows-of-another-form", REFUSES, SYNC,
+      write(ROWS, text({**NO_ROWS, "schema_version": 4, "consumers": {}}), 0o600),
+      state="clean")  # fmt: skip
+older("rows-as-a-list", REFUSES, SYNC, write(ROWS, text(NO_ROWS), 0o600), state="clean")
+older("mixed-sync-that-fails", BACK, SYNC, state="mixed", **FAILING)
+older("080-update-that-fails", BACK, UPDATE, as_080, state="first", remote="A", **FAILING,
+      then=[UPDATE.split(), ["status", "--json"]])  # fmt: skip
+
+# The move from 0.8.0, stopped before each of its changes.
+MOVING = [
+    "guard", "stage", "old-provider-aside", "new-provider", "agent", "agent-that-leaves", "command",
+    "other-command", "configuration", "derived-files", "receipt", "registry", "ledger", "lock",
+    "old-provider", "stage-again", "guard-again",
+]  # fmt: skip
+TO_080 = """rmdir cap/.apply.lock
+if [ -d cap/.active.previous ]; then rm -rf cap/active; mv cap/.active.previous cap/active; fi
+for file in .claude/agents/fixture-main.md .claude/agents/fixture-local.md \\
+  config/capability-sources.json; do
+  git --git-dir=source.git show "first:$file" > "project/$file"
+done
+rm -f project/.claude/commands/run.md project/.claude/commands/review.md"""
+for number, change in enumerate(MOVING, 1):
+    before = number <= MOVING.index("lock") + 1
+    more = {"state": "first", "remote": "A", "partly": PARTLY}
+    if before:
+        older(
+            f"080-refused-before-{change}", REAL, UPDATE, as_080, stops=[f"{number}:fault"], **more
+        )
+    then = [AGAIN, TO_080 if before else HANDS_FORWARD, AGAIN] if number > 1 else [AGAIN]
+    older(
+        f"080-killed-before-{change}",
+        REAL,
+        UPDATE,
+        as_080,
+        stops=[f"{number}:KILL"],
+        then=then,
+        **more,
+    )

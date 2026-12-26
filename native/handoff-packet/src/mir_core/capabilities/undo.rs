@@ -8,6 +8,7 @@ use super::disk::{Before, Disk};
 use super::enrollment::{self, State};
 use super::files::{refused, rows, same};
 use super::install;
+use super::older::form;
 use super::reader::{Reader, found, identity};
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::Value;
@@ -19,6 +20,8 @@ pub struct Undo {
     /// The provider of before, when there was one.
     pub provider: Option<(u64, u64)>,
     pub receipt: Value,
+    /// The agents that leave the project because only the provider keeps them now.
+    pub given: Vec<String>,
     /// The files of the project that the apply manages.
     pub files: Vec<Before>,
     /// The lock of the project, then the documents of the account.
@@ -115,6 +118,11 @@ impl Undo {
             }
             return install::uninstall(at, plugins, disk);
         }
+        if form(&self.receipt, 1) {
+            // It recorded neither the marketplaces nor the configuration that belongs to them.
+            let message = "a configuration of today cannot put back those of 0.8.0";
+            return Err(refused(message));
+        }
         let mut before = at.clone();
         let bound = before.bound(&self.receipt)?;
         let approvals = State::read(at)?.recorded_approvals();
@@ -130,10 +138,10 @@ impl Undo {
         });
         let mut state = State::read(&before)?;
         state.returning = true;
-        let contents = state.proven(&before.approvals)?;
         let known = approvals.is_some_and(|approvals| same(&approvals, &before.approvals));
-        let whole = contents.is_some_and(|contents| state.union(&contents.plugins));
-        if !server || !known || !whole {
+        let contents = state.proven(&before.approvals)?;
+        let whole = contents.map(|contents| state.union(&contents.plugins));
+        if !server || !known || whole.transpose()? != Some(true) {
             return Err(refused(
                 "the provider of before does not agree with its documents",
             ));

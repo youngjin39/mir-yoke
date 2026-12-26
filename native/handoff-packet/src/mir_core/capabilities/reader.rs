@@ -31,7 +31,7 @@ const STATE: [(&str, &str); 3] = [
     ("ledger_sha256", "consumer-bindings.json"),
 ];
 
-/// The Python program answers instead: an enrollment of an older release, or a fault that is not a
+/// The Python program answers instead: a home with a generation marker, or a fault that is not a
 /// refusal of this program.
 pub fn elsewhere() -> Error {
     Error::new("Elsewhere", "left to the Python program")
@@ -60,6 +60,8 @@ pub struct Reader {
     pub settings: Option<serde_json::Value>,
     pub source: Option<PathBuf>,
     pub config: Config,
+    /// The configuration of the start, which an apply may replace by the one of the source.
+    pub own: Config,
     pub config_path: PathBuf,
     /// The project has no configuration of its own.
     pub provider_only: bool,
@@ -198,6 +200,7 @@ impl Reader {
             } else {
                 config.declared.clone()
             },
+            own: config.clone(),
             config,
             config_path,
             provider_only,

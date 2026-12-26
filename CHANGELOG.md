@@ -155,9 +155,16 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
-- `mir capability` answers without Python on macOS and Linux. Python still starts for a project
-  that release 0.8.0 or an older one enrolled, and to write a capability home that has a
-  generation marker.
+- `mir capability` answers without Python on macOS and Linux, also for a project that release 0.8.0
+  or an older one enrolled. Python still starts to write a capability home that has a generation
+  marker.
+- `mir capability sync --apply` writes nothing with a configuration of `schema_version` 1 or 2, and
+  its preview says so in the field `refusal`. It wrote an enrollment without a binding before, which
+  no command could update. The line names the way out, `mir capability update --apply`, or the
+  enrollment that keeps the account where it is. `update --apply` refuses such a configuration of
+  the source.
+- When the move of an account from 0.8.0 fails, the undo gives back the provider, the documents and
+  the files, and names the packages of the two runtimes as not back. Run the update again.
 - An interrupt ends a writing `mir capability` command by the signal and without a traceback;
   the guard folder of the capability home is gone by then. When the disk refuses a state file,
   or the home changes its place meanwhile, it answers with one line and exit 1.

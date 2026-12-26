@@ -63,9 +63,6 @@ fn synced<'a>(reader: &'a Reader, before: &str) -> Result<(Value, State<'a>), Er
     let message = || refused(format!("capabilities must be synced before {before}"));
     let lock = reader.lock()?.ok_or_else(message)?;
     let state = State::read(reader)?;
-    if state.older() {
-        return Err(elsewhere());
-    }
     let plugins: Vec<_> = rows(lock.get("plugins"))
         .map(|row| row.0.to_owned())
         .collect();

@@ -9,6 +9,7 @@ use super::disk::{Before, Disk, INTERRUPT};
 use super::enrollment::{self, State};
 use super::files::{hex, object, random, read_json, refused, rows, same, set, text};
 use super::native::{self, Downloads, PlacementOptions};
+use super::older::{self, form};
 use super::peers::{Peers, detach};
 use super::plan::Plan;
 use super::reader::{Reader, Request, elsewhere, found, identity};
@@ -26,6 +27,7 @@ use std::{
 pub const INCOMPLETE: &str = "local rollback was incomplete";
 const STALE: &str = ".active.stale-";
 const KINDS: &str = "config/repo-kinds";
+const SOURCES: &str = "config/capability-sources.json";
 
 pub fn apply(
     request: &Request,
@@ -34,31 +36,14 @@ pub fn apply(
     host: &mut impl Host,
 ) -> Result<Value, Error> {
     let reader = Reader::open(request, host)?;
-    if older(&reader) {
-        return Err(elsewhere());
+    if reader.marked() {
+        return Err(elsewhere()); // Before `git` runs or anything is written.
     }
     let plan = Plan::new(reader, operation, choice, host)?;
-    if older(&plan.reader) {
-        return Err(elsewhere());
-    }
     plan.refuse()?;
     let reader = plan.reader.clone();
     reader.guarded(host, |at, host| Apply::run(at, plan, host))
 }
-/// Is this left to the Python program? That is an enrollment of 0.8.0 or older, and a home with a
-/// generation marker. The files say so, before `git` runs or anything is written.
-fn older(at: &Reader) -> bool {
-    let first = |value: &Value| same(value, &Value::from(&json!(1)));
-    let second = |value: &Value| same(value, &Value::from(&json!(2)));
-    let registry = at.registry().unwrap_or(Value::Null);
-    let form = &registry["schema_version"];
-    let receipt = at.receipt().ok().flatten().unwrap_or(Value::Null);
-    at.config.schema < 3
-        || at.marked()
-        || first(&receipt["schema_version"])
-        || ((first(form) || second(form)) && registry["consumers"].truthy())
-}
-
 struct Apply<'a> {
     at: &'a Reader,
     plan: &'a Plan,
@@ -80,15 +65,16 @@ impl<'a> Apply<'a> {
         plan.unchanged(lock.as_ref())?;
         let (bindings, mut registry) = (at.bindings()?, at.registry()?);
         let binding = enrollment::binding(at, lock.as_ref(), &registry, &bindings)?;
-        let binding = binding.map_or_else(|| random(32).map(|binding| text(&binding)), Ok)?;
-        let form = &registry["schema_version"];
-        if ![1, 2, 3]
-            .iter()
-            .any(|known| same(form, &Value::from(&json!(known))))
-        {
+        let (third, consumers) = (form(&registry, 3), &registry["consumers"]);
+        let older = form(&registry, 1) || form(&registry, 2);
+        if !(older || third) || !consumers.is_object() {
             return Err(refused("global consumer registry is invalid"));
         }
-        at.registered(&registry["consumers"], &bindings, &plan.plugins, true)?;
+        if older && consumers.truthy() {
+            older::verified(at, &registry, &bindings, host)?;
+        } else {
+            at.registered(consumers, &bindings, &plan.plugins, true)?;
+        }
         let peers = Peers::sample(at, &mut registry, &bindings, &plan.commit, host)?;
         let mut apply = Apply {
             at,
@@ -99,7 +85,7 @@ impl<'a> Apply<'a> {
             binding,
             peers,
         };
-        let mut undo = apply.before()?;
+        let mut undo = apply.before(lock.as_ref())?;
         at.safe()?;
 
         let mut disk = Disk {
@@ -146,15 +132,35 @@ impl<'a> Apply<'a> {
         Ok(plan.document(more))
     }
     /// The state that an undo gives back.
-    fn before(&self) -> Result<Undo, Error> {
+    fn before(&self, lock: Option<&Value>) -> Result<Undo, Error> {
         let (at, config) = (self.at, &self.plan.reader.config);
+        // An agent that only the provider keeps now, and that the older lock gave to the project.
+        let agents = lock.map_or(&Value::Null, |lock| &lock["agents"]);
+        let given = |path: &&String| self.plan.renewed && agents.get(path).is_some();
+        let given: Vec<_> = config
+            .provider_local
+            .iter()
+            .filter(given)
+            .cloned()
+            .collect();
         let managed = |path: &&String| {
-            self.plan.pack.agents.contains(path) || !config.provider_local.contains(path)
+            self.plan.pack.agents.contains(path)
+                || !config.provider_local.contains(path)
+                || given.contains(path)
         };
         let retired = self.plan.retired.iter().map(|row| &row.0);
         let paths = config.agents.iter().filter(managed);
         let paths = paths.chain(config.commands.keys()).chain(retired);
-        let files = paths.map(|path| Before::read(&at.target(path)?));
+        let mut files = paths
+            .map(|path| Before::read(&at.target(path)?))
+            .collect::<Result<Vec<_>, _>>()?;
+        if self.plan.renewed {
+            let sources = at.target(SOURCES)?;
+            if sources.is_symlink() {
+                return Err(refused("project capability config path is a symlink"));
+            }
+            files.push(Before::read(&sources)?);
+        }
         let documents = ["consumers.json", "consumer-bindings.json", "active.json"];
         let documents = documents.map(|name| at.home.join(name));
         let documents = std::iter::once(at.lock_path()).chain(documents);
@@ -162,7 +168,8 @@ impl<'a> Apply<'a> {
             backup: at.home.join(".active.previous"),
             provider: identity(&at.active),
             receipt: self.receipt.clone(),
-            files: files.collect::<Result<_, _>>()?,
+            given,
+            files,
             documents: documents
                 .map(|path| Before::read(&path))
                 .collect::<Result<_, _>>()?,
@@ -175,11 +182,7 @@ impl<'a> Apply<'a> {
     fn stage(&self, active: &Path, disk: &mut Disk<impl Host>) -> Result<(), Error> {
         let (plan, config) = (self.plan, &self.plan.reader.config);
         let checkout = &plan.checkout;
-        copy(
-            checkout,
-            active,
-            Path::new("config/capability-sources.json"),
-        )?;
+        copy(checkout, active, Path::new(SOURCES))?;
         if config.repo_kinds {
             for entry in kinds(&checkout.join(KINDS))? {
                 copy(checkout, active, &Path::new(KINDS).join(entry))?;
@@ -303,10 +306,11 @@ impl<'a> Apply<'a> {
                 let body = fs::read(&source).map_err(failed)?;
                 disk.write(&at.target(path)?, &body, 0o600)?;
             }
-            for path in all {
-                if !selected.contains(path) && !config.provider_local.contains(path) {
-                    disk.remove(&at.target(path)?)?;
-                }
+            let leaves =
+                |path: &&String| !selected.contains(path) && !config.provider_local.contains(path);
+            let given = undo.given.iter().filter(|path| all.contains(path));
+            for path in all.iter().filter(leaves).chain(given) {
+                disk.remove(&at.target(path)?)?;
             }
         }
         for (path, digest) in &plan.retired {
@@ -329,19 +333,44 @@ impl<'a> Apply<'a> {
             ("profile", text(&plan.profile)),
             ("binding", self.binding.clone()),
         ]);
-        let mut consumers = self.registry["consumers"].clone();
-        set(&mut consumers, &at.key, row);
-        set(&mut self.registry, "consumers", consumers);
         let mut bindings = self.bindings.clone();
         set(&mut bindings, &at.key, self.binding.clone());
-        let names = self.names(&bindings)?;
+        let mut consumers = self.registry["consumers"].clone();
+        set(&mut consumers, &at.key, row);
+        // The form of today needs a binding for every project.
+        let whole = rows(Some(&consumers)).all(|(_, row)| row["binding"].as_text().is_some());
+        if !form(&self.registry, 3) {
+            // The mark of a project that left has no meaning in an older form.
+            consumers = object(rows(Some(&consumers)).map(|(root, row)| {
+                let fields = rows(Some(row)).filter(|field| field.0 != "detached");
+                (
+                    root,
+                    object(fields.map(|(name, value)| (name, value.clone()))),
+                )
+            }));
+        }
+        let names = if whole {
+            at.registered(&consumers, &bindings, &plan.plugins, false)?
+        } else {
+            let state = State::read(at)?;
+            let commit = text(&plan.commit);
+            let own = Some(at.key.as_str());
+            let names = state.selected(&consumers, &commit, &plan.plugins, &bindings, own)?;
+            names.unwrap_or_default()
+        };
+        set(&mut self.registry, "consumers", consumers);
         if names.is_empty() {
             return Err(refused("global consumer registry entry is invalid"));
         }
         self.approve(names.iter().map(String::as_str))?;
         let active = names.iter().map(String::as_str);
         let active = object(active.map(|name| (name, plan.plugins[name].clone())));
-        set(&mut self.registry, "schema_version", Value::from(&json!(3)));
+        let number = if whole { 3 } else { 2 };
+        set(
+            &mut self.registry,
+            "schema_version",
+            Value::from(&json!(number)),
+        );
         set(&mut self.registry, "active_commit", text(&plan.commit));
         set(&mut self.registry, "active_plugins", active.clone());
 
@@ -351,6 +380,11 @@ impl<'a> Apply<'a> {
         let lacking = install::install(at, &plan.records, &all, &active, disk)?;
         if !lacking.is_empty() {
             return Err(refused("runtime plugin registration failed"));
+        }
+        if plan.renewed {
+            let body = fs::read(plan.checkout.join(SOURCES));
+            let body = body.map_err(|error| super::files::failed(Path::new(SOURCES), &error))?;
+            disk.write(&at.target(SOURCES)?, &body, 0o600)?;
         }
         undo.derived = true;
         install::derive(at, disk)?;
@@ -372,11 +406,6 @@ impl<'a> Apply<'a> {
         }
         disk.document(&at.lock_path(), &lock)?;
         Ok(left)
-    }
-    fn names(&self, bindings: &Value) -> Result<BTreeSet<String>, Error> {
-        let consumers = &self.registry["consumers"];
-        let plugins = &self.plan.plugins;
-        self.at.registered(consumers, bindings, plugins, false)
     }
     /// A project that vanished while the runtimes worked leaves with this apply as well, unless
     /// somebody wrote a document meanwhile. Its packages stay: a row that left still counts for what
@@ -474,7 +503,7 @@ impl<'a> Apply<'a> {
         }
         let mut installing = kept("installation_sessions");
         set(&mut installing, &at.key, object(sessions));
-        let sources = plan.checkout.join("config/capability-sources.json");
+        let sources = plan.checkout.join(SOURCES);
         let mut receipt = object([
             ("schema_version", Value::from(&json!(2))),
             ("commit", text(&plan.commit)),

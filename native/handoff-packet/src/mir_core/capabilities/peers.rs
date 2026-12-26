@@ -4,6 +4,7 @@
 use super::disk::Disk;
 use super::enrollment::{State, locked};
 use super::files::{hex, read_json, refused, rows, same, set, text};
+use super::older::form;
 use super::reader::{Reader, found, identity};
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::{self, Value};
@@ -25,7 +26,7 @@ fn number(value: &Value, wanted: &str) -> bool {
     matches!(value, Value::Number(number) if number.token == wanted)
 }
 /// A path as the registry names a project: absolute, and without a step that means nothing.
-fn plain(root: &str) -> bool {
+pub fn plain(root: &str) -> bool {
     let path = Path::new(root);
     let parts: PathBuf = path.components().collect();
     path.is_absolute()
@@ -46,9 +47,6 @@ impl Reader {
         returning: bool,
     ) -> Result<BTreeSet<String>, Error> {
         let invalid = || refused("global consumer registry is invalid");
-        if !consumers.is_object() {
-            return Err(invalid());
-        }
         let mut names = BTreeSet::new();
         for (root, row) in rows(Some(consumers)) {
             let detached = row.get("detached");
@@ -176,7 +174,7 @@ impl Peers {
         let concerned = |(root, row): (&str, &Value)| {
             marked(row) || (root != at.key && commits.contains(&row["commit"]))
         };
-        if !number(&registry["schema_version"], "3") || !consumers().any(concerned) {
+        if !form(registry, 3) || !consumers().any(concerned) {
             return Ok(None);
         }
         let detached = consumers().any(|row| marked(row.1));
@@ -332,13 +330,10 @@ fn proven(at: &Reader, host: &mut impl Host) -> Result<bool, Error> {
     let mut prior = at.clone();
     prior.follow_provider()?;
     prior.provider_only = true;
-    if prior.config.schema < 3 {
-        return Ok(false);
-    }
     let mut provider = State::read(&prior)?;
     provider.returning = true;
     let inventory = &provider.receipt["materialized_plugins"];
-    if !provider.provider_integrity(host)? || !provider.union(inventory) {
+    if !provider.provider_integrity(host)? || !provider.union(inventory)? {
         return Ok(false);
     }
     let (union, commit) = (&provider.receipt["plugins"], &registry["active_commit"]);

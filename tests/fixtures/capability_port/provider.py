@@ -140,6 +140,26 @@ def sources(*, hooks: bool = False) -> dict:
     }
 
 
+PACKED = ("mir-core", "mir-extra")
+
+
+def older_sources(form: int) -> dict:
+    """The configuration of an older release: no server, commands or integrations. The first form,
+    which 0.8.0 had, knows only packages with skills and asks only Codex to be ready."""
+    held = sources()
+    del held["plugins"]["mir-mcp"], held["agents"]["provider_local"]
+    del held["commands"], held["project_integrations"]
+    for pack in held["profiles"]["packs"].values():
+        del pack["commands"]
+    if form == 1:
+        del held["plugin_component_policy"]
+        for package in held["plugins"].values():
+            del package["package_kind"]
+        held["profiles"]["packs"]["code_app"]["agents"].append(AGENTS[2])
+        held["policy"] = {"activation_required_runtimes": ["codex-cli-desktop"]}
+    return {**held, "schema_version": form}
+
+
 def plugin(name: str, version: str, skills: dict[str, str]) -> dict[str, str]:
     root = f"plugins/{name}"
     manifest = {"name": name, "version": version, "description": f"Fixture {name}"}
@@ -340,6 +360,18 @@ def revisions() -> dict[str, dict[str, object]]:
                     },
                 }
             ),
+        },
+        # A release with two packages and no managed commands. The bytes are its own.
+        **{
+            name: {
+                SOURCES: text(older_sources(form)) + "\n",
+                **{
+                    path: f"{body}\n"
+                    for path, body in marketplaces(dict.fromkeys(PACKED, "1.0.0")).items()
+                },
+                **dict.fromkeys([*mcp_plugin(), RUN, REVIEW]),
+            }
+            for form, name in enumerate(("first", "second"), 1)
         },
         "native-broken": {".mir/capability-lock.json": "0\n"},
         "smaller": {SOURCES: text(smaller), REVIEW: None, AGENTS[0]: None},

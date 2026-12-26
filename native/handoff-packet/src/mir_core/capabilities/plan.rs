@@ -42,6 +42,9 @@ pub struct Plan {
     pub commands: Digests,
     /// The files that the source has no more and that nobody changed.
     pub retired: Digests,
+    /// The project gets the configuration of the source: its own has the first form.
+    pub renewed: bool,
+    operation: String,
     lock: Option<Value>,
     registry: Value,
     agent_changes: Changes,
@@ -76,16 +79,6 @@ impl Plan {
         let lock = lock.as_ref();
         let (mut name, mut pack) = reader.profile(profile, lock, server)?;
         let registry = reader.registry();
-        if let Ok(registry) = &registry {
-            let row = &registry["consumers"][reader.key.as_str()];
-            let forms = [1, 2].map(|form| Value::from(&json!(form)));
-            let older = forms
-                .iter()
-                .any(|form| same(form, &registry["schema_version"]));
-            if older && row.is_object() && row.get("binding").is_none() {
-                return Err(elsewhere()); // An enrollment of 0.8.0 or older.
-            }
-        }
         let mut remote = git::resolve(&reader.config, host)?;
         let registry = registry?;
         let row = &registry["consumers"][reader.key.as_str()];
@@ -248,6 +241,7 @@ impl Plan {
             ("managed_surfaces", status::surfaces(config, &pack)),
             ("runtime_support", config.runtime_support.clone()),
         ];
+        let renewed = operation == "update" && reader.own.schema == 1;
         Ok(Self {
             commit: required.into(),
             markets,
@@ -262,6 +256,8 @@ impl Plan {
             agents,
             commands,
             retired,
+            operation: operation.into(),
+            renewed,
             registry,
             agent_changes,
             command_changes,
@@ -271,21 +267,56 @@ impl Plan {
     }
     fn preview(self) -> Result<Value, Error> {
         let sound = |changes: &Changes| changes.iter().all(|row| row.1 != "diverged");
-        let ready = enrollment::current(&self.reader, self.lock.as_ref(), &self.registry)?
+        let older = self.older();
+        let ready = older.is_none()
+            && enrollment::current(&self.reader, self.lock.as_ref(), &self.registry)?
             && !self.collisions.truthy()
             && self.reader.missing_paths().is_empty()
             && sound(&self.agent_changes)
             && sound(&self.command_changes);
-        Ok(self.document([
+        let refusal = older.map(|told| ("refusal", text(&told)));
+        let ends = [
             ("dry_run", Value::Bool(true)),
             ("ready_to_apply", Value::Bool(ready)),
-        ]))
+        ];
+        Ok(self.document(ends.into_iter().chain(refusal)))
+    }
+    /// Why nothing is written with a configuration of an older release: the enrollment would have no
+    /// binding, and no command could update it any more.
+    fn older(&self) -> Option<String> {
+        let (reader, form) = (&self.reader, self.reader.config.schema);
+        if form >= 3 || self.operation == "check" {
+            return None;
+        }
+        let told = format!("has the form of an older release (schema_version {form})");
+        if self.operation == "update" {
+            return Some(format!("the configuration of the source {told}"));
+        }
+        // An update moves one project of 0.8.0; every other project needs its binding by then.
+        let consumers = rows(self.registry.get("consumers"));
+        let mut unbound = consumers.filter(|(_, row)| row.get("binding").is_none());
+        let stuck = unbound.find_map(|(key, row)| {
+            let moves = key == reader.key && reader.genuine(key, row).unwrap_or(false);
+            (!moves).then_some(key)
+        });
+        Some(match stuck {
+            None => format!(
+                "the configuration of this project {told}: run `mir capability update --apply`"
+            ),
+            Some(key) => format!(
+                "the configuration of this project {told}, and no command moves this account on: \
+                the enrollment of {key} has no binding"
+            ),
+        })
     }
     pub fn document<'a>(self, more: impl IntoIterator<Item = (&'a str, Value)>) -> Value {
         object(self.fields.into_iter().chain(more))
     }
     /// An apply refuses what a preview shows: nothing that somebody else made is overwritten.
     pub fn refuse(&self) -> Result<(), Error> {
+        if let Some(told) = self.older() {
+            return Err(refused(told));
+        }
         let listed = |rows: &Value| {
             let rows = rows.as_array().into_iter().flatten();
             rows.filter_map(Value::as_str)

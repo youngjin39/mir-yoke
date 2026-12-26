@@ -54,9 +54,6 @@ fn consumer(reader: &Reader, profile: Option<&str>, host: &mut impl Host) -> Res
     let lock = lock.as_ref();
     let (profile, pack) = reader.profile(profile, lock, None)?;
     let state = State::read(reader)?;
-    if lock.is_some() && state.older() {
-        return Err(elsewhere());
-    }
     let collisions = collisions(reader, &skills(reader, &pack)?);
     let row = state.row(&reader.key);
     let source = lock.and_then(|lock| lock.get("source"));

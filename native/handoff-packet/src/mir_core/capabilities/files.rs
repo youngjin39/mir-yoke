@@ -220,6 +220,13 @@ impl Tree {
     /// The identity of a package: every name, and the bytes of every file. Python caches are left
     /// out; a link or an executable file is refused, also in a cache.
     pub fn digest(&self) -> Result<String, Error> {
+        self.hashed(false)
+    }
+    /// The same as 0.8.0 took it, with the caches.
+    pub fn first_digest(&self) -> Result<String, Error> {
+        self.hashed(true)
+    }
+    fn hashed(&self, caches: bool) -> Result<String, Error> {
         let mut digest = Sha256::new();
         for (relative, entry) in &self.entries {
             let refuse = |what: &str| {
@@ -240,7 +247,7 @@ impl Tree {
             let name = relative
                 .to_str()
                 .ok_or_else(|| Error::new("UnicodeEncodeError", "surrogates not allowed"))?;
-            if transient(relative) {
+            if !caches && transient(relative) {
                 continue;
             }
             digest.update(name.as_bytes());

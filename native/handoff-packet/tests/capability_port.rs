@@ -53,6 +53,48 @@ const UNKNOWN: &str = "ERROR: capability apply failed and local rollback was inc
 const IN_THE_WAY: &str = "ERROR: [Errno 17] File exists: '<root>/cap/tmp'\n";
 const UNDECLARED: &str = "ERROR: the active provider has a package that this configuration does \
     not declare: mir-extra\n";
+const NOT_BACK: &str = "- the packages of the runtimes: a configuration of today cannot put back \
+    those of 0.8.0\n";
+/// Where nothing is written with a configuration of an older release, the form of it, and the way
+/// out. The Python program wrote an enrollment without a binding there, which no command updates.
+const OF_AN_OLDER_FORM: [(&str, u8, &str); 18] = [
+    ("previews/new-package-older-form", 2, UPDATE),
+    ("older/first-form", 1, UPDATE),
+    ("older/first-form-of-a-peer", 1, "<root>/project"),
+    ("older/second-form", 2, UPDATE),
+    ("older/first-sync", 1, "<root>/project"),
+    ("older/first-sync-apply", 1, "<root>/project"),
+    ("older/second-sync", 2, "<root>/project"),
+    ("older/second-sync-apply", 2, "<root>/project"),
+    ("older/080-sync", 1, UPDATE),
+    ("older/080-sync-apply", 1, UPDATE),
+    ("older/080-two-sync", 1, "<root>/peer"),
+    ("older/080-two-sync-apply", 1, "<root>/peer"),
+    ("older/back-sync-apply", 2, UPDATE),
+    ("older/nobody-sync-with-form-1", 1, UPDATE),
+    ("older/nobody-sync-with-form-2", 2, UPDATE),
+    ("older/nobody-update-from-an-older-source", 1, SOURCE),
+    ("older/080-update-from-an-older-source", 1, SOURCE),
+    ("older/080-preview-from-an-older-source", 1, SOURCE),
+];
+const UPDATE: &str = "update";
+const SOURCE: &str = "source";
+fn older_form(form: u8, way: &str) -> String {
+    let whose = if way == SOURCE {
+        "the source"
+    } else {
+        "this project"
+    };
+    let told = "has the form of an older release";
+    let told = format!("the configuration of {whose} {told} (schema_version {form})");
+    match way {
+        SOURCE => told,
+        UPDATE => format!("{told}: run `mir capability update --apply`"),
+        root => format!(
+            "{told}, and no command moves this account on: the enrollment of {root} has no binding"
+        ),
+    }
+}
 /// The generation marker names inodes. A case names its recipe, and the runner keeps it unread.
 const MARKER: &str = "cap/.capability-generation.json";
 /// An interpreter that shows that it was started.
@@ -75,16 +117,19 @@ fn previews() {
         compare(family, &cases, &Console::with_python(LOUD));
     }
 }
-/// So is every apply, except the one on an enrollment of an older release.
+/// So is every apply.
 #[test]
 fn applies() {
     for family in ["sync", "update"] {
-        let (older, cases): (Vec<_>, Vec<_>) = recorded(family)
-            .into_iter()
-            .partition(|case| case["name"].as_str().unwrap().starts_with("older-"));
+        let mut cases = recorded(family);
+        cases.retain(|case| strings(&case["argv"]).any(|word| word == "--apply"));
         compare(family, &cases, &Console::with_python(LOUD));
-        compare(family, &older, &Console::new());
     }
+}
+/// And every command on an enrollment of 0.8.0 or older, up to the move to the forms of today.
+#[test]
+fn older_enrollments() {
+    compare("older", &recorded("older"), &Console::with_python(LOUD));
 }
 /// Peers that are gone, names that lead elsewhere, a server that starts by itself. Only a script of
 /// the project that is written in Python needs an interpreter.
@@ -166,66 +211,14 @@ fn what_python_still_answers() {
             "edit": edit}),
         )
     };
-    let edited = |path: &str, key: &str, value: Value| {
-        let mut document = remote().states["active"][path].clone();
-        document["json"][key] = value;
-        json!({path: document})
-    };
-    let mut held = remote().sources.iter();
-    let name = "A:config/capability-sources.json";
-    let (sources, _) = held.find(|row| row.1.iter().any(|n| n == name)).unwrap();
-    let sources = &mut serde_json::from_str::<Value>(sources).unwrap();
-    for field in ["commands", "project_integrations"] {
-        sources.as_object_mut().unwrap().remove(field);
-    }
-    sources["schema_version"] = json!(2);
-    sources["plugins"]
-        .as_object_mut()
-        .unwrap()
-        .remove("mir-mcp");
-    sources["agents"]
-        .as_object_mut()
-        .unwrap()
-        .remove("provider_local");
-    for (_, pack) in sources["profiles"]["packs"].as_object_mut().unwrap() {
-        pack.as_object_mut().unwrap().remove("commands");
-    }
-    let sources = json!({"mode": "644", "json": sources});
-    let mut older = edited("cap/consumers.json", "schema_version", json!(2));
-    let row = &mut older["cap/consumers.json"]["json"]["consumers"]["<root>/project"];
-    row.as_object_mut().unwrap().remove("binding").unwrap();
-    for (reason, argv, edit) in [
-        (
-            "a registry of the second form",
-            json!(["status", "--json"]),
-            edited("cap/consumers.json", "schema_version", json!(2)),
-        ),
-        (
-            "a configuration of the second form",
-            json!(["status", "--json"]),
-            json!({"project/config/capability-sources.json": sources}),
-        ),
-        (
-            "an enrollment of an older release",
-            json!(["check"]),
-            older.clone(),
-        ),
-        (
-            "an apply on an enrollment of an older release",
-            json!(["sync", "--apply"]),
-            older,
-        ),
-        (
-            "a writer on an older configuration",
-            json!(["finalize", "--apply"]),
-            json!({"project/config/capability-sources.json": sources}),
-        ),
-    ] {
-        let outcome = run(argv, edit);
-        let shown = format!("{outcome}");
-        assert!(shown.contains("Python started"), "{reason}: {shown}");
-        assert_eq!(outcome["calls"], json!([]), "{reason}");
-    }
+    // A fault that this program has no words for.
+    let mut case = json!({"name": "", "remote": "A", "state": "active", "argv": ["check"],
+        "edit": {}, "env": {"TMPDIR": "<root>/none"}});
+    let shown = format!("{}", console.run(&case));
+    assert!(shown.contains("Python started"), "{shown}");
+    case["env"] = json!({});
+    let shown = format!("{}", console.run(&case));
+    assert!(!shown.contains("Python started"), "{shown}");
     // The command line itself needs no Python.
     for argv in [
         json!(["--help"]),
@@ -376,15 +369,17 @@ fn a_stop_between_the_two_files() {
 /// same order; what it left, and what the next commands say of it, is in the records.
 #[test]
 fn stops() {
-    let cases = recorded("stops");
     let native = Console::with_python(LOUD);
-    compare("stops", &cases, &native);
+    compare("stops", &recorded("stops"), &native);
     // The Python program goes on from where the native one stopped, too.
     let mut python = Console::python();
     python.stopping.clone_from(&native.stopping);
-    let killed = |case: &Value| case["then"].is_array();
-    let killed: Vec<_> = cases.into_iter().filter(killed).collect();
-    compare("stops", &killed, &python);
+    for family in ["stops", "older"] {
+        let mut killed = recorded(family);
+        killed.retain(|case| case["then"].is_array() && case.get("stops").is_some());
+        assert!(killed.len() > 10, "{family}");
+        compare(family, &killed, &python);
+    }
 }
 /// An update to a source with one command less, or another case of it, stopped on the way.
 fn stopped(more: Value) -> Value {
@@ -807,7 +802,7 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
                         expected["stderr"] = json!(stderr);
                     }
                     // What refused to derive the files refuses in the undo as well.
-                    let told = expected["stderr"].as_str().unwrap();
+                    let told = expected["stderr"].as_str().unwrap().to_owned();
                     let cause = told.strip_prefix(
                         "ERROR: capability apply failed and local rollback \
                         was incomplete: ",
@@ -815,11 +810,20 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
                     if let Some(cause) = cause.filter(|cause| cause.contains("deriv")) {
                         expected["stderr"] = json!(format!("{told}- the derived files: {cause}"));
                     }
+                    if family == "older" && cause.is_some() {
+                        expected["stderr"] = json!(format!("{told}{NOT_BACK}"));
+                    }
                     let mut actual = console.run(case);
+                    if let Some((_, form, way)) = OF_AN_OLDER_FORM.iter().find(|r| r.0 == name) {
+                        unwritten(&older_form(*form, way), &mut expected, &actual);
+                    }
                     // An interrupt ends the program by its signal and without a word.
                     if case["stderr"] == "<traceback>\nKeyboardInterrupt\n" {
                         assert_eq!(case["exit"], -2, "{name}");
                         expected["stderr"] = json!("");
+                    }
+                    if told.contains("local rollback was") {
+                        modes_of_before(case, &mut expected, &actual);
                     }
                     if case.get("stops").is_some() {
                         as_told(&mut expected, &mut actual);
@@ -856,11 +860,54 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
     );
 }
 
+/// The refusal comes before the first write; a preview says the same and is not ready.
+fn unwritten(told: &str, expected: &mut Value, actual: &Value) {
+    assert_eq!(expected["exit"], 0);
+    if expected["stdout"]["json"]["dry_run"] == true {
+        assert_eq!(expected["stdout"]["json"]["ready_to_apply"], true);
+        expected["stdout"]["json"]["ready_to_apply"] = json!(false);
+        expected["stdout"]["json"]["refusal"] = json!(told);
+        return;
+    }
+    let calls = actual["calls"].as_array().unwrap();
+    assert!(calls.iter().all(|call| call[0] == "git"), "{calls:?}");
+    let expected = expected.as_object_mut().unwrap();
+    expected.remove("afterwards");
+    let told = json!({"exit": 1, "stdout": "", "stderr": format!("ERROR: {told}\n"), "calls": calls,
+        "changes": {}});
+    expected.extend(told.as_object().unwrap().clone());
+}
+/// An undo of this program gives a file its own mode back; the recorded one gave it another.
+fn modes_of_before(case: &Value, expected: &mut Value, actual: &Value) {
+    let state = &remote().states[case["state"].as_str().unwrap()];
+    let changes = expected["changes"].as_object_mut().unwrap();
+    changes.retain(|path, now| {
+        let before = case["edit"].get(path).or_else(|| state.get(path));
+        // `file <mode> <name>` or an object with the mode.
+        let parts = |entry: &Value| match entry.as_str() {
+            Some(text) => {
+                let (mode, name) = text.strip_prefix("file ")?.split_once(' ')?;
+                Some((json!(mode), json!(name)))
+            }
+            None => {
+                let mut content = entry.clone();
+                Some((content.as_object_mut()?.remove("mode")?, content))
+            }
+        };
+        let same = |before: &Value| {
+            let (Some(before), Some(now)) = (parts(before), parts(now)) else {
+                return false;
+            };
+            before.1 == now.1 && before.0 != "600"
+        };
+        !(before.is_some_and(same) && actual["changes"].get(path).is_none())
+    });
+}
 /// The Python program ends with a traceback where this one has a line, or nothing after a signal. An
 /// undo of this program leaves the files alone that are as before. This program is a test here, so
 /// its standard output has more.
 fn as_told(expected: &mut Value, actual: &mut Value) {
-    let told = expected["stderr"].as_str().unwrap();
+    let told = expected["stderr"].as_str().unwrap().to_owned();
     let told = match told.strip_prefix("<traceback>\n") {
         Some(fault) => fault.replacen("OSError", "ERROR", 1),
         None => told.to_owned(),
@@ -1111,13 +1158,18 @@ impl Cleaner {
         ] {
             self.times(&fs::read_to_string(document).unwrap_or_default());
         }
-        let ledger = fs::read_to_string(root.join("cap/consumer-bindings.json"));
-        if let Ok(ledger) = python_json::parse(&ledger.unwrap_or_default()) {
-            let rows = ledger["consumers"]
-                .as_object()
-                .into_iter()
-                .flat_map(|o| o.iter());
-            let bindings = rows.filter_map(|row| row.1.as_str().map(str::to_owned));
+        // A stop between the two leaves a binding only in the second.
+        for name in ["cap/consumer-bindings.json", "cap/consumers.json"] {
+            let document = fs::read_to_string(root.join(name)).unwrap_or_default();
+            let Ok(document) = python_json::parse(&document) else {
+                continue;
+            };
+            let rows = document["consumers"].as_object();
+            let rows = rows.into_iter().flat_map(|rows| rows.iter());
+            let bindings = rows.filter_map(|(_, row)| {
+                let binding = row.as_str().or_else(|| row["binding"].as_str());
+                binding.map(str::to_owned)
+            });
             self.learn("binding", bindings.filter(|binding| binding.len() == 64));
         }
     }
