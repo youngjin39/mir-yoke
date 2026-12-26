@@ -2,6 +2,7 @@
 
 Inspired by drona23/claude-token-efficient at 0d30a6d.
 Inspired by bugbug9999/token-diet at 82ac6a7 (ideas only, no license; wording original).
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).
 
 Use on demand to test a proposed instruction intervention; savings are a hypothesis.
 
@@ -11,7 +12,9 @@ Use on demand to test a proposed instruction intervention; savings are a hypothe
    results rather than selecting only favorable examples.
 2. Separate recurring input, output, cache accounting and cost per accepted result.
    Label words separately from tokens and estimates separately from observed usage.
-   State the acceptance rule so cheaper failed attempts do not look like savings.
+   State the acceptance rule before the first run, so cheaper failed attempts do not look like savings.
+   Include one unrelated task that the text must not change. A grader sees outputs without labels and,
+   for pairs, in both orders. Take from tool records, not from the answer, whether a run opened the text.
 3. Assess retained facts, corrections, completeness and task success alongside length.
    Model judgments are advisory; keep runnable task checks as independent evidence.
    Do not substitute a shorter answer or judge score for required verification.
