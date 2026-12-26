@@ -17,7 +17,7 @@ description: "Audit instruction sources, generated parity and registry policy or
    intentional local exceptions using the repository's own terms.
 5. Change canonical sources first, regenerate derivatives with the repository-owned command, and
    preserve narrower path-scoped policy. Keep only text that changes a decision, and point at the type, file
-   or command that holds a fact instead of restating it. Delete a safety or operating rule only when a check
+   or command that holds a fact instead of restating it. Retire a safety or operating rule only when a check
    enforces it and has failed on a real violation.
 6. Verify instruction size, generated parity, registry uniqueness, hook executability, and every
    repository-declared gate with concrete evidence.

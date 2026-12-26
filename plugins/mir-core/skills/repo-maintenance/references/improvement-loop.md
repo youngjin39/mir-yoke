@@ -46,7 +46,8 @@ date. Repair it at the first level that works, and say why a higher one does not
    decisions in force: only for what needs judgment.
 
 Close it only with that named remedy and evidence that it would have caught the
-recorded cases. The change that adds a check removes the sentence it replaces.
+recorded cases. The change that adds a check moves the sentence it replaces to
+the log or archive.
 Preserve the cases and closure witness in the existing lessons or evidence location.
 
 ## 4. Verify in the next period

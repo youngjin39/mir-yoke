@@ -197,7 +197,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "f518a32a86b2bfa4048086b904e07fea7f49325a00ce98e88e0c297512262eae"
+      "sha256": "4dffa13bc7732f1f5a2556c2b568e0faf6f257bb4f3a032a8bab96d006a47495"
     },
     {
       "classification": "reference",
@@ -12425,7 +12425,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/governance/SKILL.md",
-      "sha256": "a28317c0f3f78438e6c718afdc2b597c6faf69903ab7000c77901bcf994d994c"
+      "sha256": "10e883bcb9266300c4b313d768e10a0700b8fb4113ab2a9645ca3661c0e661a4"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12527,7 +12527,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/repo-maintenance/references/improvement-loop.md",
-      "sha256": "9d7e4f427e8d7bcb8dd40bbe28e2bd0a94867f3593d9b500e91962f16bf9ef5d"
+      "sha256": "294ecea7738376f06de8454284aa1fb30bb32ccc60427bf5d9a2accf578f5151"
     },
     {
       "classification": "optional-consumer-tool",
@@ -14411,7 +14411,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_common_skill_contracts.py",
-      "sha256": "722c9c1542e4669b2fc0ded215d5c031d56f63cd3bf909d331d8cc2371fdf084"
+      "sha256": "cdc859fda7ab3ceeab7b74a96bdf7c9522b56e73df0da0422d75b2187c7179a5"
     },
     {
       "classification": "template-maintainer-tool",
