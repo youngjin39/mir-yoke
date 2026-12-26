@@ -8,7 +8,8 @@ Use for an authorized, bounded performance comparison, not routine correctness c
 1. Declare the mutable candidate, immutable evaluator and data, resource budget,
    hardware and runtime versions. Fix a finite experiment count or spending limit
    before Main dispatches any work.
-2. Measure an unchanged baseline first. Compare candidates using the same data,
+2. Show that the evaluator separates an easy from a hard case, then freeze it.
+   Measure an unchanged baseline first. Compare candidates using the same data,
    evaluator and conditions; record variation where repeated measurements are needed.
    Separate startup and evaluation overhead from the measured work. Equal wall time
    on different hardware does not prove comparable compute or performance.
@@ -17,6 +18,9 @@ Use for an authorized, bounded performance comparison, not routine correctness c
    attempts; never encode them as an apparently superior metric. If a run
    exceeds its declared budget or timeout, stop it and record a failed attempt;
    never score it.
+   Change one thing in each attempt; keep it past the noise with green tests, else
+   revert it in full. Try the cheapest kind first: drop the work, do it once, less
+   often, later, concurrently, and only then make it faster.
 4. Weigh measured gain against complexity and maintenance cost. Main recommends the
    disposition and owns dispatch under the target's authority; a metric alone does
    not select, retain or authorize a change.
