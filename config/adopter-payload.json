@@ -14333,7 +14333,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_cli_root_golden.py",
-      "sha256": "8348de068720a6d33bcc0b3a40a6da97e720c9fae406a313daf7e972989b3dbb"
+      "sha256": "535f7ef909703aac233898d336a49e8d555f284b423a4ff30ab69c98c2dd9902"
     },
     {
       "classification": "template-maintainer-tool",

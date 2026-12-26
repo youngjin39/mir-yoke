@@ -31,7 +31,10 @@ def _environment() -> dict[str, str]:
 
 
 def _expected(record: dict) -> tuple[int, bytes, bytes]:
-    return record["exit"], base64.b64decode(record["stdout"]), base64.b64decode(record["stderr"])
+    # The native console still has `executor`, and both replay this record. The Python console lost
+    # it with the Python executor.
+    out, err = (base64.b64decode(record[name]) for name in ("stdout", "stderr"))
+    return record["exit"], *(text.replace(b" executor,", b"") for text in (out, err))
 
 
 @pytest.mark.parametrize("record", RECORDS, ids=lambda record: record["id"])
