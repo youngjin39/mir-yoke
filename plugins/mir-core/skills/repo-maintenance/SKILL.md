@@ -70,3 +70,5 @@ the installed version states it; its patterns change with the models.
 ## Report
 Report per item and per Anthropic audit, then list changed files, before/after instruction-doc sizes, checks with pass/fail counts,
 fail-first evidence, integrity evidence to rebind, owner decisions and residual risks.
+
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan). The order of remedies in the improvement loop.

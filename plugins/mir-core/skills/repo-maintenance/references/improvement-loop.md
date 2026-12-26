@@ -35,10 +35,19 @@ Suggested indicators are:
 
 The second evidenced occurrence of the same problem-class ID opens one improvement
 item with an owner, sources, first and last occurrence dates, and a follow-up due
-date. Close it only with a named mechanical check, a line in a brief or review
-template, or an entry in the repository's register of decisions in force, plus
-evidence that the remedy would have caught the recorded cases. Preserve the cases
-and closure witness in the existing lessons or evidence location.
+date. Repair it at the first level that works, and say why a higher one does not:
+
+1. Remove the possibility: one owner for each state, one supported way for each
+   task, the old way deleted.
+2. A type, or a check whose message names what to use instead. Where the pattern is
+   already common, the check fails only on a new occurrence.
+3. A test of the behavior.
+4. A line in a brief, review template or instruction, or an entry in the register of
+   decisions in force: only for what needs judgment.
+
+Close it only with that named remedy and evidence that it would have caught the
+recorded cases. The change that adds a check removes the sentence it replaces.
+Preserve the cases and closure witness in the existing lessons or evidence location.
 
 ## 4. Verify in the next period
 
