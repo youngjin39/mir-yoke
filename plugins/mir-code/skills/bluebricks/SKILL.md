@@ -40,7 +40,8 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
    Before editing, enumerate callers, tests, fixtures, configs, exports and cross-cutting sites
    the change must reach. When adding to or removing from a collection, find tests or snapshots
    that hard-code its size or member set. For a bug, fix the root cause once in shared code,
-   rather than patching one call site. Finish every reached site before reporting.
+   rather than patching one call site; when the cause is unknown, or for a change of structure, follow
+   [repair and reshape](references/repair-and-reshape.md). Finish every reached site before reporting.
    Tiny local edits need only a quick search.
    When a change looks safe but much depends on it, name the one fact that makes it safe and prove it
    with a run of the real code against the versions the project ships; otherwise report it as unproven.
@@ -78,8 +79,6 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
 2. ledger commands when a ledger is used
 3. affected-boundary lint, typecheck, build, or integration checks
 4. full test suite only for broad, shared, or release risk
-
-Executed relevant evidence is the primary proof. Independent review is proportional to uncertainty and risk.
 
 Report the change, files, checks, risks, assumptions and any new AI-ready rules.
 
