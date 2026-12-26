@@ -11,9 +11,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN = ROOT / "tests/fixtures/retained_package_closure.json"
-# The record also holds the route `bridge`, whose module is in the archive.
 ROUTES = ("cli", "mcp")
-PIN = "3bd50c463288d775ae1a2b2282bb1d9504a653b4"
+PIN = "120c1d7d6fcf6af7294e26727049b85e0e25cffe"
 # Only this explicitly listed closure is copied; imports cannot borrow other mir modules.
 PROBE = r'''
 import hashlib
