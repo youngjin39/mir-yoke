@@ -18,7 +18,9 @@ allowed-tools: Read, Grep, Glob, Bash
 2. Check behaviour scenarios first: missing rows for touched flows (entry point, failure or late result, lifecycle, concurrency, platform), unreachable rows, wrong expected outcomes, and mocks that disagree with their real producer. Identify changed behavior, its callers and consumers, persistent-state boundaries, permission changes, and platform assumptions.
 3. Inspect each changed file for correctness, error handling, security, naming, duplication, unnecessary complexity, transaction safety, and source-of-truth drift.
 4. Run or inspect the smallest relevant verification. Record missing tools or unrunnable checks as unevaluated, never as passes.
-5. Drop pattern matches that do not reproduce in context.
+5. Drop pattern matches that do not reproduce in context. Give a defect that the base already has one line;
+   it does not block, unless the change copies it or newly reaches it. Judge the comment of another reviewer
+   on its merits, and dismiss it only with a concrete disproof.
 6. Apply the severity rubric and assign one scope status: `fix-now`, `reroute`, `escalate`, `user-confirm`, or `false-positive`.
 7. Report findings first; finish with counts, verification evidence, residual risks, and a `Sound` or `Changes requested` verdict.
 
@@ -81,3 +83,5 @@ For a requested repository audit or manual shortcut review, use [audit and debt 
 For disputed high-impact reviews, see [advisory consensus](references/advisory-consensus.md).
 
 For ordinary relevant diffs, apply the [bounded load, performance and lean checks](references/repository-audit-and-debt.md) to changed paths and callers.
+
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).
