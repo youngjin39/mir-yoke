@@ -2881,7 +2881,10 @@ for number, change in enumerate(RETIRING, 1):
 # An interrupt while a runtime works. The words are those of the update above.
 WORDS = [
     "claude plugin marketplace add <root>/cap/active --scope user",
-    *(f"claude plugin uninstall mir-{name}@mir-yoke --scope user" for name in ("core", "extra", "mcp")),
+    *(
+        f"claude plugin uninstall mir-{name}@mir-yoke --scope user"
+        for name in ("core", "extra", "mcp")
+    ),
     *(f"claude plugin install mir-{name}@mir-yoke --scope user" for name in ("core", "extra")),
     "claude plugin list --json",
     "codex plugin marketplace add <root>/cap/active --json",
@@ -3002,11 +3005,237 @@ late(
 )
 late("own-lock-changed-late", RECHECKED, SYNC, f"printf ' ' >> project/{LOCK}")
 
+rare("peer-intact-without-a-proof", LATE, SYNC, write("runtime/codex/installed", ""), state="two")
+# A row that says detached and is not sound.
+NAMED = "peer_detach:detached_names_report_typed_invalid_history"
+for name, who, value, edits in [
+    ("project-detached-in-words", "project", "yes", []),
+    ("project-detached-with-a-damaged-digest", "project", True, [("plugins", "mir-core", "x")]),
+    ("peer-detached-with-a-damaged-digest", "peer", True, [("plugins", "mir-core", "x")]),
+    ("peer-detached-without-a-binding", "peer", True, [("binding", None)]),
+]:
+    ROW = ("cap/consumers.json", "consumers", f"<root>/{who}")
+    unbound = patch("cap/consumer-bindings.json", "consumers", f"<root>/{who}", value=None)
+    rare(
+        name,
+        NAMED,
+        SYNC,
+        patch(*ROW, "detached", value=value),
+        *(patch(*ROW, *keys, value=last) for *keys, last in edits),
+        *([unbound] if name.endswith("binding") else []),
+        state="two",
+    )
+
+
+def renamed(path: str, old: str, new: str) -> Edit:
+    """Another spelling of a project in a state document."""
+
+    def edit(root: Path) -> None:
+        body = (root / path).read_text(encoding="utf-8")
+        (root / path).write_text(body.replace(f'{root}/{old}"', f'{root}/{new}"'), encoding="utf-8")
+
+    return edit
+
+
+THIRD = {
+    "commit": "a" * 40,
+    "plugins": {"mir-core": "c" * 64},
+    "profile": "default",
+    "binding": "d" * 64,
+    "detached": True,
+}
+third = both(
+    patch("cap/consumers.json", "consumers", "<root>/third", value=THIRD),
+    patch("cap/consumer-bindings.json", "consumers", "<root>/third", value=THIRD["binding"]),
+)
+left = patch("cap/consumers.json", "consumers", "<root>/peer", "detached", value=True)
+WALKED = "peer_detach:detached_legacy_persisted_peer_stays_detached_without_lock_open"
+rare("peer-detached", WALKED, SYNC, left, state="two")
+rare("peer-detached-without-a-proof", WALKED, SYNC, left, write("runtime/codex/installed", ""),
+     state="two")  # fmt: skip
+for name, path in {
+    "registry": "cap/consumers.json",
+    "receipt": "cap/active.json",
+    "lock": f"project/{LOCK}",
+}.items():
+    rare(f"peer-detached-and-a-linked-{name}", WALKED, SYNC, left, link(path, "moved"), state="two")
+rare("peer-detached-that-is-a-link", WALKED, SYNC, left, link("peer", "moved"), state="two")
+# The other project updated before this one, so a sync there leaves this one where it is.
+behind = {"state": "ahead", "cwd": "peer"}
+gone_now = [lambda root: (root / "project").rename(root / "moved")]
+rare("project-that-is-behind", SAMPLED, SYNC, **behind)
+rare("project-that-is-behind-and-gone", SAMPLED, SYNC, *gone_now, **behind)
+rare("project-that-is-behind-and-gone-beside-a-detached-one", SAMPLED, SYNC, third, *gone_now,
+     **behind)  # fmt: skip
+rare(
+    "peer-that-is-the-capability-home",
+    "peer_detach:detached_legacy_peer_walk_refuses_protected_identity",
+    SYNC,
+    renamed("cap/consumers.json", "peer", "cap"),
+    renamed("cap/consumer-bindings.json", "peer", "cap"),
+    state="two",
+)
+rare(
+    "peer-with-another-spelling",
+    "peer_detach:detached_legacy_peer_key_needs_canonical_spelling",
+    SYNC,
+    renamed("cap/consumers.json", "peer", "./peer"),
+    renamed("cap/consumer-bindings.json", "peer", "./peer"),
+    state="two",
+)
+# A project may only leave while every part of the state before the apply agrees.
+PROVEN = "peer_detach:detached_legacy_schema3_prior_refuses_receipt_or_ledger_drift"
+OTHER_SOURCE = "https://example.invalid/other.git"
+OTHER_COPY = {OTHER_SOURCE: "<root>/source.git"}
+UNLIKE = {name: value for name, value in THIRD.items() if name != "detached"}
+for name, edits in {
+    "another-ledger": [patch(BINDINGS, "consumers", "<root>/other", value="d" * 64)],
+    "another-spelling": [
+        patch(ROWS, "consumers", "<root>/./third", value=UNLIKE),
+        patch(BINDINGS, "consumers", "<root>/./third", value=UNLIKE["binding"]),
+    ],
+    "another-source-of-the-provider": [patch("cap/active.json", "source_url", value="other")],
+    "another-form-of-the-receipt": [patch("cap/active.json", "schema_version", value=3)],
+    "another-set-of-packages": [patch(ROWS, "active_plugins", "mir-core", value="c" * 64)],
+    "another-package-of-the-project": [
+        patch(ROWS, "consumers", "<root>/project", "plugins", "mir-core", value="c" * 64),
+        patch(f"project/{LOCK}", "plugins", "mir-core", "sha256", value="c" * 64),
+    ],
+    "another-provider": [write("cap/active/plugins/mir-core/skills/more.md", "")],
+    "another-source-of-the-project": [
+        write("local-source.json", text({"schema_version": 1, "copies": OTHER_COPY})),
+        patch(f"project/{SOURCES}", "source", "url", value=OTHER_SOURCE),
+        patch(f"project/{LOCK}", "source", "url", value=OTHER_SOURCE),
+    ],
+    "a-new-project": [
+        patch(ROWS, "consumers", "<root>/project", value=None),
+        patch(BINDINGS, "consumers", "<root>/project", value=None),
+        remove(f"project/{LOCK}"),
+    ],
+}.items():
+    rare(f"peer-detached-and-{name}", PROVEN, SYNC, left, *edits, state="two")
+
+
+def not_provided(root: Path) -> None:
+    """A project that left at the commit of the provider, with a package of other bytes."""
+    third(root)
+    path = root / ROWS
+    registry = json.loads(path.read_text(encoding="utf-8"))
+    registry["consumers"][f"{root}/third"]["commit"] = registry["active_commit"]
+    path.write_text(text(registry), encoding="utf-8")
+
+
+rare("another-package-of-a-detached-project", PROVEN, SYNC, not_provided, state="two")
+
+# So have both runtimes, by their own answer.
+WITNESS = "peer_detach:direct_prior_requires_runtime_membership_witnesses"
+
+
+CACHED = "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0"
+
+
+def pass_on(program: str) -> Edit:
+    return write(
+        f"other/{program}", f'#!/bin/sh\nexec "$MIR_CASE_ROOT/bin/{program}" "$@"\n', 0o755
+    )
+
+
+def meanwhile(change: str) -> Edit:
+    script = f'{DURING}{change}\ncd "$OLDPWD"\nexec "$MIR_CASE_ROOT/bin/codex" "$@"\n'
+    return write("other/codex", script, 0o755)
+
+
+def answering(runtime: str, words: str, change: str) -> Edit:
+    script = (
+        f'#!/bin/sh\nif [ "$*" = "plugin {words} --json" ]; then\n'
+        f'"$MIR_CASE_ROOT/bin/{runtime}" "$@" | sed \'{change}\'\nelse\n'
+        f'exec "$MIR_CASE_ROOT/bin/{runtime}" "$@"\nfi\n'
+    )
+    return write(f"other/{runtime}", script, 0o755)
+
+
+MARKETS, PACKAGES = "marketplace list", "list"
+ALSO = 's/"enabled": true/"enabled": true, {}/'
+for name, runtime, words, change in [
+    ("no-list-of-markets", "claude", MARKETS, "s/.*/{}/"),
+    ("a-market-without-a-name", "claude", MARKETS, 's/"name": "mir-yoke", //'),
+    ("a-market-twice", "claude", MARKETS, r"s/\[\(.*\)\]/[\1, \1]/"),
+    ("a-foreign-market", "claude", MARKETS, r's/\[\(.*\)\]/[\1, {"name": "other"}]/'),
+    ("a-market-of-another-kind", "claude", MARKETS, 's/"directory"/"github"/'),
+    ("a-market-elsewhere", "claude", MARKETS, 's/"path": "/&x/'),
+    ("a-market-installed-elsewhere", "claude", MARKETS, 's/"installLocation": "/&x/'),
+    ("a-market-of-a-project", "claude", MARKETS, 's/{/{"scope": "project", /'),
+    ("a-market-of-the-user", "claude", MARKETS, 's/{/{"scope": "user", /'),
+    ("more-than-markets", "codex", MARKETS, 's/{/{"more": 1, /'),
+    ("a-codex-market-elsewhere", "codex", MARKETS, 's/"root": "/&x/'),
+    ("a-codex-market-of-another-source", "codex", MARKETS, 's/"source": "/&x/'),
+    ("a-package-of-two-minds", "claude", PACKAGES, ALSO.format('"status": "disabled"')),
+    ("a-package-of-an-odd-status", "claude", PACKAGES, ALSO.format('"status": "odd"')),
+    ("a-package-with-a-status", "claude", PACKAGES, 's/"enabled": true/"status": "enabled"/g'),
+    ("a-package-enabled-in-words", "claude", PACKAGES, 's/"enabled": true/"enabled": "yes"/'),
+    ("a-package-that-is-off", "claude", PACKAGES, 's/"enabled": true/"enabled": false/'),
+    ("a-package-of-a-project", "claude", PACKAGES, 's/"scope": "user"/"scope": "project"/'),
+    ("a-package-without-a-scope", "claude", PACKAGES, 's/"scope": "user", //'),
+    ("a-package-without-a-market", "claude", PACKAGES, "s/@mir-yoke//"),
+    ("a-package-of-two-names", "claude", PACKAGES, ALSO.format('"name": "other"')),
+    ("a-package-of-two-markets", "claude", PACKAGES, ALSO.format('"marketplaceName": "other"')),
+    ("a-package-of-an-odd-market", "claude", PACKAGES, ALSO.format('"marketplaceName": 1')),
+    ("a-foreign-package", "claude", PACKAGES, r's/\]$/, {"id": "a@other", "enabled": false}]/'),
+    ("a-package-twice", "claude", PACKAGES, r"s/\[\({[^}]*}\)/[\1, \1/"),
+    ("a-package-installed-elsewhere", "claude", PACKAGES, 's/"installPath": "/&x/'),
+    ("two-lists-of-packages", "codex", PACKAGES, 's/{/{"plugins": [], /'),
+    ("a-list-of-another-name", "codex", PACKAGES, 's/"installed"/"plugins"/'),
+    ("a-package-of-another-source", "codex", PACKAGES, ALSO.format('"marketplaceSource": {}')),
+]:
+    rare(
+        f"peer-detached-and-{name}",
+        WITNESS,
+        SYNC,
+        left,
+        answering(runtime, words, change),
+        state="two",
+        env={"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"},
+    )
+BESIDE = {"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"}
+for name, edits, more in [
+    ("a-changed-cache", [write(f"{CACHED}/more.md", "")], {}),
+    ("no-settings-of-codex", [write("codex/config.toml", "")], {}),
+    (
+        "no-claude",
+        [pass_on("git"), pass_on("codex")],
+        {"env": {"PATH": "<root>/other:/usr/bin:/bin"}},
+    ),
+    ("a-claude-that-fails", [], {"faults": ["always|claude plugin list --json|1|no answer"]}),
+    # Something changes while the runtimes answer.
+    (
+        "a-late-receipt",
+        [meanwhile("sed -i.old 's/installing/other/' cap/active.json")],
+        {"env": BESIDE},
+    ),
+    (
+        "a-late-provider",
+        [meanwhile("echo > cap/active/plugins/mir-core/skills/more.md")],
+        {"env": BESIDE},
+    ),
+]:
+    rare(f"peer-detached-and-{name}", WITNESS, SYNC, left, *edits, state="two", **more)
+
+for name, keys in {
+    "peer-without-a-source-name": ("source", "ref"),
+    "peer-with-another-source": ("source", "url"),
+    "peer-with-another-package-path": ("plugins", "mir-core", "path"),
+}.items():
+    other = patch(f"peer/{LOCK}", *keys, value="" if keys[-1] == "ref" else "other")
+    rare(name, SAMPLED, SYNC, other, state="two")
+    rare(f"{name}-at-an-update", SAMPLED, UPDATE, other, state="two", remote="B")
+
 # What is in the way of the provider.
 PRIOR = "backup_cleanup:backup_cleanup_failure_preserves_committed_state"
 rare("backup-that-is-a-file", PRIOR, SYNC, write("cap/.active.previous", ""))
 rare("backup-that-is-a-link", PRIOR, SYNC, lambda r: (r / "cap/.active.previous").symlink_to("x"))
 rare("provider-that-is-a-file", PRIOR, SYNC, write("cap/active", ""), state="clean")
+rare("provider-without-a-receipt", PRIOR, SYNC, folder("cap/active"), state="clean",
+     faults=[f"once|{CODEX_ADD}|1|cannot add"])  # fmt: skip
 rare("provider-that-is-a-link", PRIOR, SYNC, link("cap/active", "moved"))
 rare("stage-folder-that-is-a-file", PRIOR, SYNC, write("cap/tmp", ""), state="clean")
 
@@ -3054,3 +3283,13 @@ for name, env in {"starts": {}, "does-not-start": {"MIR_CASE_ANSWER": "7"}}.item
         env={**WITH_NATIVE, **env},
         then=[["status", "--json"], ["sync", "--mcp", "--apply"]],
     )
+rare(
+    "server-that-was-not-placed",
+    STARTS,
+    "sync --mcp --apply",
+    SERVED[0],
+    write(f"native/{RELEASED}", "damaged"),
+    state="clean",
+    remote="released",
+    env=WITH_NATIVE,
+)

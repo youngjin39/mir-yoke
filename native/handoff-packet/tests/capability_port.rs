@@ -39,16 +39,19 @@ type Tree = BTreeMap<String, Value>;
 /// - A disk that refuses is told in one line. The Python program ended with a traceback.
 /// - The Python program ended with a `KeyError` when the receipt has a package that the
 ///   configuration does not declare. That is a refusal now, on purpose.
-const DIFFERS: [(&str, i64, &str); 5] = [
+const DIFFERS: [(&str, i64, &str); 6] = [
     ("sync/refused-always", 1, REFUSED),
     ("unenrolled/undeclared-package", 1, UNDECLARED),
     ("enrolled/undeclared-package", 1, UNDECLARED),
     ("applies/stage-folder-that-is-a-file", 1, IN_THE_WAY),
     ("applies/python-generator-that-fails", 1, UNTOLD),
+    ("applies/provider-without-a-receipt", 1, UNKNOWN),
 ];
 const REFUSED: &str = "ERROR: capability apply failed and local rollback was incomplete: runtime \
     plugin registration failed\n- the packages of the runtimes: codex-cli-desktop does not have \
     those of before\n";
+const UNKNOWN: &str = "ERROR: capability apply failed and local rollback was incomplete: runtime \
+    plugin registration failed\n- the packages of the runtimes: no receipt says what they were\n";
 const IN_THE_WAY: &str = "ERROR: [Errno 17] File exists: '<root>/cap/tmp'\n";
 const UNTOLD: &str = "ERROR: capability apply failed and local rollback was incomplete: agent \
     derivative regeneration failed: unknown error\n";

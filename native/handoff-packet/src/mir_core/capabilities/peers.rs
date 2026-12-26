@@ -84,7 +84,7 @@ impl Reader {
     /// uses.
     fn detached(&self, root: &str, row: &Value, bindings: &Value) -> Result<(), Error> {
         let invalid = || refused("invalid detached consumer row");
-        if row["detached"] != Value::Bool(true) || root.contains('\0') {
+        if row["detached"] != Value::Bool(true) {
             return Err(invalid());
         }
         formed(row)?;
@@ -265,9 +265,6 @@ impl Peers {
                 faults.insert(root.to_owned());
             }
         }
-        if faults.is_empty() {
-            return Ok(faults);
-        }
         let anchors = at.anchors();
         let above = anchors.iter().flat_map(|anchor| anchor.ancestors().skip(1));
         let above: BTreeSet<_> = above.filter_map(identity).collect();
@@ -303,11 +300,10 @@ fn proof(at: &Reader, host: &mut impl Host) -> Result<(), Error> {
     }
 }
 fn proven(at: &Reader, host: &mut impl Host) -> Result<bool, Error> {
-    let linked = |path: &Path| path.is_symlink();
     let state = |at: &Reader| -> Result<_, Error> {
         at.safe()?;
         let paths = [at.receipt_path(), at.home.join("consumers.json")];
-        if paths.iter().any(|path| linked(path)) || linked(&at.lock_path()) {
+        if paths.iter().any(|path| path.is_symlink()) {
             return Err(refused("a state document is a link"));
         }
         let ledger = read_json(&at.home.join("consumer-bindings.json"))?;
@@ -320,12 +316,10 @@ fn proven(at: &Reader, host: &mut impl Host) -> Result<bool, Error> {
     let (lock, registry, receipt, bindings, active) = &held;
     let consumers = &registry["consumers"];
     let mut keys = rows(Some(consumers));
-    let third = number(&registry["schema_version"], "3") && consumers.truthy();
     let named = |value: &Value| -> BTreeSet<String> {
         rows(Some(value)).map(|row| row.0.to_owned()).collect()
     };
     if active.is_none()
-        || !third
         || !receipt
             .as_ref()
             .is_some_and(|r| number(&r["schema_version"], "2"))
@@ -406,6 +400,9 @@ fn installed(at: &Reader, names: &[&str], host: &mut impl Host) -> Result<bool, 
             return Ok(false);
         };
         let own: Vec<_> = markets.iter().filter(|m| m["name"] == "mir-yoke").collect();
+        if own.len() > 1 {
+            return Ok(false);
+        }
         let source = json!({"sourceType": "local", "source": root});
         let local = |market: &serde_json::Value| match codex {
             true => market["root"] == root && market["marketplaceSource"] == source,
@@ -441,7 +438,8 @@ fn installed(at: &Reader, names: &[&str], host: &mut impl Host) -> Result<bool, 
             }
             let on = enabled.flatten().or(status) == Some(true);
             let sources = !codex || row.get("marketplaceSource").is_none_or(|s| *s == source);
-            if !on || !scope(row) || !sources || !at.sourced(codex, name, row) {
+            whole &= on && scope(row);
+            if !sources || !at.sourced(codex, name, row) {
                 return Ok(false);
             }
             found.push(name.as_str());
@@ -558,5 +556,84 @@ impl Reader {
             && market["source_type"] == "local"
             && market["source"].as_str() == self.active.to_str()
             && held == names
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every member of a row has its form, before anything is compared.
+    #[test]
+    fn a_row_has_its_form() {
+        let row = json!({"profile": "a", "commit": "a", "binding": "a", "plugins": {"one": "a"}});
+        assert!(formed(&Value::from(&row)).is_ok());
+        for pointer in [
+            "/profile",
+            "/commit",
+            "/binding",
+            "/plugins",
+            "/plugins/one",
+        ] {
+            let mut row = row.clone();
+            *row.pointer_mut(pointer).unwrap() = json!(1);
+            assert!(formed(&Value::from(&row)).is_err(), "{pointer}");
+        }
+    }
+    /// Each part of a lock and its row that has to agree, taken alone.
+    #[test]
+    fn a_lock_and_its_row_belong_together() {
+        let (commit, other, digest) = ("a".repeat(40), "b".repeat(40), "c".repeat(64));
+        let lock = json!({"schema_version": 2, "profile": "core", "consumer_binding": digest,
+            "source": {"commit": commit}, "plugins": {"one": {"sha256": digest}}});
+        let row = json!({"profile": "core", "binding": digest, "commit": commit,
+            "plugins": {"one": digest}});
+        let held = |lock: &serde_json::Value, row: &serde_json::Value, binding: &str| {
+            bound(&Value::from(lock), &Value::from(row), &text(binding))
+        };
+        assert!(held(&lock, &row, &digest));
+        assert!(!held(&lock, &row, "c"));
+        let empty = json!({});
+        for (pointer, value) in [
+            ("/schema_version", json!(1)),
+            ("/profile", json!("other")),
+            ("/consumer_binding", json!(other)),
+            ("/source/commit", json!(other)),
+            ("/plugins/one", json!({"sha256": other})),
+            ("/plugins/one", json!(digest)),
+            ("/plugins", empty.clone()),
+            ("/plugins", json!([])),
+        ] {
+            let mut lock = lock.clone();
+            *lock.pointer_mut(pointer).unwrap() = value;
+            assert!(!held(&lock, &row, &digest), "{pointer} of the lock");
+        }
+        for (pointer, value) in [
+            ("/profile", json!("other")),
+            ("/binding", json!(other)),
+            ("/commit", json!(other)),
+            ("/plugins/one", json!(other)),
+            ("/plugins", empty),
+        ] {
+            let mut row = row.clone();
+            *row.pointer_mut(pointer).unwrap() = value;
+            assert!(!held(&lock, &row, &digest), "{pointer} of the row");
+        }
+        // Both sides are the same and are still not what they have to be.
+        for (of_lock, of_row, value) in [
+            ("/source/commit", "/commit", json!("a")),
+            ("/plugins/one/sha256", "/plugins/one", json!("c")),
+        ] {
+            let (mut lock, mut row) = (lock.clone(), row.clone());
+            *lock.pointer_mut(of_lock).unwrap() = value.clone();
+            *row.pointer_mut(of_row).unwrap() = value;
+            assert!(!held(&lock, &row, &digest), "{of_row} of both");
+        }
+        for (left, right) in [(json!([]), json!({})), (json!({}), json!([]))] {
+            let (mut lock, mut row) = (lock.clone(), row.clone());
+            lock["plugins"] = left;
+            row["plugins"] = right;
+            assert!(!held(&lock, &row, &digest), "packages that are no object");
+        }
     }
 }

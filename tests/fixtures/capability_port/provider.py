@@ -339,7 +339,7 @@ def revisions() -> dict[str, dict[str, object]]:
                         }
                     },
                 }
-            )
+            ),
         },
         "native-broken": {".mir/capability-lock.json": "0\n"},
         "smaller": {SOURCES: text(smaller), REVIEW: None, AGENTS[0]: None},

@@ -4307,7 +4307,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/capabilities/peers.rs",
-      "sha256": "b89ccefe27877225be47af2e3e13911402e2dcc6494c1f87bc845d0c9b9d075e"
+      "sha256": "ef20b70dc6450893999f8543b60a2a0040f8080508f7a898743e3ec86d2fab4a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5183,7 +5183,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/capability_port.rs",
-      "sha256": "79504bfdddd276e17a9753eff80202fa7ffe418ad7b61813e783be36f2614b2a"
+      "sha256": "07c2067551eb1ccf1f2565331ac7d9ba160f20f095ab631c397c3cd799ba9811"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13433,13 +13433,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/capability_port/cases.py",
-      "sha256": "aa1598589c50698b445f96c5b8f45791f7f5e5d3710d7d2d66a2088e56caed3d"
+      "sha256": "2c10c4967e5af6a46347c468f3aa3715e52da1241dbc3e6d9431fa8c8bfe1985"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/capability_port/cases/applies.json",
-      "sha256": "313325aed5ac2556d461de300b511994f54d9fb7fadf54a323660f9ead199041"
+      "sha256": "c36bf2ba5d4dc4c54ead19a8fc97d27e0bbe5f749fa9fc697810fe13767a3815"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13529,7 +13529,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/capability_port/provider.py",
-      "sha256": "412360c6935bf39d80e85b673c939fa752cfbfbb6beedd9b1c14601e70b8ff74"
+      "sha256": "b5e11e5a1c2f73a1dbbae62a3d744be3a7bc4d6fa560ad3563240ba29a31dd96"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13547,7 +13547,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/capability_port/stops.py",
-      "sha256": "43fb43de3fd9c9ddd62c4cf7db022fa538e546de7afee8442e48bfba281d590e"
+      "sha256": "5cf725d8209655ed3cb0ab0d1be026680f9961379241a79d100b41931b6a76fc"
     },
     {
       "classification": "template-maintainer-tool",

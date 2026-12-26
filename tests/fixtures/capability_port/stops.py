@@ -1,9 +1,10 @@
 """`mir capability` in Python, with every change that a writer makes to a disk in `calls.log`.
 
-A line is noted before the change, among the program calls: `make`, `write`, `move` or `remove`, and
-the path; `run` is the script of the project that derives files. $MIR_CASE_STOPS names the changes that do not happen, as `<number>:<how>`: the disk refuses
-(`fault`), an interrupt comes (`INT`), or the program ends at once (`KILL`). The unfinished folder of
-an apply counts as one change; so does a file with its temporary name.
+A line is noted before the change, among the program calls: `make`, `write`, `move` or `remove`,
+and the path; `run` is the script of the project that derives files. $MIR_CASE_STOPS names the
+changes that do not happen, as `<number>:<how>`: the disk refuses (`fault`), an interrupt comes
+(`INT`), or the program ends at once (`KILL`). The unfinished folder of an apply counts as one
+change; so does a file with its temporary name.
 """
 
 from __future__ import annotations
@@ -38,9 +39,7 @@ def change(verb: str, path: Path | str, to: Path | str | None = None) -> None:
     if how == "INT":
         raise KeyboardInterrupt
     if how == "fault":
-        raise OSError(
-            errno.ENOSPC, os.strerror(errno.ENOSPC), str(path), None, to and str(to)
-        )
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path), None, to and str(to))
 
 
 @contextmanager
