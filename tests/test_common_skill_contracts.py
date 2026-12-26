@@ -127,8 +127,10 @@ WITHOUT_SOURCE = {
     " 03-reverse-recovery.md 04-artifacts.md 05-views.md",
 }
 ENTRIES_WITH_SOURCE = set(
-    "app-investigation bluebricks design efficiency knowledge korean-writing"
-    " memory-evaluation repo-maintenance verify".split()
+    (
+        "app-investigation bluebricks design efficiency knowledge korean-writing"
+        " memory-evaluation repo-maintenance testing verify"
+    ).split()
 )
 UNLINKED = {
     "runtime-continuity/references/handoff-design.md",  # Linked from handoff-packet.md.
