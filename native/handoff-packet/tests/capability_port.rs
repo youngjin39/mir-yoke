@@ -1658,8 +1658,11 @@ impl Console {
                 "bootstraps_where_a_case_says",
             ),
         ] {
+            // On its only thread, as the console: with a second one, a signal can reach that one
+            // later than the step that it belongs to.
             let script = format!(
-                "#!/bin/sh\n{variable}=\"$*\" exec '{test}' --exact {child} --quiet --nocapture\n"
+                "#!/bin/sh\n{variable}=\"$*\" exec '{test}' --exact {child} --quiet --nocapture \
+                --test-threads=1\n"
             );
             let path = folder.path().join(name);
             executable::write(&path, script).unwrap();
