@@ -17,9 +17,7 @@ SPEC_SKILL = ROOT / "plugins" / "mir-core" / "skills" / "spec-architect"
 
 
 def _read_skill(plugin: str, skill: str) -> str:
-    return (ROOT / "plugins" / plugin / "skills" / skill / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    return (ROOT / "plugins" / plugin / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
 
 
 def _read_spec(relative: str) -> str:
@@ -33,12 +31,13 @@ def test_should_emit_completion_rule_and_method_pointer_from_native_sessionstart
     handler = binary.__wrapped__().with_name(
         "runtime-continuity.exe" if os.name == "nt" else "runtime-continuity"
     )
-    completed = subprocess.run(
-        [str(handler)], capture_output=True, text=True, check=True
-    )
+    completed = subprocess.run([str(handler)], capture_output=True, text=True, check=True)
     assert completed.stderr == ""
     # The line carries the completion rule and points to the method; it no longer lists the steps.
-    assert "Done only when every request-matrix cell has evidence that still covers the final state" in completed.stdout
+    assert (
+        "Done only when every request-matrix cell has evidence that still covers the final state"
+        in completed.stdout
+    )
     assert "references/default-work-method.md" in completed.stdout
     assert "Default work method: 1" not in completed.stdout
 
@@ -181,7 +180,10 @@ def test_every_skill_is_whole() -> None:
             if items != list(range(1, int(promised[1]) + 1)):
                 problems.append(f"{skill.name}: promises {promised[1]} items, has {items}")
         if extra := {path.name for path in skill.iterdir()} - {
-            "SKILL.md", "LICENSE", "references", "scripts"
+            "SKILL.md",
+            "LICENSE",
+            "references",
+            "scripts",
         }:
             problems.append(f"{skill.name}: unexpected {sorted(extra)}")
 

@@ -197,7 +197,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "5599d66ad153fa50db85730d6420ad3b8685323296683eca9e29d52dec438d1b"
+      "sha256": "f518a32a86b2bfa4048086b904e07fea7f49325a00ce98e88e0c297512262eae"
     },
     {
       "classification": "reference",
@@ -239,7 +239,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "e7cf72879198688c9fbb0e4db05a7d90ce1519b08e07dd3bda47b77d569dce33"
+      "sha256": "9c1d8edeb5e64ef3b64421c6dfa335ed9475531172fe46071e0b3235b28d1597"
     },
     {
       "classification": "reference",
@@ -12113,13 +12113,19 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/bluebricks/SKILL.md",
-      "sha256": "305434260e7f82923e36e7d322186e936f02c397afd115e67db1763c56458684"
+      "sha256": "b7b7d2f09c8a9d9805f032d88f3ebc71512fa1fbdee91c18310aaf7f1db5d1e2"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/bluebricks/references/bounded-task-integration.md",
       "sha256": "1877249e14d84bd01703496511ff60d45d1f41c2cfbe94d370c7259523baa410"
+    },
+    {
+      "classification": "optional-consumer-tool",
+      "disposition": "remove",
+      "path": "plugins/mir-code/skills/bluebricks/references/repair-and-reshape.md",
+      "sha256": "06480716b04dce5bc002ff8fa051fbdb035461bec01e50e472bb8edf785621fb"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12137,7 +12143,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/code-review/SKILL.md",
-      "sha256": "4257645be906a83d061734b9a4d2ff20b7e37e786e9bca58bcb783cf02e1374a"
+      "sha256": "c5c65322a4272cb1f08b3a7afe1b2d054813a01db44a15c230a13c5c1ec04e1f"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12167,7 +12173,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/rust/references/coding.md",
-      "sha256": "26bc650bcd5965699a119854737270aca83ff0402e91864b894086ba7bf8fe0d"
+      "sha256": "46e73e5951c518f020b071f6911fbe6baf014a1b8589cbc4fbc8ac817e8a5965"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12185,13 +12191,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/testing/SKILL.md",
-      "sha256": "9464db659e897efb9c0633c00a85cd0be0c55637cfd1d525495c60173dde6d74"
+      "sha256": "8aba874c66980d2c18a5cf54923d6209ffcbe39ed106b948e638e5804e06f605"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/testing/references/controlled-experiments.md",
-      "sha256": "a672b8ab61e43d11e3750f9c45b77d702b3d0913bf9fa41d3e25c68cd043037d"
+      "sha256": "66d686e07cf063c695ff479c1e1787452518e3d7efd4998f3383056773705d04"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12305,7 +12311,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-content/skills/ui-design/SKILL.md",
-      "sha256": "48b7114eaace28e8510e01922b3224b3fd3e33b283b7f8a4164f09167e1f4925"
+      "sha256": "2e6dd123256776562715d8787d1b4cf743c1ea33d02712030b9cb042f1b56c19"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12335,7 +12341,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/automation/SKILL.md",
-      "sha256": "7c9d3a80696c050fe83afbf434ad60b4511d9e3fce0bf1df3efc702c81068f79"
+      "sha256": "a78015f01c3424d9374be7b6b97582207a1d6f64f68fffacc28e165e253f411d"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12353,13 +12359,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/commit/SKILL.md",
-      "sha256": "ef4f1525cf115add5a49bfc22e6ac357301bc6d25aad9522294c6a76be0886f9"
+      "sha256": "d897cd25001bee292993e13f470b08d6626a1798acb5382f0d1bb811a3d559c5"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/design/SKILL.md",
-      "sha256": "c1ee4fadfb5305a6003e79609967b66b0e3e1addbd7dab4e81d06acda87a0dc8"
+      "sha256": "c4baa537f2951cc34789649afd8f2c21375a064aa5a0f3e06b5c19d9eaa709fb"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12407,7 +12413,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/efficiency/references/instruction-change-evaluation.md",
-      "sha256": "e99957074122f99ad2751f785ccd8827b3ef51ac291bfa1577bd81fccec4ce26"
+      "sha256": "16a8c881159e0aa4c41465254d51df9afb51fd8de15aece1dc644cc1d74f45ff"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12419,13 +12425,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/governance/SKILL.md",
-      "sha256": "de02bd0005c207b865ceaecd5dc8ea0a8d9e9479e7932b966f05428cd26a8a7c"
+      "sha256": "a28317c0f3f78438e6c718afdc2b597c6faf69903ab7000c77901bcf994d994c"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/governance/references/skill-patch-from-traces.md",
-      "sha256": "338258da4ae2819a917d1e6dd8a569da441b10e0465a5005e35396822e3fd8bd"
+      "sha256": "faf06bff45db9f0209911ca27e919f01691ee7bd582006b1c7f62ead3bafa2fb"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12611,7 +12617,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/verify/SKILL.md",
-      "sha256": "21c8b903b6af1426c29a41719481c462dc4e3297e9409b9354de4425bcf61a44"
+      "sha256": "ab2724f72350b38d2dfcfbed7db56ba4b2fe0337813c22edb8e161622de248cf"
     },
     {
       "classification": "optional-consumer-tool",
@@ -14405,7 +14411,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_common_skill_contracts.py",
-      "sha256": "4265a4e61176fb44884d92eaa0bf18d443c33a7a79bc97c473ab1c71f6eeec48"
+      "sha256": "722c9c1542e4669b2fc0ded215d5c031d56f63cd3bf909d331d8cc2371fdf084"
     },
     {
       "classification": "template-maintainer-tool",

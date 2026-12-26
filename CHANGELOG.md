@@ -174,9 +174,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `automation`, `ontology` and `repo-maintenance` lost rules that asked for repeated or manual work.
 - A project inspection with the skill `repo-maintenance` also runs Anthropic's `prompt-audit` and
   `harness-audit` in Claude Code. Both report and propose a diff; they change nothing.
-- Four short rules inspired by pstack (MIT): the order of remedies for a recurring problem
-  (`repo-maintenance`), the one fact that makes a change safe (`bluebricks`), what else a measured number
-  could mean (`testing`), and an assumption that is tested after two failed fixes (`automation`).
+- Twelve skills took over short rules inspired by pstack (MIT), in own words. `repo-maintenance`: the order
+  of remedies for a recurring problem. `bluebricks`: the one fact that makes a change safe, and a page for
+  bugs of unknown cause and changes of structure. `testing`: what else a number could mean, a test judged
+  by two imagined edits, the run of the real app. `automation`: an assumption tested after two failed
+  fixes, a run judged by what it left. `verify`: a result covers its patch. `code-review`, `design`,
+  `governance`, `efficiency`, `ui-design`, `rust` and `commit`: a few lines each.
 - The hook log of a project has a limit: above 4 MiB it becomes `hook-invocations.1.jsonl`, which replaces
   the older one, and a new log begins.
 - The native console answers `mir capability` without Python on macOS and Linux, also for a project
