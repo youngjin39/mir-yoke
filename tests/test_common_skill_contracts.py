@@ -121,7 +121,7 @@ WITHOUT_SOURCE = {
     "repo-maintenance": "improvement-loop.md runtime-parity.md",
     "runtime-continuity": "default-work-method.md handoff-design.md handoff-packet.md"
     " project-settings.md settings-catalog.json",
-    "rust": "analysis.md coding.md porting.md structure.md",
+    "rust": "analysis.md porting.md structure.md",
     "selective-relations": "applicability-and-memory.md memory-relations.md selective-relations.md",
     "spec-architect": "00-completeness.md 01-methodology.md 02-ai-ready-gate.md"
     " 03-reverse-recovery.md 04-artifacts.md 05-views.md",
