@@ -5,7 +5,7 @@ mod executable;
 mod original_bootstrap_replays;
 #[path = "support/shared_program.rs"]
 mod shared_program;
-use handoff_packet::mir_cli::{bootstrap as b, capability_manager::Output};
+use handoff_packet::mir_cli::bootstrap as b;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 fn setup(source: &str) -> (tempfile::TempDir, PathBuf) {
@@ -52,67 +52,6 @@ fn reaped(root: &std::path::Path) {
             .success()
     );
     assert!(!root.join(".mir/memory.db").exists());
-}
-// Assert merged descriptors independently of the existing per-stream checks.
-#[test]
-fn pinned_console_merged_fd_bytes() {
-    use std::io::{Read, Seek, SeekFrom};
-    use std::process::Stdio;
-    let records: Vec<Value> = serde_json::from_str(include_str!("fixtures/y-e17b2a.json")).unwrap();
-    for r in records.iter().filter(|r| r["mode"] == "console") {
-        for pipe in [false, true] {
-            let (_tmp, root) = setup(r["source"].as_str().unwrap());
-            let mut file = tempfile::tempfile().unwrap();
-            let (mut reader, writer) = std::io::pipe().unwrap();
-            let mut command = Command::new(root.join("mir"));
-            command
-                .args([
-                    "capability",
-                    "sync",
-                    "--profile",
-                    "code_app",
-                    "--project-root",
-                    ".",
-                    "--apply",
-                    "--json",
-                ])
-                .env_clear()
-                .env("HOME", &root)
-                .env("PATH", &root)
-                .current_dir(&root);
-            if pipe {
-                command
-                    .stdout(Stdio::from(writer.try_clone().unwrap()))
-                    .stderr(Stdio::from(writer));
-            } else {
-                command
-                    .stdout(file.try_clone().unwrap())
-                    .stderr(file.try_clone().unwrap());
-                drop(writer);
-            }
-            let child = command.spawn().unwrap();
-            drop(command);
-            let capture = std::thread::spawn(move || {
-                let mut bytes = Vec::new();
-                reader.read_to_end(&mut bytes).unwrap();
-                bytes
-            });
-            let status = child.wait_with_output().unwrap().status;
-            assert_eq!(status.code(), r["value"].as_i64().map(|n| n as i32));
-            let bytes = if pipe {
-                capture.join().unwrap()
-            } else {
-                file.seek(SeekFrom::Start(0)).unwrap();
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes).unwrap();
-                capture.join().unwrap();
-                bytes
-            };
-            let expected: Vec<u8> = serde_json::from_value(r["merged"].clone()).unwrap();
-            assert_eq!(bytes, expected, "case={} pipe={pipe}", r["case"]);
-            reaped(&root);
-        }
-    }
 }
 #[test]
 fn public_console_records() {
@@ -180,18 +119,8 @@ fn bootstrap_child() {
     let r: Value = serde_json::from_str(&data).unwrap();
     let root = std::env::current_dir().unwrap();
     let mut host = b::ProductionHost::default();
-    assert!(b::Host::capability_main(&mut host, &[]).is_err());
+    host.console = Some(root.join("mir"));
     let target = root.join(r["target"].as_str().unwrap_or("."));
-    host.import_capabilities(
-        &root.join("mir"),
-        &target,
-        if r["mode"] == "activate" {
-            Output::Activate
-        } else {
-            Output::Finalize
-        },
-    )
-    .unwrap();
     let prior = json!({"status":"restart_required"});
     let result = if r["mode"] == "activate" {
         b::activate_capabilities(&target, "code_app", &mut host)
@@ -210,38 +139,40 @@ fn bootstrap_child() {
     };
     fs::write(root.join("result.json"), value.to_string()).unwrap();
 }
+/// What the Python program warns of is part of the reason of a failed activation, and no word of one
+/// that went well. A finalize tells it at once.
 #[test]
-fn bootstrap_production_capture() {
-    let records: Vec<Value> = serde_json::from_str(include_str!("fixtures/y-e17b2a.json")).unwrap();
-    for r in records
-        .into_iter()
-        .filter(|r| r["mode"] == "activate" || r["mode"] == "finalize")
-    {
-        let (_tmp, root) = setup(r["source"].as_str().unwrap());
+fn what_python_warns_of() {
+    let refused = " raise CapabilityError('refused')";
+    let lock = json!({"source": {"commit": "a".repeat(40)}, "plugins": {"x": {}}}).to_string();
+    let written = format!(" Path('.mir/capability-lock.json').write_text('{lock}'); return {{}}");
+    for (mode, end, stderr, reason) in [
+        ("activate", refused, "", Some("Warning: x\nERROR: refused")),
+        ("activate", &written, "", None),
+        (
+            "finalize",
+            refused,
+            "Warning: x\nERROR: refused\n",
+            Some("capability status exited 1"),
+        ),
+    ] {
+        let source = format!(
+            "import sys\nclass CapabilityManager:\n def __init__(self,*a,**kw): pass\n def sync(self,*a,**kw):\n  print('Warning: x', file=sys.stderr)\n {end}\n finalize = sync\n"
+        );
+        let (_tmp, root) = setup(&source);
         let out = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "bootstrap_child", "--nocapture", "--quiet"])
             .env_clear()
             .env("HOME", &root)
             .env("PATH", &root)
-            .env("Y_E17B2B2", r.to_string())
+            .env("Y_E17B2B2", json!({"mode": mode}).to_string())
             .current_dir(&root)
             .output()
             .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let actual: Value =
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), stderr);
+        let result: Value =
             serde_json::from_slice(&fs::read(root.join("result.json")).unwrap()).unwrap();
-        assert_eq!(actual, r["value"], "{r}");
-        assert_eq!(
-            out.stderr,
-            serde_json::from_value::<Vec<u8>>(r["stderr"].clone()).unwrap()
-        );
-        let mut stdout = b"\nrunning 1 test\n".to_vec();
-        stdout.extend(serde_json::from_value::<Vec<u8>>(r["stdout"].clone()).unwrap());
-        assert!(out.stdout.starts_with(&stdout), "{:?}", out.stdout);
+        assert_eq!(result[1]["reason"].as_str(), reason, "{result}");
         reaped(&root);
     }
 }

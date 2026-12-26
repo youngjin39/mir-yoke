@@ -211,13 +211,13 @@ impl<'a> Apply<'a> {
                 Err(error) => (error.warnings, Some(error.message)),
             };
             for warning in warnings {
-                eprintln!("{warning}");
+                disk.host.warn(&warning);
             }
             if let Some(fault) = fault {
                 return Err(refused(fault));
             }
             disk.go_on()?;
-            if plugin.name == mcp::NAME && self.starts(&root)? {
+            if plugin.name == mcp::NAME && self.starts(&root, disk.host)? {
                 for runtime in ["claude", "codex"] {
                     let path = root.join(format!(".mcp.{runtime}.json"));
                     let declaration = Value::from(&mcp::native_declaration(runtime));
@@ -258,7 +258,7 @@ impl<'a> Apply<'a> {
         reader.approve(&reader.approvals, &self.plan.plugins, selected)
     }
     /// Does the placed MCP server start by itself? Only one that this commit released is asked.
-    fn starts(&self, root: &Path) -> Result<bool, Error> {
+    fn starts(&self, root: &Path, host: &mut impl Host) -> Result<bool, Error> {
         let (records, target) = (&self.plan.records, &self.plan.reader.target);
         let pin = &records[mcp::NAME]["targets"][target.as_str()];
         let source = read_json(&self.plan.checkout.join(git::RECORD));
@@ -271,10 +271,10 @@ impl<'a> Apply<'a> {
         match native::answers(&program, std::time::Duration::from_secs(3)) {
             Ok(()) => Ok(true),
             Err(reason) => {
-                eprintln!(
+                host.warn(&format!(
                     "Warning: native mir-mcp start probe failed: {reason}; retaining Python \
                     launcher"
-                );
+                ));
                 Ok(false)
             }
         }

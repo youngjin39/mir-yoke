@@ -11,31 +11,10 @@ use std::{
 
 #[derive(Default)]
 pub struct ProductionHost {
-    #[cfg(unix)]
-    manager: Option<crate::mir_cli::capability_manager::ProductionManager>,
-}
-impl ProductionHost {
-    /// Import once before the caller redirects text or initializes the provider.
-    #[cfg(unix)]
-    pub fn import_capabilities(
-        &mut self,
-        cli: &Path,
-        root: &Path,
-        output: crate::mir_cli::capability_manager::Output,
-    ) -> Result<&mut crate::mir_cli::capability_manager::ProductionManager, Error> {
-        match self.manager {
-            Some(ref mut manager) => Ok(manager),
-            None => {
-                let mut manager =
-                    crate::mir_cli::capability_manager::ProductionManager::start_with_output(
-                        cli, root, output,
-                    )
-                    .map_err(|e| os_error(cli, e))?;
-                manager.import()?;
-                Ok(self.manager.insert(manager))
-            }
-        }
-    }
+    /// What the account installer warned of, while somebody else tells it.
+    pub(crate) told: Option<String>,
+    /// The console that starts Python for the installer. Without a name it is this program.
+    pub console: Option<PathBuf>,
 }
 
 fn os_error(path: &Path, error: std::io::Error) -> Error {
@@ -54,34 +33,24 @@ impl Host for ProductionHost {
     ) -> Result<(Vec<String>, serde_json::Value), Error> {
         super::surfaces::validate_surfaces_for_profile(root, profile, self)
     }
-    #[cfg(unix)]
-    fn capability_import_for(&mut self, root: &Path, finalize: bool) -> Result<(), Error> {
-        use crate::mir_cli::capability_manager::Output;
-        if self.manager.is_none() {
-            let cli = std::env::current_exe().map_err(|e| os_error(Path::new("."), e))?;
-            self.import_capabilities(
-                &cli,
-                root,
-                if finalize {
-                    Output::Finalize
-                } else {
-                    Output::Activate
-                },
-            )?;
+    fn warn(&mut self, warning: &str) {
+        match &mut self.told {
+            Some(told) => *told += &format!("{warning}\n"),
+            None => eprintln!("{warning}"),
         }
-        Ok(())
     }
     #[cfg(unix)]
     fn capability_main(&mut self, argv: &[String]) -> Result<super::CapabilityOutput, Error> {
-        let mut manager = self
-            .manager
-            .take()
-            .ok_or_else(|| Error::new("RuntimeError", "capability manager was not imported"))?;
-        let mut output = super::CapabilityOutput::run(argv, &mut manager)?;
-        let captured = crate::python_json::Text::from_wtf8(&manager.captured)
-            .map_err(authored::adopt_error)?;
-        output.stdout = captured.concat(&output.stdout);
-        if argv.first().is_some_and(|s| s == "finalize") && !output.stderr.is_empty() {
+        // The warnings of an activation are part of its reason. Those of a finalize show at once.
+        let activates = argv.first().is_some_and(|word| word == "sync");
+        self.told = activates.then(String::new);
+        let mut console = crate::mir_cli::capability_manager::Console::new(self);
+        let output = super::CapabilityOutput::run(argv, &mut console);
+        let told = self.told.take().unwrap_or_default();
+        // An error has no place for them.
+        let mut output = output.inspect_err(|_| eprint!("{told}"))?;
+        output.stdout = crate::python_json::Text::from(told).concat(&output.stdout);
+        if !activates && !output.stderr.is_empty() {
             use std::io::Write;
             use std::os::fd::AsFd;
             let stream_error = |e| {

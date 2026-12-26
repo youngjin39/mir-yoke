@@ -82,9 +82,7 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
                 restore_text(text(&err)?, &replacements),
             ))
         })();
-        finish_with_cleanup(result.unwrap_or_else(|e| bootstrap_failure(&e)), || {
-            drop(host)
-        });
+        finish(result.unwrap_or_else(|e| bootstrap_failure(&e)));
     }
     if argv[0] == "bootstrap" {
         let (args, replacements) = scalar_args(&argv[1..], "");
@@ -558,14 +556,7 @@ fn main() {
     finish((code, vec![out.into()], err.into()));
 }
 
-fn finish(output: (i32, Vec<Text>, Text)) -> ! {
-    finish_with_cleanup(output, || {})
-}
-
-fn finish_with_cleanup(
-    (mut code, out, mut err): (i32, Vec<Text>, Text),
-    cleanup: impl FnOnce(),
-) -> ! {
+fn finish((mut code, out, mut err): (i32, Vec<Text>, Text)) -> ! {
     let mut first = true;
     let mut prints = out.into_iter();
     match prints.next().map_or(Ok(vec![]), |p| {
@@ -650,6 +641,5 @@ fn finish_with_cleanup(
             code = 1;
         }
     }
-    cleanup();
     std::process::exit(code);
 }

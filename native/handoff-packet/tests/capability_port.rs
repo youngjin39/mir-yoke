@@ -341,6 +341,154 @@ fn a_disk_that_refuses() {
     assert_eq!(outcome["stderr"], told, "{outcome}");
     assert_eq!(outcome["changes"], json!({}));
 }
+/// The bootstrap activates and finalizes with the same commands. What they warn of and refuse is in
+/// its result.
+#[test]
+fn bootstrap() {
+    let mut native = Console::with_python(LOUD);
+    native.program = native.folder.path().join("bootstrap");
+    let (older, cases): (Vec<_>, Vec<_>) = recorded("bootstrap")
+        .into_iter()
+        .partition(|case| case["name"] == "an-older-form");
+    compare("bootstrap", &cases, &native);
+    // The Python program wrote an enrollment without a binding here.
+    let outcome = native.run(&older[0]);
+    let told = format!("ERROR: {}", older_form(1, UPDATE));
+    let result = &outcome["stdout"]["json"];
+    assert_eq!(*result, json!(["failed", {"reason": told}]), "{outcome}");
+    assert_eq!(outcome["changes"], json!({}));
+    assert_eq!(outcome["stderr"], "");
+}
+/// A project with every surface that `mir bootstrap` asks for, and the files of the provider.
+fn bootstrapped(console: &Console, more: Value) -> Value {
+    let mut edit = Map::new();
+    for path in [
+        "AGENTS.md",
+        ".ai-harness/deny-list.yaml",
+        ".claude/agents/main-orchestrator.md",
+        ".claude/hooks/test.sh",
+        ".codex/agents/fixture-main.toml",
+        ".codex/agents/main-orchestrator.toml",
+    ] {
+        edit.insert(path.into(), json!("text"));
+    }
+    for path in ["sub-agent-policy", "adopter-boundary", "adopter-payload"] {
+        edit.insert(format!("config/{path}.json"), json!("{}"));
+    }
+    edit.insert(
+        ".claude/settings.json".into(),
+        json!("{\"hooks\":{\"Test\":[]}}"),
+    );
+    let edit = edit.into_iter();
+    let edit = edit.map(|(path, text)| {
+        (
+            format!("project/{path}"),
+            json!({"mode": "644", "text": text}),
+        )
+    });
+    let mut edit: Map<_, _> = edit.collect();
+    let agent = "project/.claude/agents/fixture-main.md";
+    edit.insert(agent.into(), remote().states["synced"][agent].clone());
+    edit.insert(
+        "other/jq".into(),
+        json!({"mode": "755", "text": "#!/bin/sh\nexit 1\n"}),
+    );
+    for path in edit.keys().cloned().collect::<Vec<_>>() {
+        let folders = Path::new(&path).ancestors().skip(1);
+        let folders = folders.filter_map(|path| path.to_str().filter(|path| !path.is_empty()));
+        edit.extend(folders.map(|path| (path.into(), json!("dir 755"))));
+    }
+    let argv = "--profile code_app --slug sample --purpose Synthetic --stack Rust --json";
+    let mut case = json!({"name": "", "remote": "A", "state": "clean", "command": "bootstrap",
+        "argv": argv.split(' ').collect::<Vec<_>>(), "edit": edit,
+        "env": {"PATH": "<root>/bin:<root>/other:/usr/bin:/bin"}});
+    for (key, value) in more.as_object().unwrap() {
+        match case[key].as_object_mut() {
+            Some(held) => held.extend(value.as_object().unwrap().clone()),
+            None => case[key] = value.clone(),
+        }
+    }
+    console.run(&case)
+}
+/// An interpreter that tells its version, which the receipt names, and nothing else.
+const VERSION: &str = "[ \"$1\" != -I ] || { printf '\\000[\"3.14.0\", true]\\000'; exit 0; }\n";
+/// The whole command, up to its receipt.
+#[test]
+fn a_bootstrap_activates_without_python() {
+    let console = Console::with_python(&format!("{VERSION}{LOUD}"));
+    let outcome = bootstrapped(&console, json!({}));
+    assert_eq!(outcome["stderr"], "");
+    assert_eq!(outcome["exit"], 0);
+    let receipt = &outcome["stdout"]["json"];
+    assert_eq!(receipt["status"], "restart_required", "{receipt}");
+    let first = recorded("bootstrap").remove(0);
+    let mut expected = first["stdout"]["json"][1].clone();
+    expected["status"] = json!("restart_required");
+    expected["lock_sha256"] = receipt["capabilities"]["lock_sha256"].clone();
+    assert_eq!(receipt["capabilities"], expected);
+    let lock = "project/.mir/capability-lock.json";
+    assert_eq!(outcome["changes"][lock], first["changes"][lock]);
+}
+/// An interrupt during that: the undo is done and the guard is gone before the bootstrap ends.
+#[test]
+fn an_interrupted_bootstrap_takes_the_activation_back() {
+    let console = Console::with_python(&format!("{VERSION}{LOUD}"));
+    let install = "claude plugin install mir-core@mir-yoke --scope user";
+    let outcome = bootstrapped(
+        &console,
+        json!({"faults": [format!("once|{install}|INT|")]}),
+    );
+    assert_eq!(outcome["exit"], -2, "{outcome}");
+    assert_eq!(
+        (&outcome["stdout"], &outcome["stderr"]),
+        (&json!(""), &json!(""))
+    );
+    let changes = outcome["changes"].as_object().unwrap();
+    let left = |path: &&String| path.starts_with("cap/") || path.contains("capability-lock");
+    let left: Vec<_> = changes.keys().filter(left).collect();
+    assert_eq!(left, ["cap/tmp"]);
+    assert!(!changes.contains_key("project/.mir/bootstrap-receipt.json"));
+}
+/// What `mir capability` leaves to Python, the bootstrap does as well: a home with a generation marker
+/// and a fault without words. What Python says of itself is told when it gives no answer.
+#[test]
+fn what_a_bootstrap_leaves_to_python() {
+    let console = Console::with_python(&format!("{VERSION}{LOUD}"));
+    for more in [
+        json!({"state": "active", "generation": "stable"}),
+        json!({"env": {"TMPDIR": "<root>/none"}}),
+    ] {
+        let outcome = bootstrapped(&console, more);
+        let told = "Python started\nRuntimeError: manager reply EOF\n";
+        assert_eq!(outcome["stderr"], told, "{outcome}");
+        assert_eq!(outcome["exit"], 1);
+    }
+}
+/// Not a test of its own: the program of a case of the bootstrap, as `bootstrap.py` for Python.
+#[test]
+fn bootstraps_where_a_case_says() {
+    use handoff_packet::mir_cli::bootstrap as b;
+    let Ok(words) = std::env::var("MIR_CASE_BOOTSTRAP") else {
+        return;
+    };
+    let words: Vec<_> = words.split(' ').skip(1).collect();
+    let root = std::env::current_dir().unwrap();
+    let mut host = b::ProductionHost::default();
+    host.console = std::env::var_os("MIR_CASE_CONSOLE").map(PathBuf::from);
+    let (status, evidence) = match words[0] {
+        "activate" => b::activate_capabilities(&root, words[1], &mut host),
+        _ => b::finalize_capabilities(&root, Some(&json!({"status": words[1]})), &mut host),
+    }
+    .unwrap();
+    let mut evidence = b::scalar_evidence(&evidence).unwrap();
+    if let Some(digest) = evidence.get_mut("lock_sha256") {
+        let lock = fs::read(root.join(".mir/capability-lock.json")).unwrap();
+        *digest = json!(*digest == sha256(&lock));
+    }
+    let result = python_json::Value::from(&json!([status, evidence]));
+    print!("{}", result.json_sorted(false) + "\n");
+    std::process::exit(0);
+}
 /// Not a test of its own: the program of a case with `stops`.
 #[test]
 fn stops_where_a_case_says() {
@@ -1222,7 +1370,9 @@ fn read(root: &Path, cleaner: &Cleaner) -> Tree {
     tree
 }
 fn content(relative: &str, mode: &str, bytes: Vec<u8>, cleaner: &Cleaner) -> Value {
-    let text = String::from_utf8(bytes).expect("a recorded file is text");
+    let Ok(text) = String::from_utf8(bytes) else {
+        return json!({"mode": mode, "text": null});
+    };
     if let Some(names) = remote().sources.get(&text) {
         let same = |name: &&String| relative.ends_with(name.split_once(':').unwrap().1);
         let name = names.iter().filter(same).min();
@@ -1346,6 +1496,7 @@ fn printed(text: &str) -> Value {
 /// The console with the interpreter that it starts for the parts that are not native yet.
 struct Console {
     folder: tempfile::TempDir,
+    program: PathBuf,
     /// The native program that stops where a case says; see `stops_where_a_case_says`.
     stopping: PathBuf,
 }
@@ -1380,16 +1531,31 @@ impl Console {
         Self::in_folder(folder)
     }
     fn in_folder(folder: tempfile::TempDir) -> Self {
-        let stopping = folder.path().join("stopping");
+        let (program, stopping) = (folder.path().join("mir"), folder.path().join("stopping"));
         let test = std::env::current_exe().unwrap();
-        let script = format!(
-            "#!/bin/sh\nMIR_CASE_WORDS=\"$*\" exec '{}' --exact stops_where_a_case_says --quiet \
-            --nocapture\n",
-            test.display()
-        );
-        executable::write(&stopping, script).unwrap();
-        fs::set_permissions(&stopping, fs::Permissions::from_mode(0o755)).unwrap();
-        Self { folder, stopping }
+        let test = test.display();
+        for (name, variable, child) in [
+            ("stopping", "MIR_CASE_WORDS", "stops_where_a_case_says"),
+            (
+                "bootstrap",
+                "MIR_CASE_BOOTSTRAP",
+                "bootstraps_where_a_case_says",
+            ),
+        ] {
+            let script = format!(
+                "#!/bin/sh\n{variable}=\"$*\" MIR_CASE_CONSOLE='{}' exec '{test}' --exact {child} \
+                --quiet --nocapture\n",
+                program.display()
+            );
+            let path = folder.path().join(name);
+            executable::write(&path, script).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        Self {
+            folder,
+            program,
+            stopping,
+        }
     }
 
     fn run(&self, case: &Value) -> Value {
@@ -1434,12 +1600,13 @@ impl Console {
         assert_eq!(start, state, "the start tree of {}", case["name"]);
 
         let cwd = root.join(text("cwd").unwrap_or("project"));
-        let console = self.folder.path().join("mir");
+        let console = &self.program;
         let run = |program: &Path, argv: &Value, stops: Option<&Value>| {
             // The record was made with this umask; the program follows the signal of its child.
             let mut command = Command::new("/bin/sh");
-            command.args(["-c", "umask 022; exec \"$0\" capability \"$@\""]);
+            command.args(["-c", "umask 022; exec \"$0\" \"$@\""]);
             command.arg(program);
+            command.arg(text("command").unwrap_or("capability"));
             command.args(strings(argv).map(|word| remote.expand(word, root)));
             command.current_dir(&cwd).env_clear();
             for (name, value) in environment(root, &case["env"]) {
@@ -1453,7 +1620,7 @@ impl Console {
         };
         let output = match case.get("stops") {
             Some(stops) => run(&self.stopping, &case["argv"], Some(stops)),
-            None => run(&console, &case["argv"], None),
+            None => run(console, &case["argv"], None),
         };
         let (out, err) = (
             String::from_utf8(output.stdout).unwrap(),
@@ -1501,7 +1668,7 @@ impl Console {
                 assert!(hands.unwrap().success(), "{}", case["name"]);
                 continue;
             }
-            let output = run(&console, step, None);
+            let output = run(console, step, None);
             let told = cleaner.clean(std::str::from_utf8(&output.stderr).unwrap());
             afterwards.push(json!({"exit": output.status.code(), "stderr": told}));
         }
@@ -1517,7 +1684,8 @@ impl Console {
         }
         json!({
             "exit": output.status.code().unwrap_or_else(|| -output.status.signal().unwrap()),
-            "stdout": printed(&cleaner.clean(&out)),
+            // A program that is a test here has the first words of the harness in front.
+            "stdout": printed(&cleaner.clean(out.trim_start_matches("\nrunning 1 test\n"))),
             "stderr": cleaner.clean(&err),
             "calls": calls,
             "changes": changes,

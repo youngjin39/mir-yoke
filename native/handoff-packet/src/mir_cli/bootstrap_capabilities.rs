@@ -110,17 +110,17 @@ pub fn scalar_evidence(value: &PyValue) -> Result<Value, Error> {
     serde_json::from_str(&value.json_sorted(false))
         .map_err(|e| value_error(format!("scalar-only bootstrap boundary: {e}")))
 }
-fn import(
+/// The output of `mir capability`, or the failure of an activation that found no program.
+fn installer(
     host: &mut impl Host,
-    root: &Path,
-    finalize: bool,
-) -> Result<Option<(String, PyValue)>, Error> {
-    match host.capability_import_for(root, finalize) {
-        Ok(()) => Ok(None),
+    argv: &[&str],
+) -> Result<Result<CapabilityOutput, (String, PyValue)>, Error> {
+    let argv: Vec<_> = argv.iter().map(|word| (*word).to_owned()).collect();
+    match host.capability_main(&argv) {
         Err(e) if ["ImportError", "ModuleNotFoundError"].contains(&e.class.as_str()) => {
-            Ok(Some(failed(format!("capability CLI unavailable: {e}"))))
+            Ok(Err(failed(format!("capability CLI unavailable: {e}"))))
         }
-        Err(e) => Err(e),
+        output => output.map(Ok),
     }
 }
 pub fn activate_capabilities(
@@ -128,9 +128,6 @@ pub fn activate_capabilities(
     profile: &str,
     host: &mut impl Host,
 ) -> Result<(String, PyValue), Error> {
-    if let Some(result) = import(host, root, false)? {
-        return Ok(result);
-    }
     let argv = [
         "sync",
         "--profile",
@@ -139,9 +136,11 @@ pub fn activate_capabilities(
         &root.display().to_string(),
         "--apply",
         "--json",
-    ]
-    .map(str::to_owned);
-    let output = host.capability_main(&argv)?;
+    ];
+    let output = match installer(host, &argv)? {
+        Ok(output) => output,
+        Err(failure) => return Ok(failure),
+    };
     if output.code != 0 {
         let text = output.stdout.concat(&output.stderr);
         let text = text.strip();
@@ -293,9 +292,6 @@ pub fn finalize_capabilities(
             "--finalize requires a prior restart_required bootstrap receipt",
         ));
     }
-    if let Some(result) = import(host, root, true)? {
-        return Ok(result);
-    }
     let argv = [
         "finalize",
         "--project-root",
@@ -303,9 +299,11 @@ pub fn finalize_capabilities(
         "--apply",
         "--after-restart",
         "--json",
-    ]
-    .map(str::to_owned);
-    let output = host.capability_main(&argv)?;
+    ];
+    let output = match installer(host, &argv)? {
+        Ok(output) => output,
+        Err(failure) => return Ok(failure),
+    };
     if output.code != 0 {
         let text = output.stdout.strip();
         return Ok(failed(if text.is_empty() {

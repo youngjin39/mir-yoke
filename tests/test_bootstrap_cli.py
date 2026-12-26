@@ -1116,16 +1116,7 @@ def test_finalize_refuses_boolean_attestation_without_architecture_outputs(
     _make_harness_surfaces(tmp_path)
     provider = tmp_path.parent / f"{tmp_path.name}-provider"
     bridge = Path(__file__).resolve().parents[1] / "src/mir/cli/capability_manager_bridge.py"
-    _write(provider / "mir/cli/_real_bridge.py", bridge.read_text(encoding="utf-8"))
-    _write(
-        provider / "mir/cli" / bridge.name,
-        "import sys\n"
-        "from pathlib import Path\n"
-        "if sys.argv[1:] == ['finalize']:\n"
-        "    Path('.mir/finalize-entered').touch()\n"
-        "from mir.cli._real_bridge import main\n"
-        "main()\n",
-    )
+    _write(provider / "mir/cli" / bridge.name, bridge.read_text(encoding="utf-8"))
     lock = {"source": {"commit": "a" * 40}, "plugins": {"mir-core": {}}}
     _write(
         provider / "mir/core/capabilities/manager.py",
@@ -1137,9 +1128,14 @@ def test_finalize_refuses_boolean_attestation_without_architecture_outputs(
         f"        Path('.mir/capability-lock.json').write_text({json.dumps(lock)!r})\n"
         "        return {}\n"
         "    def finalize(self, **kwargs):\n"
+        "        Path('.mir/finalize-entered').touch()\n"
         "        return {}\n",
     )
-    env = {"PYTHONPATH": str(provider)}
+    # Settings that are no text: the installer in the console leaves them to this provider.
+    settings = provider / "codex/config.toml"
+    settings.parent.mkdir()
+    settings.write_bytes(b"\xff")
+    env = {"PYTHONPATH": str(provider), "CODEX_HOME": str(settings.parent)}
 
     phase1 = _run_native_bootstrap(
         bootstrap_mir, tmp_path, 0, "--profile", "code_app",

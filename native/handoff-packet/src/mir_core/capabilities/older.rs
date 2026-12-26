@@ -101,9 +101,7 @@ impl State<'_> {
         let mut names = BTreeSet::new();
         for (key, row) in rows(Some(consumers)) {
             let (binding, plugins) = (&bindings[key], &row["plugins"]);
-            let known = |(name, digest): (&str, &Value)| {
-                digest.as_text().is_some() && digests[name] == *digest
-            };
+            let known = |(name, digest): (&str, &Value)| digests.get(name) == Some(digest);
             let placed = plain(key) && folder(Path::new(key)) == Some(true);
             if !placed
                 || row["commit"] != *commit

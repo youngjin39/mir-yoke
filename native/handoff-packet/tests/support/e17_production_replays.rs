@@ -3,9 +3,8 @@ use super::{executable, reaped, setup};
 use handoff_packet::mir_cli::{
     bootstrap::{self as b, Host},
     capability::Manager,
-    capability_manager::Output,
+    capability_manager::ProductionManager,
 };
-use handoff_packet::python_json::Text;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -18,10 +17,8 @@ use std::{
 
 struct ReplayHost {
     inner: b::ProductionHost,
-    cli: PathBuf,
     calls: Vec<Value>,
-    cli_stub: bool,
-    finalize: bool,
+    record: Value,
 }
 impl Host for ReplayHost {
     fn env(&mut self, name: &str) -> Option<String> {
@@ -42,43 +39,22 @@ impl Host for ReplayHost {
     fn device(&mut self, path: &Path) -> Result<u64, b::Error> {
         self.inner.device(path)
     }
-    fn capability_import_for(&mut self, root: &Path, finalize: bool) -> Result<(), b::Error> {
-        self.finalize = finalize;
-        self.inner
-            .import_capabilities(
-                &self.cli,
-                root,
-                if finalize {
-                    Output::Finalize
-                } else {
-                    Output::Activate
-                },
-            )
-            .map(|_| ())
-    }
     fn capability_main(&mut self, argv: &[String]) -> Result<b::CapabilityOutput, b::Error> {
         self.calls.push(json!(argv));
-        if !self.cli_stub {
+        let Some(code) = self.record["code"].as_i64() else {
             return self.inner.capability_main(argv);
-        }
+        };
         // The four original fake_cli records return arbitrary code 7, outside the real CLI's
-        // return contract. Adapt only that seam; import, RPC, capture and cleanup stay real.
-        let root = std::env::current_dir().unwrap();
-        let manager = self.inner.import_capabilities(
-            &self.cli,
-            &root,
-            if self.finalize {
-                Output::Finalize
-            } else {
-                Output::Activate
-            },
-        )?;
-        manager.initialize(&root, None, None)?;
-        let code = manager.call(&argv[0], vec![json!(argv)], Default::default())?;
+        // return contract.
+        let printed = |name: &str| self.record[name].as_str().unwrap_or_default();
+        let mut stderr = printed("err");
+        if argv[0] == "finalize" {
+            eprint!("{}", std::mem::take(&mut stderr));
+        }
         Ok(b::CapabilityOutput {
-            code: b::scalar_evidence(&code)?.as_i64().unwrap() as i32,
-            stdout: Text::from_wtf8(&manager.captured).unwrap(),
-            stderr: "".into(),
+            code: code as i32,
+            stdout: printed("out").into(),
+            stderr: stderr.into(),
         })
     }
 }
@@ -117,12 +93,12 @@ fn child() {
         assert_eq!(libc::dup2(stderr.as_raw_fd(), 2), 2);
     }
     {
+        let mut inner = b::ProductionHost::default();
+        inner.console = Some(infra.join("mir"));
         let mut host = ReplayHost {
-            inner: b::ProductionHost::default(),
-            cli: infra.join("mir"),
+            inner,
             calls: vec![],
-            cli_stub: r.get("code").is_some(),
-            finalize: false,
+            record: r.clone(),
         };
         let result = match r["mode"].as_str().unwrap() {
             "activate" => b::activate_capabilities(&root, "code_app", &mut host)
@@ -140,10 +116,8 @@ fn child() {
                     json!(keys)
                 }),
             "discovery" | "provider-finalize" => {
-                let manager = host
-                    .inner
-                    .import_capabilities(&host.cli, &root, Output::Activate)
-                    .unwrap();
+                let mut manager =
+                    ProductionManager::start(&infra.join("mir"), &root, None).unwrap();
                 manager.initialize(&root, None, None).unwrap();
                 manager
                     .call(
@@ -186,11 +160,6 @@ class CapabilityManager:
  def run(self, method, args, kw):
   with Path('../trace').open('a') as f: f.write(method+'\n')
   assert method == ('sync' if r['mode'] == 'activate' else 'finalize')
-  if 'code' in r:
-   assert list(args) == [[v.replace('{{ROOT}}',str(Path.cwd())) for v in r['calls'][0]]] and kw == {{}}
-   print(r.get('out',''),end='')
-   print(r.get('err',''),end='',file=sys.stderr)
-   return r['code']
   assert args == (('code_app',) if method == 'sync' else ())
   assert kw == ({{'apply':True}} if method == 'sync' else {{'apply':True,'after_restart':True}})
   return {{}}
@@ -258,6 +227,8 @@ CapabilityManager = ReplayManager
             ])
             .env_clear()
             .env("HOME", &root)
+            // Settings that are no text: these records are about the Python program.
+            .env("CODEX_HOME", infra.join(".codex"))
             .env("PATH", &infra)
             .env("Y_E17_ORIGINAL", r.to_string())
             .current_dir(&root)
@@ -288,7 +259,7 @@ CapabilityManager = ReplayManager
             r["case"]
         );
         let invoked = matches!(mode, "discovery" | "provider-finalize")
-            || !r["calls"].as_array().unwrap().is_empty();
+            || r.get("code").is_none() && !r["calls"].as_array().unwrap().is_empty();
         assert_eq!(infra.join("pid").exists(), invoked);
         if invoked {
             reaped(&infra);

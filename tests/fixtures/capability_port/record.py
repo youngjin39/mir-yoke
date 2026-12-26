@@ -401,6 +401,8 @@ class Recorder:
         if "stops" in case:
             words = [sys.executable, str(HERE / "stops.py")]
             done = program(case["argv"], words, {"MIR_CASE_STOPS": " ".join(case["stops"])})
+        elif case["name"].startswith("bootstrap/"):
+            done = program(case["argv"], [sys.executable, str(HERE / "bootstrap.py")], {})
         else:
             done = program(case["argv"], self.program, {})
         out, err = done.stdout.decode(), done.stderr.decode()

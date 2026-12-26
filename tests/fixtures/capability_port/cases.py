@@ -3544,6 +3544,17 @@ def to_peer(*keys: object, value: object) -> Edit:
     return patch(f"peer/{LOCK}", *keys, value=value)
 
 
+def null(path: str, *keys: object) -> Edit:
+    """A member whose value is `null`; `patch` would remove it."""
+
+    def edit(root: Path) -> None:
+        patch(path, *keys, value="null")(root)
+        body = (root / path).read_text(encoding="utf-8")
+        (root / path).write_text(body.replace('"null"', "null"), encoding="utf-8")
+
+    return edit
+
+
 for name, edits in {
     "a-changed-lock-of-0.8.0": [to_peer("synced_at", value=1)],
     "an-agent-of-a-short-digest": [to_peer("agents", AGENTS[0], "sha256", value="0")],
@@ -3555,6 +3566,7 @@ for name, edits in {
     "another-commit-of-the-peer": [patch(ROWS, *PEER, "commit", value="0" * 40)],
     "no-packages-of-the-peer": [patch(ROWS, *PEER, "plugins", value={})],
     "a-row-that-is-text": [patch(ROWS, *PEER, value="x")],
+    "a-digest-that-is-null": [null(ROWS, *PEER, "plugins", "x")],
     "a-package-that-nobody-has": [patch(ROWS, *PEER, "plugins", "x", value="0" * 64)],
     "another-digest-of-the-peer": [patch(ROWS, *PEER, "plugins", "mir-core", value="0" * 64)],
     "another-spelling-of-the-peer": [renamed(ROWS, "peer", "./peer")],
@@ -3578,6 +3590,7 @@ for name, edits in {
     "another-spelling-of-the-peer": [renamed(ROWS, "peer", "./peer")],
     "another-commit-of-the-peer": [patch(ROWS, *PEER, "commit", value="0" * 40)],
     "packages-as-a-list": [patch(ROWS, *PEER, "plugins", value=[])],
+    "a-list-of-packages": [patch(ROWS, *PEER, "plugins", value=["mir-core"])],
     "no-packages-of-the-peer": [patch(ROWS, *PEER, "plugins", value={})],
     "a-package-that-nobody-has": [patch(ROWS, *PEER, "plugins", "x", value="0" * 64)],
     "a-package-without-a-digest": [patch(ROWS, *PEER, "plugins", "x", value=[])],
@@ -3705,3 +3718,46 @@ for number, change in enumerate(MOVING, 1):
         then=then,
         **more,
     )
+
+
+# --- The bootstrap --------------------------------------------------------------------------------
+def bootstrap(name: str, pinned_by: str, argv: str, *edits: Edit, **more: object) -> None:
+    """`activate PROFILE` or `finalize STATUS`, see `bootstrap.py`; the answer is its result."""
+    case(f"bootstrap/{name}", pinned_by, argv, edit=both(*edits), pretty=True, **more)
+    CASES[-1]["argv"].pop(0)
+
+
+PHASES = (
+    "tests/test_bootstrap_cli.py::test_capability_install_requires_restart_before_ready "
+    "tests/test_bootstrap_cli.py::test_content_workspace_completes_phase2_after_restart"
+)
+SEAM = "tests/test_w2_b30_bootstrap_capabilities_frozen.py::test_reference_matches_frozen_record"
+ACTIVATE, FINISH = "activate code_app", "finalize restart_required"
+CLEAN = {"state": "clean"}
+bootstrap("first", PHASES, ACTIVATE, **CLEAN)
+bootstrap("again", PHASES, ACTIVATE)
+bootstrap("newer-source", PHASES, ACTIVATE, remote="B")
+bootstrap("a-second-project", PHASES, ACTIVATE, cwd="peer")
+bootstrap("another-profile", PHASES, "activate infra_runtime", **CLEAN)
+bootstrap("unknown-profile", SEAM, "activate other", **CLEAN)
+bootstrap("a-file-in-the-way", SEAM, ACTIVATE, write(f"project/{AGENTS[0]}", "# Mine\n"),
+          **CLEAN)  # fmt: skip
+bootstrap("busy", SEAM, ACTIVATE, folder("cap/.apply.lock"))
+# What the installer warns of is no word of a bootstrap that went well, and part of the reason of
+# one that did not.
+OTHER_BYTES = write("native/tool", "other\n")
+NATIVE_SOURCE = {"remote": "native", "env": WITH_NATIVE, **CLEAN}
+bootstrap("a-warning", PHASES, ACTIVATE, OTHER_BYTES, **NATIVE_SOURCE)
+bootstrap("a-warning-and-a-failure", SEAM, ACTIVATE, OTHER_BYTES, **NATIVE_SOURCE,
+          faults=[f"once|{CODEX_ADD}|1|cannot add"])  # fmt: skip
+bootstrap("no-usable-records", PHASES, ACTIVATE, remote="native-local", **CLEAN)
+bootstrap("a-server-that-does-not-start", PHASES, ACTIVATE, SERVED[1],
+          remote="released", env={**WITH_NATIVE, "MIR_CASE_ANSWER": "7"}, **CLEAN)  # fmt: skip
+bootstrap("refused-once", SEAM, ACTIVATE, faults=[f"once|{CODEX_ADD}|1|cannot add"])
+bootstrap("interrupted", SEAM, ACTIVATE, faults=[f"once|{CLAUDE_INSTALL}|INT|"], **CLEAN)
+bootstrap("an-older-form", SEAM, ACTIVATE, configured(1, "project"), remote="first", **CLEAN)
+bootstrap("finalize", PHASES, FINISH, state="attested")
+bootstrap("finalize-again", PHASES, FINISH)
+bootstrap("finalize-too-early", SEAM, FINISH, state="synced")
+bootstrap("finalize-without-an-activation", SEAM, FINISH, **CLEAN)
+bootstrap("finalize-after-another-status", SEAM, "finalize ready", state="attested")

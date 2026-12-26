@@ -122,6 +122,9 @@ for name in cases:
     tools.mkdir()
     venv.EnvBuilder(with_pip=False, symlinks=True).create(install/'venv')
     (install/'bin').mkdir()
+    # The account installer leaves settings that are no text to the provider of this record.
+    (work/'.codex').mkdir()
+    (work/'.codex/config.toml').write_bytes(b'\xff')
     python = install/'venv/bin/python'
     shim = install/'bin/python'
     shim.write_text(f'#!/bin/sh\nif [ "$1" = -I ]; then exec "{python}" "$@"; fi\n'

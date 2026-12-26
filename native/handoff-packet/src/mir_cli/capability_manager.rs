@@ -1,21 +1,18 @@
-use super::capability::Manager;
-#[cfg(unix)]
+//! `mir capability` on macOS and Linux: the native commands, and the Python program behind them for
+//! what they leave to it.
+use super::capability::{Error, Manager};
 use crate::mir_core::capabilities::{apply, attest, plan, reader::Request, status};
 use crate::python_json::{self as py, Text, Value as PyValue};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use std::io::{BufRead, BufReader, Read, Seek, Write};
-#[cfg(unix)]
-use std::os::fd::AsRawFd;
+use std::fmt::Display;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read, Seek, Write};
+use std::net::Shutdown;
+use std::os::{fd::OwnedFd, unix::net::UnixStream};
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus, Stdio};
-#[derive(Debug, Deserialize, Serialize, PartialEq)]
-#[serde(tag = "stream", content = "data")]
-#[serde(rename_all = "lowercase", deny_unknown_fields)]
-pub enum Event {
-    Stdout(Vec<u8>),
-    Stderr(Vec<u8>),
-}
+use std::process::{Child, Command, ExitStatus};
+
 #[derive(Debug, PartialEq)]
 pub struct Exception {
     pub class: String,
@@ -26,7 +23,6 @@ pub struct Exception {
 pub struct Reply {
     pub value: PyValue,
     pub error: Option<Exception>,
-    pub events: Vec<Event>,
 }
 impl Reply {
     fn decode(line: &str) -> Result<Self, String> {
@@ -42,7 +38,9 @@ impl Reply {
             })
         };
         let value = py::parse(line).map_err(|e| e.to_string())?;
-        if !fields(&value, &["value", "error", "events"], &[]) {
+        // A bridge of before told there what the provider printed.
+        let silent = value["events"].as_array().is_some_and(|e| e.is_empty());
+        if !fields(&value, &["value", "error", "events"], &[]) || !silent {
             return Err(invalid());
         }
         let error = if value["error"].is_null() {
@@ -66,38 +64,8 @@ impl Reply {
                 },
             })
         };
-        let events = value["events"]
-            .as_array()
-            .ok_or_else(invalid)?
-            .iter()
-            .map(|e| {
-                if !fields(e, &["stream", "data"], &[]) {
-                    return Err(invalid());
-                }
-                let bytes = e["data"]
-                    .as_array()
-                    .ok_or_else(invalid)?
-                    .iter()
-                    .map(|n| {
-                        if let PyValue::Number(n) = n {
-                            n.token.parse::<u8>().map_err(|_| invalid())
-                        } else {
-                            Err(invalid())
-                        }
-                    })
-                    .collect::<Result<_, _>>()?;
-                match e["stream"].as_str() {
-                    Some("stdout") => Ok(Event::Stdout(bytes)),
-                    Some("stderr") => Ok(Event::Stderr(bytes)),
-                    _ => Err(invalid()),
-                }
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
-            value: value["value"].clone(),
-            error,
-            events,
-        })
+        let value = value["value"].clone();
+        Ok(Self { value, error })
     }
 }
 #[derive(Debug, PartialEq, Deserialize)]
@@ -109,133 +77,57 @@ pub enum Failure {
     Child,
 }
 #[derive(Debug)]
-pub struct Error {
+pub struct Broken {
     pub kind: Failure,
     pub message: String,
-    pub status: std::io::Result<ExitStatus>,
-    pub stderr: Option<std::thread::Result<std::io::Result<Vec<u8>>>>,
+    pub status: io::Result<ExitStatus>,
 }
-/// Text redirection performed by the pinned caller; raw fd writes inherit.
-#[cfg(unix)]
-#[derive(Clone, Copy)]
-pub enum Output {
-    Console,
-    Activate,
-    Finalize,
-}
+/// The Python program. Its standard input is a socket, on which one JSON line answers another.
 pub struct ProductionManager {
     child: Child,
-    input: Option<Box<dyn Write>>,
-    output: BufReader<Box<dyn Read>>,
-    stderr: Option<std::fs::File>,
-    #[cfg(unix)]
-    duplex: Option<std::os::unix::net::UnixStream>,
-    pub last_reply: Option<Reply>,
-    pub captured: Vec<u8>,
-    defer_finish: bool,
+    requests: UnixStream,
+    replies: BufReader<UnixStream>,
 }
 impl ProductionManager {
-    fn command(cli: &Path, root: &Path) -> Command {
+    /// What the program prints goes to the file `told`, or where this one prints.
+    pub fn start(cli: &Path, root: &Path, told: Option<&File>) -> io::Result<Self> {
+        let (requests, theirs) = UnixStream::pair()?;
         let mut command = Command::new(cli);
         command
             .args(["run-python", "--project-root"])
             .arg(root)
             .args(["--", "-m", "mir.cli.capability_manager_bridge"])
-            .current_dir(root);
-        command
-    }
-    /// Same JSON lines over duplex stdin, leaving fd1/2 on the caller's streams.
-    #[cfg(unix)]
-    pub fn start_with_output(cli: &Path, _root: &Path, output: Output) -> std::io::Result<Self> {
-        let (duplex, child_socket) = std::os::unix::net::UnixStream::pair()?;
-        let input = duplex.try_clone()?;
-        let reader = duplex.try_clone()?;
-        let child = Self::command(cli, &std::env::current_dir()?)
-            .arg(match output {
-                Output::Console => "console",
-                Output::Activate => "activate",
-                Output::Finalize => "finalize",
-            })
-            .stdin(Stdio::from(std::os::fd::OwnedFd::from(child_socket)))
-            .spawn()?;
-        Ok(Self {
-            child,
-            input: Some(Box::new(input)),
-            output: BufReader::new(Box::new(reader)),
-            stderr: None,
-            duplex: Some(duplex),
-            last_reply: None,
-            captured: Vec::new(),
-            defer_finish: false,
-        })
-    }
-    pub fn start(cli: &Path, root: &Path) -> std::io::Result<Self> {
-        let stderr = tempfile::tempfile()?;
-        let mut child = Self::command(cli, root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(stderr.try_clone()?)
-            .spawn()?;
-        let input = child.stdin.take().map(|s| Box::new(s) as Box<dyn Write>);
-        let output = child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
-        #[cfg(unix)]
-        crate::executor_process_unix::nonblocking(output.as_raw_fd())?;
-        Ok(Self {
-            child,
-            input,
-            output: BufReader::new(Box::new(output)),
-            stderr: Some(stderr),
-            #[cfg(unix)]
-            duplex: None,
-            last_reply: None,
-            captured: Vec::new(),
-            defer_finish: false,
-        })
-    }
-    pub fn request(&mut self, request: Value) -> Result<Reply, Error> {
-        self.request_wire(&request.to_string())
-    }
-    fn request_wire(&mut self, request: &str) -> Result<Reply, Error> {
-        let exchange = || -> std::io::Result<String> {
-            #[cfg(unix)]
-            if let Some(socket) = &self.duplex {
-                socket.set_nonblocking(false)?;
-            }
-            let input = self.input.as_mut().ok_or(std::io::ErrorKind::BrokenPipe)?;
-            writeln!(input, "{request}")?;
-            input.flush()?;
-            #[cfg(unix)]
-            if let Some(socket) = &self.duplex {
-                socket.set_nonblocking(true)?;
-            }
-            let mut line = String::new();
-            loop {
-                let exited = self.child.try_wait()?.is_some();
-                match self.output.read_line(&mut line) {
-                    Ok(_) => break,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && exited => break,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(std::time::Duration::from_millis(1));
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-            Ok(line)
-        }();
-        let result = match exchange {
-            Err(e) => Err((Failure::Io, e.to_string())),
-            Ok(line) if line.is_empty() => Err((Failure::Eof, "manager reply EOF".into())),
-            Ok(line) if !line.ends_with('\n') => Err((Failure::Malformed, "partial reply".into())),
-            Ok(line) => Reply::decode(&line).map_err(|e| (Failure::Malformed, e)),
-        };
-        result.map_err(|(kind, message)| self.stop(kind, message))
-    }
-    fn stop(&mut self, kind: Failure, message: String) -> Error {
-        self.input.take();
-        #[cfg(unix)]
-        if let Some(socket) = &self.duplex {
-            let _ = socket.shutdown(std::net::Shutdown::Write);
+            // A bridge of before answers on the socket only when it hears this word.
+            .arg("console")
+            .current_dir(root)
+            .stdin(OwnedFd::from(theirs));
+        if let Some(told) = told {
+            command.stdout(told.try_clone()?).stderr(told.try_clone()?);
         }
+        let replies = BufReader::new(requests.try_clone()?);
+        let child = command.spawn()?;
+        Ok(Self {
+            child,
+            requests,
+            replies,
+        })
+    }
+    pub fn request(&mut self, request: impl Display) -> Result<Reply, Broken> {
+        let mut line = String::new();
+        let sent = writeln!(self.requests, "{request}");
+        let (kind, message) = match sent.and_then(|()| self.replies.read_line(&mut line)) {
+            Err(error) => (Failure::Io, error.to_string()),
+            Ok(0) => (Failure::Eof, "manager reply EOF".into()),
+            Ok(_) if !line.ends_with('\n') => (Failure::Malformed, "partial reply".into()),
+            Ok(_) => match Reply::decode(&line) {
+                Ok(reply) => return Ok(reply),
+                Err(error) => (Failure::Malformed, error),
+            },
+        };
+        Err(self.stop(kind, message))
+    }
+    fn stop(&mut self, kind: Failure, message: String) -> Broken {
+        let _ = self.requests.shutdown(Shutdown::Write);
         for _ in 0..50 {
             if self.child.try_wait().ok().flatten().is_some() {
                 break;
@@ -244,62 +136,35 @@ impl ProductionManager {
         }
         let _ = self.child.kill();
         let status = self.child.wait();
-        let stderr = self.stderr.as_mut().map(|stderr| {
-            Ok(stderr.rewind().and_then(|()| {
-                let size = stderr.metadata()?.len();
-                BufReader::new(stderr).take(size).bytes().collect()
-            }))
-        });
-        Error {
+        Broken {
             kind,
             message,
             status,
-            stderr,
         }
     }
-    pub fn finish(&mut self) -> Result<(), Error> {
-        let error = self.stop(Failure::Child, "manager child failed".into());
-        let success = error.status.as_ref().is_ok_and(ExitStatus::success);
-        let clean = !matches!(error.stderr, Some(Err(_) | Ok(Err(_))));
-        if success && clean { Ok(()) } else { Err(error) }
+    pub fn finish(&mut self) -> Result<(), Broken> {
+        let end = self.stop(Failure::Child, "manager child failed".into());
+        let success = end.status.as_ref().is_ok_and(ExitStatus::success);
+        if success { Ok(()) } else { Err(end) }
     }
-    /// The public console renders diagnostics before the bridge flushes text.
-    pub fn retain_until_rendered(&mut self) {
-        self.defer_finish = true;
+    pub fn import(&mut self) -> Result<(), Error> {
+        self.invoke(&json!({"op":"import"}).to_string(), false)
+            .map(|_| ())
     }
-    fn transport(error: Error) -> super::capability::Error {
-        super::capability::Error::new("RuntimeError", error.message)
-    }
-    pub fn import(&mut self) -> Result<(), super::capability::Error> {
-        self.invoke(json!({"op":"import"})).map(|_| ())
-    }
-    fn invoke(&mut self, request: Value) -> Result<PyValue, super::capability::Error> {
-        self.invoke_wire(&request.to_string(), request["op"] == "call")
-    }
-    fn invoke_wire(
-        &mut self,
-        request: &str,
-        terminal: bool,
-    ) -> Result<PyValue, super::capability::Error> {
-        self.last_reply = None;
-        let reply = self.request_wire(request).map_err(Self::transport)?;
-        let result = match &reply.error {
-            Some(e) => Err(super::capability::Error {
-                class: e.class.clone(),
+    fn invoke(&mut self, request: &str, last: bool) -> Result<PyValue, Error> {
+        let transport = |broken: Broken| Error::new("RuntimeError", broken.message);
+        let reply = self.request(request).map_err(transport)?;
+        let result = match reply.error {
+            Some(e) => Err(Error {
+                class: e.class,
                 message: e.message.py_str(),
-                message_text: Some(e.message.clone()),
-                mro: e.mro.clone(),
+                message_text: Some(e.message),
+                mro: e.mro,
             }),
-            None => Ok(reply.value.clone()),
+            None => Ok(reply.value),
         };
-        for event in &reply.events {
-            match event {
-                Event::Stdout(bytes) | Event::Stderr(bytes) => self.captured.extend(bytes),
-            }
-        }
-        self.last_reply = Some(reply);
-        if (terminal || result.is_err()) && (result.is_ok() || !self.defer_finish) {
-            let finished = self.finish().map_err(Self::transport);
+        if last || result.is_err() {
+            let finished = self.finish().map_err(transport);
             if result.is_ok() {
                 finished?;
             }
@@ -308,17 +173,10 @@ impl ProductionManager {
     }
 }
 impl Manager for ProductionManager {
-    fn initialize(
-        &mut self,
-        p: &Path,
-        c: Option<&Path>,
-        h: Option<&Path>,
-    ) -> Result<(), super::capability::Error> {
+    fn initialize(&mut self, p: &Path, c: Option<&Path>, h: Option<&Path>) -> Result<(), Error> {
         let encode = |path: &Path| {
-            crate::python_json::Value::String(crate::python_json::Text::new(
-                crate::executor_text::os_points(path.as_os_str()),
-            ))
-            .json_sorted(false)
+            PyValue::String(Text::new(crate::executor_text::os_points(path.as_os_str())))
+                .json_sorted(false)
         };
         let mut kwargs = std::collections::BTreeMap::new();
         for (name, path) in [("config_path", c), ("capability_home", h)] {
@@ -331,7 +189,7 @@ impl Manager for ProductionManager {
             .map(|(k, v)| format!("{k:?}:{v}"))
             .collect::<Vec<_>>()
             .join(",");
-        self.invoke_wire(&format!("{{\"op\":\"initialize\",\"args\":[{}],\"path_args\":[0],\"path_kwargs\":{},\"kwargs\":{{{fields}}}}}",
+        self.invoke(&format!("{{\"op\":\"initialize\",\"args\":[{}],\"path_args\":[0],\"path_kwargs\":{},\"kwargs\":{{{fields}}}}}",
             encode(p), json!(kwargs.keys().collect::<Vec<_>>())), false).map(|_| ())
     }
     fn call(
@@ -339,52 +197,76 @@ impl Manager for ProductionManager {
         op: &str,
         args: Vec<Value>,
         k: Map<String, Value>,
-    ) -> Result<PyValue, super::capability::Error> {
-        self.invoke(json!({"op":"call", "method":op, "args":args, "kwargs":k}))
+    ) -> Result<PyValue, Error> {
+        let request = json!({"op":"call", "method":op, "args":args, "kwargs":k});
+        self.invoke(&request.to_string(), true)
     }
 }
 impl Drop for ProductionManager {
     fn drop(&mut self) {
-        if self.defer_finish {
-            let _ = self.finish();
-        }
-        self.input.take();
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
 
-/// `mir capability`. The Python program starts only for what the native commands leave to it.
-#[cfg(unix)]
+/// `mir capability` and the same step of `mir bootstrap`. The Python program starts only for what the
+/// native commands leave to it.
 pub struct Console<'a> {
     host: &'a mut super::bootstrap::ProductionHost,
     request: Request,
 }
-#[cfg(unix)]
 impl<'a> Console<'a> {
     pub fn new(host: &'a mut super::bootstrap::ProductionHost) -> Self {
         let request = Request::default();
         Self { host, request }
     }
-    fn bridge(&mut self) -> Result<&mut ProductionManager, super::capability::Error> {
-        let failed = |e: std::io::Error| super::capability::Error::new("OSError", e.to_string());
+    fn python(
+        &mut self,
+        method: &str,
+        args: Vec<Value>,
+        kwargs: Map<String, Value>,
+    ) -> Result<PyValue, Error> {
+        let failed = |e: io::Error| Error::new("OSError", e.to_string());
         let root = std::env::current_dir().map_err(failed)?;
-        let cli = std::env::current_exe().map_err(failed)?;
-        let manager = self
+        // Without a temporary folder the Python program works in the project, too.
+        let file = || tempfile::tempfile().or_else(|_| tempfile::tempfile_in(&root));
+        let file = self.host.told.is_some().then(file).transpose();
+        let file = file.map_err(failed)?;
+        let cli = self
             .host
-            .import_capabilities(&cli, &root, Output::Console)?;
-        manager.retain_until_rendered();
-        Ok(manager)
+            .console
+            .clone()
+            .map_or_else(std::env::current_exe, Ok);
+        let cli = cli.map_err(failed)?;
+        let manager = ProductionManager::start(&cli, &root, file.as_ref());
+        let mut manager = manager.map_err(failed)?;
+        let Request {
+            project,
+            config,
+            home,
+        } = &self.request;
+        let result = manager
+            .import()
+            .and_then(|()| manager.initialize(project, config.as_deref(), home.as_deref()))
+            .and_then(|()| manager.call(method, args, kwargs));
+        if let Some(mut file) = file {
+            let mut bytes = Vec::new();
+            file.rewind()
+                .and_then(|()| file.read_to_end(&mut bytes))
+                .map_err(failed)?;
+            // It asked everything again, so its warnings take the place of the native ones.
+            self.host.told = Some(String::from_utf8_lossy(&bytes).into_owned());
+        }
+        result
     }
 }
-#[cfg(unix)]
 impl Manager for Console<'_> {
     fn initialize(
         &mut self,
         project: &Path,
         config: Option<&Path>,
         home: Option<&Path>,
-    ) -> Result<(), super::capability::Error> {
+    ) -> Result<(), Error> {
         self.request = Request {
             project: project.into(),
             config: config.map(Path::to_owned),
@@ -397,7 +279,7 @@ impl Manager for Console<'_> {
         method: &str,
         args: Vec<Value>,
         kwargs: Map<String, Value>,
-    ) -> Result<PyValue, super::capability::Error> {
+    ) -> Result<PyValue, Error> {
         let (request, host) = (self.request.clone(), &mut *self.host);
         // The first word is the profile, or the runtime of `attest`.
         let first = args.first().and_then(Value::as_str);
@@ -438,9 +320,6 @@ impl Manager for Console<'_> {
             Some(answer) => return answer,
             None => (),
         }
-        let bridge = self.bridge()?;
-        let (config, home) = (request.config.as_deref(), request.home.as_deref());
-        bridge.initialize(&request.project, config, home)?;
-        bridge.call(method, args, kwargs)
+        self.python(method, args, kwargs)
     }
 }

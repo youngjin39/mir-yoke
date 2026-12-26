@@ -115,6 +115,10 @@ pub trait Host: Sized {
                 error
             })
     }
+    /// A warning of the account installer, which goes on without what it names.
+    fn warn(&mut self, warning: &str) {
+        eprintln!("{warning}");
+    }
     /// The account installer is about to change this path; an error stops it there.
     fn before_change(&mut self, _: &str, _: &Path, _to: Option<&Path>) -> Result<(), Error> {
         Ok(())
@@ -162,13 +166,6 @@ pub trait Host: Sized {
         profile: &str,
     ) -> Result<Vec<String>, Error> {
         compile_adopter_agent_catalog(root, profile)
-    }
-    /// Models the Python import separately from execution failures.
-    fn capability_import(&mut self) -> Result<(), Error> {
-        Ok(())
-    }
-    fn capability_import_for(&mut self, _root: &Path, _finalize: bool) -> Result<(), Error> {
-        self.capability_import()
     }
     /// Caller-supplied provider execution; CapabilityOutput::run uses the B30-P01 CLI.
     fn capability_main(&mut self, _argv: &[String]) -> Result<CapabilityOutput, Error> {

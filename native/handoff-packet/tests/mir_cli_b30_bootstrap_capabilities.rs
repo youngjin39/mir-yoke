@@ -111,17 +111,13 @@ impl Host for Fake<'_> {
             },
         })
     }
-    fn capability_import(&mut self) -> Result<(), Error> {
+    fn capability_main(&mut self, argv: &[String]) -> Result<m::CapabilityOutput, Error> {
         if self.mode == "import" {
-            Err(Error::new(
+            return Err(Error::new(
                 "ModuleNotFoundError",
                 "No module named 'missing_package'",
-            ))
-        } else {
-            Ok(())
+            ));
         }
-    }
-    fn capability_main(&mut self, argv: &[String]) -> Result<m::CapabilityOutput, Error> {
         self.cli_calls.push(json!(argv));
         Ok(m::CapabilityOutput {
             code: if ["output", "silent"].contains(&self.mode) {

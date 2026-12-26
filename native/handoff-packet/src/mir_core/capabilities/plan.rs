@@ -175,7 +175,7 @@ impl Plan {
             (name, pack) = reader.profile(profile, lock, server)?;
         }
         let (reader, config) = (&reader, &reader.config);
-        let records = offered_records(&checkout, config);
+        let records = offered_records(&checkout, config, host);
         let mut digests = Vec::new();
         for plugin in &config.plugins {
             let tree = Tree::read(&checkout.join(&plugin.path))?;
@@ -422,14 +422,20 @@ pub fn markets(root: &Path, config: &capability_config::Config) -> Result<Value,
 }
 /// The native programs that the source offers. A record that cannot be used is a warning: the
 /// packages work without them.
-fn offered_records(checkout: &Path, config: &capability_config::Config) -> Value {
+fn offered_records(
+    checkout: &Path,
+    config: &capability_config::Config,
+    host: &mut impl Host,
+) -> Value {
     let none = object([]);
     let records = read_json(&checkout.join(git::RECORD)).and_then(|document| {
         let document = document.unwrap_or_else(|| none.clone());
         enrollment::records(&document, config, true)
     });
     records.unwrap_or_else(|error| {
-        eprintln!("Warning: native artifacts skipped: {error}; native hooks unavailable");
+        host.warn(&format!(
+            "Warning: native artifacts skipped: {error}; native hooks unavailable"
+        ));
         none
     })
 }

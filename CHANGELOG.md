@@ -158,24 +158,27 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir capability` answers without Python on macOS and Linux, also for a project that release 0.8.0
   or an older one enrolled. Python still starts to write a capability home that has a generation
   marker.
+- `mir bootstrap` activates and finalizes the capabilities of a project with the same commands. It
+  asks Python for its version, and starts the Python installer only where `mir capability` does.
 - `mir capability sync --apply` writes nothing with a configuration of `schema_version` 1 or 2, and
   its preview says so in the field `refusal`. It wrote an enrollment without a binding before, which
   no command could update. The line names the way out, `mir capability update --apply`, or the
   enrollment that keeps the account where it is. `update --apply` refuses such a configuration of
-  the source.
+  the source, and `mir bootstrap` one of the project.
 - When the move of an account from 0.8.0 fails, the undo gives back the provider, the documents and
   the files, and names the packages of the two runtimes as not back. Run the update again.
 - An interrupt ends a writing `mir capability` command by the signal and without a traceback;
-  the guard folder of the capability home is gone by then. When the disk refuses a state file,
-  or the home changes its place meanwhile, it answers with one line and exit 1.
+  the guard folder of the capability home is gone by then. `mir bootstrap` ends in the same way
+  when it comes during the activation. When the disk refuses a state file, or the home changes its
+  place meanwhile, `mir capability` answers with one line and exit 1.
 - When `mir capability sync --apply` or `update --apply` fails, each managed file gets its bytes
   and its mode back. The undo gave mode 600 to files that had another one, and it made a file out
   of a link that the project keeps in place of an agent that it owns.
 - A second fault during that undo no longer ends it. Each remaining step is tried once, and the
   answer is `local rollback was incomplete:` with every failed step, its path and its cause. The
   state documents and the packages of the runtimes go back only when the previous provider is in
-  its place again; until then it stays in `.active.previous`. The new provider stays in its place when
-  `.active.previous` is not the folder of before.
+  its place again; until then it stays in `.active.previous`. The new provider stays in its place
+  when `.active.previous` is not the folder of before.
 - An interrupt after the last file of an apply waits until the previous provider and the guard
   folder are removed. Before, it left them, and every later apply refused. A cleanup that fails
   says that the new state is active and names the folder that is left.
