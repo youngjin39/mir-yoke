@@ -368,7 +368,7 @@
     "mir-code": {
       "package_kind": "skills",
       "path": "plugins/mir-code",
-      "sha256": "2ee51419e44648f5fed43c634e61418adcfa335795c84142bfeaffe9c088f48b"
+      "sha256": "bf6348c5e1ea5872373758be8468b91998906f822e0537eb5eeb3adf532ab525"
     },
     "mir-content": {
       "package_kind": "skills",
@@ -378,12 +378,12 @@
     "mir-core": {
       "package_kind": "skills",
       "path": "plugins/mir-core",
-      "sha256": "18adf77de12ea889abbe1685d8d8aef0259afdbae7133e9aec73864f7801ad49"
+      "sha256": "58dab678e1fe615b03311bf3c75eb533564adf5c4aaee0830a3c2636794791b7"
     },
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",
       "path": "plugins/mir-lifecycle-hooks",
-      "sha256": "9240abf78c491aa16868f970b95390ac8a003a3b75b90792c402294c7add919c"
+      "sha256": "ce843eeb00090a507ecfb59e49b84e692879cd1572ecbf7b28aae75659bc4766"
     },
     "mir-mcp": {
       "mcp": {

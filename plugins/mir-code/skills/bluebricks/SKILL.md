@@ -1,6 +1,6 @@
 ---
 name: bluebricks
-description: "Trace as-built code boundaries, hidden callers and change impact. Use design for unresolved choices."
+description: "Trace as-built code boundaries, hidden callers and change impact, repair a bug of unknown cause or change the structure of code. Use design for unresolved choices."
 ---
 
 # Bluebricks

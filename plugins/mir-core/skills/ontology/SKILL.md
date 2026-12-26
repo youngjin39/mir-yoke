@@ -1,6 +1,6 @@
 ---
 name: ontology
-description: "Use the project map and common contract for identity, belief, status, evidence validity, authority, relation scope or handoff questions."
+description: "Write or receive a handoff or brief for another agent, or use the project map and common contract for identity, belief, status, evidence validity, authority or relation scope."
 ---
 
 # Ontology and Shared Meaning

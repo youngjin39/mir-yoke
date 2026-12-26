@@ -1,6 +1,6 @@
 ---
 name: runtime-continuity
-description: "Resume after lifecycle changes, check handoff authority or resolve requested project settings."
+description: "Resume after a compaction or restart, check handoff authority, or set up a harness behaviour that a person asks for in a project."
 ---
 
 # Runtime Continuity

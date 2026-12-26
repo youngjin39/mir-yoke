@@ -197,7 +197,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "97e8d6c3c1c7b01daff19b09cfd29a724811822e6becd57242e455078540bed3"
+      "sha256": "4fbe7452494afaad451b65e4fa2133bb934d19a44b8021b2e6b9734930c99c58"
     },
     {
       "classification": "reference",
@@ -12263,7 +12263,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/bluebricks/SKILL.md",
-      "sha256": "5249b6320f79acedf37bf698a7b1aafddda1049855fd82ed95563e1aa9ac1bab"
+      "sha256": "05b87c51f180caff3308dc1a6941c15f564c16aca690e6641b55a16a2ad1162b"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12503,7 +12503,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/ontology/SKILL.md",
-      "sha256": "006d7547b2fc1e32b4e11876d5a9d1135d5fbb0709d15f5a714870da08b84b9c"
+      "sha256": "c87514e02b4f3a1afb5743bd8cdb881af527243cf46ea48bd7061563dabcf8c3"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12677,7 +12677,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-lifecycle-hooks/skills/runtime-continuity/SKILL.md",
-      "sha256": "325ff594596a1329f198f7006802e13194f0caf257c23b541ce0e4c60374d1b6"
+      "sha256": "135455c5e7a0b8a853072486100474a7ed9e09dc8b311d30241318c6cf11bd51"
     },
     {
       "classification": "optional-consumer-tool",
