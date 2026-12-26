@@ -386,6 +386,11 @@ def test_should_run_copied_tool_when_repository_python_is_not_on_path(tmp_path: 
         f"subcommands: {', '.join(PUBLIC_SUBCOMMANDS)}",
     ]
 
+    # The wheel carries the pin of its console. Here it is taken out, so that nothing is fetched
+    # and the installer in Python answers.
+    (bundled,) = tool_dir.rglob("mir/resources/cli-native-artifacts.json")
+    assert bundled.read_bytes() == (ROOT / "config/cli-native-artifacts.json").read_bytes()
+    bundled.write_text('{"installer": true, "targets": {}}')
     for command in PUBLIC_SUBCOMMANDS:
         completed = subprocess.run(
             [str(cli), command, "--help"],

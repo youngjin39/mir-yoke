@@ -531,7 +531,7 @@ def main() -> int:
         parser.error("a recording takes every case from the Python program")
     options.scratch.mkdir(parents=True)
     os.umask(0o022)
-    program = [options.program] if options.program else [sys.executable, "-m", "mir.cli"]
+    program = [options.program] if options.program else [sys.executable, str(HERE / "python.py")]
     files = Recorder(options.scratch.resolve(), program).record(options.only)
     differing = 0
     for name, value in files.items():

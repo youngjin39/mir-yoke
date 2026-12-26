@@ -42,6 +42,7 @@ packages = ["src/mir"]
 ".claude/hooks/_lib/bootstrap-gate.sh" = "mir/resources/hooks/bootstrap-gate.sh"
 ".claude/hooks/_lib/run-python.sh" = "mir/resources/hooks/run-python.sh"
 "config/capability-sources.json" = "mir/resources/capability-sources.json"
+"config/cli-native-artifacts.json" = "mir/resources/cli-native-artifacts.json"
 "config/project-hooks-provider.json" = "mir/resources/project-hooks-provider.json"
 
 [tool.pytest.ini_options]

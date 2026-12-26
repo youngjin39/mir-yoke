@@ -148,7 +148,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `[memory.embedding] api_key_settings_path` names the settings file of a local embedding
   service. The console takes the key from `auth.api_key` there when the variable of
   `api_key_env` is empty, and only for `http://127.0.0.1:<port>` with `Bearer`.
-
+- `mir capability digest <folder>` prints the digest of a package that a person approves in
+  `active_package_digest_acknowledgements`.
 - `mir ontology mapping|impact|lookup|mk` checks and reads the project's map of terms and asks the
   Memory Keeper, with the answers of the copied `scripts/mir_ontology.py`, which a project can
   delete. The handoff packet computes its pins itself and starts no program of the project.
@@ -157,6 +158,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 - `mir capability` answers without Python on macOS and Linux, also for a project that release 0.8.0
   or an older one enrolled.
+- On macOS `mir capability` and `mir bootstrap` of the Python package (`uv run mir`, `uv tool install`)
+  install with the native console that the package pins, whatever console the account has. They take
+  it from the kept file, from the local copy of the release or over HTTPS, and check its size, its
+  SHA-256 and its kind of program at every start. A console that fails a check is one line and exit 1.
+  A package whose pin is from 0.18.0 or before still installs with Python, and so do Linux and Windows.
 - `mir bootstrap` activates and finalizes the capabilities of a project with the same commands. It
   asks Python only for its version.
 - `mir capability` and `mir bootstrap` do not write a capability home that has the generation marker

@@ -82,7 +82,7 @@ def add_console(directory):
         digest.write_text(digest.read_text() + f"{pin['sha256']}  {name}\n")
         checksum['size'] = digest.stat().st_size
     manifest.write_text(json.dumps(release))
-    return {'source_commit': SOURCE, 'targets': pins}
+    return {'source_commit': SOURCE, 'installer': True, 'targets': pins}
 
 
 @pytest.mark.parametrize(('failure', 'message'), [
@@ -663,6 +663,14 @@ def test_workflow_digest_step_agrees_with_release_tool(assets, tmp_path):
         'install_path': 'bin/mir',
         'targets': expected['targets'],
     }
+
+
+def test_native_workflow_smokes_the_installer_of_the_console():
+    workflow = yaml.safe_load((ROOT / '.github/workflows/native-artifacts.yml').read_text())
+    steps = workflow['jobs']['build']['steps']
+    smoke = next(step['run'] for step in steps if step.get('name') == 'smoke run')
+    console = smoke[smoke.index("if [[ '${{ matrix.target }}' == *-apple-darwin ]]"):]
+    assert '"$mir" capability digest ../../plugins/mir-core' in console
 
 
 def test_source_argument_must_match_the_tag(assets):

@@ -380,6 +380,7 @@
     ]
   },
   "allowlist": {
-    "scripts/ci_preflight.py": "New CI-only maintainer preflight (aa8d9462, 2026-11-23) that changes with each Linux/Windows cohort release; not consumer runtime."
+    "scripts/ci_preflight.py": "New CI-only maintainer preflight (aa8d9462, 2026-11-23) that changes with each Linux/Windows cohort release; not consumer runtime.",
+    "src/mir/cli/_console.py": "The entry of the Python package that starts the native installer; it changes with each target that gets a pinned console and leaves with the installer in Python."
   }
 }

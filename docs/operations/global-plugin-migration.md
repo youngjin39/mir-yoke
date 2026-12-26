@@ -66,7 +66,7 @@ which Git ignores:
 Review the checkout of the new release first. Then compute the digest of the package:
 
 ```sh
-uv run --no-sync python -c 'from pathlib import Path; from mir.core.capabilities.manager import _tree_digest; print(_tree_digest(Path("/absolute/reviewed-yoke/plugins/mir-lifecycle-hooks")))'
+uv run --no-sync mir capability digest /absolute/reviewed-yoke/plugins/mir-lifecycle-hooks
 ```
 
 Write the full value into the file by hand. The same command with `plugins/mir-mcp` gives the other

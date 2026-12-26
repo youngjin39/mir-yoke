@@ -884,9 +884,14 @@ def test_public_cli_dispatches_to_the_restored_command_registry() -> None:
     env["PYTHONPATH"] = os.pathsep.join(
         (str(root / "src"), str(root), env.get("PYTHONPATH", ""))
     )
-    for command in ("bootstrap", "capability"):
+    # `capability` belongs to the console that the package pins, or to the installer in Python.
+    without_pin = (
+        "from mir.cli import _console; from mir.cli.__main__ import main;"
+        "_console._PINS = (); raise SystemExit(main())"
+    )
+    for command in (["-m", "mir", "bootstrap"], ["-c", without_pin, "capability"]):
         completed = subprocess.run(
-            [sys.executable, "-m", "mir", command, "--help"],
+            [sys.executable, *command, "--help"],
             check=False,
             capture_output=True,
             text=True,

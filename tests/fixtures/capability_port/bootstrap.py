@@ -11,7 +11,9 @@ import json
 import sys
 from pathlib import Path
 
-from mir.cli import bootstrap
+from mir.cli import _console, bootstrap
+
+_console._program = lambda: None  # The installer in Python, whatever console the package pins.
 
 step, word = sys.argv[2:]
 root = Path.cwd()

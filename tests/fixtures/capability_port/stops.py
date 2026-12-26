@@ -18,6 +18,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from mir.cli import _console
 from mir.core.capabilities import manager
 
 ROOT = Path(os.environ["MIR_CASE_ROOT"])
@@ -99,4 +100,5 @@ noted(Path, "unlink", "remove", os.path.lexists)
 tempfile.TemporaryDirectory = Stage
 run = subprocess.run
 subprocess.run = lambda args, **kwargs: (runs(args), run(args, **kwargs))[1]
+_console._program = lambda: None  # Whatever console the package pins.
 runpy.run_module("mir.cli", run_name="__main__", alter_sys=True)

@@ -6,11 +6,12 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from mir.core.capabilities.manager import _validate_plugin
+from mir.core.capabilities.manager import _tree_digest, _validate_plugin
 from scripts import verify_plugin_cli_activation as activation
 from scripts.verify_codex_sync import PLUGIN_SKILLS, validate_plugin_skill_providers
 from scripts.verify_plugin_cli_activation import _validate_installed_path
@@ -383,6 +384,8 @@ def test_should_reject_non_user_claude_install_scope(tmp_path, monkeypatch, caps
         return ""
 
     monkeypatch.setattr(activation, "_run", synthetic_cli)
+    # The public command would start the console that the package pins.
+    monkeypatch.setattr(activation, "_tree_digest", _tree_digest)
     if scope == "user":
         assert activation.main() == 0
         assert json.loads(capsys.readouterr().out)["consumer_count"] == 2
@@ -395,6 +398,13 @@ def test_should_reject_non_user_claude_install_scope(tmp_path, monkeypatch, caps
     else:
         with pytest.raises(RuntimeError, match="claude.*user scope.*mir-core"):
             activation.main()
+
+
+def test_activation_takes_the_digest_from_the_public_command(tmp_path, monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(activation, "_run", lambda *call: calls.append(call[0]) or "abc\n")
+    assert activation._tree_digest(tmp_path) == "abc"
+    assert calls == [[sys.executable, "-m", "mir.cli", "capability", "digest", str(tmp_path)]]
 
 
 def test_manifest_versions_match_repository_release() -> None:

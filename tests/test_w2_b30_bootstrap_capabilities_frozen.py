@@ -10,8 +10,8 @@ from unittest import mock
 import pytest
 from support_w2 import former_contract
 
+from mir.cli import _console, capability
 from mir.cli import bootstrap as M
-from mir.cli import capability
 from mir.core.capabilities import native
 
 FIXTURE = (Path(__file__).parents[1] /
@@ -173,6 +173,8 @@ def capability_case(tmp, operation, mode):
                                                else 'restart_required'}
     with contextlib.ExitStack() as stack:
         stack.enter_context(mock.patch.object(capability, 'main', side_effect=main))
+        # The records are of the installer in Python, whatever console the package pins.
+        stack.enter_context(mock.patch.object(_console, '_program', return_value=None))
         if mode == 'import':
             stack.enter_context(mock.patch.dict(sys.modules, {'mir.cli.capability': None}))
             stack.enter_context(mock.patch.object(M, '__package__', 'missing_package'))

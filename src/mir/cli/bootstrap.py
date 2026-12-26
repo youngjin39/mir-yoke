@@ -1330,24 +1330,13 @@ def _load_capability_sources(root: Path, profile: str) -> dict:
 
 def _activate_capabilities(root: Path, profile: str) -> tuple[str, dict]:
     try:
-        from . import capability as capability_cli
+        from . import _console
     except ImportError as exc:
         return "failed", {"reason": f"capability CLI unavailable: {exc}"}
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-        code = capability_cli.main(
-            [
-                "sync",
-                "--profile",
-                profile,
-                "--project-root",
-                str(root),
-                "--apply",
-                "--json",
-            ]
-        )
+    words = ["sync", "--profile", profile, "--project-root", str(root), "--apply", "--json"]
+    code, told = _console.captured(words, errors=True)
     if code != 0:
-        return "failed", {"reason": output.getvalue().strip() or f"capability sync exited {code}"}
+        return "failed", {"reason": told.strip() or f"capability sync exited {code}"}
     return _capability_lock_evidence(root)
 
 
@@ -1400,23 +1389,13 @@ def _finalize_capabilities(root: Path, prior_receipt: dict | None) -> tuple[str,
             "reason": "--finalize requires a prior restart_required bootstrap receipt"
         }
     try:
-        from . import capability as capability_cli
+        from . import _console
     except ImportError as exc:
         return "failed", {"reason": f"capability CLI unavailable: {exc}"}
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        code = capability_cli.main(
-            [
-                "finalize",
-                "--project-root",
-                str(root),
-                "--apply",
-                "--after-restart",
-                "--json",
-            ]
-        )
+    words = ["finalize", "--project-root", str(root), "--apply", "--after-restart", "--json"]
+    code, told = _console.captured(words, errors=False)
     if code != 0:
-        return "failed", {"reason": output.getvalue().strip() or f"capability status exited {code}"}
+        return "failed", {"reason": told.strip() or f"capability status exited {code}"}
     status, evidence = _capability_lock_evidence(root)
     registration = evidence.get("registration")
     if not isinstance(registration, dict) or registration.get("status") != "active":

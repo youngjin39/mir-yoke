@@ -60,12 +60,10 @@ def _run(argv: list[str], environment: dict[str, str], cwd: Path) -> str:
     return completed.stdout
 
 
-def _tree_digest(root: Path, plugin: str | None = None, records: dict | None = None) -> str:
-    from mir.core.capabilities.manager import _tree_digest as strict_digest
-    from mir.core.capabilities.native import source_tree
-
-    with source_tree(root, plugin or root.name, records or {}) as view:
-        return strict_digest(view)
+def _tree_digest(root: Path) -> str:
+    """The value that a person approves. A package from this checkout holds no program."""
+    command = [sys.executable, "-m", "mir.cli", "capability", "digest", str(root)]
+    return _run(command, os.environ.copy(), ROOT).strip()
 
 
 def _entries(payload: object) -> list[dict[str, object]]:
@@ -141,17 +139,8 @@ def main() -> int:
             provider / ".agents" / "plugins" / "marketplace.json",
         )
         shutil.copytree(ROOT / "plugins", provider / "plugins")
-        from mir.core.capabilities.native import validate_artifacts
-
-        lock_path = ROOT / ".mir" / "capability-lock.json"
-        lock = json.loads(lock_path.read_text()) if lock_path.exists() else {}
-        configured_plugins = (json.loads(
-            (ROOT / "config" / "capability-sources.json").read_text())["plugins"]
-            if lock.get("native_artifacts") else PLUGIN_SKILLS)
-        records = validate_artifacts(lock.get("native_artifacts", {}), configured_plugins)
         expected = {
-            plugin: _tree_digest(provider / "plugins" / plugin, plugin, records)
-            for plugin in PLUGIN_NAMES
+            plugin: _tree_digest(provider / "plugins" / plugin) for plugin in PLUGIN_NAMES
         }
         environment.update(
             {
@@ -242,7 +231,7 @@ raise SystemExit(0)
                     installed = _validate_installed_path(
                         installed, runtime_homes[runtime]
                     )
-                    actual = _tree_digest(installed, plugin, records)
+                    actual = _tree_digest(installed)
                     if actual != expected[plugin]:
                         source = temp / "provider-unavailable" / "plugins" / plugin
                         source_files = {

@@ -19,6 +19,7 @@ What a new release asks of a computer, of a project and of a maintainer. The
 | `mir executor resume` is gone. | Start Codex again in the worktree of the task. `status`, `result` and `cancel` still read an old job. |
 | `mir executor sweep` is gone. | Look for jobs that never ended with `mir executor list-jobs --status running`. Remove an old worktree with `git worktree remove <folder>`. |
 | The Python executor `tools/mir_executor/` and `tools/executor_sync.py` left the package and the wheel. | A project that still holds its own copy keeps it, and it runs as before; no release renews it. Without a copy, use the `mir executor` of the account, or start Codex directly. `mir executor` outside an account, and on Windows, ends with exit 127. A program that imported `tools.mir_executor` from the wheel has to stop doing so. |
+| On macOS the Python package starts its pinned native console for `mir capability` and `mir bootstrap`. | Nothing. The first command of a release fetches about 6 MB over HTTPS into `~/Library/Caches/mir/console/`; a folder there of a release that you no longer use can go. Without a connection, let the [record of local copies](docs/decisions/adr-80-release-runtime-isolation-and-adopter-ownership.md) name the files of the release. |
 | Thirteen shell hooks of `.claude/hooks/` left the package. | Nothing, unless your project registered one of them itself: see [Shell hooks that left the package](#shell-hooks-that-left-the-package). |
 
 ### Shell hooks that left the package

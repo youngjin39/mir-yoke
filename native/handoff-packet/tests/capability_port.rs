@@ -1629,7 +1629,9 @@ impl Console {
     /// The Python program in place of the console.
     fn python() -> Self {
         let python = repository().join(".venv/bin/python");
-        Self::with_program(&format!("exec '{}' -m mir.cli \"$@\"\n", python.display()))
+        let entry = repository().join("tests/fixtures/capability_port/python.py");
+        let (python, entry) = (python.display(), entry.display());
+        Self::with_program(&format!("exec '{python}' '{entry}' \"$@\"\n"))
     }
     fn with_program(script: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();

@@ -104,6 +104,7 @@ jobs:
           if [[ '${{ matrix.target }}' == *-apple-darwin ]]; then
             mir="target/${{ matrix.target }}/release/mir"
             "$mir" --help
+            "$mir" capability digest ../../plugins/mir-core | grep -Eqx '[0-9a-f]{64}'
             runtime="$(mktemp -d)"
             trap 'rm -rf "$runtime"' EXIT
             PATH= "$mir" runtime-manifest create --runtime-root "$runtime" \

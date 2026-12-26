@@ -193,7 +193,9 @@ def pin_release(
     validate_artifacts(merged, lock["plugins"], portable=True)
     outputs = {}
     if cli_pin is not None:
-        console = {"source_commit": source, "targets": console_targets}
+        # `installer`: this console installs without Python, so the package starts it for
+        # `mir capability` (src/mir/cli/_console.py). The pins of earlier releases lack it.
+        console = {"source_commit": source, "installer": True, "targets": console_targets}
         outputs[cli_pin] = json.dumps(console, indent=2) + "\n"
     lock["native_artifacts"] = merged
     outputs[lock_path] = json.dumps(lock, indent=2) + "\n"
