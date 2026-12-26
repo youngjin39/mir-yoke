@@ -1,6 +1,7 @@
 # Propose a skill patch from traces
 
 Inspired by microsoft/SkillOpt at 84b36cd.
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).
 
 Use only for owner-invoked skill or instruction-document maintenance within an
 authorized source scope: CLAUDE.md, AGENTS.md and their canonical sources may be
@@ -8,7 +9,8 @@ proposed under the same edit budget, held-out comparison, staging and owner adop
 Generated derivatives are regenerated, never hand-edited.
 
 1. Group authorized, redacted traces by recurring success or failure pattern. Cite
-   the supporting cases and separate a systematic omission from a one-off incident.
+   the supporting cases and separate a systematic omission from a one-off incident:
+   keep what will still hold in six months and would change what an agent does.
    Do not harvest transcripts or promote an observed preference into binding policy.
    Give each grouped case set a problem-class ID under the [improvement loop](../../repo-maintenance/references/improvement-loop.md).
 2. Identify the canonical skill source and propose the smallest justified add,

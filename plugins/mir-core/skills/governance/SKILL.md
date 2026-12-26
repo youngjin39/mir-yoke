@@ -16,7 +16,9 @@ description: "Audit instruction sources, generated parity and registry policy or
 4. Classify findings as blocking contract violations, actionable drift, advisory improvements, or
    intentional local exceptions using the repository's own terms.
 5. Change canonical sources first, regenerate derivatives with the repository-owned command, and
-   preserve narrower path-scoped policy.
+   preserve narrower path-scoped policy. Keep only text that changes a decision, and point at the type, file
+   or command that holds a fact instead of restating it. Delete a safety or operating rule only when a check
+   enforces it and has failed on a real violation.
 6. Verify instruction size, generated parity, registry uniqueness, hook executability, and every
    repository-declared gate with concrete evidence.
 7. For a multi-repository request, inspect each repository under its own contract and produce
@@ -26,3 +28,5 @@ Do not assume a fleet topology, Mir CLI, bootstrap phase, memory store, provider
 registry. Use those concepts only when the current repository explicitly declares them.
 
 For owner-invoked skill or instruction-document maintenance from traces, read [the optional reference](references/skill-patch-from-traces.md).
+
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).

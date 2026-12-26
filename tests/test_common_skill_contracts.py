@@ -128,8 +128,9 @@ WITHOUT_SOURCE = {
 }
 ENTRIES_WITH_SOURCE = set(
     (
-        "app-investigation automation bluebricks code-review design efficiency knowledge"
-        " korean-writing memory-evaluation repo-maintenance testing verify"
+        "app-investigation automation bluebricks code-review design efficiency"
+        " governance knowledge korean-writing memory-evaluation repo-maintenance testing"
+        " verify"
     ).split()
 )
 UNLINKED = {
