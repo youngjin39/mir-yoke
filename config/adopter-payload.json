@@ -3275,13 +3275,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "global-rules/AGENTS.global.md",
-      "sha256": "2bde0295451fed83d2df7bd1a60d339a455d9d5f8213f96eed97522735e949e5"
+      "sha256": "c47f10a87c9ecfdceebfb45310837f66c444e852c7b5b20a2f79c459a4d7e1ae"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "global-rules/CLAUDE.global.md",
-      "sha256": "d517001bcee847d82846fdfa181f958e776afd490d7e4ef22b10f09be792f5f8"
+      "sha256": "07f681ad3dd3d35456f912777e94a069bae92ae62277113ee53f0ed190c93179"
     },
     {
       "classification": "reference",
