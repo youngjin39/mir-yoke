@@ -114,6 +114,26 @@ fn project_script_exit_code() {
     check(temp.path(), HELPER, 3, "", "");
 }
 
+/// The end of a script says what Python itself makes of it.
+#[test]
+fn project_script_exit_text() {
+    let temp = fixture();
+    project_python(temp.path(), "bin/python");
+    for (end, code, stderr) in [
+        ("SystemExit('broken')", 1, "broken\n"),
+        ("SystemExit(['two', 1])", 1, "['two', 1]\n"),
+        ("SystemExit('')", 1, "\n"),
+        ("SystemExit", 0, ""),
+        ("SystemExit(None)", 0, ""),
+        ("SystemExit(0)", 0, ""),
+        ("SystemExit(True)", 1, ""),
+    ] {
+        let text = format!("raise {end}");
+        fs::write(temp.path().join("project/helper.py"), text).unwrap();
+        check(temp.path(), HELPER, code, "", stderr);
+    }
+}
+
 #[test]
 fn project_script_arguments() {
     let temp = fixture();

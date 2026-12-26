@@ -72,7 +72,10 @@ def main():
             else:
                 runpy.run_path(str(script), run_name='__main__')
     except SystemExit as exc:
-        return exc.code if isinstance(exc.code, int) else 1
+        if exc.code is None: return 0
+        if isinstance(exc.code, int): return exc.code
+        print(exc.code, file=sys.stderr)
+        return 1
     return 0
 # Restore the caller-visible argv that the installed console command supplies.
 sys.argv[0] = sys.argv.pop(1)

@@ -78,13 +78,19 @@ impl Undo {
         }
         faults
     }
-    /// The folder of before goes back to its place. While it is not there, it stays as a proof.
+    /// The folder of before goes back to its place. While it is not there, it stays as a proof. The
+    /// new one leaves only when that folder is there to follow: sessions of the account read it.
     fn provider(&self, at: &Reader, disk: &mut Disk<impl Host>) -> Result<(), Error> {
         at.safe()?;
+        let aside = self.provider.is_some() && identity(&self.backup) == self.provider;
         if self.published {
+            if self.provider.is_some() && !aside {
+                let backup = self.backup.display();
+                return Err(refused(format!("{backup} is not the provider of before")));
+            }
             disk.remove(&at.active)?;
         }
-        if self.provider.is_some() && identity(&self.backup) == self.provider {
+        if aside {
             disk.rename(&self.backup, &at.active)?;
         }
         let back = match self.provider {

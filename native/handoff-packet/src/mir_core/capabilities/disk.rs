@@ -13,6 +13,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 pub const INTERRUPT: &str = "KeyboardInterrupt";
@@ -123,10 +124,20 @@ impl<H: Host> Disk<'_, H> {
         words: &[&str],
         cwd: &Path,
     ) -> Result<(i32, String, String), Error> {
+        self.within(None, program, words, cwd)
+    }
+    /// The same, with an end for a program that hangs.
+    pub fn within(
+        &mut self,
+        limit: Option<Duration>,
+        program: &Path,
+        words: &[&str],
+        cwd: &Path,
+    ) -> Result<(i32, String, String), Error> {
         let program = program
             .to_str()
             .ok_or_else(|| refused("the name of a program is no text"))?;
-        let outcome = runtime::run(self.host, program, words, cwd, &[]);
+        let outcome = runtime::run(self.host, program, words, cwd, &[], limit);
         self.go_on()?;
         outcome.map_err(|error| refused(error.message))
     }

@@ -1222,6 +1222,7 @@ fn clean_run(
         capture_output: true,
         text: true,
         check: false,
+        limit: None,
     })?;
     output.stdout = authored::decode(output.stdout)?.into_bytes();
     output.stderr = authored::decode(output.stderr)?.into_bytes();

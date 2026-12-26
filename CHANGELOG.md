@@ -167,11 +167,14 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - A second fault during that undo no longer ends it. Each remaining step is tried once, and the
   answer is `local rollback was incomplete:` with every failed step, its path and its cause. The
   state documents and the packages of the runtimes go back only when the previous provider is in
-  its place again; until then it stays in `.active.previous`.
+  its place again; until then it stays in `.active.previous`. The new provider stays in its place when
+  `.active.previous` is not the folder of before.
 - An interrupt after the last file of an apply waits until the previous provider and the guard
   folder are removed. Before, it left them, and every later apply refused. A cleanup that fails
   says that the new state is active and names the folder that is left.
 - `mir capability` fetches a published program with `curl`.
+- `mir run-python` ends as Python does with a script that raises `SystemExit`: a text goes to stderr
+  with exit 1, and `None` is exit 0. The text got lost, and `None` was exit 1.
 - `mir capability` names a package that the active provider has and the configuration of the
   project does not declare. It ended with a `KeyError` before.
 - The bootstrap refuses a capability configuration whose `repo_kinds` is not

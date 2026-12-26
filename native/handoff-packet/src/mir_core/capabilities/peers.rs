@@ -14,6 +14,7 @@ use std::{
     io::{self, Read},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 fn text_of(value: &Value) -> bool {
@@ -362,6 +363,8 @@ fn proven(at: &Reader, host: &mut impl Host) -> Result<bool, Error> {
     }
     Ok(state(at)? == held && provider.provider_integrity(host)?)
 }
+/// The guard is held while a runtime answers.
+const LIMIT: Duration = Duration::from_secs(30);
 /// Do both runtimes have this marketplace and exactly these packages of it, by their own answer?
 fn installed(at: &Reader, names: &[&str], host: &mut impl Host) -> Result<bool, Error> {
     let mut at = at.clone();
@@ -378,7 +381,8 @@ fn installed(at: &Reader, names: &[&str], host: &mut impl Host) -> Result<bool, 
             };
             let stoppable = true;
             let cwd = at.beside(codex);
-            let (code, printed, _) = Disk { host, stoppable }.run(&program, words, cwd)?;
+            let mut disk = Disk { host, stoppable };
+            let (code, printed, _) = disk.within(Some(LIMIT), &program, words, cwd)?;
             let answer = python_json::parse(&printed).ok().filter(|_| code == 0);
             Ok(answer.map(|answer| answer.to_serde()))
         };

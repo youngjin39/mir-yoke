@@ -19,7 +19,7 @@ const ENVIRONMENT: [(&str, &str); 4] = [
 ];
 
 fn git(host: &mut impl Host, cwd: &Path, words: &[&str]) -> Result<String, Error> {
-    let (code, printed, told) = run(host, "git", words, cwd, &ENVIRONMENT)?;
+    let (code, printed, told) = run(host, "git", words, cwd, &ENVIRONMENT, None)?;
     if code == 0 {
         return Ok(printed);
     }

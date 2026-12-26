@@ -35,16 +35,14 @@ type Tree = BTreeMap<String, Value>;
 
 /// Cases in which the console differs from the record, each with the outcome that it has instead.
 /// - An undo that is not complete names each step that failed.
-/// - `mir run-python` does not repeat the last words of a script that ends with them.
 /// - A disk that refuses is told in one line. The Python program ended with a traceback.
 /// - The Python program ended with a `KeyError` when the receipt has a package that the
 ///   configuration does not declare. That is a refusal now, on purpose.
-const DIFFERS: [(&str, i64, &str); 6] = [
+const DIFFERS: [(&str, i64, &str); 5] = [
     ("sync/refused-always", 1, REFUSED),
     ("unenrolled/undeclared-package", 1, UNDECLARED),
     ("enrolled/undeclared-package", 1, UNDECLARED),
     ("applies/stage-folder-that-is-a-file", 1, IN_THE_WAY),
-    ("applies/python-generator-that-fails", 1, UNTOLD),
     ("applies/provider-without-a-receipt", 1, UNKNOWN),
 ];
 const REFUSED: &str = "ERROR: capability apply failed and local rollback was incomplete: runtime \
@@ -53,8 +51,6 @@ const REFUSED: &str = "ERROR: capability apply failed and local rollback was inc
 const UNKNOWN: &str = "ERROR: capability apply failed and local rollback was incomplete: runtime \
     plugin registration failed\n- the packages of the runtimes: no receipt says what they were\n";
 const IN_THE_WAY: &str = "ERROR: [Errno 17] File exists: '<root>/cap/tmp'\n";
-const UNTOLD: &str = "ERROR: capability apply failed and local rollback was incomplete: agent \
-    derivative regeneration failed: unknown error\n";
 const UNDECLARED: &str = "ERROR: the active provider has a package that this configuration does \
     not declare: mir-extra\n";
 /// The generation marker names inodes. A case names its recipe, and the runner keeps it unread.
@@ -523,6 +519,33 @@ fn an_undo_that_fails_goes_on() {
     assert_eq!(outcome["exit"], 1, "{outcome}");
     let told = "ERROR: capability apply failed and local rollback was incomplete: interrupted\n- ";
     assert_eq!(outcome["stderr"], format!("{told}{}\n", full(&agent)));
+}
+/// The running sessions of the account read the provider: a wrong backup does not cost them the new
+/// one. What follows the provider waits; the files of the project go back.
+#[test]
+fn a_backup_that_is_not_the_provider_of_before() {
+    let backup = "cap/.active.previous";
+    let words = format!("mv {backup} was; mkdir {backup}; echo own > {backup}/own");
+    let outcome = stopped(json!({"stops": ["11:else", LOCK], "env": {"MIR_CASE_ELSE": words}}));
+    assert_eq!(outcome["exit"], 1);
+    let told = "ERROR: capability apply failed and local rollback was incomplete:";
+    let lock = full("project/.mir/capability-lock.json");
+    let cause = "<root>/cap/active: <root>/cap/.active.previous is not the provider of before";
+    let told = format!("{told} {lock}\n- {cause}\n");
+    assert_eq!(outcome["stderr"], told);
+    let below = |outcome: &Value, folder: &str| {
+        let changes = outcome["changes"].as_object().unwrap().clone().into_iter();
+        let changes = changes.filter(|row| row.0.starts_with(folder));
+        changes.collect::<Vec<_>>()
+    };
+    let new = stopped(json!({}));
+    assert_eq!(new["exit"], 0);
+    assert!(!below(&new, "cap/active").is_empty());
+    assert_eq!(below(&outcome, "cap/active"), below(&new, "cap/active"));
+    assert_eq!(below(&outcome, "project/"), []);
+    let own = json!({"mode": "644", "text": "own\n"});
+    let kept = below(&outcome, &format!("{backup}/"));
+    assert_eq!(kept, [(format!("{backup}/own"), own)]);
 }
 /// The documents of before name the bytes of before, so the file that did not go back is a changed
 /// target of the next command.

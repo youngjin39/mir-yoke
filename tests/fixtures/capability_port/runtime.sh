@@ -9,7 +9,7 @@ touch "$state/installed"
 { printf '%s\t%s' "$name" "$(pwd -P)"; for arg; do printf '\t%s' "$arg"; done; printf '\n'; } \
   >> "$MIR_CASE_ROOT/calls.log"
 
-# A fault line is `<times>|<program and arguments>|<exit code or signal>|<stderr>`.
+# A fault line is `<times>|<program and arguments>|<exit code, signal or HANG>|<stderr>`.
 if [ -f "$MIR_CASE_ROOT/faults" ]; then
   while IFS='|' read -r times want code message; do
     [ "$want" = "$name $*" ] || continue
@@ -19,6 +19,7 @@ if [ -f "$MIR_CASE_ROOT/faults" ]; then
     fi
     case "$code" in
       INT | KILL) kill -"$code" "$PPID"; exit 0 ;;
+      HANG) sleep 90 ;; # The answer comes, but late.
       *) printf '%s\n' "$message" >&2; exit "$code" ;;
     esac
   done < "$MIR_CASE_ROOT/faults"

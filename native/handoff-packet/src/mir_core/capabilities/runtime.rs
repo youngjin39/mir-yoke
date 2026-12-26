@@ -10,6 +10,7 @@ use serde_json::json;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 pub const RUNTIMES: [&str; 2] = ["claude-code", "codex-cli-desktop"];
@@ -21,6 +22,7 @@ pub fn run(
     words: &[&str],
     cwd: &Path,
     environment: &[(&str, &str)],
+    limit: Option<Duration>,
 ) -> Result<(i32, String, String), Error> {
     let owned = |&(name, value): &(&str, &str)| (name.to_owned(), value.to_owned());
     let argv = std::iter::once(&program).chain(words);
@@ -32,6 +34,7 @@ pub fn run(
         capture_output: true,
         text: false,
         check: false,
+        limit,
     })?;
     let text = |bytes: &[u8]| {
         let text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
@@ -116,7 +119,7 @@ impl State<'_> {
         let cwd = self.at.beside(codex);
         let program = program.to_str().ok_or_else(elsewhere)?;
         let words = ["plugin", "list", "--json"];
-        let (code, printed, told) = run(host, program, &words, cwd, &[])?;
+        let (code, printed, told) = run(host, program, &words, cwd, &[], None)?;
         if code != 0 {
             let detail = Text::from(told).strip();
             return Ok(object([

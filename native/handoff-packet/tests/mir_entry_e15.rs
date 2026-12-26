@@ -2,7 +2,11 @@
 #[path = "support/executable.rs"]
 mod executable;
 use serde_json::Value;
-use std::{fs, process::Command};
+use std::{
+    fs,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 fn scratch() -> tempfile::TempDir {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/mig-scratch/Y-E15");
@@ -148,6 +152,7 @@ fn host_child() {
         capture_output: true,
         text: true,
         check: false,
+        limit: None,
     };
     assert_eq!(host.run(&request).unwrap().returncode, 9);
     let clean = host.slim_run_clean(&request).unwrap();
@@ -182,6 +187,37 @@ fn host_child() {
         host.run(&request).err().unwrap().class,
         "UnicodeDecodeError"
     );
+    // A limit counts for the program, for what it prints and for whoever holds its output open.
+    for (limit, words, ended) in [
+        (20_000, "printf in; printf time >&2; exit 3", Some(3)),
+        (300, "echo $$ > child.pid; exec sleep 20", None),
+        (
+            300,
+            "echo $$ > child.pid; exec >&- 2>&-; exec sleep 20",
+            None,
+        ),
+        (300, "echo $$ > child.pid; sleep 20 & exit 0", None),
+    ] {
+        request.argv = vec!["/bin/sh".into(), "-c".into(), words.into()];
+        request.limit = Some(Duration::from_millis(limit));
+        let start = Instant::now();
+        let outcome = host.run(&request);
+        assert!(start.elapsed() < Duration::from_secs(10), "{words}");
+        let Some(code) = ended else {
+            assert_eq!(outcome.err().unwrap().class, "TimeoutExpired", "{words}");
+            let pid = fs::read_to_string(root.join("child.pid")).unwrap();
+            let pid = pid.trim().parse().unwrap();
+            assert!(!host.slim_process_alive(pid).unwrap(), "{words}");
+            continue;
+        };
+        let output = outcome.unwrap();
+        assert_eq!(output.returncode, code);
+        assert_eq!(
+            (output.stdout, output.stderr),
+            (b"in".to_vec(), b"time".to_vec())
+        );
+    }
+    request.limit = None;
     request.argv = vec!["bad\0name".into()];
     assert_eq!(host.run(&request).err().unwrap().class, "ValueError");
     request.argv.clear();

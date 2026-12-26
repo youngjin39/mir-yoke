@@ -3051,6 +3051,13 @@ third = both(
 left = patch("cap/consumers.json", "consumers", "<root>/peer", "detached", value=True)
 WALKED = "peer_detach:detached_legacy_persisted_peer_stays_detached_without_lock_open"
 rare("peer-detached", WALKED, SYNC, left, state="two")
+rare(
+    "root-folder-detached",
+    WALKED,
+    SYNC,
+    patch("cap/consumers.json", "consumers", "/", value=THIRD),
+    patch("cap/consumer-bindings.json", "consumers", "/", value=THIRD["binding"]),
+)
 rare("peer-detached-without-a-proof", WALKED, SYNC, left, write("runtime/codex/installed", ""),
      state="two")  # fmt: skip
 for name, path in {
@@ -3155,6 +3162,8 @@ def answering(runtime: str, words: str, change: str) -> Edit:
 
 
 MARKETS, PACKAGES = "marketplace list", "list"
+WHOLE = "'\"$MIR_CASE_ROOT\"'/cap/active/plugins"
+LOCAL = '{"source": "local", "path": "./plugins/mir-core"}'
 ALSO = 's/"enabled": true/"enabled": true, {}/'
 for name, runtime, words, change in [
     ("no-list-of-markets", "claude", MARKETS, "s/.*/{}/"),
@@ -3181,6 +3190,35 @@ for name, runtime, words, change in [
     ("a-package-of-two-markets", "claude", PACKAGES, ALSO.format('"marketplaceName": "other"')),
     ("a-package-of-an-odd-market", "claude", PACKAGES, ALSO.format('"marketplaceName": 1')),
     ("a-foreign-package", "claude", PACKAGES, r's/\]$/, {"id": "a@other", "enabled": false}]/'),
+    (
+        "a-foreign-package-that-is-off",
+        "claude",
+        PACKAGES,
+        r's/\]$/, {"id": "a@other", "status": "disabled"}]/',
+    ),
+    (
+        "a-foreign-package-of-an-odd-status",
+        "claude",
+        PACKAGES,
+        r's/\]$/, {"id": "a@other", "status": "odd"}]/',
+    ),
+    *(
+        (
+            f"a-package-that-names-{name}",
+            "codex",
+            PACKAGES,
+            f's|"enabled": true|"enabled": true, {place}|',
+        )
+        for name, place in [
+            ("its-folder", '"path": "plugins/mir-core"'),
+            ("its-folder-from-here", '"path": "./plugins/mir-core"'),
+            ("its-whole-folder", f'"path": "{WHOLE}/mir-core"'),
+            ("another-folder", '"path": "other/mir-core"'),
+            ("its-source", f'"source": {LOCAL}'),
+            ("its-source-at-another-place", f'"path": {LOCAL}'),
+            ("a-source-of-another-kind", f'"source": {LOCAL.replace("local", "git")}'),
+        ]
+    ),
     ("a-package-twice", "claude", PACKAGES, r"s/\[\({[^}]*}\)/[\1, \1/"),
     ("a-package-installed-elsewhere", "claude", PACKAGES, 's/"installPath": "/&x/'),
     ("two-lists-of-packages", "codex", PACKAGES, 's/{/{"plugins": [], /'),
@@ -3206,6 +3244,13 @@ for name, edits, more in [
         {"env": {"PATH": "<root>/other:/usr/bin:/bin"}},
     ),
     ("a-claude-that-fails", [], {"faults": ["always|claude plugin list --json|1|no answer"]}),
+    # Each of the two calls has 30 seconds.
+    (
+        "a-hanging-list-of-markets",
+        [],
+        {"faults": ["once|claude plugin marketplace list --json|HANG|"]},
+    ),
+    ("a-hanging-list-of-packages", [], {"faults": ["once|codex plugin list --json|HANG|"]}),
     # Something changes while the runtimes answer.
     (
         "a-late-receipt",

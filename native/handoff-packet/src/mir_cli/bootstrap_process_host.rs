@@ -2,8 +2,11 @@
 use super::{CommandOutput, CommandRequest, Error, Host, authored};
 use std::{
     fs,
+    io::{self, Read},
     path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
+    sync::mpsc::{self, Receiver},
+    time::{Duration, Instant},
 };
 
 #[derive(Default)]
@@ -406,7 +409,11 @@ fn execute(request: &CommandRequest, clean: bool) -> Result<CommandOutput, Error
             command.env_remove(key);
         }
     }
-    let output = command.output().map_err(|e| {
+    let ran = match request.limit {
+        None => command.output().map(Some),
+        Some(limit) => within(&mut command, limit),
+    };
+    let output = ran.map_err(|e| {
         #[cfg_attr(not(unix), allow(unused_mut))]
         let mut cwd_accessible = request.cwd.is_dir();
         #[cfg(unix)]
@@ -425,6 +432,11 @@ fn execute(request: &CommandRequest, clean: bool) -> Result<CommandOutput, Error
                     .replace(&format!(": {path}"), &format!(": PosixPath({path})")),
             )
         }
+    })?;
+    let output = output.ok_or_else(|| {
+        let limit = request.limit.unwrap_or_default().as_secs();
+        let told = format!("{executable} gave no answer within {limit} seconds");
+        Error::new("TimeoutExpired", told)
     })?;
     #[cfg(unix)]
     let returncode = {
@@ -446,6 +458,41 @@ fn execute(request: &CommandRequest, clean: bool) -> Result<CommandOutput, Error
         result.stderr = authored::decode(result.stderr)?.into_bytes();
     }
     Ok(result)
+}
+
+/// The end of the program and of what it prints, or nothing when that takes longer.
+fn within(command: &mut Command, limit: Duration) -> io::Result<Option<Output>> {
+    fn whole(pipe: Option<impl Read + Send + 'static>) -> Receiver<io::Result<Vec<u8>>> {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut data = Vec::new();
+            let read = pipe.map_or(Ok(0), |mut pipe| pipe.read_to_end(&mut data));
+            // Nobody listens any more when the limit has passed.
+            let _ = sender.send(read.map(|_| data));
+        });
+        receiver
+    }
+    let end = Instant::now() + limit;
+    let left = || end.saturating_duration_since(Instant::now());
+    let mut child = command.spawn()?;
+    let (stdout, stderr) = (whole(child.stdout.take()), whole(child.stderr.take()));
+    let printed = (stdout.recv_timeout(left()), stderr.recv_timeout(left()));
+    let status = loop {
+        match child.try_wait()? {
+            None if !left().is_zero() => std::thread::sleep(Duration::from_millis(5)),
+            status => break status,
+        }
+    };
+    if let (Some(status), (Ok(stdout), Ok(stderr))) = (status, printed) {
+        let (stdout, stderr) = (stdout?, stderr?);
+        return Ok(Some(Output {
+            status,
+            stdout,
+            stderr,
+        }));
+    }
+    let _ = child.kill();
+    child.wait().map(|_| None)
 }
 
 fn validate_schema(
