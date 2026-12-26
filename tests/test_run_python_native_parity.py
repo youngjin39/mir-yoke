@@ -231,7 +231,12 @@ def execution(sandbox, row):
 
 
 def test_python_execution(programs):
-    assert differences(programs, EXECUTIONS, execution) == {}
+    wrong = differences(programs, EXECUTIONS, execution)
+    # The reference loses the text of `SystemExit`; the program prints it, as Python does.
+    text = wrong.pop("exit-text")
+    assert text["reference"] == (1, b"", b"", None)
+    assert text["binary"] == (1, b"", b"message\n", None)
+    assert wrong == {}
 
 
 PARSES = {

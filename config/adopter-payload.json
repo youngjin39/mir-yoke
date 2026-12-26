@@ -10625,7 +10625,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_launcher.rs",
-      "sha256": "b752c93ccebdc2adc964c09c8826d0adc2b86c9c488d4547b6b752431fb88678"
+      "sha256": "e50b89f9a238779fb09e0e4b08448354e767f1d66858e3cd89ad2080b53f7393"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14831,7 +14831,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_run_python_native_parity.py",
-      "sha256": "e86e5270c02c6930afa1b980ffacf090183568510c458bae1711e411152d5ac9"
+      "sha256": "4b25cb6032d2867684e7d0b77cf1cf8d244dcf68f9a027b59148ce186bfe9881"
     },
     {
       "classification": "template-maintainer-tool",

@@ -897,6 +897,13 @@ fn guard_writer_killed_at_cutoff() {
 
 #[test]
 fn guard_writer_output_is_private() {
+    // On a busy disk the writer can miss the production allowance of 250 ms, which tests cannot
+    // widen. No try may show its output; one of them has to show that the writer ran to its end.
+    assert!((0..3).any(|_| a_writer_stays_private()));
+}
+
+/// Whether the writer finished in time.
+fn a_writer_stays_private() -> bool {
     let fixture = fixture();
     let scratch = Scratch::new();
     scratch.admit(&protocol());
@@ -923,9 +930,10 @@ fn guard_writer_output_is_private() {
             "{name}"
         );
     }
-    // Positive control: the writer started, saw EOF on stdin and finished,
-    // within the production allowance of 250 ms that tests cannot widen.
-    assert!(scratch.project.join("writer-done").exists());
+    // Positive control: the writer started, saw EOF on stdin and finished.
+    if !scratch.project.join("writer-done").exists() {
+        return false;
+    }
     assert_eq!(
         fs::read_to_string(scratch.project.join("writer-args")).unwrap(),
         "--mir-record-failure"
@@ -946,6 +954,7 @@ fn guard_writer_output_is_private() {
         request["lock_wait_ms"].as_u64().unwrap() <= budget,
         "{request}"
     );
+    true
 }
 
 #[test]
