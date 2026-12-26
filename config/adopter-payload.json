@@ -239,7 +239,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "83daf49c2ca9a8bb011f2ffc8851fa4a3e467076510a70c8b7d81d9f3d73f6b6"
+      "sha256": "80d6e93ef352ec90136cb9ebcc257bd7accc2ca99ac7d88b69a7d369b8948773"
     },
     {
       "classification": "reference",
@@ -263,7 +263,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "MIGRATION.md",
-      "sha256": "d030f344eae8bb31ef324ae2a318e1182435acc94309e64fa7552eb4f593ebaf"
+      "sha256": "0f31a65dedb20e75dc5a6796306a115a7b7a28610fd346bd5740222a742e8bd6"
     },
     {
       "classification": "reference",

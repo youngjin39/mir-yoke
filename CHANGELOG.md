@@ -156,13 +156,14 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
-- `mir capability` answers without Python on macOS and Linux, also for a project that release 0.8.0
-  or an older one enrolled.
+- The native console answers `mir capability` without Python on macOS and Linux, also for a project
+  that release 0.8.0 or an older one enrolled.
 - On macOS `mir capability` and `mir bootstrap` of the Python package (`uv run mir`, `uv tool install`)
   install with the native console that the package pins, whatever console the account has. They take
   it from the kept file, from the local copy of the release or over HTTPS, and check its size, its
   SHA-256 and its kind of program at every start. A console that fails a check is one line and exit 1.
-  A package whose pin is from 0.18.0 or before still installs with Python, and so do Linux and Windows.
+  A package whose pin is from 0.18.0 or before still installs with Python, and so does the package on
+  Linux and Windows.
 - `mir bootstrap` activates and finalizes the capabilities of a project with the same commands. It
   asks Python only for its version.
 - `mir capability` and `mir bootstrap` do not write a capability home that has the generation marker
