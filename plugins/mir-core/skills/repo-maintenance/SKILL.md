@@ -1,6 +1,6 @@
 ---
 name: repo-maintenance
-description: "Run or recheck the 22-item repository maintenance audit on request."
+description: "Inspect a project on request (project inspection, checkup or health check): the 22-item maintenance audit with Anthropic's prompt-audit and harness-audit. Also rechecks an earlier inspection."
 ---
 
 # Repository Maintenance
@@ -47,14 +47,26 @@ Apply each item proportionately. Mark it done, no change needed (with evidence),
 
 22. Agent, Loop, Graph and Ontology engineering: assess each axis against the repository's declared surfaces and observed use. Record a verdict and evidence per axis, with the smallest useful improvement or an explicit reason no change is needed; avoid adding unused machinery.
 
+## Anthropic audits
+In Claude Code, an inspection of a project also runs the bundled skill `claude-api` twice: with the
+argument `prompt-audit` for items 8, 9 and 12, then with `harness-audit` for item 7. Follow each guide as
+the installed version states it; its patterns change with the models.
+- Both end in findings with file and line and a proposed diff. Apply that diff only on a separate fix request.
+- Bounds hold for them: protected and private paths stay closed, and session transcripts are read only
+  when the owner names them. A finding against a recorded decision goes to the owner with both sides.
+- `harness-audit` ends early when no code calls Claude; report that as its verdict.
+- On a repeated inspection, say which earlier findings are repaired, declined or still open.
+- A client without this skill, such as Codex, reports both audits as not run and names Claude Code as the
+  place to run them. Never rebuild them from memory.
+
 ## Workflow
 1. Record the request in the repository's active cursor only when the request authorizes writes, then read its contract and profile. Read-only reviews record nothing and add no approval detour.
 2. Start from a clean or snapshotted worktree so changes can be attributed.
-3. Run the checklist. When available, use `mir-core:governance`, `mir-core:verify`, `mir-code:testing` and
+3. Run the checklist and the Anthropic audits. When available, use `mir-core:governance`, `mir-core:verify`, `mir-code:testing` and
    `mir-code:code-review` for item procedures. For many repositories, handle each one under its own contract.
 4. Verify with the repository's documented tests and gates. Re-run them yourself before accepting delegated work.
 5. Report against all twenty-two items using the evidence below.
 
 ## Report
-Report per item, then list changed files, before/after instruction-doc sizes, checks with pass/fail counts,
+Report per item and per Anthropic audit, then list changed files, before/after instruction-doc sizes, checks with pass/fail counts,
 fail-first evidence, integrity evidence to rebind, owner decisions and residual risks.
