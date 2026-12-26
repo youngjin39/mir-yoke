@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN = ROOT / "tests/fixtures/retained_package_closure.json"
 ROUTES = ("cli", "mcp")
-PIN = "120c1d7d6fcf6af7294e26727049b85e0e25cffe"
+PIN = "fc68fff3076fa8dab20d659aea14d75e8062ca40"
 # Only this explicitly listed closure is copied; imports cannot borrow other mir modules.
 PROBE = r'''
 import hashlib
