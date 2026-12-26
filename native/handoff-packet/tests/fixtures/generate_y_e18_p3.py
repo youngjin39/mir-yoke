@@ -29,8 +29,8 @@ if '--case' in sys.argv:
     sys.argv.pop(index)
 scope = {'__file__': __file__}
 exec(Path(__file__).with_name('generate_y_e18_p2.py').read_text().split('records = []')[0], scope)
-a, oracle, wrapper, binary, clock = (scope[k] for k in
-                                     ('a', 'oracle', 'wrapper', 'binary', 'clock'))
+a, oracle, wrapper, binary, clock, native = (scope[k] for k in
+    ('a', 'oracle', 'wrapper', 'binary', 'clock', 'native'))
 if yaml_fixture == 'y_e18_p3d.json':
     entropy = clock.with_name('numeric.dylib')
     subprocess.run(['/usr/bin/clang', '-dynamiclib',
@@ -107,13 +107,9 @@ for name in cases:
     tools.mkdir()
     scope['venv'].EnvBuilder(with_pip=False, symlinks=True).create(install/'venv')
     (install/'bin').mkdir()
-    # The account installer leaves settings that are no text to the provider of this record.
-    (work/'.codex').mkdir()
-    (work/'.codex/config.toml').write_bytes(b'\xff')
     python = install/'venv/bin/python'
     shim = install/'bin/python'
-    shim.write_text(f'#!/bin/sh\nif [ "$1" = -I ]; then exec "{python}" "$@"; fi\n'
-                    f'exec "{python}" -I -X utf8 "{wrapper}" bridge "$@"\n')
+    shim.write_text(f'#!/bin/sh\nexec "{python}" "$@"\n')
     shim.chmod(0o755)
     for tool in ['git', 'jq', 'bash']:
         path = tools/tool
@@ -296,9 +292,7 @@ requires_global_capabilities = true
         assert not (project/'.mir/memory.db').exists()
     if binary:
         reset(initial)
-        shutil.copy2(binary, install/'bin/mir')
-        actual = subprocess.run([str(install/'bin/mir'), 'bootstrap', *argv], cwd=project,
-                                env=env, capture_output=True, check=False, timeout=30)
+        actual = native(install, argv, project, env)
         (work/'actual.json').write_text(json.dumps(dict(exit=actual.returncode,
             stdout=list(actual.stdout), stderr=list(actual.stderr), files=files())))
         assert actual.returncode == record['exit'], (name, actual)

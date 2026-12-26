@@ -247,6 +247,65 @@
   "changes": {}
  },
  {
+  "name": "no-text-beside-a-guard",
+  "pinned_by": [
+   "tests/test_capability_reader_consistency.py::test_reader_unmarked_home_guard_present_retries_then_busy"
+  ],
+  "state": "attested",
+  "polls": true,
+  "argv": [
+   "finalize",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/.apply.lock": "dir 755",
+   "cap/consumers.json": {
+    "mode": "600",
+    "base64": "/w=="
+   }
+  },
+  "exit": 0,
+  "stdout": {
+   "form": "compact",
+   "json": {
+    "changed_paths": [],
+    "dry_run": true,
+    "member": "generation",
+    "operation": "finalize",
+    "ready_to_finalize": false,
+    "reason": "busy",
+    "retryable": true
+   }
+  },
+  "stderr": "",
+  "calls": [],
+  "changes": {}
+ },
+ {
+  "name": "no-text",
+  "pinned_by": [
+   "tests/test_capability_reader_consistency.py::test_reader_unmarked_home_guard_present_retries_then_busy"
+  ],
+  "state": "attested",
+  "argv": [
+   "finalize",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/consumers.json": {
+    "mode": "600",
+    "base64": "/w=="
+   }
+  },
+  "exit": 1,
+  "stdout": "",
+  "stderr": "<traceback>\nUnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte\n",
+  "calls": [],
+  "changes": {}
+ },
+ {
   "name": "apply",
   "pinned_by": [
    "tests/test_capability_cli.py::test_finalize_requires_runtime_path_hash_evidence"

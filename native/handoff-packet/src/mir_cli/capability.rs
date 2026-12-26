@@ -392,8 +392,7 @@ pub fn main_with_paths(
                 )
             }) =>
         {
-            let message = e.message_text.unwrap_or_else(|| e.message.into());
-            let text = Text::from("ERROR: ").concat(&message).concat(&"\n".into());
+            let text = Text::from(format!("ERROR: {}\n", e.message));
             Ok((
                 1,
                 vec![],

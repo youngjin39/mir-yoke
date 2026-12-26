@@ -1114,41 +1114,20 @@ def test_finalize_refuses_boolean_attestation_without_architecture_outputs(
     tmp_path, bootstrap_mir,
 ):
     _make_harness_surfaces(tmp_path)
-    provider = tmp_path.parent / f"{tmp_path.name}-provider"
-    bridge = Path(__file__).resolve().parents[1] / "src/mir/cli/capability_manager_bridge.py"
-    _write(provider / "mir/cli" / bridge.name, bridge.read_text(encoding="utf-8"))
+    args = (
+        "--profile", "code_app", "--purpose", "Build a portable application harness.",
+        "--stack", "python", "--json",
+    )
+    _run_native_bootstrap(
+        bootstrap_mir, tmp_path, 0, *args, "--skip-capability-activation", "--allow-incomplete"
+    )
+    # As after an activation. The account installer would refuse it: its home is empty.
     lock = {"source": {"commit": "a" * 40}, "plugins": {"mir-core": {}}}
-    _write(
-        provider / "mir/core/capabilities/manager.py",
-        "from pathlib import Path\n"
-        "class CapabilityManager:\n"
-        "    def __init__(self, root, **kwargs): pass\n"
-        "    def sync(self, profile, **kwargs):\n"
-        "        Path('.mir/stub-sync-called').touch()\n"
-        f"        Path('.mir/capability-lock.json').write_text({json.dumps(lock)!r})\n"
-        "        return {}\n"
-        "    def finalize(self, **kwargs):\n"
-        "        Path('.mir/finalize-entered').touch()\n"
-        "        return {}\n",
-    )
-    # Settings that are no text: the installer in the console leaves them to this provider.
-    settings = provider / "codex/config.toml"
-    settings.parent.mkdir()
-    settings.write_bytes(b"\xff")
-    env = {"PYTHONPATH": str(provider), "CODEX_HOME": str(settings.parent)}
-
-    phase1 = _run_native_bootstrap(
-        bootstrap_mir, tmp_path, 0, "--profile", "code_app",
-        "--purpose", "Build a portable application harness.", "--stack", "python", "--json",
-        env=env,
-    )
-    assert (tmp_path / ".mir/stub-sync-called").is_file()
-    assert json.loads(phase1.stdout)["status"] == "restart_required"
+    _write(tmp_path / ".mir/capability-lock.json", json.dumps(lock))
+    _write(tmp_path / ".mir/bootstrap-receipt.json", '{"status": "restart_required"}')
     result = _run_native_bootstrap(
-        bootstrap_mir, tmp_path, 1, "--profile", "code_app", "--finalize",
-        "--architecture-initialized", "--json", env=env,
+        bootstrap_mir, tmp_path, 1, *args, "--finalize", "--architecture-initialized"
     )
-    assert not (tmp_path / ".mir/finalize-entered").exists()
     report = json.loads(result.stdout)
     assert report["status"] == "incomplete"
     assert report["architecture_initialization"]["attested"] is False

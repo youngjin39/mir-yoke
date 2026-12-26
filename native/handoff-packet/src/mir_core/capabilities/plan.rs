@@ -2,10 +2,10 @@
 #![forbid(unsafe_code)]
 use super::enrollment;
 use super::files::{
-    Tree, file_digest, hex, object, private_folder, read_json, real_file, refused, rows, same,
-    text, texts,
+    Tree, failed, file_digest, hex, object, private_folder, read_json, real_file, refused, rows,
+    same, text, texts,
 };
-use super::reader::{self, Reader, Request, elsewhere};
+use super::reader::{self, Reader, Request};
 use super::{git, package, status};
 use crate::mir_cli::bootstrap::{
     Error, Host,
@@ -150,8 +150,9 @@ impl Plan {
         };
         let required = required.unwrap_or_default();
 
-        let folder = private_folder("mir-capability-check-", &env::temp_dir());
-        let folder = folder.map_err(|_| elsewhere())?;
+        let parent = env::temp_dir();
+        let folder = private_folder("mir-capability-check-", &parent);
+        let folder = folder.map_err(|error| failed(&parent, &error))?;
         let checkout = folder.path().join("checkout");
         let mut source = reader.config.clone();
         let newer = operation == "update" && !pending;
@@ -543,7 +544,7 @@ fn retired(
             let target = reader.target(path)?;
             let state = match fs::symlink_metadata(&target) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(_) => return Err(elsewhere()),
+                Err(error) => return Err(failed(&target, &error)),
                 Ok(info) if !info.is_file() => "diverged",
                 Ok(_) if digest == file_digest(&target)? => {
                     removals.push((path.into(), digest.into()));

@@ -35,16 +35,22 @@ type Tree = BTreeMap<String, Value>;
 
 /// Cases in which the console differs from the record, each with the outcome that it has instead.
 /// - An undo that is not complete names each step that failed.
-/// - A disk that refuses is told in one line. The Python program ended with a traceback.
+/// - A disk that refuses is told in one line, and so is a state file that is no text. The Python
+///   program ended with a traceback.
 /// - The Python program ended with a `KeyError` when the receipt has a package that the
 ///   configuration does not declare. That is a refusal now, on purpose.
-const DIFFERS: [(&str, i64, &str); 5] = [
+const DIFFERS: [(&str, i64, &str); 8] = [
     ("sync/refused-always", 1, REFUSED),
     ("unenrolled/undeclared-package", 1, UNDECLARED),
     ("enrolled/undeclared-package", 1, UNDECLARED),
     ("applies/stage-folder-that-is-a-file", 1, IN_THE_WAY),
     ("applies/provider-without-a-receipt", 1, UNKNOWN),
+    ("status/no-text", 1, NO_TEXT),
+    ("check/no-text", 1, NO_TEXT),
+    ("finalize/no-text", 1, NO_TEXT),
 ];
+const NO_TEXT: &str = "ERROR: 'utf-8' codec can't decode byte 0xff in position 0: invalid start \
+    byte: <root>/cap/consumers.json\n";
 const REFUSED: &str = "ERROR: capability apply failed and local rollback was incomplete: runtime \
     plugin registration failed\n- the packages of the runtimes: codex-cli-desktop does not have \
     those of before\n";
@@ -201,59 +207,118 @@ fn attest_and_finalize() {
         compare(family, &recorded(family), &Console::with_python(LOUD));
     }
 }
-/// What the native reading leaves to it, Python answers.
+/// A fault is told in one line with its cause, before anything is written. The Python program ended
+/// with a traceback, or got along in another way.
 #[test]
-fn what_python_still_answers() {
+fn a_fault_has_one_line() {
     let console = Console::with_python(LOUD);
-    let run = |argv: Value, edit: Value| {
-        console.run(
-            &json!({"name": "", "remote": "A", "state": "active", "argv": argv,
-            "edit": edit}),
-        )
-    };
-    // A fault that this program has no words for.
-    let mut case = json!({"name": "", "remote": "A", "state": "active", "argv": ["check"],
-        "edit": {}, "env": {"TMPDIR": "<root>/none"}});
-    let shown = format!("{}", console.run(&case));
-    assert!(shown.contains("Python started"), "{shown}");
-    case["env"] = json!({});
-    let shown = format!("{}", console.run(&case));
-    assert!(!shown.contains("Python started"), "{shown}");
-    // The command line itself needs no Python.
-    for argv in [
-        json!(["--help"]),
-        json!(["sync", "--help"]),
-        json!(["status", "--none"]),
-    ] {
-        let shown = format!("{}", run(argv, json!({})));
-        assert!(
-            shown.contains("usage: mir capability") && !shown.contains("Python"),
-            "{shown}"
-        );
-    }
-}
-/// A home with a generation marker has one kind of writer, the Python program. The native one asks
-/// under the guard, gives it back and changes nothing.
-#[test]
-fn a_marked_home_goes_to_python() {
-    for (phase, argv) in [
-        ("stable", json!(["finalize", "--apply", "--after-restart"])),
+    let finalize = ["finalize", "--apply", "--after-restart"];
+    let no_text = json!({"mode": "644", "base64": BASE64});
+    let script = |text: &str| json!({"mode": "755", "text": format!("#!/bin/sh\n{text}\n")});
+    let other = json!({"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"});
+    let deep = "yes '[' | head -200000 | tr -d '\\n'";
+    for (argv, edit, env, told) in [
         (
-            "interrupted",
-            json!(["attest", "--runtime", "claude-code", "--apply"]),
+            &["check"][..],
+            json!({}),
+            json!({"TMPDIR": "<root>/none"}),
+            "No such file or directory (os error 2) at path \
+            \"<root>/none/mir-capability-check-<random>\"",
         ),
-        ("busy", json!(["finalize", "--apply"])),
-        ("stable", json!(["sync", "--apply"])),
-        ("interrupted", json!(["update", "--apply"])),
+        (
+            &["sync", "--apply"],
+            json!({}),
+            json!({"PATH": "<root>/none"}),
+            "[Errno 2] No such file or directory: 'git'",
+        ),
+        (
+            &["status"],
+            json!({"codex/config.toml": no_text}),
+            json!({}),
+            "the settings of Codex are no UTF-8 text: <root>/codex/config.toml",
+        ),
+        (
+            &["update", "--apply"],
+            json!({"codex/config.toml": no_text}),
+            json!({}),
+            "the settings of Codex are no UTF-8 text: <root>/codex/config.toml",
+        ),
+        (
+            &finalize,
+            json!({"cap/active.json": no_text}),
+            json!({}),
+            "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte: \
+            <root>/cap/active.json",
+        ),
+        (
+            &["status"],
+            json!({"other": "dir 755", "other/claude": script(deep)}),
+            other.clone(),
+            "<root>/other/claude plugin list --json: maximum recursion depth exceeded while \
+            decoding a JSON array from a unicode string",
+        ),
+        (
+            &finalize,
+            json!({"other": "dir 755", "other/codex": {"mode": "755", "text": "#!/none\n"}}),
+            other.clone(),
+            "[Errno 2] No such file or directory: '<root>/other/codex'",
+        ),
     ] {
         let case = json!({"name": "", "remote": "A", "state": "attested", "argv": argv,
-            "edit": {}, "generation": phase});
-        let outcome = Console::with_python(LOUD).run(&case);
-        let told = outcome["stderr"].as_str().unwrap();
-        assert!(told.starts_with("Python started\n"), "{phase}: {outcome}");
-        assert_eq!(outcome["changes"], json!({}), "{phase}");
-        assert_eq!(outcome["calls"], json!([]), "{phase}");
+            "edit": edit, "env": env});
+        let outcome = console.run(&case);
+        assert_eq!(outcome["stderr"], format!("ERROR: {told}\n"), "{argv:?}");
+        assert_eq!(
+            (&outcome["exit"], &outcome["stdout"]),
+            (&json!(1), &json!(""))
+        );
+        assert_eq!(outcome["changes"], json!({}), "{told}");
     }
+}
+const MARKED: &str = "ERROR: a capability home with a generation marker is only read: \
+    <root>/cap/.capability-generation.json; when no older Mir uses this home, move that file away \
+    and run the command again\n";
+/// A home with a generation marker is only read. A write refuses before it asks a program or makes
+/// its guard, whatever the marker says.
+#[test]
+fn a_marked_home_is_only_read() {
+    let console = Console::with_python(LOUD);
+    for (phase, argv) in [
+        ("stable", "finalize --apply --after-restart"),
+        ("interrupted", "attest --runtime claude-code --apply"),
+        ("busy", "finalize --apply"),
+        ("stable", "sync --apply"),
+        ("interrupted", "update --apply"),
+    ] {
+        let mut case = json!({"name": "", "remote": "A", "state": "attested", "edit": {},
+            "argv": argv.split(' ').collect::<Vec<_>>(), "generation": phase});
+        let outcome = console.run(&case);
+        assert_eq!(
+            (&outcome["exit"], &outcome["stderr"]),
+            (&json!(1), &json!(MARKED))
+        );
+        assert_eq!(outcome["calls"], json!([]), "{phase}");
+        // The first change would stop it: there is none.
+        case["stops"] = json!(["1:fault"]);
+        assert_eq!(console.run(&case)["stderr"], MARKED, "{phase}");
+    }
+    // An older program finishes just before the guard is made.
+    let case = json!({"name": "", "remote": "A", "state": "attested", "edit": {},
+        "argv": ["finalize", "--apply", "--after-restart"], "stops": ["1:else"],
+        "env": {"MIR_CASE_ELSE": format!("touch {MARKER}")}});
+    let outcome = console.run(&case);
+    assert_eq!(outcome["stderr"], MARKED, "{outcome}");
+    assert_eq!(outcome["changes"], json!({}));
+    // What the line says to do works.
+    let case = json!({"name": "", "remote": "A", "state": "attested", "edit": {},
+        "argv": ["finalize", "--apply", "--after-restart"], "generation": "stable",
+        "then": [format!("mv {MARKER} was"), ["finalize", "--apply", "--after-restart"]]});
+    let outcome = console.run(&case);
+    assert_eq!(
+        outcome["afterwards"][0],
+        json!({"exit": 0, "stderr": ""}),
+        "{outcome}"
+    );
 }
 /// While one program writes, the other one hears so. The stand-in of Claude, which the first one
 /// asks under its guard, starts the second one.
@@ -449,19 +514,33 @@ fn an_interrupted_bootstrap_takes_the_activation_back() {
     assert_eq!(left, ["cap/tmp"]);
     assert!(!changes.contains_key("project/.mir/bootstrap-receipt.json"));
 }
-/// What `mir capability` leaves to Python, the bootstrap does as well: a home with a generation marker
-/// and a fault without words. What Python says of itself is told when it gives no answer.
+/// What `mir capability` refuses is the reason in the receipt of the bootstrap.
 #[test]
-fn what_a_bootstrap_leaves_to_python() {
+fn a_bootstrap_tells_why_nothing_was_activated() {
     let console = Console::with_python(&format!("{VERSION}{LOUD}"));
-    for more in [
-        json!({"state": "active", "generation": "stable"}),
-        json!({"env": {"TMPDIR": "<root>/none"}}),
+    let gone = "ERROR: No such file or directory (os error 2) at path \
+        \"<root>/none/mir-capability-check-<random>\"";
+    for (more, reason) in [
+        (
+            json!({"state": "active", "generation": "stable"}),
+            MARKED.trim_end(),
+        ),
+        (json!({"env": {"TMPDIR": "<root>/none"}}), gone),
     ] {
         let outcome = bootstrapped(&console, more);
-        let told = "Python started\nRuntimeError: manager reply EOF\n";
-        assert_eq!(outcome["stderr"], told, "{outcome}");
-        assert_eq!(outcome["exit"], 1);
+        assert_eq!(
+            (&outcome["exit"], &outcome["stderr"]),
+            (&json!(1), &json!(""))
+        );
+        let receipt = &outcome["stdout"]["json"];
+        assert_eq!(receipt["status"], "incomplete", "{outcome}");
+        let capabilities = json!({"status": "failed", "reason": reason});
+        assert_eq!(receipt["capabilities"], capabilities);
+        let changes = outcome["changes"].as_object().unwrap();
+        let written = &changes["project/.mir/bootstrap-receipt.json"];
+        assert_eq!(written["json"], *receipt);
+        let state = |path: &&String| path.starts_with("cap/") || path.ends_with("memory.db");
+        assert_eq!(changes.keys().find(state), None);
     }
 }
 /// Not a test of its own: the program of a case of the bootstrap, as `bootstrap.py` for Python.
@@ -474,7 +553,6 @@ fn bootstraps_where_a_case_says() {
     let words: Vec<_> = words.split(' ').skip(1).collect();
     let root = std::env::current_dir().unwrap();
     let mut host = b::ProductionHost::default();
-    host.console = std::env::var_os("MIR_CASE_CONSOLE").map(PathBuf::from);
     let (status, evidence) = match words[0] {
         "activate" => b::activate_capabilities(&root, words[1], &mut host),
         _ => b::finalize_capabilities(&root, Some(&json!({"status": words[1]})), &mut host),
@@ -1369,7 +1447,13 @@ fn read(root: &Path, cleaner: &Cleaner) -> Tree {
     }
     tree
 }
+/// The one content of a case that is no text, as the record has it.
+const BYTE: [u8; 1] = [0xff];
+const BASE64: &str = "/w==";
 fn content(relative: &str, mode: &str, bytes: Vec<u8>, cleaner: &Cleaner) -> Value {
+    if bytes == BYTE {
+        return json!({"mode": mode, "base64": BASE64});
+    }
     let Ok(text) = String::from_utf8(bytes) else {
         return json!({"mode": mode, "text": null});
     };
@@ -1416,14 +1500,17 @@ fn write(root: &Path, tree: &Tree) {
                     .find(|(_, names)| names.iter().any(|held| held == name))
                     .unwrap()
                     .0
-                    .clone(),
+                    .clone()
+                    .into_bytes(),
             ),
             _ => {
-                let text = match entry.get("json") {
-                    Some(value) => dumped(value),
-                    None => entry["text"].as_str().unwrap().to_owned(),
+                let text = |text: &str| remote.expand(text, root).into_bytes();
+                let body = match entry.get("json") {
+                    Some(value) => text(&dumped(value)),
+                    None if entry["base64"] == BASE64 => BYTE.to_vec(),
+                    None => text(entry["text"].as_str().unwrap()),
                 };
-                (entry["mode"].as_str().unwrap(), remote.expand(&text, root))
+                (entry["mode"].as_str().unwrap(), body)
             }
         };
         fs::write(&path, text).unwrap();
@@ -1543,9 +1630,7 @@ impl Console {
             ),
         ] {
             let script = format!(
-                "#!/bin/sh\n{variable}=\"$*\" MIR_CASE_CONSOLE='{}' exec '{test}' --exact {child} \
-                --quiet --nocapture\n",
-                program.display()
+                "#!/bin/sh\n{variable}=\"$*\" exec '{test}' --exact {child} --quiet --nocapture\n"
             );
             let path = folder.path().join(name);
             executable::write(&path, script).unwrap();

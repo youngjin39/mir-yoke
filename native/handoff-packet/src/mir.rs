@@ -368,14 +368,7 @@ fn bootstrap_failure(error: &mir_cli::bootstrap::Error) -> (i32, Vec<Text>, Text
         .first()
         .filter(|c| !c.starts_with("builtins.") && !c.starts_with("__main__."))
         .unwrap_or(&error.class);
-    let message = error
-        .message_text
-        .clone()
-        .unwrap_or_else(|| error.message.clone().into());
-    let stderr = Text::from(format!("{class}: "))
-        .concat(&message)
-        .concat(&"\n".into());
-    (1, vec![], stderr)
+    (1, vec![], format!("{class}: {}\n", error.message).into())
 }
 
 fn stdout_error(error: std::io::Error) -> String {
@@ -401,7 +394,6 @@ mod tests {
         let error = super::mir_cli::bootstrap::Error {
             class: e["klass"].as_str().unwrap().into(),
             message: e["message"].as_str().unwrap().into(),
-            message_text: None,
             mro: serde_json::from_value(e["mro"].clone()).unwrap(),
         };
         assert_eq!(

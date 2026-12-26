@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -17,7 +16,8 @@ if '--case' in sys.argv:
 fixture = Path(__file__).with_name('generate_y_e18_p3.py').read_text()
 scope = {'__file__': __file__}
 exec(fixture[:fixture.index("cases = ['ready'")], scope)
-a, binary, clock, wrapper = (scope[k] for k in ('a', 'binary', 'clock', 'wrapper'))
+a, binary, clock, wrapper, native = (scope[k] for k in
+    ('a', 'binary', 'clock', 'wrapper', 'native'))
 setup = fixture.split('for name in cases:\n', 1)[1].split(
     '    reset(initial)\n    out = reference(argv)', 1)[0]
 setup = '\n'.join(line[4:] if line.startswith('    ') else line for line in setup.split('\n'))
@@ -178,9 +178,7 @@ raise SystemExit(CODE)
     a.output.write_text(json.dumps(records)+'\n')  # Freeze BEFORE the native replay.
     if binary:
         prepare()
-        shutil.copy2(binary, install/'bin/mir')
-        actual = subprocess.run([str(install/'bin/mir'), 'bootstrap', *argv], cwd=project,
-            env=env, capture_output=True, check=False, timeout=30)
+        actual = native(install, argv, project, env)
         replay = dict(case=case, exit=actual.returncode, stdout=list(actual.stdout),
                       stderr=list(actual.stderr), **snapshot())
         (work/'actual.json').write_text(json.dumps(replay)+'\n')

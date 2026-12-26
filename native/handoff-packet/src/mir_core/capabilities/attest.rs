@@ -6,8 +6,8 @@
 #![forbid(unsafe_code)]
 use super::disk::Disk;
 use super::enrollment::{self, State};
-use super::files::{object, refused, rows, set, text, texts};
-use super::reader::{Reader, Request, elsewhere};
+use super::files::{fault, object, refused, rows, set, text, texts};
+use super::reader::{Reader, Request};
 use super::{mcp, status};
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::{Value, python_strip};
@@ -249,12 +249,13 @@ pub fn session(runtime: &str) -> Result<Option<String>, Error> {
     } else {
         ["CODEX_THREAD_ID", "CODEX_SESSION_ID"]
     };
+    let value = |name| env::var_os(name).filter(|value| !value.is_empty());
     let found = names
         .iter()
-        .filter_map(env::var_os)
-        .find(|name| !name.is_empty());
+        .find_map(|name| value(name).map(|value| (name, value)));
+    let no_text = |name| fault(format!("{name} is no UTF-8 text"));
     found
-        .map(|name| name.into_string().map_err(|_| elsewhere()))
+        .map(|(name, value)| value.into_string().map_err(|_| no_text(name)))
         .transpose()
 }
 /// An object inside a document; a new one where the document has none.
@@ -262,8 +263,7 @@ fn member(document: &Value, key: &str) -> Option<Value> {
     let member = document.get(key).cloned().unwrap_or_else(|| object([]));
     member.is_object().then_some(member)
 }
-/// Replaces a state document at once. From the first write on, a fault is a refusal: the Python
-/// program must not start on what is half written.
+/// Replaces a state document at once.
 fn write(
     reader: &Reader,
     path: &Path,

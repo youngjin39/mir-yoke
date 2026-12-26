@@ -8,16 +8,15 @@ import sys
 import venv
 from pathlib import Path
 
-binary = None
+binary = stand_in = None
 if '--binary' in sys.argv:
     index = sys.argv.index('--binary')
-    binary = Path(sys.argv.pop(index + 1)).resolve()
+    binary, stand_in = (Path(sys.argv.pop(index + 1)).resolve() for _ in range(2))
     sys.argv.pop(index)
 scope = {'__file__': __file__}
 exec(Path(__file__).with_name('generate_y_e13.py').read_text().split('resources =')[0], scope)
 a, oracle, packages = (scope[k] for k in ('a', 'root', 'packages'))
 assert sys.platform == 'darwin'
-repo = Path(__file__).resolve().parents[4]
 clock = a.scratch.resolve() / 'clock.dylib'
 env = dict(os.environ)
 rustc = shutil.which('rustc')
@@ -30,8 +29,6 @@ subprocess.run([rustc, '+1.99.1', '--edition', '2024',
                 '--crate-type', 'cdylib', '--cfg', 'fractional',
                 str(Path(__file__).with_name('e18_clock.rs')), '-o', str(fractional)],
                env=env, check=True)
-# Native transport only; the reference never imports this newer RPC adapter.
-shutil.copy2(repo/'src/mir/cli/capability_manager_bridge.py', oracle/'src/mir/cli')
 provider = '''
 from pathlib import Path
 class CapabilityManager:
@@ -50,11 +47,11 @@ class CapabilityManager:
 manager = oracle/'src/mir/core/capabilities/manager.py'
 manager.write_text(manager.read_text() + provider)
 wrapper = oracle/'capture_p2.py'
-wrapper.write_text('''import sys, pathlib, sysconfig, socket, runpy, time
+wrapper.write_text('''import sys, pathlib, sysconfig, socket, time
 root = pathlib.Path(__file__).resolve().parent
 stdlib = sysconfig.get_path('stdlib')
 sys.path[:] = [str(root/'src'), str(root), stdlib, str(pathlib.Path(stdlib)/'lib-dynload')]
-if sys.argv[1] != 'bridge': assert time.time() in (1700000000, 1700000000.123456)
+assert time.time() in (1700000000, 1700000000.123456)
 def forbidden(*a, **kw): raise AssertionError('network forbidden')
 from mir.cli import bootstrap
 from mir.core.engine.memory import store
@@ -64,10 +61,6 @@ for name, module in list(sys.modules.items()):
     if name.split('.')[0] in PACKAGE_SET:
         paths = [module.__file__] if module.__file__ else module.__path__
         assert all(pathlib.Path(p).resolve().is_relative_to(root) for p in paths), name
-if sys.argv[1] == 'bridge':
-    sys.argv = ['bridge', sys.argv[-1]]
-    runpy.run_module('mir.cli.capability_manager_bridge', run_name='__main__')
-    raise SystemExit
 if sys.argv[1] == 'seed':
     db = pathlib.Path.cwd()/'.mir/synthetic.sqlite'
     c = store.connect(db)
@@ -110,6 +103,20 @@ def former_profile(files, authored):
         assert places == authored, (row['name'], places, authored)
         body = body.replace(row['today'], row['former'])
     return {**files, **({'.mir/repo-profile.toml': list(body.encode())} if body else {})}
+def native(install, argv, project, env):
+    """The console. When it activates, a program of the test with a stand-in for the installer."""
+    program = install/'bin/mir'
+    words = ['bootstrap', *argv]
+    if '--skip-capability-activation' not in argv:
+        words = ['--exact', 'bootstrap_with_a_stand_in', '--nocapture', '--quiet']
+        env = {**env, 'MIR_STAND_IN': json.dumps(argv)}
+    shutil.copy2(binary if words[0] == 'bootstrap' else stand_in, program)
+    out = subprocess.run([str(program), *words], cwd=project, env=env, capture_output=True,
+                         check=False, timeout=30)
+    if words[0] != 'bootstrap':
+        for name in ('stdout', 'stderr'):
+            setattr(out, name, (install/name).read_bytes())
+    return out
 records = []
 cases = ['allow-new', 'allow-existing', 'restart-new', 'restart-existing', 'skip-refused',
          'doctor-refused', 'stage-refused', 'allow-fractional', 'stage-swap', 'ready-receipt']
@@ -122,13 +129,9 @@ for name in cases:
     tools.mkdir()
     venv.EnvBuilder(with_pip=False, symlinks=True).create(install/'venv')
     (install/'bin').mkdir()
-    # The account installer leaves settings that are no text to the provider of this record.
-    (work/'.codex').mkdir()
-    (work/'.codex/config.toml').write_bytes(b'\xff')
     python = install/'venv/bin/python'
     shim = install/'bin/python'
-    shim.write_text(f'#!/bin/sh\nif [ "$1" = -I ]; then exec "{python}" "$@"; fi\n'
-                    f'exec "{python}" -I -X utf8 "{wrapper}" bridge "$@"\n')
+    shim.write_text(f'#!/bin/sh\nexec "{python}" "$@"\n')
     shim.chmod(0o755)
     for tool in ['git', 'jq', 'bash']:
         path = tools/tool
@@ -274,9 +277,7 @@ requires_global_capabilities = true
     assert not (project/'.mir/memory.db').exists()
     if binary:
         reset()
-        shutil.copy2(binary, install/'bin/mir')
-        actual = subprocess.run([str(install/'bin/mir'), 'bootstrap', *argv], cwd=project,
-                                env=env, capture_output=True, check=False, timeout=30)
+        actual = native(install, argv, project, env)
         (work/'actual.json').write_text(json.dumps(dict(exit=actual.returncode,
             stdout=list(actual.stdout), stderr=list(actual.stderr), files=files())))
         assert links() == record['links']

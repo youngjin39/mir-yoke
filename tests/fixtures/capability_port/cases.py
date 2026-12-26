@@ -683,6 +683,26 @@ case(
     edit=folder("cap/.apply.lock"),
     polls=True,
 )
+# A state file that is no text is a fault. Beside a guard it counts as half written, as any other.
+for family, start in {"status": "active", "check": "active", "finalize": "attested"}.items():
+    case(
+        f"{family}/no-text-beside-a-guard",
+        "reader_consistency:reader_unmarked_home_guard_present_retries_then_busy",
+        "",
+        state=start,
+        edit=both(
+            lambda root: (root / "cap/consumers.json").write_bytes(b"\xff"),
+            folder("cap/.apply.lock"),
+        ),
+        polls=True,
+    )
+    case(
+        f"{family}/no-text",
+        "reader_consistency:reader_unmarked_home_guard_present_retries_then_busy",
+        "",
+        state=start,
+        edit=lambda root: (root / "cap/consumers.json").write_bytes(b"\xff"),
+    )
 case(
     "attest/preview",
     "reader_attest:reader_attest_finalize_quiescent_preview_matches_base",
@@ -3761,3 +3781,13 @@ bootstrap("finalize-again", PHASES, FINISH)
 bootstrap("finalize-too-early", SEAM, FINISH, state="synced")
 bootstrap("finalize-without-an-activation", SEAM, FINISH, **CLEAN)
 bootstrap("finalize-after-another-status", SEAM, "finalize ready", state="attested")
+
+# A fault of the lookup while somebody writes counts as half written as well.
+case(
+    "status/settings-that-break-beside-a-guard",
+    "reader_consistency:reader_unmarked_home_guard_present_retries_then_busy",
+    "",
+    edit=both(folder("cap/.apply.lock"), meanwhile("printf '\\377' > codex/config.toml")),
+    env={"PATH": "<root>/other:<root>/bin:/usr/bin:/bin"},
+    polls=True,
+)

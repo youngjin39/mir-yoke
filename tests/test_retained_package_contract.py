@@ -11,6 +11,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN = ROOT / "tests/fixtures/retained_package_closure.json"
+# The record also holds the route `bridge`, whose module is in the archive.
+ROUTES = ("cli", "mcp")
 PIN = "3bd50c463288d775ae1a2b2282bb1d9504a653b4"
 # Only this explicitly listed closure is copied; imports cannot borrow other mir modules.
 PROBE = r'''
@@ -123,7 +125,7 @@ def manifest():
     return json.loads(FROZEN.read_text())
 
 
-@pytest.mark.parametrize("route", ["bridge", "cli", "mcp"])
+@pytest.mark.parametrize("route", ROUTES)
 def test_retained_package_contract(tmp_path, manifest, route):
     stage(tmp_path, manifest, route)
     check(probe(tmp_path, manifest, route), manifest["expected"][route])
@@ -131,9 +133,9 @@ def test_retained_package_contract(tmp_path, manifest, route):
 
 # Every retained module, initializer and resource is independently indispensable.
 CASES = json.loads(FROZEN.read_text())
-MUTANTS = [(route, path) for route in ("bridge", "cli", "mcp")
+MUTANTS = [(route, path) for route in ROUTES
            for path in CASES["files"][route]]
-MUTANTS += [(route, path) for route in ("bridge", "cli", "mcp")
+MUTANTS += [(route, path) for route in ROUTES
             for path in CASES["resources"][route].values()]
 
 
@@ -149,10 +151,10 @@ def test_contract_rejects_missing_file(tmp_path, manifest, route, path):
     "src/mir/core/adoption/__init__.py", "src/mir/core/capabilities/__init__.py",
 ])
 def test_contract_rejects_empty_initializer(tmp_path, manifest, path):
-    stage(tmp_path, manifest, "bridge")
+    stage(tmp_path, manifest, "cli")
     (tmp_path / path).write_text("")
     with pytest.raises(AssertionError):
-        check(probe(tmp_path, manifest, "bridge"), manifest["expected"]["bridge"])
+        check(probe(tmp_path, manifest, "cli"), manifest["expected"]["cli"])
 
 
 def capture():

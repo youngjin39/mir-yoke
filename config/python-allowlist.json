@@ -380,7 +380,6 @@
     ]
   },
   "allowlist": {
-    "scripts/ci_preflight.py": "New CI-only maintainer preflight (aa8d9462, 2026-11-23) that changes with each Linux/Windows cohort release; not consumer runtime.",
-    "src/mir/cli/capability_manager_bridge.py": "The private RPC adapter runs the retained Python CapabilityManager for what the console leaves to it, and leaves with it."
+    "scripts/ci_preflight.py": "New CI-only maintainer preflight (aa8d9462, 2026-11-23) that changes with each Linux/Windows cohort release; not consumer runtime."
   }
 }

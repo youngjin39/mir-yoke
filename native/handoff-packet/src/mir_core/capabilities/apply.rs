@@ -12,7 +12,7 @@ use super::native::{self, Downloads, PlacementOptions};
 use super::older::{self, form};
 use super::peers::{Peers, detach};
 use super::plan::Plan;
-use super::reader::{Reader, Request, elsewhere, found, identity};
+use super::reader::{Reader, Request, found, identity};
 use super::undo::Undo;
 use super::{attest, git, install, mcp, package, plan, pointer};
 use crate::mir_cli::bootstrap::{Error, Host};
@@ -36,9 +36,7 @@ pub fn apply(
     host: &mut impl Host,
 ) -> Result<Value, Error> {
     let reader = Reader::open(request, host)?;
-    if reader.marked() {
-        return Err(elsewhere()); // Before `git` runs or anything is written.
-    }
+    reader.unmarked()?; // Before `git` runs or anything is written.
     let plan = Plan::new(reader, operation, choice, host)?;
     plan.refuse()?;
     let reader = plan.reader.clone();

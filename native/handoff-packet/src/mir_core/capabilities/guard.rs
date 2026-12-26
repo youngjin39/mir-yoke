@@ -1,14 +1,14 @@
-//! The one writer of a capability home. It holds the folder `.apply.lock` while it works, and the
-//! Python program respects the same folder.
+//! The one writer of a capability home. It holds the folder `.apply.lock` while it works, and every
+//! older program respects the same folder.
 #![forbid(unsafe_code)]
 use super::apply::INCOMPLETE;
 use super::disk::Disk;
-use super::files::{folder, refused};
-use super::reader::{GUARD, MARKER, Reader, elsewhere, found, identity};
+use super::files::{failed, folder, refused};
+use super::reader::{GUARD, MARKER, Reader, identity};
 use crate::executor_process_unix::{hold_interrupt, release_interrupt};
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::Value;
-use std::path::PathBuf;
+use std::{io::ErrorKind, path::PathBuf};
 
 impl Reader {
     /// Is the home still the folder that was found at the start, without a link on the way?
@@ -32,6 +32,7 @@ impl Reader {
         host: &mut H,
         body: impl FnOnce(&Self, &mut H) -> Result<Value, Error>,
     ) -> Result<Value, Error> {
+        self.unmarked()?;
         let before = hold_interrupt();
         let mut disk = Disk {
             host,
@@ -40,12 +41,7 @@ impl Reader {
         let mut left_over = false;
         let result = self.enter(&mut disk).and_then(|guard| {
             let own = identity(&guard);
-            // Only the Python program writes a home with a generation marker.
-            let result = if self.marked() {
-                Err(elsewhere())
-            } else {
-                body(&self, disk.host)
-            };
+            let result = self.unmarked().and_then(|()| body(&self, disk.host));
             disk.stoppable = false;
             // A home that is not the same any more is not ours to clean.
             let left = self.safe().map_or(Ok(()), |()| {
@@ -76,7 +72,19 @@ impl Reader {
         disk.guard(&guard)?;
         Ok(guard)
     }
-    pub fn marked(&self) -> bool {
-        !matches!(found(&self.home.join(MARKER)), Some(None))
+    /// An older program wrote a marker with the hashes of its state files beside them. A write
+    /// without it makes that one wrong, so a home that has one is only read.
+    pub fn unmarked(&self) -> Result<(), Error> {
+        let marker = self.home.join(MARKER);
+        match std::fs::symlink_metadata(&marker) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(failed(&marker, &error)),
+            Ok(_) => (),
+        }
+        let marker = marker.display();
+        Err(refused(format!(
+            "a capability home with a generation marker is only read: {marker}; when no older \
+            Mir uses this home, move that file away and run the command again"
+        )))
     }
 }

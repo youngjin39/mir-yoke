@@ -1,9 +1,9 @@
 //! `mir capability status`: the state of the account and of one project in it. It writes nothing.
 #![forbid(unsafe_code)]
 use super::enrollment::{self, State};
-use super::files::{exact, object, refused, rows, same, text, texts};
+use super::files::{exact, failed, named, object, refused, rows, same, text, texts};
 use super::observation::{self, Expected};
-use super::reader::{Reader, Request, elsewhere};
+use super::reader::{Reader, Request};
 use super::{mcp, runtime::RUNTIMES};
 use crate::mir_cli::bootstrap::{
     Error, Host,
@@ -180,10 +180,10 @@ pub fn skill_names<'a>(
         if !root.is_dir() {
             continue;
         }
-        for found in fs::read_dir(root).map_err(|_| elsewhere())? {
-            let found = found.map_err(|_| elsewhere())?;
+        for found in fs::read_dir(&root).map_err(|error| failed(&root, &error))? {
+            let found = found.map_err(|error| failed(&root, &error))?;
             if found.path().join("SKILL.md").exists() {
-                skills.insert(found.file_name().into_string().map_err(|_| elsewhere())?);
+                skills.insert(named(Path::new(&found.file_name()))?.to_owned());
             }
         }
     }

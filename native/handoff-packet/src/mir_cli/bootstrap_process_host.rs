@@ -13,8 +13,8 @@ use std::{
 pub struct ProductionHost {
     /// What the account installer warned of, while somebody else tells it.
     pub(crate) told: Option<String>,
-    /// The console that starts Python for the installer. Without a name it is this program.
-    pub console: Option<PathBuf>,
+    /// What a test of the bootstrap has in place of the account installer.
+    pub installer: Option<fn(&[String]) -> super::CapabilityOutput>,
 }
 
 fn os_error(path: &Path, error: std::io::Error) -> Error {
@@ -41,11 +41,14 @@ impl Host for ProductionHost {
     }
     #[cfg(unix)]
     fn capability_main(&mut self, argv: &[String]) -> Result<super::CapabilityOutput, Error> {
+        use crate::mir_cli::capability_manager::Console;
         // The warnings of an activation are part of its reason. Those of a finalize show at once.
         let activates = argv.first().is_some_and(|word| word == "sync");
         self.told = activates.then(String::new);
-        let mut console = crate::mir_cli::capability_manager::Console::new(self);
-        let output = super::CapabilityOutput::run(argv, &mut console);
+        let output = match self.installer {
+            Some(installer) => Ok(installer(argv)),
+            None => super::CapabilityOutput::run(argv, &mut Console::new(self)),
+        };
         let told = self.told.take().unwrap_or_default();
         // An error has no place for them.
         let mut output = output.inspect_err(|_| eprint!("{told}"))?;

@@ -1,9 +1,9 @@
 //! What the two runtimes have installed, by their own answer and by the bytes on the disk.
 #![forbid(unsafe_code)]
 use super::enrollment::State;
-use super::files::{folder, object, refused, rows, text, texts};
+use super::files::{fault, folder, named, object, refused, rows, text, texts};
 use super::package;
-use super::reader::{Reader, elsewhere};
+use super::reader::Reader;
 use crate::mir_cli::bootstrap::{CommandRequest, Error, Host, capability_config::Kind};
 use crate::python_json::{self, Text, Value};
 use serde_json::json;
@@ -117,7 +117,7 @@ impl State<'_> {
             return failed("codex-home-unsafe");
         }
         let cwd = self.at.beside(codex);
-        let program = program.to_str().ok_or_else(elsewhere)?;
+        let program = named(&program)?;
         let words = ["plugin", "list", "--json"];
         let (code, printed, told) = run(host, program, &words, cwd, &[], None)?;
         if code != 0 {
@@ -131,7 +131,7 @@ impl State<'_> {
         let payload = match python_json::parse(&printed) {
             Ok(payload) => payload,
             Err(error) if error.exception == "JSONDecodeError" => return failed("invalid-json"),
-            Err(_) => return Err(elsewhere()),
+            Err(error) => return Err(fault(format!("{program} plugin list --json: {error}"))),
         };
         let listed = listed_rows(&payload);
 
@@ -237,7 +237,7 @@ impl State<'_> {
             Err(error) if error.class == "CapabilityError" => None,
             actual => Some(actual?),
         };
-        let place = ("installed_path", text(path.to_str().ok_or_else(elsewhere)?));
+        let place = ("installed_path", text(named(&path)?));
         Ok(match (actual, digest) {
             (Some(actual), Some(digest)) if actual == digest => {
                 object([("status", text("enabled")), place, ("sha256", text(digest))])

@@ -13,9 +13,21 @@ use std::{
 pub fn refused(message: impl Into<String>) -> Error {
     Error::new("CapabilityError", message)
 }
+/// Something that the installer needs is not there or cannot be read. It ends the command as well,
+/// but says nothing about the state: no command takes it for "not enrolled" and goes on.
+pub fn fault(message: impl Into<String>) -> Error {
+    Error::new("Fault", message)
+}
 pub(super) fn failed(path: &Path, error: &io::Error) -> Error {
     let message = crate::executor_brief_profile::python_os_error_message(error, path);
     Error::new("OSError", message)
+}
+
+/// A name that goes into a document or to a program.
+pub fn named(path: &Path) -> Result<&str, Error> {
+    let shown = path.display();
+    path.to_str()
+        .ok_or_else(|| fault(format!("a name that is no UTF-8 text: {shown}")))
 }
 
 pub fn object<'a>(fields: impl IntoIterator<Item = (&'a str, Value)>) -> Value {
@@ -126,7 +138,7 @@ pub fn read_json(path: &Path) -> Result<Option<Value>, Error> {
     document(path, bytes).map(Some)
 }
 fn document(path: &Path, bytes: Vec<u8>) -> Result<Value, Error> {
-    let text = decode(bytes).map_err(|e| Error::new(e.class(), e.to_string()))?;
+    let text = decode(bytes).map_err(|e| fault(format!("{e}: {}", path.display())))?;
     match python_json::parse(&text) {
         Ok(value) if value.is_object() => Ok(value),
         Ok(_) => Err(refused(format!(
@@ -244,9 +256,7 @@ impl Tree {
                 Entry::File { bytes, .. } => bytes,
                 Entry::Folder | Entry::Special => &[],
             };
-            let name = relative
-                .to_str()
-                .ok_or_else(|| Error::new("UnicodeEncodeError", "surrogates not allowed"))?;
+            let name = named(relative)?;
             if !caches && transient(relative) {
                 continue;
             }

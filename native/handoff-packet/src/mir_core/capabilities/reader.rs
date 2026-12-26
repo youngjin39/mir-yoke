@@ -4,7 +4,8 @@
 //! folder `.apply.lock`; a home may also carry a generation marker that names its hashes.
 #![forbid(unsafe_code)]
 use super::files::{
-    exact, file_digest, folder, hex, object, read_json, real_file, refused, rows, same, text,
+    exact, fault, file_digest, folder, hex, named, object, read_json, real_file, refused, rows,
+    same, text,
 };
 use super::native;
 use crate::mir_cli::bootstrap::{
@@ -30,12 +31,6 @@ const STATE: [(&str, &str); 3] = [
     ("registry_sha256", "consumers.json"),
     ("ledger_sha256", "consumer-bindings.json"),
 ];
-
-/// The Python program answers instead: a home with a generation marker, or a fault that is not a
-/// refusal of this program.
-pub fn elsewhere() -> Error {
-    Error::new("Elsewhere", "left to the Python program")
-}
 
 #[derive(Clone, Default)]
 pub struct Request {
@@ -76,7 +71,7 @@ pub struct Reader {
 
 impl Reader {
     pub fn open(request: &Request, host: &mut impl Host) -> Result<Self, Error> {
-        request.project.to_str().ok_or_else(elsewhere)?; // A name that is no text.
+        named(&request.project)?;
         if folder(&request.project) != Some(true) {
             return Err(refused("project root is not a real directory"));
         }
@@ -338,7 +333,6 @@ impl Reader {
         while busy.is_none() {
             let current = reader.take().map_or_else(|| Self::open(request, host), Ok);
             match current {
-                Err(error) if error.mro.is_empty() => return Err(error),
                 Err(_) => phase = None, // A rebuild during a publication is torn as well.
                 Ok(current) => {
                     let before = current.observe();
@@ -354,9 +348,6 @@ impl Reader {
                         reader = Some(current);
                     } else {
                         let result = body(&current, host);
-                        if result.as_ref().is_err_and(|error| error.mro.is_empty()) {
-                            return result;
-                        }
                         let quiet = ["unmarked", "stable", "drift", "absent-home"];
                         let quiet = !held && phase.is_some_and(|phase| quiet.contains(&phase));
                         if faults == 2 || (quiet && before == current.observe()) {
@@ -473,9 +464,15 @@ pub fn place(host: &mut impl Host, path: &Path) -> Result<PathBuf, Error> {
 }
 /// A configuration that cannot be read counts as none.
 fn settings(codex: &Path) -> Result<Option<serde_json::Value>, Error> {
-    let text = match fs::read_to_string(codex.join("config.toml")) {
+    let path = codex.join("config.toml");
+    let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::InvalidData => return Err(elsewhere()),
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            let path = path.display();
+            return Err(fault(format!(
+                "the settings of Codex are no UTF-8 text: {path}"
+            )));
+        }
         Err(_) => return Ok(None),
     };
     Ok(crate::mir_core::tomllib::load_config(&text)

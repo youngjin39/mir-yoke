@@ -5,7 +5,6 @@ import os
 import platform
 import shlex
 import shutil
-import socket
 import struct
 import subprocess
 import sys
@@ -113,17 +112,8 @@ def test_macos_setup_installs_native_mir_at_public_path(mac_setup):
     assert cli.is_symlink()
     assert cli.resolve() == cli.parent.parent / "tools/mir-harness/bin/mir"
     assert cli.read_bytes() == asset.read_bytes()
-    manager = [str(cli), "run-python", "--project-root", str(project), "--",
-               "-m", "mir.cli.capability_manager_bridge"]
-    ours, theirs = socket.socketpair()
-    with subprocess.Popen([*manager, "console"], stdin=theirs) as bridge, ours, theirs:
-        theirs.close()
-        ours.settimeout(20)
-        ours.sendall(b'{"op":"import"}\n')
-        response = ours.makefile().readline()
-        ours.shutdown(socket.SHUT_WR)
-        assert bridge.wait(20) == 0
-    assert json.loads(response) == {"value": None, "error": None, "events": []}
+    package = [str(cli), "run-python", "--project-root", str(project), "--", "-c", "import mir.cli"]
+    subprocess.run(package, timeout=20, check=True)
     bootstrap = _setup(project, "--profile", "code_app", "--json")
     assert bootstrap.returncode != 0  # The fixture lacks project identity and active surfaces.
     assert json.loads(bootstrap.stdout[bootstrap.stdout.index("{"):])["platform"]["python"]
@@ -131,9 +121,9 @@ def test_macos_setup_installs_native_mir_at_public_path(mac_setup):
     cli.resolve().with_name("python").unlink()
     subprocess.run([cli, "relations", "--help"], env={"PATH": ""},
                    capture_output=True, timeout=10, check=True)
-    failed_manager = subprocess.run(manager, capture_output=True, text=True, timeout=10)
-    assert failed_manager.returncode == 127
-    assert "Python unavailable" in failed_manager.stderr
+    refused = subprocess.run(package, capture_output=True, text=True, timeout=10)
+    assert refused.returncode == 127
+    assert "Python unavailable" in refused.stderr
     shim("uv", 'if [[ "$2" == dir ]]; then printf "%s\\n" "$UV_TOOL_BIN_DIR"; fi\n')
     failed_setup = _setup(project, "--help")
     assert failed_setup.returncode == 1

@@ -7069,6 +7069,70 @@
   "changes": {}
  },
  {
+  "name": "no-text-beside-a-guard",
+  "pinned_by": [
+   "tests/test_capability_reader_consistency.py::test_reader_unmarked_home_guard_present_retries_then_busy"
+  ],
+  "state": "active",
+  "polls": true,
+  "argv": [
+   "status",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/.apply.lock": "dir 755",
+   "cap/consumers.json": {
+    "mode": "600",
+    "base64": "/w=="
+   }
+  },
+  "exit": 0,
+  "stdout": {
+   "form": "compact",
+   "json": {
+    "change_evidence": {
+     "reason": "read-only-operation",
+     "status": "not-applicable"
+    },
+    "dry_run": true,
+    "member": "generation",
+    "operation": "status",
+    "provider_ready": false,
+    "ready": false,
+    "reason": "busy",
+    "retryable": true,
+    "scope": "consumer"
+   }
+  },
+  "stderr": "",
+  "calls": [],
+  "changes": {}
+ },
+ {
+  "name": "no-text",
+  "pinned_by": [
+   "tests/test_capability_reader_consistency.py::test_reader_unmarked_home_guard_present_retries_then_busy"
+  ],
+  "state": "active",
+  "argv": [
+   "status",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/consumers.json": {
+    "mode": "600",
+    "base64": "/w=="
+   }
+  },
+  "exit": 1,
+  "stdout": "",
+  "stderr": "<traceback>\nUnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte\n",
+  "calls": [],
+  "changes": {}
+ },
+ {
   "name": "hooks",
   "pinned_by": [
    "tests/test_capability_cli.py::test_registration_plan_names_hook_trust_and_observation"
@@ -8633,5 +8697,70 @@
    ]
   ],
   "changes": {}
+ },
+ {
+  "name": "settings-that-break-beside-a-guard",
+  "pinned_by": [
+   "tests/test_capability_reader_consistency.py::test_reader_unmarked_home_guard_present_retries_then_busy"
+  ],
+  "state": "active",
+  "env": {
+   "PATH": "<root>/other:<root>/bin:/usr/bin:/bin"
+  },
+  "polls": true,
+  "argv": [
+   "status",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/.apply.lock": "dir 755",
+   "other": "dir 755",
+   "other/codex": {
+    "mode": "755",
+    "text": "#!/bin/sh\ncd \"$MIR_CASE_ROOT\"\nprintf '\\377' > codex/config.toml\ncd \"$OLDPWD\"\nexec \"$MIR_CASE_ROOT/bin/codex\" \"$@\"\n"
+   }
+  },
+  "exit": 0,
+  "stdout": {
+   "form": "compact",
+   "json": {
+    "change_evidence": {
+     "reason": "read-only-operation",
+     "status": "not-applicable"
+    },
+    "dry_run": true,
+    "member": "generation",
+    "operation": "status",
+    "provider_ready": false,
+    "ready": false,
+    "reason": "busy",
+    "retryable": true,
+    "scope": "consumer"
+   }
+  },
+  "stderr": "",
+  "calls": [
+   [
+    "claude",
+    "<root>/user",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {
+   "codex/config.toml": {
+    "mode": "644",
+    "base64": "/w=="
+   }
+  }
  }
 ]

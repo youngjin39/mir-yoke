@@ -4144,5 +4144,86 @@
   "stderr": "ERROR: source.url must use HTTPS\n",
   "calls": [],
   "changes": {}
+ },
+ {
+  "name": "no-text-beside-a-guard",
+  "pinned_by": [
+   "tests/test_capability_reader_consistency.py::test_reader_unmarked_home_guard_present_retries_then_busy"
+  ],
+  "state": "active",
+  "polls": true,
+  "argv": [
+   "check",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/.apply.lock": "dir 755",
+   "cap/consumers.json": {
+    "mode": "600",
+    "base64": "/w=="
+   }
+  },
+  "exit": 0,
+  "stdout": {
+   "form": "compact",
+   "json": {
+    "changed_paths": [],
+    "dry_run": true,
+    "member": "generation",
+    "operation": "check",
+    "ready_to_apply": false,
+    "reason": "busy",
+    "retryable": true
+   }
+  },
+  "stderr": "",
+  "calls": [
+   [
+    "git",
+    "<root>/project",
+    "ls-remote",
+    "--exit-code",
+    "<root>/source.git",
+    "refs/heads/main",
+    "refs/tags/main",
+    "refs/tags/main^{}"
+   ]
+  ],
+  "changes": {}
+ },
+ {
+  "name": "no-text",
+  "pinned_by": [
+   "tests/test_capability_reader_consistency.py::test_reader_unmarked_home_guard_present_retries_then_busy"
+  ],
+  "state": "active",
+  "argv": [
+   "check",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/consumers.json": {
+    "mode": "600",
+    "base64": "/w=="
+   }
+  },
+  "exit": 1,
+  "stdout": "",
+  "stderr": "<traceback>\nUnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte\n",
+  "calls": [
+   [
+    "git",
+    "<root>/project",
+    "ls-remote",
+    "--exit-code",
+    "<root>/source.git",
+    "refs/heads/main",
+    "refs/tags/main",
+    "refs/tags/main^{}"
+   ]
+  ],
+  "changes": {}
  }
 ]

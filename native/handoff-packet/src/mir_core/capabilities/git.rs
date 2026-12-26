@@ -1,9 +1,8 @@
 //! The public source of the packages through `git`: one commit, the named paths, and no link,
 //! program or submodule. No setting of the computer or of the account takes part.
 #![forbid(unsafe_code)]
-use super::files::refused;
+use super::files::{failed, named, refused};
 use super::native;
-use super::reader::elsewhere;
 use super::runtime::run;
 use crate::mir_cli::bootstrap::{Error, Host, capability_config::Config};
 use crate::python_json::python_strip;
@@ -30,8 +29,7 @@ fn git(host: &mut impl Host, cwd: &Path, words: &[&str]) -> Result<String, Error
 /// The repository on this computer that stands for the address.
 fn copy(config: &Config) -> Result<Option<String>, Error> {
     let copy = native::local_copy(&config.source_url).map_err(refused)?;
-    let text = |path: std::path::PathBuf| path.into_os_string().into_string();
-    copy.map(text).transpose().map_err(|_| elsewhere())
+    copy.map(|path| named(&path).map(str::to_owned)).transpose()
 }
 
 /// The commit that the branch or the tag of the source has now.
@@ -70,7 +68,7 @@ pub fn export(
     folder: &Path,
     host: &mut impl Host,
 ) -> Result<(), Error> {
-    fs::create_dir_all(folder).map_err(|_| elsewhere())?;
+    fs::create_dir_all(folder).map_err(|error| failed(folder, &error))?;
     let mut git = |words: &[&str]| git(host, folder, words);
     git(&["init", "--quiet"])?;
     git(&["remote", "add", "origin", &config.source_url])?;
@@ -124,5 +122,6 @@ pub fn export(
         "--",
     ];
     git(&[&checkout[..], &paths].concat())?;
-    fs::remove_dir_all(folder.join(".git")).map_err(|_| elsewhere())
+    let own = folder.join(".git");
+    fs::remove_dir_all(&own).map_err(|error| failed(&own, &error))
 }

@@ -156,10 +156,15 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 ### Changed
 
 - `mir capability` answers without Python on macOS and Linux, also for a project that release 0.8.0
-  or an older one enrolled. Python still starts to write a capability home that has a generation
-  marker.
+  or an older one enrolled.
 - `mir bootstrap` activates and finalizes the capabilities of a project with the same commands. It
-  asks Python for its version, and starts the Python installer only where `mir capability` does.
+  asks Python only for its version.
+- `mir capability` and `mir bootstrap` do not write a capability home that has the generation marker
+  `.capability-generation.json` on macOS and Linux; they still read one. The line names the file.
+  When no older Mir uses the home, move the file away and run the command again.
+- When something that `mir capability` needs is not there or cannot be read, such as `git`, the
+  folder for temporary files, or settings of Codex that are no UTF-8, it answers with one line and
+  exit 1. `mir bootstrap` writes that line into its receipt.
 - `mir capability sync --apply` writes nothing with a configuration of `schema_version` 1 or 2, and
   its preview says so in the field `refusal`. It wrote an enrollment without a binding before, which
   no command could update. The line names the way out, `mir capability update --apply`, or the
