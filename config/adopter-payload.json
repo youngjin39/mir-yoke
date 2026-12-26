@@ -10661,13 +10661,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_reprobe.rs",
-      "sha256": "de03540f0fcaf6ba5fb408eb2fb40aacebaf783ce5df3a9240e0ff9f3eb89b0d"
+      "sha256": "2f508507dbe43292d811464b82eef61746986e5db3488da50ccf3bd2fb1a0dc3"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_supply_state.rs",
-      "sha256": "1505cdf7d6beeebc0c6e25b4bf86111c45a4511d08e64c5926a869b3787b917c"
+      "sha256": "e1d45a8549e251500ee2cab97cfa391cba1ec5c84609e01d7b0c3a9c4a004c08"
     },
     {
       "classification": "template-maintainer-tool",
