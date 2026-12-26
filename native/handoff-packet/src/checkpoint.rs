@@ -1,20 +1,22 @@
 //! Portable checkpoint capture; registrations still use the shell reference.
 use crate::compact_snapshot::{self, BEGIN, END, read_handoff};
-use handoff_packet::project_policy::{Family, read_family};
+use handoff_packet::{
+    invocation_log,
+    project_policy::{Family, read_family},
+};
 use regex::Regex;
 use std::{
     fs,
     io::{self, Read, Seek, Write},
     path::{Component, Path, PathBuf},
     process::{Command, Output, Stdio},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 const SCAFFOLD: &str = "# Session Handoff \u{2014} Current\n\n## Completed Work\n- (nothing recorded)\n\n## Decisions\n- (nothing recorded)\n\n## Unresolved Issues\n- (nothing recorded)\n\n## Next Actions\n- (nothing recorded)\n\n## Modified Files\n- (nothing recorded)\n\n## Verification Results\n- (nothing recorded)\n\n## Key Risks\n- (nothing recorded)\n";
 
 pub const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
 pub const POLICY_FILE: &str = "project-policy.json";
-const TELEMETRY: &str = ".mir/runtime/hook-invocations.jsonl";
 const PRE_COMPACT_KEYS: &[&str] = &["handoff", "recovery_file"];
 const SESSION_END_KEYS: &[&str] = &["handoff"];
 
@@ -128,7 +130,7 @@ fn write_recovery(project: &Path, relative: &str, snapshot: &str) -> io::Result<
     // log and its directory, including alternate case on case-insensitive volumes.
     let folded = relative.to_ascii_lowercase();
     let requested = Path::new(&folded);
-    let log = Path::new(TELEMETRY);
+    let log = Path::new(invocation_log::LOG);
     if requested.starts_with(log) || log.starts_with(requested) {
         return Err(io::Error::other(
             "recovery path conflicts with invocation log",
@@ -568,41 +570,7 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
 }
 
 pub fn telemetry(project: &Path, name: &str, exit: i32, started: Instant) {
-    let dir = project.join(".mir/runtime");
-    if fs::create_dir_all(&dir).is_err() {
-        return;
-    }
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let z = (seconds / 86400) as i64 + 719468;
-    let era = z / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    let ts = format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        seconds / 3600 % 24,
-        seconds / 60 % 60,
-        seconds % 60
-    );
-    let row = format!(
-        "{{\"ts\":\"{ts}\",\"kind\":\"hook\",\"name\":{},\"exit_code\":{exit},\"duration_ms\":{}}}\n",
-        serde_json::Value::String(name.into()),
-        started.elapsed().as_millis()
-    );
-    if let Ok(mut file) = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(project.join(TELEMETRY))
-    {
-        let _ = file.write_all(row.as_bytes());
-    }
+    invocation_log::hook(project, name, exit, started, &[], None);
 }
 
 #[cfg(test)]

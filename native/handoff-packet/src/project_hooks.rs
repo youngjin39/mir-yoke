@@ -3,6 +3,7 @@
 mod checkpoint;
 mod compact_snapshot;
 mod digest;
+mod mir_use;
 mod post_edit_check;
 mod pre_commit_verification;
 mod pre_merge_checks;
@@ -16,6 +17,7 @@ mod stop_audit;
 mod tdd_ledger;
 mod tool_contract_hook;
 
+use handoff_packet::invocation_log;
 use handoff_packet::plugin_declaration::{PLUGIN_JOBS, PluginDeclaration};
 use handoff_packet::plugin_pre_tool_entry::{
     self, direct_project, plugin_opted_in, plugin_project, read_harness_object,
@@ -65,36 +67,12 @@ fn plugin_pre_commit_verification(project: &Path) -> u8 {
 
 fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str)> {
     // This check runs before use. Paths can still be replaced while a handler runs.
-    for paths in [
-        [
-            ("tasks", true),
-            ("tasks/handoffs", true),
-            ("tasks/handoffs/session-handoff-LATEST.md", false),
-        ],
-        [
-            (".mir", true),
-            (".mir/runtime", true),
-            (".mir/runtime/hook-invocations.jsonl", false),
-        ],
-    ] {
-        for (path, directory) in paths {
-            let kind = if directory { "directory" } else { "file" };
-            let meta = match fs::symlink_metadata(project.join(path)) {
-                Ok(meta) => meta,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => break,
-                Err(_) => return Some((path, kind)),
-            };
-            let expected_type = if directory {
-                meta.is_dir()
-            } else {
-                meta.is_file()
-            };
-            if meta.is_symlink() || !expected_type {
-                return Some((path, kind));
-            }
-        }
-    }
-    None
+    let handoff = [
+        ("tasks", true),
+        ("tasks/handoffs", true),
+        (checkpoint::HANDOFF, false),
+    ];
+    invocation_log::unplain(project, &handoff).or_else(|| invocation_log::path_error(project))
 }
 
 fn run_compact_job(job: &str, plugin_project: Option<PathBuf>) -> ExitCode {

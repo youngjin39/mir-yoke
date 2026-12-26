@@ -6,6 +6,8 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/guard_answer.rs"]
+mod guard_answer;
 #[path = "support/refusal_text.rs"]
 mod refusal_text;
 #[path = "support/shared_program.rs"]
@@ -71,7 +73,13 @@ impl Verdict {
             [stdout_prefix.as_bytes(), self.stdout.as_bytes()].concat(),
             "{label}: stdout"
         );
-        assert_eq!(output.stderr, self.stderr.as_bytes(), "{label}: stderr");
+        // The frozen verdict is older than the last line of a refusal.
+        let stderr = std::str::from_utf8(&output.stderr).unwrap();
+        assert_eq!(
+            guard_answer::without_hint(stderr),
+            self.stderr,
+            "{label}: stderr"
+        );
     }
 }
 
@@ -232,7 +240,7 @@ fn normalize_logs(project: &Path, before: &Tree, after: &mut Tree) {
         Regex::new(r#"^\{"ts":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|\+00:00)""#).unwrap()
     });
     static DURATION: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#""duration_ms":[0-9]+\}$"#).unwrap());
+        LazyLock::new(|| Regex::new(r#""duration_ms":[0-9]+"#).unwrap());
     for (log, invocation) in [
         (".mir/runtime/hook-invocations.jsonl", true),
         ("tasks/audit/suggest_bypass.jsonl", false),
@@ -254,7 +262,7 @@ fn normalize_logs(project: &Path, before: &Tree, after: &mut Tree) {
                 assert!(DURATION.is_match(&row), "{row:?}");
                 normalized.extend(
                     DURATION
-                        .replace(&row, r#""duration_ms":"@DURATION_MS@"}"#)
+                        .replace(&row, r#""duration_ms":"@DURATION_MS@""#)
                         .bytes(),
                 );
             } else {

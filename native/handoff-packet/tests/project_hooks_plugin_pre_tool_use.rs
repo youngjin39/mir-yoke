@@ -6,6 +6,8 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/guard_answer.rs"]
+mod guard_answer;
 #[path = "support/shared_program.rs"]
 mod shared_program;
 
@@ -290,7 +292,7 @@ fn stable_tree(run: &Replay, before: &Tree, mut after: Tree) -> Tree {
         r#"^\{"ts":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|\+00:00)""#,
     )
     .unwrap();
-    let duration = regex::Regex::new(r#""duration_ms":[0-9]+\}$"#).unwrap();
+    let duration = regex::Regex::new(r#""duration_ms":[0-9]+"#).unwrap();
     let project = run.project.canonicalize().unwrap();
     let project = project.strip_prefix(&run.scratch).unwrap();
     for (path, (_, entry)) in &mut after {
@@ -317,7 +319,7 @@ fn stable_tree(run: &Replay, before: &Tree, mut after: Tree) -> Tree {
                                 assert!(duration.is_match(row.trim_end_matches('\n')), "{row:?}");
                                 let row = duration.replace(
                                     row.trim_end_matches('\n'),
-                                    r#""duration_ms":"@DURATION_MS@"}"#,
+                                    r#""duration_ms":"@DURATION_MS@""#,
                                 );
                                 stable.push_str(&row);
                                 stable.push('\n');
@@ -379,6 +381,34 @@ fn invoke_with_blocked_writer(command: &mut Command, case: &str) -> Output {
     assert_eq!(pending, BLOCK_EVENT, "{case}: plugin consumed stdin");
     assert_eq!(write_result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
     output
+}
+
+/// The stderr of a refusal of the policy.
+fn refusal(message: &str) -> Vec<u8> {
+    format!("[PreToolUse BLOCK] {message}\n{}", guard_answer::HINT).into_bytes()
+}
+
+/// A gate refusal of a project that serves the guard adds one line to its log and nothing else.
+fn assert_gate_line(project: &Path, before: Tree, label: &str) {
+    let mut after = snapshot(project);
+    let row = |tree: &mut Tree| match tree.remove(Path::new(INVOCATION)) {
+        Some((_, Entry::File(bytes))) => String::from_utf8(bytes).unwrap(),
+        _ => String::new(),
+    };
+    let mut before = before;
+    let prior = row(&mut before);
+    let log = row(&mut after);
+    let added = log.strip_prefix(&prior).expect("prior log bytes changed");
+    assert_eq!(added.lines().count(), 1, "{label}: {added}");
+    assert!(
+        added.ends_with(",\"reason\":\"bootstrap-gate\"}\n"),
+        "{label}: {added}"
+    );
+    for folder in [".mir", ".mir/runtime"] {
+        after.remove(Path::new(folder));
+        before.remove(Path::new(folder));
+    }
+    assert_eq!(after, before, "{label}");
 }
 
 fn assert_silent(output: &Output, case: &str) {
@@ -465,6 +495,7 @@ fn plugin_pre_tool_use_is_silent_without_admission() {
             _ => unreachable!(),
         }
         let before = snapshot(&scratch);
+        let project_before = snapshot(&project);
         let direct = invoke(
             &mut command(&project, Some(&project), false),
             &scratch,
@@ -475,7 +506,14 @@ fn plugin_pre_tool_use_is_silent_without_admission() {
             direct.stderr.starts_with(b"[BootstrapGate BLOCK]"),
             "{case}: {direct:?}"
         );
-        assert_eq!(snapshot(&scratch), before, "{case}: direct control");
+        // Of these projects only the one without a Git root serves the guard.
+        let before = if case == "no root" {
+            assert_gate_line(&project, project_before, case);
+            snapshot(&scratch)
+        } else {
+            assert_eq!(snapshot(&scratch), before, "{case}: direct control");
+            before
+        };
 
         let output = invoke_with_blocked_writer(&mut command(&project, None, true), case);
         assert_silent(&output, case);
@@ -587,7 +625,7 @@ fn plugin_entry_starts_no_grep() {
     assert!(output.stdout.is_empty());
     assert_eq!(
         output.stderr,
-        b"[PreToolUse BLOCK] deny-list[patch] path: fixture rule\n"
+        refusal("deny-list[patch] path: fixture rule")
     );
 }
 
@@ -648,7 +686,7 @@ fn plugin_pre_tool_use_uses_the_admitted_root() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert_eq!(
         output.stderr,
-        b"[PreToolUse BLOCK] deny-list[event-base] path: synthetic rule\n"
+        refusal("deny-list[event-base] path: synthetic rule")
     );
 
     let direct = invoke(
@@ -659,7 +697,7 @@ fn plugin_pre_tool_use_uses_the_admitted_root() {
     assert_eq!(direct.status.code(), Some(2), "{direct:?}");
     assert_eq!(
         direct.stderr,
-        b"[PreToolUse BLOCK] Write to secret/credential file: sample.key\n"
+        refusal("Write to secret/credential file: sample.key")
     );
 
     for invalid in [run.scratch.join("missing"), invalid_file] {
@@ -704,7 +742,7 @@ fn plugin_pre_tool_use_bounds_stdin() {
     assert!(output.stdout.is_empty());
     assert_eq!(
         output.stderr,
-        b"[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n"
+        refusal("Malformed PreToolUse payload for filter: .tool_name")
     );
 
     write(
@@ -829,9 +867,12 @@ fn plugin_delegation_matches_the_shared_decision() {
         let output = invoke(account.apply(&mut child), &run.scratch, payload.as_bytes());
         assert_eq!(output.status.code(), Some(code), "{name}: {output:?}");
         assert!(output.stdout.is_empty(), "{name}: {output:?}");
-        assert_eq!(output.stderr, expected.as_bytes(), "{name}");
+        // The shared vector of the malformed event has no last line of the guard's policy.
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let stderr = guard_answer::without_hint(&stderr);
+        assert_eq!(stderr, expected, "{name}");
         assert_eq!(
-            output.stderr.iter().filter(|&&byte| byte == b'\n').count(),
+            stderr.matches('\n').count(),
             // A denial is one line; the skipped account file adds its own before it.
             usize::from(!expected.is_empty()) + usize::from(name.contains("/malformed/")),
             "{name}"
@@ -1172,7 +1213,7 @@ fn plugin_delegation_precedes_bootstrap() {
     assert_eq!(allowed.status, direct.status);
     assert_eq!(allowed.stdout, direct.stdout);
     assert_eq!(allowed.stderr, direct.stderr);
-    assert_eq!(snapshot(project), before);
+    assert_gate_line(project, before, "allowed launch");
 
     account.set(Some(&ALLOWED.replace("select", "force_codex")));
     let before = snapshot(project);
@@ -1187,7 +1228,7 @@ fn plugin_delegation_precedes_bootstrap() {
         ]
         .concat(),
     );
-    assert_eq!(snapshot(project), before);
+    assert_gate_line(project, before, "advisory");
 }
 
 #[test]
@@ -1308,7 +1349,13 @@ fn plugin_delegation_refuses_ambiguous_streams() {
                 let label = format!("{tool}/{subagent}/{case}");
                 assert_eq!(output.status.code(), Some(2), "{label}: {output:?}");
                 assert!(output.stdout.is_empty(), "{label}: {output:?}");
-                assert_eq!(output.stderr, MALFORMED, "{label}");
+                // Only a refusal of the guard's policy says how to report it.
+                let stderr = if reaches_guard {
+                    [MALFORMED, guard_answer::HINT.as_bytes()].concat()
+                } else {
+                    MALFORMED.to_vec()
+                };
+                assert_eq!(output.stderr, stderr, "{label}");
                 assert_eq!(
                     snapshot(project) != before,
                     reaches_guard,

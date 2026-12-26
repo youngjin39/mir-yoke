@@ -1,6 +1,8 @@
 //! Run each launcher fixture beside disposable links to the executables.
 #![cfg(unix)]
 
+#[path = "support/guard_answer.rs"]
+mod guard_answer;
 #[path = "support/refusal_text.rs"]
 mod refusal_text;
 #[path = "support/shared_program.rs"]
@@ -518,20 +520,26 @@ fn verdicts(fixture: &Fixture) {
             .stdout
             .strip_prefix(protocol.handshake.as_bytes())
             .unwrap();
-        let expected = (
-            case.verdict.status,
-            case.verdict.stdout.as_bytes().to_vec(),
-            case.verdict.stderr.as_bytes().to_vec(),
-        );
+        let stderr = std::str::from_utf8(&direct.stderr).unwrap();
         assert_eq!(
             (
                 direct.status.code().unwrap(),
-                stdout.to_vec(),
-                direct.stderr
+                stdout,
+                // The frozen verdict is older than the last line of a refusal.
+                guard_answer::without_hint(stderr)
             ),
-            expected,
+            (
+                case.verdict.status,
+                case.verdict.stdout.as_bytes(),
+                case.verdict.stderr.as_str()
+            ),
             "{}",
             case.id
+        );
+        let expected = (
+            case.verdict.status,
+            case.verdict.stdout.as_bytes().to_vec(),
+            direct.stderr,
         );
         verify_verdict(
             &scratch,

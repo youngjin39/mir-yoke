@@ -265,9 +265,11 @@ fn native_patterns(source: &str) -> Vec<String> {
         (?:r"([^"]*)"|&format!\("\{push\}([^"]*)"\)|(pattern|&pattern))\s*[,)]"#,
     )
     .unwrap();
-    let loop_rows = Regex::new(r"(?s)for \(pattern, message\) in \[(.*?)\]\s*\{").unwrap();
-    let tuple =
-        Regex::new(r#"^\s*\(\s*r"([^"]*)"\s*,\s*"(?:\\.|[^"\\])*"\s*,?\s*\)\s*,?"#).unwrap();
+    let loop_rows = Regex::new(r"(?s)for \(reason, pattern, message\) in \[(.*?)\]\s*\{").unwrap();
+    let tuple = Regex::new(
+        r#"^\s*\(\s*"[a-z0-9-]+"\s*,\s*r"([^"]*)"\s*,\s*"(?:\\.|[^"\\])*"\s*,?\s*\)\s*,?"#,
+    )
+    .unwrap();
     let mut patterns = Vec::new();
     for call in calls.find_iter(source) {
         if source[..call.start()].ends_with("fn ") {

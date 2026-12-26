@@ -1,6 +1,7 @@
 //! Native input-stage policy. Unknown payload fields are tolerated, as in jq.
 #![forbid(unsafe_code)]
 use handoff_packet::{
+    invocation_log,
     plugin_declaration::PluginDeclaration,
     plugin_pre_tool_entry::{
         direct_project, read_harness_object, secret, stream_extract, tool_documents_and_name,
@@ -19,9 +20,32 @@ use std::{
     time::Instant,
 };
 
-type Gate = Result<(), String>;
-fn block(message: impl AsRef<str>) -> String {
-    format!("[PreToolUse BLOCK] {}\n", message.as_ref())
+/// The name of the guard in the hook log.
+const JOB: &str = "pre-tool-use";
+/// The last line of a refusal of the policy.
+const REPORT_HINT: &str = "If this refusal is wrong: mir problem --last-refusal \"<why>\"\n";
+// The words of the rules that several places apply.
+const BOOTSTRAP_GATE: &str = "bootstrap-gate";
+const PATH_EXTERNAL: &str = "path-external";
+const PATH_INSPECTION: &str = "path-inspection";
+const PATH_PROTECTED: &str = "path-protected";
+const PATH_SECRET: &str = "path-secret";
+const PAYLOAD: &str = "payload";
+const PLAN_CURSOR: &str = "plan-cursor";
+
+/// Why a call is refused: the fixed word of the rule for the log (`[a-z0-9-]`, never text of the
+/// event), and the lines for the model.
+#[derive(Debug, PartialEq)]
+struct Refusal {
+    reason: &'static str,
+    message: String,
+}
+type Gate = Result<(), Refusal>;
+fn block(reason: &'static str, message: impl AsRef<str>) -> Refusal {
+    Refusal {
+        reason,
+        message: format!("[PreToolUse BLOCK] {}\n", message.as_ref()),
+    }
 }
 fn warn(output: &mut String, message: impl AsRef<str>) {
     output.push_str(&format!("[PreToolUse WARN] {}\n", message.as_ref()));
@@ -42,15 +66,16 @@ fn raw(value: &Value) -> String {
 fn posix(subject: &str, pattern: &str) -> Result<bool, posix_ere::Unsupported> {
     posix_ere::compile(pattern).map(|matcher| matcher.matches(subject.as_bytes()))
 }
-fn safety(subject: &str, pattern: &str) -> Result<bool, String> {
-    posix(subject, pattern).map_err(|_| block("safety pattern matching failed"))
+fn safety(subject: &str, pattern: &str) -> Result<bool, Refusal> {
+    posix(subject, pattern).map_err(|_| block("safety-pattern", "safety pattern matching failed"))
 }
 fn deny(root: &Path, subject: &str, label: &str, output: &mut String) -> Gate {
     let path = root.join(".ai-harness/deny-list.yaml");
     if subject.is_empty() || !path.is_file() {
         return Ok(());
     }
-    let text = fs::read_to_string(path).map_err(|_| block("deny-list parsing failed"))?;
+    let text = fs::read_to_string(path)
+        .map_err(|_| block("deny-list-unreadable", "deny-list parsing failed"))?;
     let mut rows: Vec<[String; 4]> = Vec::new();
     let mut row: [String; 4] = Default::default();
     for line in text.lines() {
@@ -104,15 +129,18 @@ fn deny(root: &Path, subject: &str, label: &str, output: &mut String) -> Gate {
         }
         let pattern = pattern.replace("\\\\", "\\");
         if !posix(subject, &pattern).map_err(|_| {
-            block(format!(
-                "deny-list[{id}] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml"
-            ))
+            block(
+                "deny-list-pattern",
+                format!(
+                    "deny-list[{id}] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml"
+                ),
+            )
         })? {
             continue;
         }
         let message = format!("deny-list[{id}] {label}: {reason}");
         match severity {
-            "block" => return Err(block(message)),
+            "block" => return Err(block("deny-list", message)),
             "warn" => warn(output, message),
             "suggest" => {
                 output.push_str(&format!(
@@ -236,15 +264,19 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
     }
     inner(path, 0)
 }
-fn root_reason(root: &Path, path: &str) -> Result<Option<&'static str>, ()> {
+/// What the rules for a target say, or `Err` when it cannot be inspected.
+fn root_gate(root: &Path, path: &str) -> Result<Gate, ()> {
     let root = resolve(root).map_err(|_| ())?;
     let candidate = expand(path);
     let candidate = resolve(&root.join(candidate)).map_err(|_| ())?;
     let Ok(relative) = candidate.strip_prefix(&root) else {
-        return Ok(Some("patch path outside project root"));
+        return Ok(Err(block(PATH_EXTERNAL, "patch path outside project root")));
     };
     if relative.components().any(|p| p.as_os_str() == ".git") {
-        return Ok(Some("patch targets git internal state"));
+        return Ok(Err(block(
+            PATH_PROTECTED,
+            "patch targets git internal state",
+        )));
     }
     Ok(
         if relative
@@ -252,9 +284,12 @@ fn root_reason(root: &Path, path: &str) -> Result<Option<&'static str>, ()> {
             .and_then(|n| n.to_str())
             .is_some_and(secret)
         {
-            Some("patch targets a secret or credential file")
+            Err(block(
+                PATH_SECRET,
+                "patch targets a secret or credential file",
+            ))
         } else {
-            None
+            Ok(())
         },
     )
 }
@@ -336,17 +371,15 @@ fn screen_path(
         return Ok(());
     }
     if matches!(tool, "apply_patch" | "ApplyPatch") {
-        if let Some(reason) =
-            root_reason(root, path).map_err(|_| block("patch path safety inspection failed"))?
-        {
-            return Err(block(reason));
-        }
+        root_gate(root, path)
+            .map_err(|()| block(PATH_INSPECTION, "patch path safety inspection failed"))??;
         return deny(root, path, "path", output);
     }
-    let resolved_root = resolve(root).map_err(|_| block("project path resolution failed"))?;
+    let resolved_root =
+        resolve(root).map_err(|_| block(PATH_INSPECTION, "project path resolution failed"))?;
     let base = resolved_root.join(expand(cwd));
-    let resolved =
-        resolve(&base.join(expand(path))).map_err(|_| block("project path resolution failed"))?;
+    let resolved = resolve(&base.join(expand(path)))
+        .map_err(|_| block(PATH_INSPECTION, "project path resolution failed"))?;
     let relative = resolved
         .strip_prefix(&resolved_root)
         .ok()
@@ -372,20 +405,30 @@ fn screen_path(
         .iter()
         .any(|p| path.starts_with(p))
     {
-        return Err(block(format!("Write outside project root: {path}")));
+        return Err(block(
+            PATH_EXTERNAL,
+            format!("Write outside project root: {path}"),
+        ));
     }
     if Path::new(path)
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(secret)
     {
-        return Err(block(format!("Write to secret/credential file: {path}")));
+        return Err(block(
+            PATH_SECRET,
+            format!("Write to secret/credential file: {path}"),
+        ));
     }
     if safety(path, r"(^|/)\.git/(config|hooks/|refs/|objects/)")? {
-        return Err(block(format!("Write to git internal state: {path}")));
+        return Err(block(
+            PATH_PROTECTED,
+            format!("Write to git internal state: {path}"),
+        ));
     }
     if delegated() && (path == "tasks/plan.md" || path.ends_with("/tasks/plan.md")) {
         return Err(block(
+            PLAN_CURSOR,
             "ADR-60 R5: a sub-agent/codex context must not edit the main control-plane cursor tasks/plan.md — the control_plane main owns it (report your result via your final message + the JobRegistry, never plan.md)",
         ));
     }
@@ -396,24 +439,25 @@ fn screen_path(
         output,
     )?;
     if surface {
-        // The checks of `root_reason` that still apply to a target outside the root.
+        // The checks of `root_gate` that still apply to a target outside the root.
         if resolved.components().any(|p| p.as_os_str() == ".git") {
-            return Err(block("patch targets git internal state"));
+            return Err(block(PATH_PROTECTED, "patch targets git internal state"));
         }
         if resolved
             .file_name()
             .and_then(|n| n.to_str())
             .is_some_and(secret)
         {
-            return Err(block("patch targets a secret or credential file"));
+            return Err(block(
+                PATH_SECRET,
+                "patch targets a secret or credential file",
+            ));
         }
         return Ok(());
     }
-    if matches!(tool, "Edit" | "Write")
-        && let Some(reason) =
-            root_reason(root, path).map_err(|_| block("file path safety inspection failed"))?
-    {
-        return Err(block(reason));
+    if matches!(tool, "Edit" | "Write") {
+        root_gate(root, path)
+            .map_err(|()| block(PATH_INSPECTION, "file path safety inspection failed"))??;
     }
     Ok(())
 }
@@ -490,10 +534,16 @@ fn policy(
     default_cwd: &Path,
     input: &[u8],
     output: &mut String,
+    used: &mut Vec<String>,
     verify: impl FnOnce() -> u8,
 ) -> Gate {
-    let (documents, tool) = tool_documents_and_name(input)
-        .ok_or_else(|| block("Malformed PreToolUse payload for filter: .tool_name"))?;
+    let (documents, tool) = tool_documents_and_name(input).ok_or_else(|| {
+        block(
+            PAYLOAD,
+            "Malformed PreToolUse payload for filter: .tool_name",
+        )
+    })?;
+    *used = crate::mir_use::of_call(&tool, &documents);
     let value = documents.last().unwrap_or(&Value::Null);
     let tin_extract = |keys: &[&str]| stream_extract(&documents, true, keys);
     let cwd = stream_extract(&documents, false, &["cwd"])
@@ -509,6 +559,7 @@ fn policy(
                 r"(^|[^[:alnum:]_./-])tasks/plan\.md([^[:alnum:]_]|$)",
             )? {
                 return Err(block(
+                    PLAN_CURSOR,
                     "ADR-60 R5: a sub-agent/codex context must not edit the main control-plane cursor tasks/plan.md via apply_patch — the control_plane main owns it (report your result via your final message + the JobRegistry, never plan.md)",
                 ));
             }
@@ -521,22 +572,28 @@ fn policy(
                 )?
             {
                 return Err(block(
+                    PLAN_CURSOR,
                     "ADR-60 R5: a sub-agent/codex context must not write the main control-plane cursor tasks/plan.md via Bash — the control_plane main owns it (report your result via your final message + the JobRegistry, never plan.md)",
                 ));
             }
         }
     }
     if tool == "Bash" {
-        let command = tin_extract(&["command"])
-            .ok_or_else(|| block("Malformed PreToolUse payload for filter: .tool_input.command"))?;
+        let command = tin_extract(&["command"]).ok_or_else(|| {
+            block(
+                PAYLOAD,
+                "Malformed PreToolUse payload for filter: .tool_input.command",
+            )
+        })?;
         if command.is_empty() {
-            return Err(block("Empty Bash command payload"));
+            return Err(block(PAYLOAD, "Empty Bash command payload"));
         }
         if safety(
             &command,
             r"rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.|\.\./)",
         )? {
             return Err(block(
+                "rm-target",
                 "Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path; any other deletion is the user's to run.",
             ));
         }
@@ -549,39 +606,45 @@ fn policy(
             &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|]|$)"),
         )? {
             return Err(block(
+                "force-push",
                 "Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.",
             ));
         }
-        for (pattern, message) in [
+        for (reason, pattern, message) in [
             (
+                "bypass-flag",
                 r"(--no-verify|--no-gpg-sign|-c[[:space:]]+commit\.gpgsign=false)",
                 "Hook or signing bypass flag. Commit without it; if a hook fails, fix the cause or report it.",
             ),
             (
+                "history-rewrite",
                 r"git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+.*main|filter-branch|filter-repo)",
                 "History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.",
             ),
             (
+                "piped-install",
                 r"(curl|wget)[^|]*\|[[:space:]]*(bash|sh|zsh|python)",
                 "Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.",
             ),
             (
+                "admin-rights",
                 r"(^|[[:space:];&|(`]|/)sudo([[:space:]]|$)",
                 "This command needs administrator rights: ask the user to run it.",
             ),
         ] {
             if safety(&command, pattern)? {
-                return Err(block(message));
+                return Err(block(reason, message));
             }
         }
         match runs(&command, Search::CodexExec) {
             Some(false) => (),
             Some(true) => {
                 return Err(block(
+                    "codex-exec",
                     "raw codex exec/e is banned — use the Codex plugin or mir_executor (app-server)",
                 ));
             }
-            None => return Err(block("Bash command screening failed")),
+            None => return Err(block("bash-screening", "Bash command screening failed")),
         }
         if enabled("MIR_PRE_COMMIT_VERIFY")
             && safety(
@@ -592,6 +655,7 @@ fn policy(
             // Preserve continuation order without spawning a second shell hook.
             if verify() != 0 {
                 return Err(block(
+                    "pre-commit",
                     "pre-commit verification failed for code changes. Fix the failing check, then commit again.",
                 ));
             }
@@ -599,9 +663,9 @@ fn policy(
         deny(root, &command, "bash", output)?;
     }
     if matches!(tool.as_str(), "Write" | "Edit" | "NotebookEdit") {
-        let path=tin_extract(&["file_path","path","notebook_path"]).ok_or_else(|| block("Malformed PreToolUse payload for filter: .tool_input.file_path // .tool_input.path // .tool_input.notebook_path"))?;
+        let path=tin_extract(&["file_path","path","notebook_path"]).ok_or_else(|| block(PAYLOAD, "Malformed PreToolUse payload for filter: .tool_input.file_path // .tool_input.path // .tool_input.notebook_path"))?;
         if path.is_empty() {
-            return Err(block("Empty file path payload"));
+            return Err(block(PAYLOAD, "Empty file path payload"));
         }
         let exact = documents.len() == 1
             && ["file_path", "path", "notebook_path"]
@@ -620,7 +684,7 @@ fn policy(
         let patch = patch_value
             .and_then(Value::as_str)
             .filter(|p| !p.is_empty())
-            .ok_or_else(|| block("Malformed apply_patch payload"))?;
+            .ok_or_else(|| block(PAYLOAD, "Malformed apply_patch payload"))?;
         let patch = patch.replace('\0', "");
         for line in patch.split('\n') {
             for prefix in [
@@ -702,9 +766,12 @@ fn policy(
         // does; no Python process or source marker is required.
         let exit = crate::tool_contract_hook::validate(input, &mut String::new());
         if exit != 0 {
-            return Err(format!(
-                "[mir CONTRACT BLOCK] tool contract validation failed (exit {exit}); inspect project-hooks tool-contract\n"
-            ));
+            return Err(Refusal {
+                reason: "tool-contract",
+                message: format!(
+                    "[mir CONTRACT BLOCK] tool contract validation failed (exit {exit}); inspect project-hooks tool-contract\n"
+                ),
+            });
         }
     } else if enabled("MIR_TOOL_CONTRACT_LOG") {
         let present = if documents.len() != 1 {
@@ -804,6 +871,14 @@ pub fn run() -> u8 {
     code
 }
 
+fn serves_guard(root: &Path) -> bool {
+    read_harness_object(root, "project-hooks.json")
+        .ok()
+        .flatten()
+        .and_then(|bytes| PluginDeclaration::parse(&bytes))
+        .is_some_and(|declaration| declaration.serves_pre_tool_use())
+}
+
 // A plugin-served project whose receipt is absent, or central but not ready for this root, or
 // central whose recorded declaration or policy fact no longer holds, has the central receipt
 // issued once; the writer re-proves the conversion and the gate then decides as for every other
@@ -834,11 +909,7 @@ fn issue_central_receipt(root: &Path) {
     if issuing
         && fs::symlink_metadata(root.join("config/bootstrap-adoption.json"))
             .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-        && read_harness_object(root, "project-hooks.json")
-            .ok()
-            .flatten()
-            .and_then(|bytes| PluginDeclaration::parse(&bytes))
-            .is_some_and(|declaration| declaration.serves_pre_tool_use())
+        && serves_guard(root)
     {
         // Whatever the writer returns, the gate decides.
         let _ = handoff_packet::central_receipt::issue(root, None, false);
@@ -859,25 +930,34 @@ pub fn run_for_project(
     }
     input.retain(|b| *b != 0);
     issue_central_receipt(root);
+    let gate_started = Instant::now();
     let (message, code) = handoff_packet::bootstrap_enforce::enforce(&input, root);
     if code != 0 {
         let _ = io::stderr().write_all(message.as_bytes());
         if code != 2 {
-            let _ = io::stderr().write_all(block("bootstrap gate enforcement failed").as_bytes());
+            let refusal = block(BOOTSTRAP_GATE, "bootstrap gate enforcement failed");
+            let _ = io::stderr().write_all(refusal.message.as_bytes());
+        }
+        // The gate also refuses where nobody converted the project: a line only where the guard is
+        // served, and never through a link.
+        if serves_guard(root) && invocation_log::path_error(root).is_none() {
+            invocation_log::hook(root, JOB, 2, gate_started, &[], Some(BOOTSTRAP_GATE));
         }
         return (2, String::new());
     }
     let started = Instant::now();
     let mut output = String::new();
-    let code = match policy(root, default_cwd, &input, &mut output, verify) {
-        Ok(()) => 0,
-        Err(message) => {
-            output.push_str(&message);
-            2
+    let mut used = Vec::new();
+    let (code, reason) = match policy(root, default_cwd, &input, &mut output, &mut used, verify) {
+        Ok(()) => (0, None),
+        Err(refusal) => {
+            output.push_str(&refusal.message);
+            output.push_str(REPORT_HINT);
+            (2, Some(refusal.reason))
         }
     };
     let _ = io::stderr().write_all(output.as_bytes());
-    crate::checkpoint::telemetry(root, "pre-tool-use", i32::from(code), started);
+    invocation_log::hook(root, JOB, i32::from(code), started, &used, reason);
     if code != 0 {
         return (code, String::new());
     }
@@ -1023,11 +1103,13 @@ mod surface_tests {
         assert!(
             screen("Write", ".git/HEAD")
                 .unwrap_err()
+                .message
                 .contains("git internal state")
         );
         assert!(
             screen("Edit", "key")
                 .unwrap_err()
+                .message
                 .contains("secret or credential file")
         );
 

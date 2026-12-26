@@ -41,6 +41,11 @@ Only scratch path prefixes, generated log timestamps and generated
 invocation durations are substituted. Pre-existing log rows must survive
 byte for byte. Replay uses a standard 022 umask.
 
+The native guard adds the keys `use` and `reason` to its log line and ends a
+refusal of the policy with the line that names `mir problem`. The native lane
+takes both off before it compares (`support/guard_answer.rs`), and
+`tests/invocation_log.rs` tests them.
+
 ## Decision coverage
 
 | Family | Allows or continues | Blocks and advisories |

@@ -81,6 +81,7 @@ fn unbound_families_are_explicit() {
                 | "context"
                 | "loop"
                 | "policy"
+                | "problem"
                 | "runtime-manifest"
                 | "run-python"
                 | "migrate"

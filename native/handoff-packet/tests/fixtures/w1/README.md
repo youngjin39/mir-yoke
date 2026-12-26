@@ -177,3 +177,7 @@ native/handoff-packet/Cargo.toml --test project_hooks_session_start`, with
 - The executor's questions make no registry, and the query route that nothing reached is gone:
   this re-pins `executor_registry.rs` and `executor_query.rs`. Every frozen observation is
   unchanged.
+
+- The report of a problem re-pins `lib.rs` (the module of the hook log) and
+  `runtime_continuity.rs` (one more sentence in the session line). Every frozen observation is
+  unchanged.

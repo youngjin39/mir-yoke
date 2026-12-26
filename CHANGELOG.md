@@ -153,9 +153,17 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir ontology mapping|impact|lookup|mk` checks and reads the project's map of terms and asks the
   Memory Keeper, with the answers of the copied `scripts/mir_ontology.py`, which a project can
   delete. The handoff packet computes its pins itself and starts no program of the project.
+- `mir problem --about <subject> "<sentence>"` records in the project's own hook log that a Mir tool, hook
+  or instruction fails or misleads, and `mir problem --last-refusal "<why>"` that the guard was wrong. It
+  works offline and sends nothing. A refusal of the guard and the first line of a session name the command.
+- A line of `.mir/runtime/hook-invocations.jsonl` names the rule of a refusal (`reason`) and the Mir
+  subcommands, skills and MCP tools of the call (`use`), as fixed words. It holds no command, path or
+  argument. A refusal of the bootstrap gate gets a line, too, where the project serves the guard.
 
 ### Changed
 
+- The hook log of a project has a limit: above 4 MiB it becomes `hook-invocations.1.jsonl`, which replaces
+  the older one, and a new log begins.
 - The native console answers `mir capability` without Python on macOS and Linux, also for a project
   that release 0.8.0 or an older one enrolled.
 - On macOS `mir capability` and `mir bootstrap` of the Python package (`uv run mir`, `uv tool install`)

@@ -38,7 +38,7 @@ Conventions:
 The guard's work runs in the `project-hooks` worker: admit the project (the declaration serves `pre-tool-use`), read one
 event of at most 16 MiB, apply the delegation check, then strip trailing LF and NUL bytes, issue the central receipt
 when needed, run the bootstrap gate (any nonzero gate status, 64 included, blocks with 2), run the guard policy, and
-append one invocation-log row. [built] `src/plugin_pre_tool_entry.rs` `fn run`, `fn read_event`; `src/pre_tool_use.rs`
+append one invocation-log row (4.11), also when the gate refuses. [built] `src/plugin_pre_tool_entry.rs` `fn run`, `fn read_event`; `src/pre_tool_use.rs`
 `fn run_for_project`, `fn issue_central_receipt`
 
 ## 2. Modules
@@ -66,8 +66,8 @@ tag): the `use` lines and named functions of the file in the first column.
 | `src/bootstrap_enforce.rs` | Bootstrap gate decision for one tool event; recovery instructions | `fn enforce`, `fn instructions` | `bootstrap_state`, `bootstrap_json`, `project_path` |
 | `src/plugin_pre_tool_entry.rs` | Project root, harness file reader, admission, bounded event read, delegation framing | `fn read_harness_object`, `fn admit_project`, `fn plugin_opted_in`, `fn plugin_project`, `fn direct_project`, `fn read_event`, `fn delegation_decision`, `fn run` | `plugin_declaration`, `delegation_policy`, `project_path` |
 | `src/project_path.rs` | One spelling of the project path, and what lies below it | `fn clean`, `fn below` | none |
-| `src/shell_read.rs` | Reads a command as Bash does, for the merge gate and the check for raw `codex exec` | `fn runs`, `enum Search` | none |
-| `src/pre_tool_use.rs` (in `project-hooks`) | The guard: central receipt issue, bootstrap gate, deny-list and path policy | `fn run`, `fn run_for_project` | `central_receipt`, `bootstrap_state`, `bootstrap_enforce`, `checkpoint`, `pre_commit_verification`, `tool_contract_hook`, `project_path`, `shell_read` |
+| `src/shell_read.rs` | Reads a command as Bash does, for the merge gate, the check for raw `codex exec` and the Mir subcommands of a call | `fn runs`, `enum Search` | none |
+| `src/pre_tool_use.rs` (in `project-hooks`) | The guard: central receipt issue, bootstrap gate, deny-list and path policy | `fn run`, `fn run_for_project` | `central_receipt`, `bootstrap_state`, `bootstrap_enforce`, `invocation_log`, `mir_use`, `pre_commit_verification`, `tool_contract_hook`, `project_path`, `shell_read` |
 | `src/guard_launcher.rs` (+ `guard_record_*`, `guard_reprobe`, `guard_supply_state`) | Supervises the worker under a time budget; records supply failures | `fn run_cli`, `fn supervise`, `const DEFAULT_BUDGET`, `const WRITER_ALLOWANCE` | `plugin_pre_tool_entry`, `guard_record_facts`, `guard_record_writer`, `guard_supply_state` |
 | `src/project_hooks.rs` (bin) | Dispatch of plugin and direct jobs | `fn main` | `plugin_declaration`, `plugin_pre_tool_entry`, `session_start_memory`, `central_receipt`, `pre_merge_gate`, `post_edit_memory_sync`, `checkpoint`, `stop_audit`, `prompt_submit`, `post_edit_check` |
 | `src/project_policy.rs` | Reads one family of the project policy, envelope first | `fn read_family`, `enum Family` | `plugin_declaration` |
@@ -75,7 +75,10 @@ tag): the `use` lines and named functions of the file in the first column.
 | `src/pre_merge_gate.rs` (in `project-hooks`) | Merge gate for Bash merge commands | `fn run`, `fn run_for` | `project_policy`, `plugin_pre_tool_entry`, `pre_merge_classify`, `pre_merge_checks`, `tdd_ledger`, `mir_cli::check_docs` |
 | `src/post_edit_memory_sync.rs` | Indexes edited files through the account console | `fn run`, `fn policy`, `fn project_root`, `const MAX_PAYLOAD_BYTES` | `account_console`, `digest`, `executor_process_unix`, `python_json` |
 | `src/account_console.rs` | Resolves the account console as the Kit wrapper does | `fn resolve` | `account_home`, `executor_process_unix` |
-| `src/checkpoint.rs` | Compact jobs and the invocation log row | `fn telemetry`, `fn policy` | `project_policy` |
+| `src/checkpoint.rs` | Compact jobs | `fn telemetry`, `fn policy` | `project_policy`, `invocation_log` |
+| `src/invocation_log.rs` | The hook log: its lines, its limit, its path check and the last refusal | `fn hook`, `fn problem`, `fn path_error`, `fn last_refusal` | none |
+| `src/mir_use.rs` (in `project-hooks`) | Names the Mir functions of a tool call | `fn of_call` | `mir_front`, `shell_read`, `plugin_pre_tool_entry` |
+| `src/mir_cli/problem.rs` (in `mir`) | `mir problem`: the report of an agent | `fn console` | `invocation_log`, `plugin_pre_tool_entry` |
 
 ## 3. Hook registrations
 
@@ -423,11 +426,37 @@ already holds every switch key is left untouched. [built] `kind_claude.rs` `fn p
 
 ### 4.11 Invocation log `.mir/runtime/hook-invocations.jsonl`
 
-Writers: the guard (every call), the compact jobs, `project-hooks invocation-log`. Append only, one JSON line
-`{"ts":"<UTC seconds>Z","kind":"hook","name":<string>,"exit_code":<int>,"duration_ms":<int>}`; no schema version, size
-limit or rotation; `create_dir_all` follows links. Only plugin delivery of the compact jobs refuses a link at `.mir`,
-`.mir/runtime` or the file. No reader in the modules read. [built] `src/checkpoint.rs` `fn telemetry`,
-`const TELEMETRY`; `src/project_hooks.rs` `fn plugin_write_path_error`
+One JSON line per entry, appended by two kinds of writers. [built] `src/invocation_log.rs`; `tests/invocation_log.rs`
+
+| Line | Writers | Form |
+|---|---|---|
+| hook call | the guard, the compact jobs, `project-hooks invocation-log` | `{"ts":"<UTC seconds>Z","kind":"hook","name":<string>,"exit_code":<int>,"duration_ms":<int>}`; the guard adds `"use":[...]` and then `"reason":"<id>"` where they apply |
+| report | `mir problem` | `{"ts":"<UTC seconds>Z","kind":"problem","class":"<class>","text":"<sentence>"}` |
+
+- `reason` stands in each line of the guard with exit code 2: one fixed word per rule, `[a-z0-9-]`, at most 40
+  characters. The policy writes `rm-target`, `force-push`, `bypass-flag`, `history-rewrite`, `piped-install`,
+  `admin-rights`, `codex-exec`, `bash-screening`, `pre-commit`, `deny-list`, `deny-list-pattern`,
+  `deny-list-unreadable`, `path-external`, `path-secret`, `path-protected` (Git internal state), `path-inspection`,
+  `safety-pattern`, `payload`, `tool-contract` and `plan-cursor`. Its refusal ends with a line on stderr that names
+  `mir problem --last-refusal`. A refusal of the bootstrap gate is `bootstrap-gate`; it is written only where the
+  declaration serves the guard and `.mir`, `.mir/runtime` and the log are no links. A refusal before the guard (the
+  delegation check, an unreadable event) writes no line. [built] `src/pre_tool_use.rs` `fn block`, `fn run_for_project`
+- `use` names the Mir functions of the call, each once, in order, at most eight: `mir:<subcommand>` for a Bash command
+  that runs `mir` with a known subcommand, `skill:<name>` for a skill of a plugin `mir-*`, `mcp:<tool>` for a tool of
+  `mir-mcp`. Without one the key is absent. [built] `src/mir_use.rs` `fn of_call`
+- `mir problem --about <subject> "<sentence>"` writes the class `report:<subject>`; the subject is lower-cased and has 1
+  to 60 of `a-z 0-9 . _ : -`. `mir problem --last-refusal "<why>"` writes `refusal:<reason>` with the newest `reason` in
+  the last 256 KiB of the log, or of the older log when the log has none. Control characters and line breaks of the
+  sentence become spaces, and it is cut to 300 characters. Status 0 recorded, 1 no project, no real `.mir`, a link on
+  the way or no refusal, 2 usage. The project is `CLAUDE_PROJECT_DIR`, else the Git root. [built]
+  `src/mir_cli/problem.rs` `fn record`
+- No line holds a command, a path, an argument, a file name or a prompt. The sentence of a report is the only free text.
+- A log of more than 4 MiB becomes `.mir/runtime/hook-invocations.1.jsonl` before the next line and replaces the older
+  one. A line or a rename that fails changes no answer of a hook. [built] `fn append`, `fn start_anew`
+- `create_dir_all` follows links for the guard's policy lines and direct jobs. `mir problem`, the bootstrap gate's line
+  and plugin delivery of the compact jobs refuse a link at `.mir`, `.mir/runtime` or the file. [built] `fn path_error`;
+  `src/project_hooks.rs` `fn plugin_write_path_error`
+- Reader: a central job, outside this repository; here only `mir problem --last-refusal` reads the log.
 
 ### 4.12 Request lines `harness/requests.jsonl`
 

@@ -239,7 +239,7 @@ fn normalize(project: &Path, binary_copies: &[PathBuf], before: &Tree, after: &m
         regex::Regex::new(r#"^\{"ts":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|\+00:00)""#).unwrap()
     });
     static DURATION: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r#""duration_ms":[0-9]+\}$"#).unwrap());
+        LazyLock::new(|| regex::Regex::new(r#""duration_ms":[0-9]+"#).unwrap());
     for log in [INVOCATIONS, BYPASS] {
         let path = project.join(log);
         let Some((_, Entry::File(bytes))) = after.get_mut(&path) else {
@@ -258,7 +258,7 @@ fn normalize(project: &Path, binary_copies: &[PathBuf], before: &Tree, after: &m
                 assert!(DURATION.is_match(&row), "{row:?}");
                 normalized.extend(
                     DURATION
-                        .replace(&row, r#""duration_ms":"@DURATION_MS@"}"#)
+                        .replace(&row, r#""duration_ms":"@DURATION_MS@""#)
                         .bytes(),
                 );
             } else {

@@ -119,6 +119,9 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
     if argv[0] == "run-python" {
         python::console(argv.to_vec());
     }
+    if argv[0] == "problem" {
+        return mir_cli::problem::console(&argv[1..]);
+    }
     if argv[0] == "settings" {
         let args: Vec<_> = argv[1..].iter().map(|arg| arg.to_string_lossy()).collect();
         let refs: Vec<_> = args.iter().map(AsRef::as_ref).collect();

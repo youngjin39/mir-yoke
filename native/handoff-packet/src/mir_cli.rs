@@ -7,6 +7,7 @@ pub mod context_sync;
 pub mod memory;
 pub mod migrate;
 pub mod policy;
+pub mod problem;
 pub mod relations;
 pub mod settings;
 
