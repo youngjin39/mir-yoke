@@ -515,6 +515,22 @@ object, a subject or predicate that holds a control character or a line end, and
 with a slash or has a part `..`. `mir memory query` refuses a blank question and a `--limit` outside
 1 to 1000. The exit code is 2.
 
+`mir memory insert` and `mir memory replace` store how a fact was reached:
+
+| Option | Values | Effect |
+|---|---|---|
+| `--method` | `authored`, `measured` | The fact is stated, as is every fact without a method and every fact from a Markdown file. |
+| `--method` | `extracted`, `inferred`, `imported` | The fact is automatic. It needs `--source`. |
+| `--source` | one line, at most 300 characters | Where the fact came from: a path, a run, a link. Only together with `--method`. |
+
+An automatic fact never ends a stated one. `mir memory replace` refuses that with exit 2 before it
+writes, and names the facts: use `--method authored` if a person or the source document said the
+value, or keep both with `mir memory insert`. An automatic value ends other automatic ones, and a
+stated value takes the place of any. A value that is active already stays as it is, with the method
+it has; only a stated value replaces an automatic fact with the same text. `mir memory query` and
+`mir context pull` print the method of an automatic fact in brackets, `mir context pull --json` as
+the key `method`, and `mir memory inspect` shows the method and the source of every fact that has one.
+
 Family `plan_cursor` is read by `mir loop next` and `mir loop mark` in the current directory. It is no
 job either: an invalid policy file makes both refuse with exit 1, because the other section of the plan
 could hold finished or old work.

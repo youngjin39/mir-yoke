@@ -80,13 +80,29 @@ const QUERY: [(&str, &str); 2] = [
     ),
 ];
 
+/// What `mir memory insert` says since it takes the method of a fact and its source.
+const INSERT: [(&str, &str); 2] = [
+    (
+        "                         OBJ [--consent {ephemeral,persistent}] [--db DB]\n",
+        "                         OBJ [--consent {ephemeral,persistent}]
+                         [--method {authored,extracted,measured,inferred,imported}]
+                         [--source SOURCE] [--db DB]\n",
+    ),
+    (
+        "  --object OBJ\n  --consent {ephemeral,persistent}\n  --db DB\n",
+        "  --object OBJ\n  --consent {ephemeral,persistent}
+  --method {authored,extracted,measured,inferred,imported}
+  --source SOURCE\n  --db DB\n",
+    ),
+];
+
 pub fn text(captured: &str) -> String {
-    query(&replaced(captured, &LATER))
+    memory(&replaced(captured, &LATER))
 }
 
 /// For the captures that have all of `LATER` already.
-pub fn query(captured: &str) -> String {
-    replaced(captured, &QUERY)
+pub fn memory(captured: &str) -> String {
+    replaced(&replaced(captured, &QUERY), &INSERT)
 }
 
 /// Each capture has the line ends of its platform.
