@@ -130,7 +130,7 @@ ENTRIES_WITH_SOURCE = set(
     (
         "app-investigation automation bluebricks code-review design efficiency"
         " governance knowledge korean-writing memory-evaluation repo-maintenance testing"
-        " verify"
+        " ui-design verify"
     ).split()
 )
 UNLINKED = {

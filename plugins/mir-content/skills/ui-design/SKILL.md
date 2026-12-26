@@ -13,5 +13,10 @@ description: "UI/UX design for flows, wireframes, component specs and consequent
 
 ## Workflow
 1. Inspect the existing flow and design system.
-2. Resolve the material UX choice with the smallest useful artifact.
+2. Resolve the material UX choice with the smallest useful artifact. When alternatives compete, build them as
+   labelled variants behind one switch and show a screenshot of each.
 3. Implement or hand off the bounded result and run the smallest relevant UI/accessibility check.
+   Where a migration must look the same, compare images; the baseline images are the specification and are
+   never edited to pass.
+
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).
