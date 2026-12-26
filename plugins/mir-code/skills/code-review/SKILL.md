@@ -6,37 +6,39 @@ allowed-tools: Read, Grep, Glob, Bash
 
 # Code Review
 
-## Review policy
-
-- Review the bounded diff directly. Seek independent review when uncertainty, blast radius or self-approval risk justifies it.
-- Primary correctness evidence is the smallest executed check that can fail for the changed behavior.
-- Findings require a verified file and line citation. A plausible pattern without source evidence is not a finding.
-
 ## Workflow
 
-1. Read the user request, the current task plan or scenario card when present, and `git diff` to pin the intended scope, acceptance criteria, and protected boundaries.
-2. Check behaviour scenarios first: missing rows for touched flows (entry point, failure or late result, lifecycle, concurrency, platform), unreachable rows, wrong expected outcomes, and mocks that disagree with their real producer. Identify changed behavior, its callers and consumers, persistent-state boundaries, permission changes, and platform assumptions.
-3. Inspect each changed file for correctness, error handling, security, naming, duplication, unnecessary complexity, transaction safety, and source-of-truth drift.
-4. Run or inspect the smallest relevant verification. Record missing tools or unrunnable checks as unevaluated, never as passes.
-5. Drop pattern matches that do not reproduce in context. Give a defect that the base already has one line;
-   it does not block, unless the change copies it or newly reaches it. Judge the comment of another reviewer
-   on its merits, and dismiss it only with a concrete disproof.
-6. Apply the severity rubric and assign one scope status: `fix-now`, `reroute`, `escalate`, `user-confirm`, or `false-positive`.
-7. Report findings first; finish with counts, verification evidence, residual risks, and a `Sound` or `Changes requested` verdict.
+1. Pin the scope, acceptance criteria and protected boundaries from the request, the plan and `git diff`.
+2. Check the behaviour scenarios first: missing rows for touched flows (entry point, failure or late result,
+   lifecycle, concurrency, platform), unreachable rows, wrong expected outcomes, and mocks that disagree
+   with their real producer.
+3. Inspect each changed file with its callers and consumers for what a run may not show: rejected inputs;
+   command, path, SQL, template and credential boundaries; atomic or recoverable multi-step writes; schemas
+   and generated files that must move together; widened permissions; unrelated cleanup or somebody else's work.
+   For load, performance and lean alternatives, and for a requested repository audit or shortcut review, use
+   [audit and debt guidance](references/repository-audit-and-debt.md).
+4. Run or inspect the smallest check that can fail for the changed behavior. A missing tool or an unrunnable
+   check is unevaluated, never a pass.
+5. Keep only findings with a verified file and line that reproduce in context. Give a defect that the base
+   already has one line; it does not block, unless the change copies it or newly reaches it. Judge the comment
+   of another reviewer on its merits, and dismiss it only with a concrete disproof.
+6. Give each finding a severity and a scope status: `fix-now`, `reroute`, `escalate`, `user-confirm` or `false-positive`.
+7. Report findings first, then counts, evidence, what was not checked, and the verdict `Sound` or `Changes requested`.
 
-## Trivial documentation pass
+Seek an independent review when uncertainty, blast radius or self-approval justifies it. In a dispute, state the
+strongest case for the change and the strongest counterexample against the same requirement. A vote decides
+nothing: executed checks and the owner do.
 
-A direct single-pass review is sufficient only when the diff is at most ten lines, changes no executable or structured-data file, changes no instruction/harness/task/config/schema surface, and cannot affect behavior. State that classification explicitly; ambiguity means the normal workflow applies.
+One direct pass is enough for a diff of at most ten lines that touches no executable, structured-data,
+instruction, harness, task, config or schema file and cannot affect behavior. Say so in the report; in doubt, use
+the normal workflow.
 
-## Severity rubric
+## Severity
 
-Use the acceptance criteria that govern the reviewed scenario, including any
-recorded owner ruling or allowed deviation. Where parity governs, matching the
-pinned reference satisfies that criterion. If the criterion is missing or the
-applicable sources conflict without a governing ruling, report a scope question
-without severity. Classify any independently demonstrated violation on its own.
-
-Apply the highest severity supported by the observed effect.
+Judge against the acceptance criteria that govern the reviewed scenario, including recorded owner rulings and
+allowed deviations; where parity governs, matching the pinned reference satisfies them. When the criterion is
+missing or its sources conflict, report a scope question without severity. Take the highest severity that the observed
+effect supports.
 
 | Severity | Observed effect |
 |---|---|
@@ -45,43 +47,16 @@ Apply the highest severity supported by the observed effect.
 | **P2** | A bounded functional defect or evidence gap. |
 | **P3** | A low-impact documentation or diagnostic defect with the expected outcome preserved. |
 
-## Finding format
+## Finding
 
-A defect states the concrete input, the wrong outcome and the violated
-requirement. Put preferences in a separate suggestion list with status
-`user-confirm`. Give every finding a stable ID in its first round (for example,
-`R1-01`) and carry it forward even if the file line or severity changes.
-On re-review, classify prior findings as **closed** when evidence shows the fix or
-a governing ruling resolves them, and as **recurring** while they remain open
-or if they reappear. Mark newly identified defects **new** and give them new IDs.
-Report counts by status. For a fix, cite the executed check and observed result as
-closure evidence. A fix to a finding gets rows for the flow it changes and gets
-the finish check again when it changes state or asynchronous behaviour. Repair ownership
-and the round limit follow the `mir-lifecycle-hooks:runtime-continuity` default work method.
-Keep the reviewer's submitted severity unchanged; the orchestrator records its ruling separately and cites the rubric clause when lowering or rejecting a finding.
-Close a finding from reading only after its check has run; record the result.
-For recurrence tracking, use `mir-core:repo-maintenance`'s `references/improvement-loop.md` when available.
-
-Include ID, file and line, severity, scenario and finding, verified source and impact, scope status, smallest fix and closure evidence.
-
-For P0, also record a concrete alternative and recommendation, or explain why no
-alternative is viable.
-
-## Review checklist
-
-- Errors and rejected inputs preserve the documented runtime contract.
-- Inputs cannot cross command, path, SQL, template, or credential boundaries unsafely.
-- Multi-step writes are atomic or have an explicit recovery path.
-- Public interfaces, schemas, generated files, and their consumers stay in sync.
-- The change does not silently widen permissions or external-write authority.
-- New behavior has proportionate regression evidence.
-- Every scenario row has executed evidence or is reported open.
-- The diff contains no unrelated cleanup or pre-existing user work.
-
-For a requested repository audit or manual shortcut review, use [audit and debt guidance](references/repository-audit-and-debt.md).
-
-For disputed high-impact reviews, see [advisory consensus](references/advisory-consensus.md).
-
-For ordinary relevant diffs, apply the [bounded load, performance and lean checks](references/repository-audit-and-debt.md) to changed paths and callers.
+- Write the ID, file and line, severity, the concrete input, the wrong outcome, the violated requirement, the
+  scope status, the smallest fix and the evidence that would close it. For P0 add an alternative and a
+  recommendation, or say why there is none. Preferences go into a separate list with status `user-confirm`.
+- Keep the ID of the first round (for example `R1-01`), even when the line or severity changes. On a re-review
+  mark each finding **closed**, **recurring** (still open, or back again) or **new** and count them.
+- Close a finding only after its check has run, or by a governing ruling. A fix gets rows for the flow it
+  changes, and the finish check again when it changes state or asynchronous behaviour.
+- The submitted severity stays; the orchestrator records its ruling separately with the clause of this rubric.
+  Repair ownership and the round limit follow the `mir-lifecycle-hooks:runtime-continuity` default work method.
 
 Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).

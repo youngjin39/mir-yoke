@@ -2,44 +2,24 @@
 
 Inspired by mattpocock/skills at 5beb35b.
 
-Use for consequential or owner-requested interviews, not routine bounded work.
-This expands **Grill-style elicit** and **Derive first** in the entrypoint;
-it does not replace their filtering of answered or derivable decisions.
-Outside owner-invoked interviews, retain tuning defaults from the entrypoint.
+For an interview that the owner starts, or a consequential one. **Derive first** still holds.
 
-Conversation-only interviews need no repository or workspace. When a repository
-exists, use its existing active cursor for durable decisions under local policy;
-do not create a workspace merely to conduct an interview.
+1. Map the Decision Surface as a tree: for each decision its prerequisites and its disposition. The frontier
+   is every open human decision whose prerequisites are settled.
+2. Ask the whole frontier in one numbered round. Give each question a recommended answer with a short reason,
+   phrased so that "yes" accepts it. Example: "Should exports include archived rows? Recommended answer: yes,
+   because the stated audit goal includes historical records."
+3. Facts are the agent's job: look them up. Defer a question that depends on a pending fact, and go on with
+   the others.
+4. Wait for the answers. Restate a free-text answer that carries scope, conditions or exclusions in one line, and
+   have it confirmed in the next round, before you ask what depends on it. Then recompute the frontier. The
+   interview ends when it is empty and each branch has a disposition.
+5. Sum up scope, decisions and deferred work, and get the owner's confirmation before you act on the design.
 
-1. Map the scoped Decision Surface as a design tree. Record each decision's
-   prerequisites and disposition; confirmed and derived answers need no new question.
-   The frontier contains every unresolved human decision with settled prerequisites.
-2. Ask the whole frontier together in numbered rounds. Give each question a
-   recommended answer and brief rationale; phrase it so "yes" accepts that answer.
-   Example: "Should exports include archived rows? Recommended answer: yes, because
-   the stated audit goal includes historical records." Alternatives remain welcome.
-3. Facts are the agent's job: look up repository and environment evidence.
-   Defer questions that depend on a pending fact. Continue with independent questions.
-   Do not make the user research discoverable facts or wait for unrelated research.
-4. Wait for answers. Before recording a decision or recomputing the tree and frontier,
-   including newly exposed branches, take each free-text answer carrying scope, constraints
-   or exclusions, restate it in one line and confirm it with the user in the next round's
-   numbered list. Keep dependent questions deferred until confirmation; do not ask them
-   in the same round as their prerequisites.
-   Once confirmed, recompute the tree and frontier, including newly exposed branches.
-   The interview ends when the frontier is empty and every scoped branch has an
-   explicit disposition; an unanswered or conflicting decision is not settled.
-5. Summarize the shared understanding, including scope, decisions and any explicitly
-   deferred work. Get the user's confirmation of that understanding before acting
-   on the interviewed design. Missing replies never count as confirmation.
+When a question needs something to look at, propose a throwaway prototype with its limits and what it should
+show. It grants no delivery and no deletion.
 
-When a frontier question requires visible alternatives to answer meaningfully,
-propose a bounded throwaway prototype instead of repeating abstract questions.
-State the alternatives, scope, time or effort limit, evidence to observe, and
-disposal plan. Build only within authorized scope; a prototype grants no delivery
-or deletion authority. Present what was observed, separate it from assumptions,
-then resume the frontier with the remaining owner decisions. Dispose of artifacts
-only under applicable authority, otherwise retain them and state their status.
-
-In remote channels use numbered text lists, never interactive pickers. If the
-interview cannot continue, use the adjacent interview-fallback reference.
+In a remote channel use numbered text lists, never an interactive picker. When a question
+tool fails, go on in plain text. When no reply can come, leave one text in the existing task record: the open questions with recommended answers marked as proposals, what
+they block, what may go on, and how to resume. Silence is never agreement. Use no
+channel that is not authorized.

@@ -69,7 +69,7 @@ Rules of the check:
 
 These are checks on words and tool calls. They prove no truth and no success of a tool, and they hold no
 persistent authority state. The complete grammar is in the
-[handoff reference](../../plugins/mir-lifecycle-hooks/skills/runtime-continuity/references/handoff-packet.md).
+[handoff reference](../operations/handoff-packet-reference.md).
 
 ### 2.3 Native programs
 

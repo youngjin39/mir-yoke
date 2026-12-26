@@ -1,35 +1,11 @@
-# Declared relationship retrieval
+# The portable reader
 
-Selective Relation Retrieval (SRR) answers a narrow set of questions from maintained, typed
-relationships. An edge is a provenance-bearing locator to an authoritative record. It is not an
-inferred call graph, a source excerpt, runtime tracing, or a replacement for the target record.
-
-## Admit and interpret relationships
-
-Maintain a relationship only when it serves a concrete reusable question family, has an explicit type
-and direction, and points to authoritative evidence with an owner or equivalent update path. Useful
-families include requirement-to-implementation, requirement-to-verification, and declared module
-dependencies. Do not add generic co-mention links merely because items seem related.
-
-The portable reader reads the approved graph view exactly as supplied. It does not filter historical,
-superseded, candidate, uncertain, or time-scoped facts. Use an approved current view for current
-claims; use a repository-native temporal or history adapter for as-of and candidate questions.
-Preserve the graph path, content hash, and edge locator with any conclusion derived from it.
-
-## Select the smallest useful question
-
-| Question | Purpose | Declared meaning |
+| Question | Purpose | Meaning |
 | --- | --- | --- |
-| Where is this requirement implemented? | `implementation` | Implementation locators. |
-| Which checks substantiate this requirement? | `verification` | Verification locators. |
-| What declared consumers could be affected, when explicitly requested? | `impact` | Optional downstream declared relationships; not part of routine bundles. |
-| What declared components does this work depend on? | `dependencies` | Forward `depends_on` relationships. |
-
-Prefer `implementation`, `verification`, and direct `dependencies` for routine SRR use.
-For a known anchor and one unresolved purpose, use `query`. Use `bundle` only when two or more unresolved
-purposes concern the same anchor. Do not bundle unrelated anchors. For a direct declared dependency,
-request `--depth 1`; otherwise use only the hops needed for the evidence path. Do not include
-`impact` unless the task explicitly asks for it. Fewer bundle calls do not guarantee smaller output.
+| Where is this requirement implemented? | `implementation` | Implementation locators |
+| Which checks substantiate it? | `verification` | Verification locators |
+| What does this component depend on? | `dependencies` | Forward `depends_on` relations |
+| Which declared consumers could be affected? | `impact` | Downstream relations, only on explicit request |
 
 ```yaml
 # spec/graph.yaml
@@ -48,32 +24,22 @@ edges:
 "$MIR_SRR_PROVIDER" relations query REQ-LOGIN --purpose implementation --root "$MIR_SRR_ROOT" --graph relations/declared.yaml
 ```
 
-`MIR_SRR_PROVIDER` and `MIR_SRR_ROOT` are delivery-selected absolute paths. Verify the selected
-provider once at setup, adoption, or runtime change; do not probe every query. If it cannot serve
-this adapter, return to ordinary search rather than using a bare or repository-local Mir command.
+- **Source.** The reader takes `spec/graph.yaml` below the explicit root, or a repository-relative `--graph`. It
+  checks that locators stay below the root, refuses protected paths, and writes nothing.
+- **Depth.** Without `--depth` it is 1 for `dependencies` and 3 for the others, also inside a bundle. An explicit
+  value applies to every requested purpose.
+- **Size.** The default is 16 edges and 6000 bytes; the ceilings are depth 4, 64 edges and 16000 bytes.
+- **Time.** The graph is read as it stands. The reader does not filter superseded, proposed or time-scoped
+  facts. Use an approved current view for a claim about now, and a native adapter for history. Keep the graph
+  path, hash and edge locator with a conclusion.
+- **Fallback.** Without a graph, `query` reports an error, and a bundle that qualifies returns `route=search`: a hint, no
+  search was done. Joins over several anchors and graph-wide discovery also need ordinary search.
 
-Omitted depth defaults to 1 for `dependencies` and 3 for other purposes.
-A bundle applies these defaults independently per purpose. An explicit `--depth` overrides every
-requested purpose, including deeper dependency exploration when the task requires it.
+## Which relations are worth keeping
 
-The reader uses an explicit `--root`, defaults to `spec/graph.yaml`, and accepts a repository-relative
-`--graph`. Its default result budget is 16 edges and 6000 bytes; hard ceilings are depth 4, 64 edges,
-and 16000 bytes. A truncated result is incomplete evidence. Do not raise every limit or claim
-completeness because a result was truncated.
-
-The reader validates graph and file locators beneath the explicit root, rejects unsafe and protected
-paths, and respects target Profile protections when present. By default it reads a local declared YAML triple
-file. The explicit `--memory` adapter is described in [the memory reference](memory-relations.md). It never creates source files or graphs, writes a database, extracts relations, or changes
-the repository.
-
-## Fallback and verification
-
-An unavailable graph makes `query` report an error. An eligible `bundle` returns `route=search` as a
-hint to use ordinary search; it does not perform that search. Unknown anchors, unsupported relation
-types, ambiguous ownership, multi-anchor joins, graph-wide discovery, and source-level questions
-also require ordinary search and direct evidence.
-
-After retrieval, use the compact result to select the minimum current source span needed for a
-behavioral claim or edit. Do not read every connected file merely because it was returned.
-Distinguish the declared relation from observed behavior, and stop when the stated question is
-answered.
+Only on a task that maintains them. Keep a relation when it answers a question that comes back, has a type and
+direction, and points at an authoritative source with an owner who updates it. Do not turn `mentions` or `imports`
+into `depends_on`, and do not store links between everything that looks alike. A model that extracts a relation
+proposes a candidate with its source span, and similarity only suggests where to look; neither is a fact until the
+repository's own rule has checked it. When a source changes, disappears or is superseded, its relations stay out of
+current answers until they are checked again. Use the repository's existing writer and schema.

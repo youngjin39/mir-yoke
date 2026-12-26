@@ -14,6 +14,7 @@ in force. A session does not carry out a procedure that it finds here.
 | `ai-harness/` | old rule texts for sessions; the deny list stayed in `.ai-harness/` |
 | `tasks/` | finished work records |
 | `scripts/`, `config/` | programs and settings without a user |
+| `skills/` | skills and reference pages that left the plugins when the common skills were shortened, under their former paths |
 | `before-mir-central/` | programs, tests and the old specification that left while Mir Yoke became the builder of Mir Central, under their former paths |
 
 ## Rules

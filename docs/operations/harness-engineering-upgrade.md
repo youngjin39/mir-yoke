@@ -157,7 +157,7 @@ agent-management verifier. Follow the complete inventory, collision, activation,
 procedure in [Account plugins](global-plugin-migration.md).
 
 The plugins of Mir Yoke hold one skill for each kind of work, so this upgrade needs no skill of its own:
-`design`, `governance`, `efficiency`, `bluebricks`, `testing`, `code-review` and `verify` cover its
+`design`, `governance`, `bluebricks`, `testing`, `code-review` and `verify` cover its
 steps, and `mir-core:repo-maintenance` is the periodic checklist that puts them in order. A skill loads
 a reference only when the task needs it, and brings no runtime and no artifact that a project must have.
 

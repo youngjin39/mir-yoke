@@ -1,6 +1,6 @@
 ---
 name: testing
-description: "Write and run scenario tests or compare performance in controlled experiments."
+description: "Write and run scenario tests or compare performance, or on the owner's request memory quality, in controlled experiments."
 ---
 
 # Testing
@@ -49,6 +49,6 @@ app. For a GUI use a computer-use tool, when there is one, and attach a screensh
 Fill Coverage only from a coverage tool's output; otherwise write "not measured".
 Report test totals and outcomes by file. For each failure, name the test, root cause and fix applied.
 
-For authorized performance comparisons, read [the optional reference](references/controlled-experiments.md).
+For an authorized comparison of performance or memory quality, read [controlled experiments](references/controlled-experiments.md).
 
 Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).

@@ -14,6 +14,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   no agent, and the twelve common roles are gone from the package. Built-in
   review stays available as `operation.review`; `codex-final-reviewer` keeps
   working as its alias.
+- Three skills are gone. `mir-core:efficiency` is part of `mir-core:governance`, `mir-core:reference-app-profile` part
+  of `mir-core:app-investigation`, and the comparison of `mir-core:memory-evaluation` part of `mir-code:testing`.
+  Their texts are in `docs/_archive/skills/`.
 - A dispatch or resume that names an agent with no definition is refused with
   `no definition for target agent '<name>'`. It ran with a warning before.
 - The `role-split-pipeline` command is retired.
@@ -174,12 +177,15 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `automation`, `ontology` and `repo-maintenance` lost rules that asked for repeated or manual work.
 - A project inspection with the skill `repo-maintenance` also runs Anthropic's `prompt-audit` and
   `harness-audit` in Claude Code. Both report and propose a diff; they change nothing.
-- Twelve skills took over short rules inspired by pstack (MIT), in own words. `repo-maintenance`: the order
-  of remedies for a recurring problem. `bluebricks`: the one fact that makes a change safe, and a page for
-  bugs of unknown cause and changes of structure. `testing`: what else a number could mean, a test judged
-  by two imagined edits, the run of the real app. `automation`: an assumption tested after two failed
-  fixes, a run judged by what it left. `verify`: a result covers its patch. `code-review`, `design`,
-  `governance`, `efficiency`, `ui-design`, `rust` and `commit`: a few lines each.
+- The common skills were read as a whole and shortened, with pstack (MIT) as the yardstick: a skill does one job
+  and keeps only sentences that change a decision. Most entries lost what their pages or other skills repeat.
+  The common rules taken from pstack are in own words. `repo-maintenance`: the order of remedies for a recurring
+  problem; all 22 items stay. `bluebricks`: the one fact that makes a change safe, and a page for bugs of unknown
+  cause and changes of structure. `testing`: what else a number could mean, a test judged by two imagined edits,
+  the run of the real app. `automation`: an assumption tested after two failed fixes, a run judged by what it
+  left. `verify`: a result covers its patch. The tree `spec/` keeps its format.
+- The grammar of the handoff hook moved from the skill to `docs/operations/handoff-packet-reference.md`. The skill
+  page now says only what an agent has to do.
 - The hook log of a project has a limit: above 4 MiB it becomes `hook-invocations.1.jsonl`, which replaces
   the older one, and a new log begins.
 - The native console answers `mir capability` without Python on macOS and Linux, also for a project

@@ -76,7 +76,3 @@ ID | Requirement | ARR-1 | ARR-2 | ARR-3 | ARR-4 | ARR-5 | ARR-6 | ARR-7 | ARR-8
 - A requirement whose `status` is not `ready` is recorded in `gaps.yaml` **by id only**. Do not copy
   the requirement's content.
 - Never report a gate failure as PASS.
-- Readiness and completeness judgments are advisory to Main and the owner.
-  Only deterministic required checks and explicit owner decisions block implementation.
-- After three consecutive gate failures, stop the spec-repair loop and return the additional information needed.
-  This stop does not veto implementation the owner has already authorized.

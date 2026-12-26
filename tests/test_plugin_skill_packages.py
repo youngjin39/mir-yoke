@@ -35,7 +35,7 @@ def test_common_skills_have_one_namespaced_provider() -> None:
             assert skill not in providers
             providers[skill] = plugin_name
 
-    assert len(providers) == 24
+    assert len(providers) == 21
     assert not (ROOT / ".claude" / "skills").exists()
     assert not (ROOT / ".agents" / "skills").exists()
 
@@ -250,12 +250,7 @@ def test_plugin_packages_are_self_contained_in_isolated_copy(tmp_path: Path) -> 
     [
         (
             "mir-lifecycle-hooks", "runtime-continuity",
-            "handoff-packet.md#events-runtime-evidence-and-budgets",
-            "twelve opt-in project entries",
-        ),
-        (
-            "mir-lifecycle-hooks", "runtime-continuity",
-            "handoff-packet.md#delivery-boundary", "bounded stderr diagnostics and exit 0",
+            "handoff-packet.md#delivery-boundary", "one line on stderr",
         ),
         (
             "mir-content", "no-ai-slop",
@@ -282,7 +277,7 @@ def test_plugin_packages_are_self_contained_in_isolated_copy(tmp_path: Path) -> 
             "runtime-parity.md", "Codex hook trust",
         ),
         (
-            "mir-core", "reference-app-profile",
+            "mir-core", "app-investigation",
             "platform-commands.md", "apkanalyzer manifest print",
         ),
         (
@@ -313,15 +308,6 @@ def test_skill_reference_is_reachable(tmp_path, plugin, skill, target, marker):
             for title, body in zip(sections[1::2], sections[2::2], strict=True)
         }[anchor]
     assert marker in content
-
-
-def test_bluebricks_relation_reference_survives_isolated_plugin_copy(tmp_path: Path) -> None:
-    isolated = tmp_path / "mir-code"
-    shutil.copytree(ROOT / "plugins" / "mir-code", isolated)
-
-    reference = isolated / "skills" / "bluebricks" / "references" / "selective-relations.md"
-    assert reference.is_file()
-    assert _validate_plugin(isolated, "mir-code", package_kind="skills")
 
 
 def test_activation_path_must_be_a_real_copy_inside_the_runtime_home(

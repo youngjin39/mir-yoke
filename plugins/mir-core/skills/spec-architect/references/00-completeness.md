@@ -203,8 +203,6 @@ When an answer arrives, close the cell as `filled` and record `origin: "user con
 ## L4 implementation lattice — holes left in the blueprint
 
 Apply after C2 (view allocation). A blank means the blueprint is incomplete for implementation; report it to Main.
-Readiness and completeness judgments are advisory to Main and the owner.
-Only deterministic required checks and explicit owner decisions block implementation.
 
 | Check | What a blank means |
 |---|---|

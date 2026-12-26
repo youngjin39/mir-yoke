@@ -80,34 +80,37 @@ def _checkable_files():
             continue
 
 
-# Owner-approved Korean authoring files: only exact complete bytes are exempt.
+# Owner-approved Korean authoring files, also in the archive: only exact complete bytes are exempt.
 KOREAN_WRITING_HASHES = {
     "plugins/mir-content/skills/korean-writing/SKILL.md": (
-        "5fc2937b415581254c034e5037a82981734c762d4a85fe667a6c4c13e3f0db0d"
-    ),
-    "plugins/mir-content/skills/korean-writing/references/blogs.md": (
-        "ace3ac45e00cb894305630fdd3e1e916354746aa18cd261f05b3d80db52b843a"
-    ),
-    "plugins/mir-content/skills/korean-writing/references/business.md": (
-        "fe31b476a557f878c244f82fab820551c2a2718b29930eb9237886956e850ab4"
+        "6c2ac816de8378372d26eca71a75c08d410de0a8328e933b1abea41162b624bf"
     ),
     "plugins/mir-content/skills/korean-writing/references/contextual-revision.md": (
-        "0944f00040bc15d94a9719763a6cccc880eb94ae93d2c73f87d9c98cfb47cea0"
+        "fc8ca74b2e4882d33b50a0b271dc156349fe768721aa7f5b531f3831fbc9af53"
     ),
-    "plugins/mir-content/skills/korean-writing/references/essays.md": (
-        "94375bbb4ab5d83bcb7e7e7f04a5d8a99955b6a6687d12b1aae32883b568e220"
+    "plugins/mir-content/skills/korean-writing/references/genres.md": (
+        "7eb390a03e835adbb23228f6b667d51e87f02fb299a7a74a4bd74aaa6a4578f3"
     ),
     "plugins/mir-content/skills/korean-writing/references/long-form-finish.md": (
-        "943b55ae269c64f32226037e6befe256a3df4766d1dcda79df446d22481d9e19"
-    ),
-    "plugins/mir-content/skills/korean-writing/references/minutes-slides.md": (
-        "7c5a6883ab3f83a49a7fed3b90d5a373ae93ea5c9c8e33e7d93eb9025ba1051f"
-    ),
-    "plugins/mir-content/skills/korean-writing/references/public-notices.md": (
-        "0bdc1afc0c37b363e6d65ef7102739eacc18550589b7d708ecba2d1f27861588"
+        "695f354b71b7308b521217ad92baab96cfcbe7f761b134128ad50d4e6de7a88c"
     ),
     "plugins/mir-content/skills/korean-writing/references/technical-runbooks.md": (
-        "26e744df90031bf918bfc06a5a26babb880f8769bd4cb005d7a0c1e4916e99d8"
+        "fe69facad44eedc5425c56ff305cacd1c097300670f0ce2d40019805765c0b89"
+    ),
+    "docs/_archive/skills/mir-content/skills/korean-writing/references/blogs.md": (
+        "ace3ac45e00cb894305630fdd3e1e916354746aa18cd261f05b3d80db52b843a"
+    ),
+    "docs/_archive/skills/mir-content/skills/korean-writing/references/business.md": (
+        "fe31b476a557f878c244f82fab820551c2a2718b29930eb9237886956e850ab4"
+    ),
+    "docs/_archive/skills/mir-content/skills/korean-writing/references/essays.md": (
+        "94375bbb4ab5d83bcb7e7e7f04a5d8a99955b6a6687d12b1aae32883b568e220"
+    ),
+    "docs/_archive/skills/mir-content/skills/korean-writing/references/minutes-slides.md": (
+        "7c5a6883ab3f83a49a7fed3b90d5a373ae93ea5c9c8e33e7d93eb9025ba1051f"
+    ),
+    "docs/_archive/skills/mir-content/skills/korean-writing/references/public-notices.md": (
+        "0bdc1afc0c37b363e6d65ef7102739eacc18550589b7d708ecba2d1f27861588"
     ),
 }
 
@@ -138,8 +141,9 @@ def test_korean_policy_exception_is_exact_and_keeps_other_prose_scanned():
 
 def test_korean_writing_exceptions_are_exact_and_scoped():
     root = Path(__file__).resolve().parents[1]
-    skill_root = root / "plugins/mir-content/skills/korean-writing"
-    paths = {p.as_posix() for p in skill_root.rglob("*.md")}
+    skill = "mir-content/skills/korean-writing"
+    folders = (root / "plugins" / skill, root / "docs/_archive/skills" / skill)
+    paths = {p.as_posix() for folder in folders for p in folder.rglob("*.md")}
     assert paths == {(root / p).as_posix() for p in KOREAN_WRITING_HASHES}
     for relative, digest in KOREAN_WRITING_HASHES.items():
         path = Path(relative)

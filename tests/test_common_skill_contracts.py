@@ -113,27 +113,24 @@ LICENCE_NOTES = {
 # References that name no source of their own. Two of these skills keep the notice in one place:
 # no-ai-slop in LICENSE, ontology in SOURCE.md. A new reference names its source or enters here.
 WITHOUT_SOURCE = {
-    "bluebricks": "selective-relations.md",
+    "app-investigation": "platform-commands.md",
     "no-ai-slop": "eval.md words-and-patterns.md",
     "ontology": "SOURCE.md checker.md common-contract.json knowledge-supply.md mapping-guide.md",
-    "reference-app-profile": "platform-commands.md",
     "repo-maintenance": "improvement-loop.md runtime-parity.md",
-    "runtime-continuity": "default-work-method.md handoff-design.md handoff-packet.md"
+    "runtime-continuity": "default-work-method.md handoff-packet.md"
     " project-settings.md settings-catalog.json",
     "rust": "analysis.md porting.md structure.md",
-    "selective-relations": "applicability-and-memory.md memory-relations.md selective-relations.md",
+    "selective-relations": "memory-relations.md selective-relations.md",
     "spec-architect": "00-completeness.md 01-methodology.md 02-ai-ready-gate.md"
     " 03-reverse-recovery.md 04-artifacts.md 05-views.md",
 }
 ENTRIES_WITH_SOURCE = set(
     (
-        "app-investigation automation bluebricks code-review commit design efficiency"
-        " governance knowledge korean-writing memory-evaluation repo-maintenance testing"
-        " ui-design verify"
+        "app-investigation automation bluebricks code-review commit design governance"
+        " knowledge korean-writing repo-maintenance testing ui-design verify"
     ).split()
 )
 UNLINKED = {
-    "runtime-continuity/references/handoff-design.md",  # Linked from handoff-packet.md.
     "runtime-continuity/references/settings-catalog.json",  # Named as a path, for programs.
 }
 

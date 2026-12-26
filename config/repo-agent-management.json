@@ -57,7 +57,9 @@
       },
       "testing": {
         "category": "testing",
-        "absorbs": [],
+        "absorbs": [
+          "memory-evaluation"
+        ],
         "scope": "universal",
         "status": "active",
         "source_path": "plugins/mir-code/skills/testing/"
@@ -77,9 +79,12 @@
           "fleet-instruction-doc-ops",
           "fleet-governance-advisory",
           "project-doctor",
-          "claude-agents-optimizer"
+          "claude-agents-optimizer",
+          "efficiency",
+          "improve-token-efficiency",
+          "ai-readiness-cartography"
         ],
-        "scope": "meta_harness",
+        "scope": "universal",
         "status": "active",
         "source_path": "plugins/mir-core/skills/governance/"
       },
@@ -103,16 +108,6 @@
         "status": "active",
         "source_path": "plugins/mir-core/skills/automation/"
       },
-      "efficiency": {
-        "category": "efficiency",
-        "absorbs": [
-          "improve-token-efficiency",
-          "ai-readiness-cartography"
-        ],
-        "scope": "universal",
-        "status": "active",
-        "source_path": "plugins/mir-core/skills/efficiency/"
-      },
       "bluebricks": {
         "category": "bluebricks",
         "absorbs": [
@@ -131,13 +126,6 @@
         "status": "active",
         "source_path": "plugins/mir-core/skills/commit/"
       },
-      "memory-evaluation": {
-        "category": "knowledge",
-        "absorbs": [],
-        "scope": "universal",
-        "status": "active",
-        "source_path": "plugins/mir-core/skills/memory-evaluation/"
-      },
       "memory-gc": {
         "category": "automation",
         "absorbs": [],
@@ -151,13 +139,6 @@
         "scope": "universal",
         "status": "active",
         "source_path": "plugins/mir-core/skills/ontology/"
-      },
-      "reference-app-profile": {
-        "category": "knowledge",
-        "absorbs": [],
-        "scope": "universal",
-        "status": "active",
-        "source_path": "plugins/mir-core/skills/reference-app-profile/"
       },
       "repo-maintenance": {
         "category": "governance",
@@ -203,7 +184,9 @@
       },
       "app-investigation": {
         "category": "analysis",
-        "absorbs": [],
+        "absorbs": [
+          "reference-app-profile"
+        ],
         "scope": "universal",
         "status": "active",
         "source_path": "plugins/mir-core/skills/app-investigation/"
@@ -329,7 +312,6 @@
         ],
         "domain": [
           "governance",
-          "efficiency",
           "knowledge",
           "automation"
         ]

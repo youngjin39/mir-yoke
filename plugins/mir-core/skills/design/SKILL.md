@@ -5,56 +5,46 @@ description: "Resolve open design choices, plan implementation, interview for re
 
 # Design
 
-Architecture precedence: existing, as-built architecture analysis → bluebricks; unresolved architecture choices and new design → design.
-
-Check design fit against the original purpose. Include material rollout decisions for
-harnesses, ADRs, templates, fleets, policy and generated surfaces. Tiny bounded changes
-may proceed directly.
+Analysis of an architecture that exists belongs to bluebricks. A small bounded change with an obvious check needs
+no design artifact: do it.
 
 ## Workflow
 
-When installed, follow the method order in the `mir-lifecycle-hooks:runtime-continuity` skill's `references/default-work-method.md`, applying each step proportionally. If `mir-lifecycle-hooks` is not installed, follow the repository's own documented method, or else the order in this skill.
+When installed, follow the method order in the `mir-lifecycle-hooks:runtime-continuity` skill's `references/default-work-method.md`, applying each step proportionally; otherwise the repository's own documented method.
 
 When identity, relation or status meaning affects the task, apply `mir-core:ontology` using the project-owned mapping.
-1. Identify the decision, implementation plan or interview needed. Break plans into small steps that each end in a check, the riskiest unknown first.
-2. Understand the real flow and stop at the first sufficient Ponytail rung: remove unnecessary work, reuse project code, use built-ins, justify a dependency, and write minimum custom code last.
-3. Use only the design, parallel analysis, or independent review needed to resolve consequential uncertainty.
-   For a shape that is costly to change, sketch two different ones and take the one in which each state has
+1. Name the decision, plan or interview that is needed, and check it against the original purpose.
+2. Understand the real flow, then stop at the first sufficient solution: remove the need, reuse project code, use
+   built-ins, justify a dependency, write minimum custom code last.
+3. For a shape that is costly to change, sketch two different ones and take the one in which each state has
    one owner, each task has one way, and callers need to know least. Settle what a run can answer with the
    smallest throwaway experiment instead of a question.
-4. For a persisted harness design, include only relevant fields:
-   - phase ownership / rollout binding
-   - source-of-truth edit surfaces
-   - generated-surface regeneration and verifier path
-   - verification gate
-   - evidence sink
-   - template/fleet claim boundary when public or cross-repo wording is involved
-5. If a bounded task has an obvious verification path, skip the separate design artifact and execute directly.
+4. Put the recommendation first, then its grounds, the strongest objection to it, and what would reverse it.
+5. Break a plan into small steps that each end in a check, the riskiest unknown first.
+6. A design of a harness also names the source to edit, how generated surfaces are renewed and checked, how it
+   is rolled out, where the evidence goes and, for public or cross-repository wording, what it may claim.
 
 ## Intent Extraction
 
 1. **Materials and Decision Surface.** Input is material, not ground truth. The Decision Surface is the list of load-bearing decisions: goal and boundary, actors, data and state, behaviour, safety policy, compatibility and operations, verification. Mark each input and decision `confirmed`, `derived`, `observed`, `assumed`, `conflict`, `open` or `tunable`.
 2. **Derive first.** Look for the answer in the goals, constraints, code and the repository's register of decisions in force before you ask.
-3. **Grill-style elicit.** Ask only open, high-cost decisions, with options, a recommendation and the reason; never what is already answered or what the code shows. Ask the owner about domain and policy; propose technical choices; default tuning values and mark them `tunable`. In an owner-invoked grill or frontier interview, ask every unresolved human decision. In remote channels use numbered text lists. For a vague goal, name what would show that the result is right, other than the owner's or the agent's opinion.
+3. **Grill-style elicit.** Ask only open, high-cost decisions, with options, a recommendation and the reason; never what is already answered or what the code shows. Ask the owner about domain and policy; propose technical choices; default tuning values and mark them `tunable`. In remote channels use numbered text lists. For a vague goal, name what would show that the result is right, other than the owner's or the agent's opinion. When the owner describes something that has an established name, give the name once and use it from then on. For an interview that the owner starts, or a consequential one, use [frontier rounds](references/frontier-interview.md).
 4. **Authority separation.** Code shows what is, not what was intended. A proposed solution is material too: name a simpler path when one serves the intent; the user's explicit trade-off is binding. Memory and earlier decisions are context and do not override the current request. The specification governs over the plan; surface every conflict.
-5. **Freeze.** Before a design or spec is frozen, no load-bearing decision stays `assumed`.
+5. **Freeze.** Before a design or spec is frozen, no load-bearing decision stays `assumed`. An authorized independent reader can compare the dispositions with the dialogue once; agreement of a reader is no answer of the owner.
 6. **Hand-over.** A delegated brief cites the command or file behind each factual premise and labels the rest as assumptions to verify. Handoffs record authority limits and intent that the code cannot show. Record questions and corrections with the [improvement loop](../repo-maintenance/references/improvement-loop.md).
 
-For existing-code onboarding, run a migration interview. Close each policy or behavior item as `code_confirmed`, `user_confirmed`, `derived`, `not_applicable` with a reason, `unresolved`, or `conflict`. Never close `unresolved` or `conflict` by inference. Apply [migration policy confirmation](references/migration-policy-confirmation.md) to separate implementation evidence from owner intent and elicit missing rules.
+Take over existing code with a migration interview. Close each policy or behavior item as `code_confirmed` (with its
+location), `user_confirmed` (with the owner's words), `derived`, `not_applicable` with a reason, `unresolved` or
+`conflict`; the last two never by inference. What the code does confirms no intent: a business or security rule that is
+only inferred needs the owner. Ask also about important rules that the code lacks.
 
-Apply by triage: **Tiny** skips full extraction (goal, targets, verification, non-goals only); **Normal** classifies materials, enumerates the Decision Surface, and elicits open decisions; **Heavy** adds the migration interview when existing code is involved, plus an independent review when the owner asks for one or executed checks cannot cover the risk.
+For product requirements, keep observed needs apart from untested assumptions, mark a missing success measure as open,
+and check each requirement against a need of a user. They authorize no implementation.
 
-When the repository provides a design schema, record structured output through its optional `materials`, `decision_surface`, `open_decisions`, `authority_notes`, and `migration_closure` fields.
-
-For consequential or owner-requested interviews, extend the existing elicitation rules with [frontier rounds](references/frontier-interview.md).
-
-When Main authorizes independent intent review before specification freeze, use the advisory [pre-spec intent audit](references/pre-spec-intent-audit.md).
-
-For a consequential choice, Main may use the advisory [decision mode](references/consequential-choice.md) even without a stall.
-
-When an interview cannot proceed, use the [text-only degraded brief](references/interview-fallback.md).
-
-For owner-requested product requirements, use the [product-focused PRD recipe](references/product-prd.md).
+When the repository provides a design schema, use its fields `materials`, `decision_surface`, `open_decisions`,
+`authority_notes` and `migration_closure`.
 
 Inspired by fn-opt/dryforge at f5aa6d7.
+Inspired by Q00/ouroboros at 825bc68.
+Inspired by Q00/ouroboros at 5520a3e. Content re-checked at 7783d9f on 2026-10-24.
 Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).

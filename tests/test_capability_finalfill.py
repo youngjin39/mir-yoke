@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.parametrize("plugin,skill", [
     ("mir-content", "korean-writing"), ("mir-core", "app-investigation"),
-    ("mir-core", "memory-evaluation"),
 ])
 def test_should_register_compact_opt_in_skills_for_both_runtimes(plugin, skill):
     root = ROOT / "plugins" / plugin / "skills" / skill

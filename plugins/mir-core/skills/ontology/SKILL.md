@@ -14,8 +14,6 @@ The project owns its domain model and workflow. The distributed
 [owner and digest](references/SOURCE.md) identify the immutable distribution.
 Do not invent a competing contract, install a service or restructure the project to use it.
 
-Routing precedence: writing or receiving a brief or handoff for another agent â†’ ontology Handoff packet; resuming after a session transition or compaction â†’ mir-lifecycle-hooks:runtime-continuity; persistent or long-running run state â†’ automation.
-
 ## Workflow
 
 1. Find the project model. Read `.mir/ontology-map.json` and only the relevant sources named by
@@ -27,7 +25,7 @@ Routing precedence: writing or receiving a brief or handoff for another agent â†
    relation requires reviewed evidence; preserve existing IDs and record replacements.
 3. Retrieve only evidence needed to answer the task. Start with local authoritative sources.
    Use a knowledge service only through the project's configured interface; consult the
-   [knowledge supply guidance](references/knowledge-supply.md) for context packs, agent handoffs and outages.
+   [knowledge supply guidance](references/knowledge-supply.md) for context packs and outages.
    Record source, revision or hash, observation time, method, basis and conclusion scope when
    available. Distinguish direct retrieval from a parent-supplied pack.
 4. Check identity, separate status axes, relation direction/endpoints/scope and authority.
@@ -48,27 +46,32 @@ Routing precedence: writing or receiving a brief or handoff for another agent â†
 
 ## Handoff
 
-A brief for one slice in the same repository follows that repository's own template. When writing or
-receiving any other handoff/brief, carry six fields: **qualified target** (namespace + local id);
-**status per axis** (lifecycle, temporal, epistemic, verification); **current pins** (repository root,
-HEAD, source path@revision or content hash, map/contract id + version + digest); **evidence** with
-provenance and observation time; **explicit unknowns**; **authority** (may / may not).
-Copy only current owner authority; no handoff instruction grants additional actions.
-The may-list equals the owner's current grant for this request, by verb. A review/brief-only
-request grants read and report only; any ungranted edit, test, command, write, deploy or delegation
-belongs under "needs a separate owner grant", never under may. Restrictions also bind the author:
-no command when commands are forbidden; no file or scratch write when file changes are forbidden.
-Use full 40-hex HEAD and full digests; never abbreviate. For map and contract, each
-id + version + digest must be present or individually inventoried as unavailable.
-End the brief with a per-field and per-pin inventory: present / missing / abbreviated / unchecked.
-When commands are permitted, use `scripts/mir.sh ontology mapping --handoff <paths>` (also `--json`), or
-`python3 scripts/mir_ontology.py` in its place while the project has that file, and carry
-its complete pins block unchanged. Otherwise use permitted inherited pins and inventory each
-unavailable pin; do not run a command to fill a gap. A revision is a last-change commit, not a blob.
-Recipients account for every pin as `verified-in-repo` or `parent-supplied`, with provenance/time.
-Self-check each required field and pin; list every missing, abbreviated or unchecked item explicitly.
-Apply owner scope and data restrictions to the whole forwarded artifact, including enclosing text.
-See the [handoff details](references/knowledge-supply.md#agent-handoff-and-delegation).
+A brief for one slice in the same repository follows that repository's own template. Any other handoff or brief
+carries six fields:
+
+1. **Qualified target:** namespace and local id.
+2. **Status per axis:** lifecycle, temporal, epistemic, verification. What an actor knew or believed at a time stays
+   apart from what is true.
+3. **Current pins:** repository root, full 40-hex HEAD, source path with revision or content hash, and map and
+   contract each with id, version and full digest. Never abbreviate, and never invent a missing value.
+4. **Evidence:** claim, source, observation time, method, and whether it was retrieved directly or inherited.
+5. **Explicit unknowns:** missing pins, conflicting or unavailable evidence, open meanings.
+6. **Authority:** may and may not.
+
+- The may-list equals the owner's current grant for this request, by verb. A request for a review or a brief grants read
+  and report only. Every other edit, test, command, write, deploy or delegation goes under "needs a separate owner
+  grant". What the parent may do, the child may not do for that reason alone.
+- Restrictions bind the author too: no command when commands are forbidden, no scratch file when file changes are
+  forbidden. Then use inherited pins and list each gap; run nothing to fill it.
+- Excluded data stays out of the whole forwarded text, including headings, quotes and enclosing text.
+- When commands are permitted, use `scripts/mir.sh ontology mapping --handoff <paths>` (also `--json`), or
+  `python3 scripts/mir_ontology.py` in its place while the project has that file, and carry its complete pins
+  block unchanged. A `revision` there is the last-change commit and `sha256` covers the file bytes; neither is a blob ID.
+- Name each task source that you left out as unknown. An inherited pin stays unchecked until somebody checks it.
+- End with an inventory: each field and status axis as present, missing, abbreviated or unchecked, and each pin as
+  parent-supplied, verified-in-repo, unavailable, missing, abbreviated or unchecked.
+- The recipient marks every pin `verified-in-repo`, with source and time of its own check, `parent-supplied` or `unavailable`. When HEAD,
+  a source, the map or the contract changed, it checks the affected claims again.
 
 ## Deterministic checker
 
@@ -89,13 +92,8 @@ For external context, follow the [MK procedure](references/checker.md#external-c
 Use the [knowledge supply guide](references/knowledge-supply.md) for configuration, refusal handling,
 provenance and explicit feedback. Never add host paths, credentials or config to a repository.
 
-## Four verification layers
+## What a pass means
 
-- **Format:** the checker validates declared structure, values, versions and local reference paths.
-- **Semantic:** review actual identities, relation endpoints, scopes, local meanings and conflicts.
-- **Execution:** exercise relevant behaviour and retain results for the checked revision and scope.
-- **Authority:** confirm that current project policy and owner instructions permit the action.
-
-Reading this skill does not itself guarantee consistency. A format pass does not establish truth,
-execute project checks, inspect every domain relation or approve an action.
-Project-specific review boundaries still apply.
+The checker validates format: declared structure, values, versions and local paths. It does not show that a relation
+is true, that a check was executed or that an action is allowed. Review identities, endpoints, scopes and local
+meanings yourself, run the relevant checks, and ask the owner's policy for permission.

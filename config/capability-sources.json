@@ -8,7 +8,7 @@
     "mir-core": {
       "path": "plugins/mir-core",
       "package_kind": "skills",
-      "skills": ["app-investigation", "automation", "commit", "design", "efficiency", "governance", "memory-evaluation", "memory-gc", "ontology", "reference-app-profile", "repo-maintenance", "selective-relations", "spec-architect", "verify"]
+      "skills": ["app-investigation", "automation", "commit", "design", "governance", "memory-gc", "ontology", "repo-maintenance", "selective-relations", "spec-architect", "verify"]
     },
     "mir-code": {
       "path": "plugins/mir-code",
