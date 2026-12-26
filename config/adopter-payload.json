@@ -197,7 +197,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "01ce015b26b73d388816fd033d310bbb27cddddc8420ce5c6f818b08fb7d3ba1"
+      "sha256": "b317ef3146845a72145ec2976132af2977d9dc05a0ffab97e8f080b972b3abf4"
     },
     {
       "classification": "reference",
