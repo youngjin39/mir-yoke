@@ -172,6 +172,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   state, no longer for each check again. After a compaction the handoff says that no open item was read
   from `tasks/plan.md` instead of that there is none. The skills `rust`, `testing`, `code-review`,
   `automation`, `ontology` and `repo-maintenance` lost rules that asked for repeated or manual work.
+- A project inspection with the skill `repo-maintenance` also runs Anthropic's `prompt-audit` and
+  `harness-audit` in Claude Code. Both report and propose a diff; they change nothing.
+- Four short rules inspired by pstack (MIT): the order of remedies for a recurring problem
+  (`repo-maintenance`), the one fact that makes a change safe (`bluebricks`), what else a measured number
+  could mean (`testing`), and an assumption that is tested after two failed fixes (`automation`).
 - The hook log of a project has a limit: above 4 MiB it becomes `hook-invocations.1.jsonl`, which replaces
   the older one, and a new log begins.
 - The native console answers `mir capability` without Python on macOS and Linux, also for a project

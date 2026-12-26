@@ -197,7 +197,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "a10bad064443144e2b020775a384281c584678a5abf140d2151e8706541eee64"
+      "sha256": "5599d66ad153fa50db85730d6420ad3b8685323296683eca9e29d52dec438d1b"
     },
     {
       "classification": "reference",
@@ -239,7 +239,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "51f7858cdf671c6b15de99179640eeaab073043e5dbdff0b65cc5e4149aebbd4"
+      "sha256": "e7cf72879198688c9fbb0e4db05a7d90ce1519b08e07dd3bda47b77d569dce33"
     },
     {
       "classification": "reference",
@@ -12113,7 +12113,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/bluebricks/SKILL.md",
-      "sha256": "c53eb4c19bd2584928b0d4ac6c72eb9a8fb54bb109a2aeee88b335535b2d58f2"
+      "sha256": "305434260e7f82923e36e7d322186e936f02c397afd115e67db1763c56458684"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12191,7 +12191,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/testing/references/controlled-experiments.md",
-      "sha256": "a877c661a3a14b66626128f20ba022edbbf931a8b6533fe43b5ededaaaf14a59"
+      "sha256": "a672b8ab61e43d11e3750f9c45b77d702b3d0913bf9fa41d3e25c68cd043037d"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12341,7 +12341,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/automation/references/recovery-and-reframing.md",
-      "sha256": "a2039b88077f850a0ef1d3dcd4c592e107d5d0f20a341c22afdaaf118677e2be"
+      "sha256": "faeeefc47bbd0fb12aa40db2ab7ee6a6be37580f59bbf8a23a7bcda4a68a9b05"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12515,13 +12515,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/repo-maintenance/SKILL.md",
-      "sha256": "56b48c347fe196c288bb412fa12bbe10a6f9cbb5102938ffcad6a68fbe108ff4"
+      "sha256": "4e62203d6df3dc2053eb5fe47f62c1b3a815fe7ce93160c74d10b6ad55c76b45"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/repo-maintenance/references/improvement-loop.md",
-      "sha256": "0684f8e4be36bfbf5daf074fec1757f569980981c043a920875c8b79b3813fe0"
+      "sha256": "9d7e4f427e8d7bcb8dd40bbe28e2bd0a94867f3593d9b500e91962f16bf9ef5d"
     },
     {
       "classification": "optional-consumer-tool",
@@ -14405,7 +14405,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_common_skill_contracts.py",
-      "sha256": "18816b299ef28e8000abfd4ae3c2d3af08cd35cbb18a0095a80a84859cf1c0b5"
+      "sha256": "4265a4e61176fb44884d92eaa0bf18d443c33a7a79bc97c473ab1c71f6eeec48"
     },
     {
       "classification": "template-maintainer-tool",
