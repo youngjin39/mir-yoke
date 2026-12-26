@@ -42,6 +42,9 @@ When identity, relation or status meaning affects the task, apply `mir-core:onto
 2. Map each claim to the smallest check that can fail: focused test, static check, generated parity check, runtime probe, or direct artifact inspection.
    For a runnable service, CLI or UI, include one check beside the unit tests that runs it and observes a real response or effect when safe and permitted; otherwise label that claim unevaluated; when a required claim has no runnable verification command, surface it as a decision with a recommendation to Main or the owner.
 3. Run checks against the final worktree state and capture command, exit status, and relevant output. A missing tool or unreadable result is not a pass.
+   When a check fails, first rule out that the way of observing is wrong. A result covers the patch that it
+   checked: after a rebase or merge compare `git patch-id`, and repeat the check only when the patch or
+   something that it uses has changed.
 4. Inspect the diff for unintended scope, stale generated files, missing tests, secret exposure, and platform-specific assumptions.
 5. Compare implementation to the governing requirement or spec and label each claim passed, failed, or unevaluated.
 6. Report completion only when all required claims pass; otherwise report `N/M` with the open claims. Finish every claim an agent can finish; deliver owner-only decisions, each with a recommendation, after the rest. Report residual risk and unrun checks explicitly.
@@ -49,3 +52,4 @@ When identity, relation or status meaning affects the task, apply `mir-core:onto
 For consequential work with existing handoff/spec/plan documents, use the [optional fidelity audit](references/three-document-fidelity.md).
 
 Inspired by fn-opt/dryforge at f5aa6d7.
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).
