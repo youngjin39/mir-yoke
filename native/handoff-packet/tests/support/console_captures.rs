@@ -1,5 +1,6 @@
 //! Named exemption for `memory-console.json`, whose captures stay as they are: they are from
-//! before `mir memory query` refused a limit outside 1 to 1000 and named that in its help.
+//! before `mir memory query` refused a limit outside 1 to 1000 and named that in its help, and
+//! before `mir memory insert` took the method of a fact.
 use serde_json::{Value, json};
 
 #[allow(dead_code)]
@@ -10,7 +11,9 @@ pub fn current(mut data: Value) -> Value {
     let line = data["cases"]["query.bad-int"]["stderr"].as_str().unwrap();
     let line = line.replace("invalid int value: 'nope'", "must be from 1 to 1000");
     for (name, case) in data["cases"].as_object_mut().unwrap() {
-        case["stdout"] = parent_help::query(case["stdout"].as_str().unwrap()).into();
+        for stream in ["stdout", "stderr"] {
+            case[stream] = parent_help::memory(case[stream].as_str().unwrap()).into();
+        }
         match name.as_str() {
             // A negative limit was none, which gives the answer of the highest one.
             "query.history" | "query.unicode-integer" => {

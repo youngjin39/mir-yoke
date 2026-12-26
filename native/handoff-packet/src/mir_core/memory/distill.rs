@@ -1,7 +1,7 @@
 //! Pure distill helpers; frozen Python oracle, no live ingest/search callers.
 //! BORROWED-FROM: codenamev/claude_memory@d0e523cd06d6adeae4744d89736f79564d9db41d
 //! lib/claude_memory/distill/json_schema.md#schema (MIT).
-use super::{predicates, relation_facts as relations, sanitize, store};
+use super::{predicates, provenance, relation_facts as relations, sanitize, store};
 use crate::mir_core::audit_log::{AuditLog, now_iso};
 use crate::{Result, captures, executor_brief_authority::python_space, executor_execute::repr};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -58,7 +58,7 @@ impl WriteError {
     }
 }
 type WriteResult<T> = std::result::Result<T, WriteError>;
-fn begin_write(conn: &Connection) -> rusqlite::Result<()> {
+pub(super) fn begin_write(conn: &Connection) -> rusqlite::Result<()> {
     if conn.is_autocommit() {
         conn.execute_batch("BEGIN ")?;
     }
@@ -174,7 +174,16 @@ pub fn supersede_existing(
         if order.is_eq() {
             continue;
         }
-        let loser = if order.is_gt() { id } else { input.new_fact_id };
+        let (winner, loser) = if order.is_gt() {
+            (input.new_fact_id, id)
+        } else {
+            (id, input.new_fact_id)
+        };
+        // Neither the time nor the confidence lets an automatic fact end a stated one: both stay.
+        let automatic = provenance::fact_is_automatic(conn, winner)?;
+        if !provenance::protected(conn, automatic, &[loser])?.is_empty() {
+            continue;
+        }
         begin_write(conn)?;
         conn.execute(
             "UPDATE facts SET status = 'superseded', valid_to = ? WHERE id = ?",
@@ -649,11 +658,15 @@ pub fn ingest_with_observer(
             ..IngestResult::default()
         };
         for mut triple in _frontmatter_to_triples(&slug, &fm) {
+            // An automatic fact with this text is no statement of the document.
             let existing: Option<i64> = conn
                 .query_row(
-                    "SELECT id FROM facts
-                WHERE subject_entity_id=? AND predicate=? AND object_entity_id IS NULL
-                AND object_literal=? AND status='active' LIMIT 1",
+                    &format!(
+                        "SELECT f.id FROM facts f
+                WHERE f.subject_entity_id=? AND f.predicate=? AND f.object_entity_id IS NULL
+                AND f.object_literal=? AND f.status='active' AND {} IS NULL LIMIT 1",
+                        provenance::AUTOMATIC
+                    ),
                     params![
                         subject,
                         predicates::canonicalize(&triple.predicate),

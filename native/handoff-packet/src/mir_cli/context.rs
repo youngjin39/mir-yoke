@@ -135,7 +135,7 @@ use crate::mir_core::{
         approval::Mismatch,
         distill, external_store,
         family::{self, Family},
-        store, subject_search, vector_index,
+        provenance, store, subject_search, vector_index,
     },
 };
 use serde_json::json;
@@ -590,6 +590,8 @@ fn json_text(v: &Value) -> String {
             "predicate",
             "object",
             "source_content_ids",
+            // Only an automatic fact has one.
+            "method",
         ]
     } else if v.get("archive_slug").is_some() {
         &[
@@ -615,9 +617,12 @@ fn fact_prefix(f: &Value) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "[fact] #{} [{}] {} {} [sources:{}] ",
+        "[fact] #{} [{}] {}{} {} [sources:{}] ",
         f["id"],
         f["status"].as_str().unwrap_or(""),
+        f["method"]
+            .as_str()
+            .map_or_else(String::new, |method| format!("[{method}] ")),
         f["subject"].as_str().unwrap_or(""),
         f["predicate"].as_str().unwrap_or(""),
         if sources.is_empty() {
@@ -663,24 +668,27 @@ fn search_fact_rows(
             }
         },
     )?;
-    let mut stmt = c.prepare(
+    let mut stmt = c.prepare(&format!(
         "SELECT f.id,COALESCE(f.status,'unknown'),
          COALESCE(s.slug,s.canonical_name,'unknown-subject'),
          f.predicate,COALESCE(f.object_literal,o.slug,''),COALESCE(
          (SELECT GROUP_CONCAT(DISTINCT p.content_item_id) FROM provenance p
-         WHERE p.fact_id=f.id AND p.content_item_id IS NOT NULL),CAST(f.created_from AS TEXT),'')
+         WHERE p.fact_id=f.id AND p.content_item_id IS NOT NULL),CAST(f.created_from AS TEXT),''),{}
          FROM facts f LEFT JOIN entities s ON s.id=f.subject_entity_id
          LEFT JOIN entities o ON o.id=f.object_entity_id WHERE f.id=?",
-    )?;
+        provenance::AUTOMATIC
+    ))?;
     let rows = ids.iter().map(|id| {
         stmt.query_row([id], |r| {
             let ids: String = r.get(5)?;
-            Ok(
-                json!({"id":r.get::<_,i64>(0)?,"status":r.get::<_,String>(1)?,
+            let mut fact = json!({"id":r.get::<_,i64>(0)?,"status":r.get::<_,String>(1)?,
             "subject":r.get::<_,String>(2)?,"predicate":r.get::<_,Option<String>>(3)?,
             "object":r.get::<_,String>(4)?,"source_content_ids":ids.split(',')
-                .filter_map(|s| s.parse::<i64>().ok()).collect::<Vec<_>>()}),
-            )
+                .filter_map(|s| s.parse::<i64>().ok()).collect::<Vec<_>>()});
+            if let Some(method) = r.get::<_, Option<String>>(6)? {
+                fact["method"] = json!(method);
+            }
+            Ok(fact)
         })
     });
     let patterns = UNSAFE_PATTERNS

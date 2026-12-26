@@ -5,7 +5,7 @@ use crate::{
     executor_execute::repr,
     executor_execute_parser::integer_text,
     mir_core::audit_log::{AuditLog, now_iso},
-    mir_core::memory::{distill, predicates, sanitize, store},
+    mir_core::memory::{distill, predicates, provenance, sanitize, store},
     project_policy::{Family, read_family},
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -24,9 +24,12 @@ pub(super) const COMMANDS: [(&str, &str); 3] = [
         "replace",
         "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n\
          \x20                         --object OBJ [--consent {ephemeral,persistent}]\n\
-         \x20                         [--db DB]\n\noptions:\n  \
+         \x20                         [--method {authored,extracted,measured,inferred,imported}]\n\
+         \x20                         [--source SOURCE] [--db DB]\n\noptions:\n  \
          -h, --help            show this help message and exit\n  --subject SUBJECT\n  \
-         --predicate PREDICATE\n  --object OBJ\n  --consent {ephemeral,persistent}\n  --db DB\n",
+         --predicate PREDICATE\n  --object OBJ\n  --consent {ephemeral,persistent}\n  \
+         --method {authored,extracted,measured,inferred,imported}\n  \
+         --source SOURCE\n  --db DB\n",
     ),
     (
         "retire",
@@ -48,6 +51,11 @@ fn output(code: i32, text: String) -> Output {
     }
 }
 
+fn usage_error((name, help): (&str, &str), message: &str) -> Output {
+    let (usage, _) = help.split_once("\noptions:\n").unwrap_or_default();
+    output(2, format!("{usage}mir memory {name}: error: {message}\n"))
+}
+
 /// The values of each option, or the usage error or help that ends the command.
 fn parse<'a>(
     (name, help): (&str, &'static str),
@@ -55,7 +63,7 @@ fn parse<'a>(
     caller: Caller<'a>,
 ) -> Result<Fields<'a>, Output> {
     let (usage, options) = help.split_once("\noptions:\n").unwrap_or_default();
-    let fail = |message| output(2, format!("{usage}mir memory {name}: error: {message}\n"));
+    let fail = |message: String| usage_error((name, help), &message);
     let named = |text: &'static str| text.split_whitespace().filter(|w| w.starts_with("--"));
     let options: Vec<&str> = named(options).collect();
     let (mut fields, mut unknown) = (Fields::new(), caller.unknown());
@@ -64,7 +72,10 @@ fn parse<'a>(
         let option = if token.starts_with("-h") {
             Some("--help")
         } else if token != "--" && option_like(token) {
-            crate::mir_cli::argparse::resolve(token, &options).map_err(fail)?
+            let allowed = |name: &&str| arguments::allows(name, token);
+            let options: Vec<&str> = options.iter().copied().filter(allowed).collect();
+            let name = crate::mir_cli::argparse::resolve(token, &options).map_err(fail)?;
+            name.and_then(|name| named(help).find(|option| *option == name))
         } else {
             None
         };
@@ -167,6 +178,11 @@ pub(super) fn main(
         Err(output) => return Some(Ok(output)),
     };
     let last = |name| fields.get(name).and_then(|values| values.last().copied());
+    let origin = arguments::ORIGIN.map(|name| Some((name, last(name)?)));
+    let origin = match arguments::origin(&origin.into_iter().flatten().collect()) {
+        Ok(origin) => origin,
+        Err(problem) => return Some(Ok(usage_error(command, &problem))),
+    };
     let text = |name| last(name).unwrap_or_default();
     let shown = python_path(last("--db").map_or(explicit_db, Path::new));
     let db = root.join(&shown);
@@ -194,7 +210,7 @@ pub(super) fn main(
         "retire" => retire(conn, &ids, reason, dry_run, clock),
         _ => {
             let triple = ["--subject", "--predicate", "--object"].map(text);
-            replace(conn, triple, last("--consent"), clock)
+            replace(conn, triple, last("--consent"), origin, clock)
         }
     });
     Some(answer.or_else(|e| caller.refused(command.0, [&db, &shown], e)))
@@ -202,7 +218,8 @@ pub(super) fn main(
 
 /// The columns as they are stored, the names behind both entity ids, and the source.
 fn inspect(conn: &Connection, id: &str) -> Answer {
-    let sql = "SELECT json_object('id', f.id, 'status', f.status,
+    let sql = format!(
+        "SELECT json_object('id', f.id, 'status', f.status,
          'subject', s.slug, 'subject_entity_id', f.subject_entity_id, 'predicate', f.predicate,
          'object', coalesce(f.object_literal, o.slug), 'object_literal', f.object_literal,
          'object_entity_id', f.object_entity_id, 'polarity', f.polarity,
@@ -210,6 +227,8 @@ fn inspect(conn: &Connection, id: &str) -> Answer {
          'scope', f.scope, 'project_path', f.project_path, 'vec_indexed_at', f.vec_indexed_at,
          'created_from', f.created_from, 'source', json(CASE
            WHEN f.created_from IS NULL THEN json_object('kind', 'manual')
+           WHEN {0} IS NOT NULL THEN json_object('kind', 'method', 'method', {0},
+               'source_ref', c.metadata ->> '$.source_ref')
            WHEN CASE json_valid(c.metadata) WHEN 1 THEN json_type(c.metadata, '$.path') END
              = 'text' THEN json_object('kind', 'file', 'path', c.metadata ->> '$.path',
                'text_hash', c.text_hash)
@@ -218,8 +237,10 @@ fn inspect(conn: &Connection, id: &str) -> Answer {
          FROM facts f LEFT JOIN entities s ON s.id = f.subject_entity_id
          LEFT JOIN entities o ON o.id = f.object_entity_id
          LEFT JOIN (SELECT id, text_hash, CAST(metadata_json AS TEXT) AS metadata
-           FROM content_items) c ON c.id = f.created_from WHERE f.id = ?";
-    let fact = conn.query_row(sql, [id], |r| {
+           FROM content_items) c ON c.id = f.created_from WHERE f.id = ?",
+        provenance::METHOD
+    );
+    let fact = conn.query_row(&sql, [id], |r| {
         Ok(String::from_utf8_lossy(r.get_ref(0)?.as_bytes()?).into_owned())
     });
     let Some(fact) = fact.optional()? else {
@@ -272,35 +293,60 @@ fn retire(conn: &Connection, ids: &[String], reason: &str, dry_run: bool, clock:
 
 /// Afterwards `object` is the only active literal value of the pair. `supersede_existing`
 /// goes by time and confidence: there a value from a fast clock would win over this one.
+/// An automatic value (`provenance`) is refused where it would end a stated one, and a stated
+/// value takes the place of an automatic fact with the same text, which nobody had stated.
 fn replace(
     conn: &Connection,
     [subject, predicate, object]: [&str; 3],
     consent: Option<&str>,
+    origin: arguments::Origin,
     clock: Clock,
 ) -> Answer {
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     // The text that a fact would store. A value with an end date is not the same value:
     // `memory gc` would soon leave the pair without any.
     let stored = sanitize::sanitize(object, consent).map_err(distill::WriteError::Helper)?;
-    let sql = "SELECT f.id, f.object_literal IS ? AND f.valid_to IS NULL
-         AND f.polarity IS NOT 'negated' FROM facts f
+    let automatic = origin.is_some_and(|(method, _)| provenance::is_automatic(method));
+    let sql = format!(
+        "SELECT f.id, f.object_literal IS ? AND f.valid_to IS NULL
+         AND f.polarity IS NOT 'negated' AND (? OR {} IS NULL) FROM facts f
          JOIN entities e ON e.id = f.subject_entity_id
          WHERE e.slug = ? AND f.predicate = ? AND f.status = 'active'
-         AND f.object_entity_id IS NULL ORDER BY f.id";
+         AND f.object_entity_id IS NULL ORDER BY f.id",
+        provenance::AUTOMATIC
+    );
     let active = tx
-        .prepare(sql)?
-        .query_map([stored.as_str(), subject, predicate], |r| r.try_into())?
+        .prepare(&sql)?
+        .query_map(params![stored, automatic, subject, predicate], |r| {
+            r.try_into()
+        })?
         .collect::<rusqlite::Result<Vec<(i64, bool)>>>()?;
     let same = active.iter().rfind(|fact| fact.1).map(|fact| fact.0);
     let old = active.iter().filter(|fact| !fact.1).map(|fact| fact.0);
     let old: Vec<i64> = old.collect();
+    let stated = provenance::protected(&tx, automatic, &old)?;
+    if let (Some((method, _)), false) = (origin, stated.is_empty()) {
+        let ids: Vec<String> = stated.iter().map(|id| format!("id={id}")).collect();
+        let ids = ids.join(", ");
+        let line = format!(
+            "error: a value with the method {method} does not replace the stated fact {ids}: \
+             use --method authored if a person or the source document said it, or keep both \
+             with 'mir memory insert'\n"
+        );
+        return Ok(output(2, line));
+    }
     let now = clock();
     let id = match same {
         Some(id) if old.is_empty() => return Ok(output(0, format!("fact id={id} unchanged\n"))),
         Some(id) => id,
         None => {
-            let triple = distill::Triple::new(subject, predicate, object);
-            distill::insert_triple(&tx, &triple, consent.unwrap_or("ephemeral"), || now)?
+            let consent = consent.unwrap_or("ephemeral");
+            let mut triple = distill::Triple::new(subject, predicate, object);
+            if let Some((method, source)) = origin {
+                let source = provenance::record(&tx, method, source, consent, now)?;
+                triple.source_content_id = Some(source);
+            }
+            distill::insert_triple(&tx, &triple, consent, || now)?
         }
     };
     for id in &old {

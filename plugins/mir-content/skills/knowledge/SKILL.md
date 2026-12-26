@@ -20,6 +20,8 @@ When identity, relation or status meaning affects the task, apply `mir-core:onto
    that directly supports the claim or contradicts its premise. Near-matches and insufficient
    evidence are never positive evidence: omit them or retain them only as an explicitly labeled
    caution. This is manual and write-authorized only; add no learning loop.
+   `mir memory insert` stores how a fact was reached: give an extracted, inferred or imported one
+   `--method` and `--source`. Answers then mark it, and it never replaces what somebody stated.
 4. Normalize concepts and aliases against the selected taxonomy before creating a node or page.
 5. Link each new item to owners, related concepts, superseded claims, and downstream consumers; mark
    intentional orphans explicitly.

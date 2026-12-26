@@ -1,7 +1,7 @@
 //! Console and library branches of cli/memory.py.
 use super::argparse::{names, parent_help};
 use super::context_sync::python_path;
-use crate::mir_core::memory::{distill, fact_search, store, subject_search};
+use crate::mir_core::memory::{distill, fact_search, provenance, store, subject_search};
 use std::{fmt, path::Path};
 mod arguments;
 mod doctor;
@@ -982,7 +982,14 @@ fn dispatch(
     }
     let insert = argv.first() == Some(&"insert");
     let action = if insert { "insert" } else { "ingest-md" };
-    let usage = if insert {
+    // Frozen cases pin what the library answers, so only the console knows the two options.
+    let origin = insert && matches!(caller, Caller::Console(_));
+    let usage = if origin {
+        "usage: mir memory insert [-h] --subject SUBJECT --predicate PREDICATE --object\n\
+         \x20                        OBJ [--consent {ephemeral,persistent}]\n\
+         \x20                        [--method {authored,extracted,measured,inferred,imported}]\n\
+         \x20                        [--source SOURCE] [--db DB]\n"
+    } else if insert {
         "usage: mir memory insert [-h] --subject SUBJECT --predicate PREDICATE --object\n\
          \x20                        OBJ [--consent {ephemeral,persistent}] [--db DB]\n"
     } else {
@@ -1003,6 +1010,8 @@ fn dispatch(
             "--object",
             "--consent",
             "--db",
+            "--method",
+            "--source",
         ]
     } else {
         &["--help", "--db", "--whitelist"]
@@ -1034,6 +1043,9 @@ fn dispatch(
             let matches: Vec<_> = names
                 .iter()
                 .filter(|n| **n == name || (name.starts_with("--") && n.starts_with(name)))
+                .filter(|n| {
+                    arguments::allows(n, name) && (origin || !arguments::ORIGIN.contains(n))
+                })
                 .collect();
             let name = match matches.as_slice() {
                 [name] => **name,
@@ -1055,7 +1067,13 @@ fn dispatch(
                         crate::executor_execute::repr(value)
                     )));
                 }
-                let text = if insert {
+                let text = if origin {
+                    "\noptions:\n  -h, --help            show this help message and exit\n\
+                     \x20 --subject SUBJECT\n  --predicate PREDICATE\n  --object OBJ\n\
+                     \x20 --consent {ephemeral,persistent}\n\
+                     \x20 --method {authored,extracted,measured,inferred,imported}\n\
+                     \x20 --source SOURCE\n  --db DB\n"
+                } else if insert {
                     "\noptions:\n  -h, --help            show this help message and exit\n\
                      \x20 --subject SUBJECT\n  --predicate PREDICATE\n  --object OBJ\n\
                      \x20 --consent {ephemeral,persistent}\n  --db DB\n"
@@ -1130,6 +1148,10 @@ fn dispatch(
         }
     }
     let consent = fields.get("--consent").copied().unwrap_or("ephemeral");
+    let origin = match arguments::origin(&fields) {
+        Ok(origin) => origin,
+        Err(problem) => return Ok(fail(problem)),
+    };
     let default_db;
     let fallback = if !insert && explicit_db.as_os_str().is_empty() {
         default_db = root.join(".mir/memory.db");
@@ -1148,11 +1170,15 @@ fn dispatch(
     }
     let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
         if insert {
-            let triple = distill::Triple::new(
+            let mut triple = distill::Triple::new(
                 fields["--subject"],
                 fields["--predicate"],
                 fields["--object"],
             );
+            if let Some((method, source)) = origin {
+                let source = provenance::record(conn, method, source, consent, clock())?;
+                triple.source_content_id = Some(source);
+            }
             let id = distill::insert_triple(conn, &triple, consent, &clock)?;
             conn.execute_batch("COMMIT")?;
             return Ok((0, format!("fact id={id}\n").into_bytes(), vec![]));

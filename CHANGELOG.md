@@ -107,6 +107,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `mir context sync --embed-batch-size N` limits the texts of one request.
 - `mir memory inspect`, `replace` and `retire` show one fact, put a new value in the place
   of an active one, and end facts with a reason. `retire --dry-run` changes nothing.
+- `mir memory insert` and `mir memory replace` take `--method` (`authored`, `extracted`,
+  `measured`, `inferred` or `imported`) and `--source`, and store how a fact was reached. An
+  extracted, inferred or imported value never ends a stated one: `replace` refuses it, and an
+  ingestion leaves both. `mir memory query` and `mir context pull` mark such a fact, for example
+  with `[inferred]`. Without `--method` nothing changes.
 - `memory_write.arguments: strict` in `harness/project-policy.json` makes
   `mir memory insert` refuse a subject or predicate that is not canonical, and a blank or
   very large object. A policy file that cannot be read refuses the insert as well.

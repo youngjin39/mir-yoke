@@ -8,6 +8,7 @@ pub(crate) mod fact_search;
 pub(crate) mod fact_vectors;
 pub mod family;
 pub mod predicates;
+pub mod provenance;
 pub mod relation_facts;
 pub mod sanitize;
 pub mod store;
