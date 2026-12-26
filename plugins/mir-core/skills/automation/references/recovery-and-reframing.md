@@ -1,6 +1,7 @@
 # Recovery diagnosis and optional reframing
 
 Inspired by Q00/ouroboros at 5520a3e. Content re-checked at 7783d9f on 2026-10-24.
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).
 
 This is report-only advice for Main-directed or user-reported stalls or repeated failure. Reuse the
 [SPINNING report](spinning-report.md) and its declared attempt window; do not add
@@ -29,6 +30,10 @@ cannot preserve pipeline evidence, inspect stages separately and report that lim
 | OSCILLATION | Attempts switch between alternatives without resolving the conflict. | simplifier, architect |
 | NO_DRIFT | Changed attempts leave the declared outcome gap unchanged. | researcher, architect |
 | DIMINISHING_RETURNS | Comparable attempts yield progressively smaller useful gains. | researcher, simplifier |
+
+When two fixes that rest on one assumption have failed the same check, write that
+assumption as one sentence. Make an observation that would come out differently if
+it were false, before anyone writes a third fix.
 
 These are qualitative diagnoses, not model-score gates or universal numeric rules.
 - **hacker:** suggest a small reversible probe that challenges a stuck implementation assumption.
