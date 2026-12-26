@@ -42,6 +42,10 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
    that hard-code its size or member set. For a bug, fix the root cause once in shared code,
    rather than patching one call site. Finish every reached site before reporting.
    Tiny local edits need only a quick search.
+   When a change looks safe but much depends on it, name the one fact that makes it safe and prove it
+   with a run of the real code against the versions the project ships; otherwise report it as unproven.
+   Look where a symbol search stops: formats and stored keys that another program reads, flags, start and
+   teardown order, the source of a pinned dependency. List confirmed risks apart from the cleared ones.
 3. Decide whether the work is local, cross-module, or orchestration-level.
 4. Follow the Ponytail ladder before adding code: remove unnecessary work, reuse project code, use built-ins, justify a dependency, and write minimum custom code last.
    When implementation deliberately introduces a known limitation, leave a `shortcut:` marker immediately with a ceiling and an observable upgrade trigger using the [existing recipe](../code-review/references/repository-audit-and-debt.md).
@@ -85,3 +89,4 @@ For authorized multi-task work, use the [bounded integration recipe](references/
 
 Inspired by DietrichGebert/ponytail at 09c434a.
 Inspired by fn-opt/dryforge at f5aa6d7.
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan). The one fact that makes a change safe.
