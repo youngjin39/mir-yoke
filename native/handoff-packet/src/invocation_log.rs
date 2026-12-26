@@ -3,6 +3,7 @@
 //! path or an argument.
 use serde_json::Value;
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
@@ -17,6 +18,10 @@ const MAX_LOG_BYTES: u64 = 4 * 1024 * 1024;
 /// How much of the end of a log is read for the last refusal.
 const TAIL_BYTES: u64 = 256 * 1024;
 const MAX_REASON: usize = 40;
+/// A session names a class that its project reported this often in these days, and so many classes.
+const REPEATED: usize = 2;
+const RECENT_SECONDS: u64 = 14 * 86400;
+const MAX_SHOWN: usize = 5;
 
 /// The first of these paths that is there and is not a real directory (`true`) or file, with the
 /// word for what it should be. A link is neither. Nothing is read behind an absent path.
@@ -48,10 +53,15 @@ pub fn path_error(project: &Path) -> Option<(&'static str, &'static str)> {
 }
 
 fn timestamp() -> String {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+    text_of(now())
+}
+
+fn now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.unwrap_or_default().as_secs()
+}
+
+fn text_of(seconds: u64) -> String {
     let z = (seconds / 86400) as i64 + 719468;
     let era = z / 146097;
     let doe = z - era * 146097;
@@ -156,4 +166,45 @@ pub fn last_refusal(project: &Path) -> Option<String> {
                 .then(|| reason.to_owned())
         })
     })
+}
+
+/// The classes that the project itself reported repeatedly, the most frequent first.
+pub fn repeated_problems(project: &Path) -> Vec<(String, usize)> {
+    let since = text_of(now().saturating_sub(RECENT_SECONDS));
+    let mut classes = BTreeMap::new();
+    if path_error(project).is_some() {
+        return vec![];
+    }
+    for name in [OLDER_LOG, LOG] {
+        let path = project.join(name);
+        // One line more than the limit fits into a log.
+        let plain = fs::symlink_metadata(&path)
+            .is_ok_and(|meta| meta.is_file() && meta.len() <= 2 * MAX_LOG_BYTES);
+        let Some(log) = plain.then(|| fs::read(&path).ok()).flatten() else {
+            continue;
+        };
+        for line in log.split(|byte| *byte == b'\n') {
+            // Nearly all lines are calls: only a report is parsed.
+            if !line.windows(16).any(|part| part == b"\"kind\":\"problem\"") {
+                continue;
+            }
+            let row: Value = serde_json::from_slice(line).unwrap_or_default();
+            let known = |b: u8| {
+                b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || matches!(b, b'.' | b'_' | b':' | b'-')
+            };
+            if let (Some(ts), Some(class)) = (row["ts"].as_str(), row["class"].as_str())
+                && ts >= since.as_str()
+                && (1..=80).contains(&class.len())
+                && class.bytes().all(known)
+            {
+                *classes.entry(class.to_owned()).or_insert(0) += 1;
+            }
+        }
+    }
+    let mut classes: Vec<_> = classes.into_iter().filter(|c| c.1 >= REPEATED).collect();
+    classes.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    classes.truncate(MAX_SHOWN);
+    classes
 }

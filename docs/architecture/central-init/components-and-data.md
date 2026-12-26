@@ -76,7 +76,7 @@ tag): the `use` lines and named functions of the file in the first column.
 | `src/post_edit_memory_sync.rs` | Indexes edited files through the account console | `fn run`, `fn policy`, `fn project_root`, `const MAX_PAYLOAD_BYTES` | `account_console`, `digest`, `executor_process_unix`, `python_json` |
 | `src/account_console.rs` | Resolves the account console as the Kit wrapper does | `fn resolve` | `account_home`, `executor_process_unix` |
 | `src/checkpoint.rs` | Compact jobs | `fn telemetry`, `fn policy` | `project_policy`, `invocation_log` |
-| `src/invocation_log.rs` | The hook log: its lines, its limit, its path check and the last refusal | `fn hook`, `fn problem`, `fn path_error`, `fn last_refusal` | none |
+| `src/invocation_log.rs` | The hook log: its lines, its limit, its path check, the last refusal and repeated problems | `fn hook`, `fn problem`, `fn path_error`, `fn last_refusal`, `fn repeated_problems` | none |
 | `src/mir_use.rs` (in `project-hooks`) | Names the Mir functions of a tool call | `fn of_call` | `mir_front`, `shell_read`, `plugin_pre_tool_entry` |
 | `src/mir_cli/problem.rs` (in `mir`) | `mir problem`: the report of an agent | `fn console` | `invocation_log`, `plugin_pre_tool_entry` |
 
@@ -456,7 +456,9 @@ One JSON line per entry, appended by two kinds of writers. [built] `src/invocati
 - `create_dir_all` follows links for the guard's policy lines and direct jobs. `mir problem`, the bootstrap gate's line
   and plugin delivery of the compact jobs refuse a link at `.mir`, `.mir/runtime` or the file. [built] `fn path_error`;
   `src/project_hooks.rs` `fn plugin_write_path_error`
-- Reader: a central job, outside this repository; here only `mir problem --last-refusal` reads the log.
+- Readers: a central job, outside this repository; `mir problem --last-refusal`; and the first lines of a session, which
+  name the classes that the project itself reported at least twice in 14 days, with their count, at most five. The
+  sentence of a report is never shown. [built] `fn repeated_problems`; `src/runtime_continuity.rs`
 
 ### 4.12 Request lines `harness/requests.jsonl`
 

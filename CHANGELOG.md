@@ -156,6 +156,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir problem --about <subject> "<sentence>"` records in the project's own hook log that a Mir tool, hook
   or instruction fails or misleads, and `mir problem --last-refusal "<why>"` that the guard was wrong. It
   works offline and sends nothing. A refusal of the guard and the first line of a session name the command.
+  A session also names, with their count, the classes that its project reported twice or more in 14 days.
 - A line of `.mir/runtime/hook-invocations.jsonl` names the rule of a refusal (`reason`) and the Mir
   subcommands, skills and MCP tools of the call (`use`), as fixed words. It holds no command, path or
   argument. A refusal of the bootstrap gate gets a line, too, where the project serves the guard.
