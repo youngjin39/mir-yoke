@@ -161,7 +161,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   asks Python only for its version.
 - `mir capability` and `mir bootstrap` do not write a capability home that has the generation marker
   `.capability-generation.json` on macOS and Linux; they still read one. The line names the file.
-  When no older Mir uses the home, move the file away and run the command again.
+  When no older Mir uses the home, move the file away and run the command again. A preview is not
+  ready there and has the same line in `refusal`.
 - When something that `mir capability` needs is not there or cannot be read, such as `git`, the
   folder for temporary files, or settings of Codex that are no UTF-8, it answers with one line and
   exit 1. `mir bootstrap` writes that line into its receipt.

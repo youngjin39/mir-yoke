@@ -239,7 +239,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "4341857a60f4a4f00ee491590b54d9a3851ba0964d017739ba3bd1d4760816b6"
+      "sha256": "ca56c6cfd179e9c0ecbd23164d51fdbbd550dd1f3a8f5b3422bb0a64119456dd"
     },
     {
       "classification": "reference",
@@ -437,7 +437,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "e02333986083f5e1e56e75e1e9eb5848b44640aaac8dd54cab9282494fb9ad59"
+      "sha256": "204c77ed7a0d046b2717342d34e9b64078606d12598ed516593bceff18c54089"
     },
     {
       "classification": "historical",
@@ -642,6 +642,36 @@
       "disposition": "remove",
       "path": "docs/_archive/before-mir-central/native/handoff-packet/tests/fixtures/generate_y_e17b2b2a.py",
       "sha256": "c02751e19a15d3aa7fa2f7c536d49e96ca454976c80497a7db5bf77c3176a406"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/native/handoff-packet/tests/fixtures/mutate_y_e18_p3.py",
+      "sha256": "ad2ee5efd2f411cfa0082c7ac99d686066eee202cc7cd3a4834c075b368efa16"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/native/handoff-packet/tests/fixtures/mutate_y_e18_p3b.py",
+      "sha256": "2592f985718d2cbd8580a4f06503e765b0f5f266a9302826dae1bb1c35a03c49"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/native/handoff-packet/tests/fixtures/mutate_y_e18_p4.py",
+      "sha256": "ce579bdd779f7f1a5083561a2483d5034aec1ca6cd4fb4bcf274c68d3ae812a6"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/native/handoff-packet/tests/fixtures/mutate_y_e18_p4b.py",
+      "sha256": "d526a37f9665ee7d20e0e8d747b88ca213b0544adc057f41c961112ce71b37b4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/native/handoff-packet/tests/fixtures/mutate_y_e18_p4c.py",
+      "sha256": "96c430dc94cec2fd03e22d08039bf09fd2ad32f23a6a13d166a831150fe4275c"
     },
     {
       "classification": "historical",
@@ -4397,7 +4427,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/capabilities/reader.rs",
-      "sha256": "af9490b6906886a3b8407d078083f7aa44e568c5ad28e13d5512d854fed1242b"
+      "sha256": "1b7643a74a188b17e417e3adc9767acba07493182fd9ebc954a5a78037df551c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5255,7 +5285,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/capability_port.rs",
-      "sha256": "582ee7faa7d96a65a33283ae994f03520a52b65e29502a58e874fe3a344567b1"
+      "sha256": "80d77e8ca67921921cd308d88154fbf0b7c170fa14b62d2873253bacb3e2e115"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8824,38 +8854,8 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
-      "path": "native/handoff-packet/tests/fixtures/mutate_y_e18_p3.py",
-      "sha256": "ad2ee5efd2f411cfa0082c7ac99d686066eee202cc7cd3a4834c075b368efa16"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "native/handoff-packet/tests/fixtures/mutate_y_e18_p3b.py",
-      "sha256": "2592f985718d2cbd8580a4f06503e765b0f5f266a9302826dae1bb1c35a03c49"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/mutate_y_e18_p3c.py",
       "sha256": "37a5e3ba1af98f620b65e0b1ca287068901b45aa90c14e60d2b9fc818e5def12"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "native/handoff-packet/tests/fixtures/mutate_y_e18_p4.py",
-      "sha256": "ce579bdd779f7f1a5083561a2483d5034aec1ca6cd4fb4bcf274c68d3ae812a6"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "native/handoff-packet/tests/fixtures/mutate_y_e18_p4b.py",
-      "sha256": "d526a37f9665ee7d20e0e8d747b88ca213b0544adc057f41c961112ce71b37b4"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "native/handoff-packet/tests/fixtures/mutate_y_e18_p4c.py",
-      "sha256": "96c430dc94cec2fd03e22d08039bf09fd2ad32f23a6a13d166a831150fe4275c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14795,7 +14795,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_retained_package_contract.py",
-      "sha256": "fefaca1561323b867491b7faca180b40c25cb24e42ebc9762a738a18d5fb546f"
+      "sha256": "7301c215644095b9d5375f6ea56a3e8c9f186b810fe5f884b068088b8b90cd85"
     },
     {
       "classification": "template-maintainer-tool",

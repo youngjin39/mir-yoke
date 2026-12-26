@@ -352,12 +352,16 @@ impl Reader {
                         let quiet = !held && phase.is_some_and(|phase| quiet.contains(&phase));
                         if faults == 2 || (quiet && before == current.observe()) {
                             let mut result = result?;
-                            if let (
-                                Some(phase @ ("drift" | "unobservable")),
-                                Value::Object(fields),
-                            ) = (phase, &mut result)
-                            {
-                                fields.insert("generation".into(), text(phase));
+                            if let Value::Object(fields) = &mut result {
+                                if let Some(phase @ ("drift" | "unobservable")) = phase {
+                                    fields.insert("generation".into(), text(phase));
+                                }
+                                // A preview does not promise what the apply refuses.
+                                let told = current.unmarked().err();
+                                if let Some(told) = told.filter(|_| operation != "status") {
+                                    fields.insert(ready.into(), Value::Bool(false));
+                                    fields.insert("refusal".into(), text(&told.message));
+                                }
                             }
                             return Ok(result);
                         }

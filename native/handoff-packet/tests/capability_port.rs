@@ -278,6 +278,10 @@ fn a_fault_has_one_line() {
 const MARKED: &str = "ERROR: a capability home with a generation marker is only read: \
     <root>/cap/.capability-generation.json; when no older Mir uses this home, move that file away \
     and run the command again\n";
+/// The line without what the console puts around a refusal.
+fn marked() -> &'static str {
+    MARKED.trim_end().trim_start_matches("ERROR: ")
+}
 /// A home with a generation marker is only read. A write refuses before it asks a program or makes
 /// its guard, whatever the marker says.
 #[test]
@@ -301,6 +305,27 @@ fn a_marked_home_is_only_read() {
         // The first change would stop it: there is none.
         case["stops"] = json!(["1:fault"]);
         assert_eq!(console.run(&case)["stderr"], MARKED, "{phase}");
+    }
+    // A preview says the same and is not ready. Without the marker it is.
+    let seen = "attest --runtime claude-code --observed-skill mir-core:run --observed-skill \
+        mir-core:keep --observed-skill mir-extra:review --json";
+    for (argv, ready) in [
+        ("check --json", "ready_to_apply"),
+        ("sync --json", "ready_to_apply"),
+        ("update --json", "ready_to_apply"),
+        ("finalize --after-restart --json", "ready_to_finalize"),
+        (seen, "ready_to_attest"),
+    ] {
+        let mut case = json!({"name": "", "remote": "A", "state": "attested", "edit": {},
+            "argv": argv.split_whitespace().collect::<Vec<_>>(),
+            "env": {"CLAUDE_CODE_SESSION_ID": "another-session"}});
+        let mut expected = console.run(&case)["stdout"]["json"].take();
+        assert_eq!(expected[ready], true, "{argv}: {expected}");
+        expected[ready] = json!(false);
+        expected["refusal"] = json!(marked());
+        case["generation"] = json!("stable");
+        let shown = console.run(&case)["stdout"]["json"].take();
+        assert_eq!(shown, expected, "{argv}");
     }
     // An older program finishes just before the guard is made.
     let case = json!({"name": "", "remote": "A", "state": "attested", "edit": {},
@@ -1042,6 +1067,10 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
                     let mut actual = console.run(case);
                     if let Some((_, form, way)) = OF_AN_OLDER_FORM.iter().find(|r| r.0 == name) {
                         unwritten(&older_form(*form, way), &mut expected, &actual);
+                    }
+                    // The recorded program could write a home with a marker.
+                    if name == "check/marker-drift" {
+                        unwritten(marked(), &mut expected, &actual);
                     }
                     // An interrupt ends the program by its signal and without a word.
                     if case["stderr"] == "<traceback>\nKeyboardInterrupt\n" {

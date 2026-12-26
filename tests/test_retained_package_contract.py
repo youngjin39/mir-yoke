@@ -165,7 +165,10 @@ def capture():
     args = parser.parse_args()
     manifest = json.loads(FROZEN.read_text())
     assert manifest["reference_pin"] == PIN
-    for route in ("bridge", "cli", "mcp"):
+    for part in ("routes", "files", "resources"):
+        manifest[part] = {route: manifest[part][route] for route in ROUTES}
+    expected = {}
+    for route in ROUTES:
         target = args.scratch.resolve() / route
         target.mkdir(parents=True, exist_ok=False)
         stage(target, manifest, route, PIN)
@@ -179,7 +182,8 @@ def capture():
             check(result, manifest["expected"][route])
         assert result.returncode == 0, result.stderr
         assert result.stderr == ""
-        manifest.setdefault("expected", {})[route] = json.loads(result.stdout)
+        expected[route] = json.loads(result.stdout)
+    manifest["expected"] = expected
     args.output.write_text("{\n" + ",\n".join(
         "  " + json.dumps(key) + ": " + json.dumps(value)
         for key, value in manifest.items()
