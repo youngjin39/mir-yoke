@@ -177,15 +177,21 @@ impl Cases {
         Err(format!("{}\n{}", row.id, wrong.join("\n")))
     }
 
-    /// A captured stream as the programs write it today: the session line got one more sentence.
+    /// A captured stream as the programs write it today: the session line got one more sentence
+    /// and no longer asks for a check again whose evidence still holds.
     fn today(&self, stream: &Value, root: &str) -> Vec<u8> {
         const LAST: &[u8] = b" Handoffs: see ontology Handoff.\n";
         const REPORT: &[u8] = b" A Mir tool, hook or instruction that fails or misleads: mir problem --about <tool> \"<one sentence>\".\n";
         let bytes = self.expand(stream, Kind::Json, root);
-        match bytes.strip_suffix(LAST) {
-            Some(line) => [line, LAST.trim_ascii_end(), REPORT].concat(),
-            None => bytes,
-        }
+        let Some(line) = bytes.strip_suffix(LAST) else {
+            return bytes;
+        };
+        let line = String::from_utf8_lossy(line).replacen(
+            "evidence checked now",
+            "evidence that still covers the final state",
+            1,
+        );
+        [line.as_bytes(), LAST.trim_ascii_end(), REPORT].concat()
     }
 
     fn install(&self, at: &Path, name: &str, entry: &Value, root: &str) -> std::io::Result<()> {

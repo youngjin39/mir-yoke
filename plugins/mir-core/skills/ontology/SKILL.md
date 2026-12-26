@@ -48,7 +48,8 @@ Routing precedence: writing or receiving a brief or handoff for another agent â†
 
 ## Handoff
 
-When writing or receiving a handoff/brief, carry six fields: **qualified target** (namespace + local id);
+A brief for one slice in the same repository follows that repository's own template. When writing or
+receiving any other handoff/brief, carry six fields: **qualified target** (namespace + local id);
 **status per axis** (lifecycle, temporal, epistemic, verification); **current pins** (repository root,
 HEAD, source path@revision or content hash, map/contract id + version + digest); **evidence** with
 provenance and observation time; **explicit unknowns**; **authority** (may / may not).

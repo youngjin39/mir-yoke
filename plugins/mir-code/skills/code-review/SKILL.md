@@ -18,7 +18,7 @@ allowed-tools: Read, Grep, Glob, Bash
 2. Check behaviour scenarios first: missing rows for touched flows (entry point, failure or late result, lifecycle, concurrency, platform), unreachable rows, wrong expected outcomes, and mocks that disagree with their real producer. Identify changed behavior, its callers and consumers, persistent-state boundaries, permission changes, and platform assumptions.
 3. Inspect each changed file for correctness, error handling, security, naming, duplication, unnecessary complexity, transaction safety, and source-of-truth drift.
 4. Run or inspect the smallest relevant verification. Record missing tools or unrunnable checks as unevaluated, never as passes.
-5. Re-read every cited line before including the finding. Remove pattern matches that do not reproduce in context.
+5. Drop pattern matches that do not reproduce in context.
 6. Apply the severity rubric and assign one scope status: `fix-now`, `reroute`, `escalate`, `user-confirm`, or `false-positive`.
 7. Report findings first; finish with counts, verification evidence, residual risks, and a `Sound` or `Changes requested` verdict.
 

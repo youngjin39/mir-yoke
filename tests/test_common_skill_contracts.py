@@ -38,7 +38,7 @@ def test_should_emit_completion_rule_and_method_pointer_from_native_sessionstart
     )
     assert completed.stderr == ""
     # The line carries the completion rule and points to the method; it no longer lists the steps.
-    assert "Done only when every request-matrix cell has evidence checked now" in completed.stdout
+    assert "Done only when every request-matrix cell has evidence that still covers the final state" in completed.stdout
     assert "references/default-work-method.md" in completed.stdout
     assert "Default work method: 1" not in completed.stdout
 

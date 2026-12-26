@@ -25,7 +25,7 @@ mock agrees with its real producer.
 
 ## Rules
 - Test names: Follow the repository's established test-naming convention; only when none exists, use `should_return_X_when_Y`.
-- No mocks for external services unless explicitly approved.
+- Do not call a live external service from a test without authority. Where you mock one, add one real-boundary check or report that boundary as not checked.
 - Code review is not proof of correctness. Executed TDD evidence is.
 - `planned` TDD categories may be used in a ledger but are not completion evidence.
 - `not_applicable` requires a concrete reason.

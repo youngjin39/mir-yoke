@@ -8,14 +8,10 @@ This method adds no hook or gate and grants no write or execution authority.
 
 ## 1. Record during work
 
-For each delegated job, keep a start row and an end row linked by job ID, with
-role, first pass or rework, and a rework reason class: review, integration, brief
-or tool. Record end state and reason; write `unknown` when the reason is unknown,
-never omit it. Record pauses and what was waited for. For every question sent to
-the owner, keep one row with its applicable classes: authority, derivable, minor
-or reversible, repeated, or ill-posed, and the pre-question check that let it
-through. Keep one row for every correction of a report already sent. Date rows
-and link their evidence in the repository's declared locations.
+Use the records that programs write. Add a row by hand only for what the repository's
+measurement reads and no program records: for example whether a delegated job was a first
+pass or rework, or a question to the owner that the project could have answered itself.
+Write `unknown` for an unknown reason. Date the row and link its evidence.
 
 ## 2. Measure a stated period
 

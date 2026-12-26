@@ -379,7 +379,7 @@ fn snapshot(project: &Path, deadline: Instant) -> (String, String) {
             })
             .collect();
         body.push_str(&if items.is_empty() {
-            "- No open plan items.".into()
+            "- No open item was read from `tasks/plan.md`; read the plan itself.".into()
         } else {
             items.join("\n")
         });

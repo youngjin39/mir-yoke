@@ -179,5 +179,6 @@ native/handoff-packet/Cargo.toml --test project_hooks_session_start`, with
   unchanged.
 
 - The report of a problem re-pins `lib.rs` (the module of the hook log) and
-  `runtime_continuity.rs` (one more sentence in the session line). Every frozen observation is
+  `runtime_continuity.rs` (one more sentence in the session line,
+  and evidence that still holds is not asked for again). Every frozen observation is
   unchanged.

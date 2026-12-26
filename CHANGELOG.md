@@ -162,6 +162,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
+- The first line of a session and the default work method ask for evidence that still covers the final
+  state, no longer for each check again. After a compaction the handoff says that no open item was read
+  from `tasks/plan.md` instead of that there is none. The skills `rust`, `testing`, `code-review`,
+  `automation`, `ontology` and `repo-maintenance` lost rules that asked for repeated or manual work.
 - The hook log of a project has a limit: above 4 MiB it becomes `hook-invocations.1.jsonl`, which replaces
   the older one, and a new log begins.
 - The native console answers `mir capability` without Python on macOS and Linux, also for a project
