@@ -285,3 +285,34 @@ fn guard_checks_body_errors() {
     });
     assert!(result.unwrap_err().to_string().contains("changed during"));
 }
+
+thread_local! {
+    static OTHER: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+/// Two sessions of a new project both start with `mir migrate up`. The second comes to its end
+/// between the first reading what is applied and writing the first migration.
+#[test]
+fn a_migration_that_another_session_applied_meanwhile_is_not_applied_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("memory.db");
+    OTHER.with(|other| *other.borrow_mut() = Some(db.clone()));
+    let c = rusqlite::Connection::open(&db).unwrap();
+    c.trace_v2(
+        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+        Some(|event| {
+            if let rusqlite::trace::TraceEvent::Stmt(_, sql) = event
+                && sql.starts_with("BEGIN")
+                && let Some(db) = OTHER.with(|other| other.borrow_mut().take())
+            {
+                let other = rusqlite::Connection::open(db).unwrap();
+                let applied = apply_entries(&other, &migrations()).unwrap();
+                assert_eq!(applied.len(), migrations().len());
+            }
+        }),
+    );
+    assert_eq!(
+        apply_entries(&c, &migrations()).unwrap(),
+        Vec::<String>::new()
+    );
+    OTHER.with(|other| assert!(other.borrow().is_none()));
+}
