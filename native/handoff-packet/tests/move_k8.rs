@@ -156,7 +156,7 @@ fn step(p: &mut Project, f: &Value, step: &Value, at: &str) {
                 "unreadable" => {
                     let file = value.as_str().unwrap();
                     p.write(file, b"");
-                    let closed = fs::Permissions::from_mode(0);
+                    let closed = fs::Permissions::from_mode(0o0);
                     fs::set_permissions(p.root().join(file), closed).unwrap();
                 }
                 "remove" => fs::remove_file(p.root().join(value.as_str().unwrap())).unwrap(),

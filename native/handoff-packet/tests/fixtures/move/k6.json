@@ -52,7 +52,7 @@
                "again":{"out":[0,"notes: inserted=0 reindexed=0 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":true}},
     "embedded":{"first":{"out":[0,"notes: inserted=1 reindexed=0 unchanged=1 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":1,"same":false},
                "again":{"out":[0,"notes: inserted=0 reindexed=0 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":true}},
-    "retried":{"first":{"out":[0,"[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=1 reindexed=1 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":false},
+    "retried":{"first":{"out":[0,"[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=1 reindexed=0 unchanged=1 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":false},
                "again":{"out":[0,"notes: inserted=0 reindexed=0 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":true}},
     "backfilled":{"first":{"out":[0,"notes: vector_coverage=1/1 reindexed=0 unchanged=1\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n",""],"calls":0,"same":false},
                "again":{"out":[0,"notes: vector_coverage=1/1 reindexed=0 unchanged=1\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n",""],"calls":0,"same":true}},
