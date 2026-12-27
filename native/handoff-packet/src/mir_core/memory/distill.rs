@@ -439,6 +439,20 @@ fn skipped(hash: &str, reason: &str) -> IngestResult {
         ..IngestResult::default()
     }
 }
+/// Links the facts that came from a Markdown file, from `rel` or from each, to the indexed
+/// documents of that path. A link goes with its document, and only the origin of the fact knows
+/// it when the document comes back.
+pub(crate) fn link_documents(conn: &Connection, rel: Option<&str>) -> rusqlite::Result<usize> {
+    conn.execute(
+        "INSERT OR IGNORE INTO fact_documents(fact_id,document_id)
+        SELECT f.id,d.id FROM (SELECT id,
+            json_extract(iif(json_valid(metadata_json),metadata_json,NULL),'$.path') path
+            FROM content_items WHERE source='self_ingest_md') c
+        JOIN facts f ON f.created_from=c.id JOIN external_documents d ON d.relative_path=c.path
+        WHERE ?1 IS NULL OR c.path=?1",
+        [rel],
+    )
+}
 fn read_markdown(path: &Path) -> std::io::Result<String> {
     let raw = std::fs::read_to_string(path)?;
     Ok(raw
@@ -558,6 +572,7 @@ pub fn ingest_with_observer(
     relations::validate_declarations_for_root(&doc.declarations, &root)?;
     let declared = !doc.declarations.is_empty();
     if existing_hash(conn, &rel, &root, declared)?.as_deref() == Some(&hash) {
+        link_documents(conn, Some(&rel))?;
         return Ok(skipped(&hash, "unchanged"));
     }
     let outer = !conn.is_autocommit();
@@ -695,12 +710,7 @@ pub fn ingest_with_observer(
             }
         }
         result.fact_links_added = link_cross_refs(conn, &raw, subject)?;
-        conn.execute(
-            "INSERT OR IGNORE INTO fact_documents(fact_id,document_id)
-            SELECT f.id,d.id FROM facts f JOIN external_documents d ON d.relative_path=?
-            WHERE f.created_from=?",
-            params![rel, content],
-        )?;
+        link_documents(conn, Some(&rel))?;
         Ok(result)
     })();
     match &result {

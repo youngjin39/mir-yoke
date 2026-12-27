@@ -1,5 +1,5 @@
 use handoff_packet::mir_cli::context::do_sync;
-use handoff_packet::mir_core::memory::{external_store as es, store};
+use handoff_packet::mir_core::memory::{distill, external_store as es, store};
 use serde_json::{Value, json};
 use std::path::Path;
 #[path = "support/external_replay.rs"]
@@ -440,4 +440,68 @@ fn alias_above_direct_archive_matches_physical_registration_and_sync() {
     let plain = run(&root, "plain.db");
     assert_eq!(plain.0.0, 0);
     assert_eq!(run(&alias.join("project"), "via.db"), plain);
+}
+
+const RECORD: &str = "docs/decisions/adr-01-store.md";
+/// A migrated store with the project itself as its archive, as the starter kit sets it up.
+fn project_archive(root: &Path) -> store::Connection {
+    write(
+        root,
+        RECORD,
+        b"---\nid: ADR-01\nstatus: accepted\n---\n# Store\n\nText.\n",
+    );
+    write(root, "docs/other/b.md", b"# Other\n");
+    let c = connect(&root.join("synthetic.db"));
+    store::apply_migrations(&c.conn).unwrap();
+    let mut a = registration(root);
+    a.owner = "family:your-harness".into();
+    a.glob_include = vec!["PROJECT.md".into(), "docs/**/*.md".into()];
+    a.glob_exclude = vec!["docs/_archive/**".into()];
+    let db = es::ExternalStore::new(&c, &clock).unwrap();
+    db.register(&a).unwrap();
+    c
+}
+fn scan(c: &store::Connection) -> es::ScanResult {
+    let db = es::ExternalStore::new(c, &clock).unwrap();
+    db.scan(1, None).unwrap()
+}
+fn ingest(c: &store::Connection, root: &Path) -> distill::IngestResult {
+    let now = std::time::SystemTime::now;
+    let globs = distill::DEFAULT_WHITELIST;
+    distill::ingest_markdown_file(&root.join(RECORD), &c.conn, root, globs, now).unwrap()
+}
+/// The documents that the store names as the source of a fact.
+fn sources(c: &store::Connection) -> Value {
+    rows(
+        &c.conn,
+        "SELECT d.relative_path, count(*) FROM fact_documents l
+         JOIN external_documents d ON d.id=l.document_id GROUP BY 1",
+    )
+}
+
+/// A folder that is away for one sync, as on another branch, took the links of its facts along.
+#[test]
+fn a_document_that_comes_back_is_the_source_of_its_facts_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &tmp.path().canonicalize().unwrap();
+    let c = project_archive(root);
+    assert_eq!(scan(&c).inserted, 2);
+    assert_eq!(ingest(&c, root).facts_inserted, 2);
+    let linked = json!([[RECORD, 2]]);
+    assert_eq!(sources(&c), linked);
+    let (here, away) = (root.join("docs/decisions"), root.join("away"));
+    std::fs::rename(&here, &away).unwrap();
+    assert_eq!(scan(&c).deleted, 1);
+    assert_eq!(sources(&c), json!([]));
+    std::fs::rename(&away, &here).unwrap();
+    assert_eq!(scan(&c).inserted, 1);
+    assert_eq!(sources(&c), linked);
+    // An ingest without a change mends a store that lost the links before.
+    c.conn.execute("DELETE FROM fact_documents", []).unwrap();
+    assert!(ingest(&c, root).no_op);
+    assert_eq!(sources(&c), linked);
+    // The facts of a file that is not indexed stay without a document.
+    std::fs::rename(&here, &away).unwrap();
+    scan(&c);
+    assert_eq!(sources(&c), json!([]));
 }

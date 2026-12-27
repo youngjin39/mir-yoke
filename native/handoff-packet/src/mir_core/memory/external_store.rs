@@ -1584,6 +1584,7 @@ impl<'a> ExternalStore<'a> {
         } else {
             tx.execute("DELETE FROM external_store_meta WHERE key=?", [&meta])?;
         }
+        super::distill::link_documents(&tx, None)?;
         let versions = tx
             .prepare(
                 "SELECT m.value FROM external_archives a
