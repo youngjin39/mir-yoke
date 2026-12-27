@@ -981,6 +981,16 @@ fn status_of_a_runtime_that_does_not_answer() {
     assert_eq!(codex["reason"], "no-answer");
     assert_eq!(runtimes["claude-code"]["verified"], true);
 }
+/// Codex is asked for the marketplace of this repository only. Without the name it first loads its
+/// whole remote catalogue, which can take longer than the limit.
+#[test]
+fn codex_is_asked_for_its_own_marketplace() {
+    let case = json!({"name": "", "remote": "A", "state": "active", "argv": ["status", "--json"],
+        "edit": {}, "env": {"MIR_CASE_OWN_LIST": "1"}});
+    let outcome = Console::with_python(LOUD).run(&case);
+    let runtimes = &outcome["stdout"]["json"]["activation"]["runtimes"];
+    assert_eq!(runtimes["codex-cli-desktop"]["verified"], true, "{outcome}");
+}
 /// The place of the home without a name differs by system, so no record can hold it.
 #[test]
 fn status_of_the_usual_home() {
@@ -1390,6 +1400,16 @@ fn mode(path: &Path) -> String {
     format!("{:o}", fs::symlink_metadata(path).unwrap().mode() & 0o7777)
 }
 
+/// A recorded stand-in knows the list of packages by the words of the Python program. The console
+/// puts the name of the marketplace behind them.
+fn heard(text: &str, now: bool) -> String {
+    let words = [
+        r#"[ "$*" = "plugin list --json" ]"#,
+        r#"[ "$1 $2 $3" = "plugin list --json" ]"#,
+    ];
+    text.replace(words[usize::from(!now)], words[usize::from(now)])
+}
+
 /// Replaces the root, random names, new times and bindings; equal values keep one token.
 struct Cleaner {
     known: String,
@@ -1443,6 +1463,7 @@ impl Cleaner {
         }
     }
     fn clean(&self, text: &str) -> String {
+        let text = &heard(text, false);
         static RANDOM: OnceLock<[(Regex, &str); 4]> = OnceLock::new();
         let random = RANDOM.get_or_init(|| {
             [
@@ -1551,7 +1572,7 @@ fn write(root: &Path, tree: &Tree) {
                 let body = match entry.get("json") {
                     Some(value) => text(&dumped(value)),
                     None if entry["base64"] == BASE64 => BYTE.to_vec(),
-                    None => text(entry["text"].as_str().unwrap()),
+                    None => text(&heard(entry["text"].as_str().unwrap(), true)),
                 };
                 (entry["mode"].as_str().unwrap(), body)
             }

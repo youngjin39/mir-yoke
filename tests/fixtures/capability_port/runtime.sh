@@ -5,6 +5,12 @@ set -eu
 name=${0##*/}
 state="$MIR_CASE_ROOT/runtime/$name"
 mkdir -p "$state"
+# The console asks Codex for its own marketplace only: without the name Codex loads its whole remote
+# catalogue. The records hold the older question, which the Python program still asks.
+case "$name $*" in
+  "codex plugin list --json --marketplace mir-yoke") set -- plugin list --json ;;
+  "codex plugin list --json") [ -z "${MIR_CASE_OWN_LIST-}" ] || exit 2 ;;
+esac
 touch "$state/installed"
 { printf '%s\t%s' "$name" "$(pwd -P)"; for arg; do printf '\t%s' "$arg"; done; printf '\n'; } \
   >> "$MIR_CASE_ROOT/calls.log"

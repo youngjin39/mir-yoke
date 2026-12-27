@@ -6,7 +6,7 @@ use super::enrollment::{State, locked};
 use super::files::{hex, read_json, refused, rows, same, set, text};
 use super::older::form;
 use super::reader::{Reader, found, identity};
-use super::runtime::LIMIT;
+use super::runtime::{LIMIT, OWN_LIST};
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::{self, Value};
 use serde_json::json;
@@ -392,7 +392,7 @@ fn installed(at: &Reader, names: &[&str], host: &mut impl Host) -> Result<bool, 
         let Some(markets) = markets.filter(|rows| rows.iter().all(named)) else {
             return Ok(false);
         };
-        let plugins = listed(&["plugin", "list", "--json"])?;
+        let plugins = listed(if codex { OWN_LIST } else { &OWN_LIST[..3] })?;
         let Some(plugins) = plugins.as_ref().and_then(entries) else {
             return Ok(false);
         };

@@ -18,6 +18,9 @@ pub const RUNTIMES: [&str; 2] = ["claude-code", "codex-cli-desktop"];
 /// A list of a runtime takes less than a second. Codex asks the network for it, and a call that
 /// gets no answer there never ends.
 pub const LIMIT: Duration = Duration::from_secs(30);
+/// The question for the packages of a runtime. Codex is asked for this marketplace only: without
+/// the name it first loads the whole remote catalogue, which can take minutes.
+pub const OWN_LIST: &[&str] = &["plugin", "list", "--json", "--marketplace", "mir-yoke"];
 
 /// Runs a program and keeps what it printed as text, in which each fault becomes a sign.
 pub fn run(
@@ -122,8 +125,8 @@ impl State<'_> {
         }
         let cwd = self.at.beside(codex);
         let program = named(&program)?;
-        let words = ["plugin", "list", "--json"];
-        let (code, printed, told) = match run(host, program, &words, cwd, &[], Some(LIMIT)) {
+        let words = if codex { OWN_LIST } else { &OWN_LIST[..3] };
+        let (code, printed, told) = match run(host, program, words, cwd, &[], Some(LIMIT)) {
             Err(error) if error.class == "TimeoutExpired" => return failed("no-answer"),
             ran => ran?,
         };
