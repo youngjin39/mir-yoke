@@ -4,7 +4,6 @@ Tests cover:
   pull: basic hit rendering, --history union, embed degrade, read-failure drop,
         near-dup collapse, snippet budget, --json output.
   sync: ScanResult per-archive print, fail-loud exit code 1 on failed entries.
-  config: empty archives → empty result + notice (not error).
   advisory fold (b): archive_slugs + include_history combo (via unit import).
 
 Console cases run installed native mir against synthetic projects and databases.
@@ -94,40 +93,6 @@ def test_pull_returns_chunk_lines(tmp_path, installed_mir):
     out = _run_context(installed_mir, db_path, "pull", "machine learning")
     # At least one [chunk] line expected
     assert "[chunk]" in out
-
-
-def test_pull_no_match_prints_notice(tmp_path, installed_mir):
-    """pull with zero matches prints a notice and exits 0."""
-    db_path, _ = _make_db_with_archive(tmp_path)
-    out = _run_context(installed_mir, db_path, "pull", "xyzquux_nomatch_9999")
-    # Should print some notice about no results
-    assert "no results" in out.lower() or out.strip() == "" or "[chunk]" not in out
-
-
-def test_pull_history_flag_queries_facts(tmp_path, installed_mir):
-    """--history flag triggers fact query path (fts_search with include_history)."""
-    db_path, _ = _make_db_with_archive(tmp_path)
-    # Insert a fact so we have something to find
-    c = store.connect(db_path)
-    try:
-        from mir.core.engine.memory.distill import Triple, insert_triple
-
-        insert_triple(
-            c.conn,
-            Triple(
-                subject_slug="test-subject",
-                predicate="lesson",
-                object_literal="machine learning is great",
-            ),
-            consent_scope="persistent",
-        )
-        c.conn.commit()
-    finally:
-        c.conn.close()
-
-    out = _run_context(installed_mir, db_path, "pull", "machine learning", "--history")
-    # With --history we should get [fact] lines when there are matching facts
-    assert "[fact]" in out or "[chunk]" in out  # at least one kind of result
 
 
 def test_pull_default_queries_active_facts_without_archives(tmp_path, installed_mir):
@@ -507,31 +472,6 @@ def test_sync_exits_1_on_failed_entries(tmp_path, capsys):
     out = capsys.readouterr().out
     assert ret == 1
     assert "failed" in out.lower()
-
-
-# ---------------------------------------------------------------------------
-# config: empty archives → empty result + notice
-# ---------------------------------------------------------------------------
-
-
-def test_pull_empty_archives_notice(tmp_path, installed_mir):
-    """When no archives are configured, pull returns empty result + notice."""
-    db_path = tmp_path / "memory.db"
-    c = store.connect(db_path)
-    try:
-        store.apply_migrations(c.conn)
-        # No archives registered
-    finally:
-        c.conn.close()
-
-    out = _run_context(installed_mir, db_path, "pull", "anything")
-    # Should print some notice about no archives
-    assert (
-        "no archive" in out.lower()
-        or "0 archive" in out.lower()
-        or "empty" in out.lower()
-        or "[chunk]" not in out
-    )
 
 
 # ---------------------------------------------------------------------------

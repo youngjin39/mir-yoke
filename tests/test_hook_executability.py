@@ -17,12 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell entrypoint")
 def test_all_hooks_executable():
-    hooks_dir = Path(".claude/hooks")
-    if not hooks_dir.exists():
-        return  # No hooks directory yet — pass until baseline is established
-    hooks = list(hooks_dir.glob("*.sh"))
-    if not hooks:
-        return  # No hooks present yet
+    hooks = list(Path(".claude/hooks").glob("*.sh"))
+    assert hooks, "No *.sh files found in .claude/hooks"
     for hook in hooks:
         mode = hook.stat().st_mode
         assert mode & stat.S_IXUSR, f"{hook} not executable (missing +x)"

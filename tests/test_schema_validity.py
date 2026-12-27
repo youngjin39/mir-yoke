@@ -9,8 +9,6 @@ jsonschema = pytest.importorskip("jsonschema")
 
 def test_all_schemas_self_validate():
     schema_dir = Path("docs/templates/_schema")
-    if not schema_dir.exists():
-        return  # No schemas present yet — pass until baseline is established
     schema_files = list(schema_dir.glob("*.schema.json"))
     assert schema_files, f"No *.schema.json files found in {schema_dir}"
     for schema_file in schema_files:
