@@ -193,10 +193,10 @@ macro_rules! checkpoint_io {
     }};
 }
 
-pub fn replace_section(body: &str, snapshot: &str) -> Result<String, (usize, &'static str)> {
+pub fn replace_section(body: &str, snapshot: &str) -> Result<String, &'static str> {
     let count = body.matches(BEGIN).count();
     if count != body.matches(END).count() {
-        return Err((15, "runtime snapshot markers are unbalanced"));
+        return Err("runtime snapshot markers are unbalanced");
     }
     if count == 0 {
         let separator = if body.ends_with("\n\n") {
@@ -218,7 +218,7 @@ pub fn replace_section(body: &str, snapshot: &str) -> Result<String, (usize, &'s
                 .map(|offset| begin + BEGIN.len() + offset)
         });
         let (Some(begin), Some(end)) = (begin, end) else {
-            return Err((25, "runtime snapshot markers are malformed"));
+            return Err("runtime snapshot markers are malformed");
         };
         rendered.push_str(&body[cursor..begin]);
         if index == 0 {
@@ -494,7 +494,12 @@ fn python_value(value: &serde_json::Value) -> String {
 pub fn pre_compact(project: &Path, policy: HandoffPolicy, budget: Duration) -> (String, String) {
     let start = Instant::now();
     let result = checkpoint(project, start + budget, policy);
-    telemetry(project, "pre-compact", 0, start);
+    // The hook ends with 0 so that the compaction goes on. The log keeps the failure.
+    let failed = result
+        .0
+        .lines()
+        .any(|line| line.starts_with("[PreCompact] ERROR"));
+    telemetry(project, "pre-compact", i32::from(failed), start);
     result
 }
 
@@ -546,7 +551,7 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
     }
     let (snapshot, mut stderr) = snapshot(project, deadline);
     let rendered = read_handoff(&path)
-        .map_err(|_| (0, "canonical handoff is unreadable"))
+        .map_err(|_| "canonical handoff is unreadable")
         .and_then(|body| replace_section(&body, &snapshot));
     match rendered {
         Ok(body) if atomic_write(&path, body.as_bytes(), || Ok(())).is_ok() => (
@@ -556,8 +561,8 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
             ),
             stderr,
         ),
-        Err((line, message)) => {
-            stderr.push_str(&format!("Traceback (most recent call last):\n  File \"<stdin>\", line {line}, in <module>\nValueError: {message}\n"));
+        Err(message) => {
+            stderr.push_str(&format!("[PreCompact] {message}\n"));
             (
                 "[PreCompact] ERROR: Failed to refresh canonical handoff.\n".into(),
                 stderr,
@@ -590,7 +595,7 @@ mod tests {
             stdout,
             "[PreCompact] ERROR: Failed to refresh canonical handoff.\n"
         );
-        assert!(stderr.contains("ValueError: canonical handoff is unreadable\n"));
+        assert!(stderr.contains("[PreCompact] canonical handoff is unreadable\n"));
         crate::compact_snapshot::IO_DIAGNOSTICS.with(|log| {
             let log = log.borrow();
             assert!(

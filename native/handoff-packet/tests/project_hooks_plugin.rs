@@ -542,7 +542,7 @@ fn plugin_pre_compact_emits_hook_json_on_checkpoint_error_and_success() {
         (
             "<!-- mir:runtime-snapshot:begin -->\n",
             "[PreCompact] ERROR: Failed to refresh canonical handoff.".to_owned(),
-            "Traceback (most recent call last):\n  File \"<stdin>\", line 15, in <module>\nValueError: runtime snapshot markers are unbalanced\n",
+            "[PreCompact] runtime snapshot markers are unbalanced\n",
         ),
         (
             "# Handoff\n",

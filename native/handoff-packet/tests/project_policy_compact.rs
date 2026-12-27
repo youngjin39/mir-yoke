@@ -534,6 +534,38 @@ fn recovery_cannot_replace_the_invocation_log() {
     );
 }
 
+/// The exit code in the last line of the log.
+fn logged(root: &Path) -> i64 {
+    let log = fs::read_to_string(root.join(TELEMETRY)).unwrap();
+    let row: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+    row["exit_code"].as_i64().unwrap()
+}
+
+/// The hook itself ends with 0, so that the compaction goes on. The log says what happened.
+#[test]
+fn a_refresh_that_failed_is_a_failure_in_the_log() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_project-hooks"))
+            .env_clear()
+            .env("CLAUDE_PROJECT_DIR", root)
+            .current_dir(root)
+            .arg("pre-compact")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    write(root, HANDOFF, b"caf\xe9");
+    let said = "[PreCompact] canonical handoff is unreadable\n";
+    assert_eq!((run().as_str(), logged(root)), (said, 1));
+    assert_eq!(fs::read(root.join(HANDOFF)).unwrap(), b"caf\xe9");
+    seed_handoff(root);
+    assert_eq!((run().as_str(), logged(root)), ("", 0));
+}
+
 #[test]
 fn recovery_is_still_written_when_the_canonical_directory_is_blocked() {
     let scratch = tempfile::tempdir().unwrap();

@@ -202,6 +202,20 @@ fn native_wording(encoded: &Value) -> Value {
 fn native_expected(record: &Value) -> Value {
     let mut expected = record.clone();
     expected["stdout"] = native_wording(&expected["stdout"]);
+    // The console names the failure without a Python traceback, and its log keeps it as one.
+    let refresh_failed = decode(&record["stdout"]).starts_with(b"[PreCompact] ERROR");
+    if refresh_failed {
+        let stderr = String::from_utf8(decode(&record["stderr"])).unwrap();
+        let (_, reason) = stderr.split_once("ValueError: ").unwrap();
+        expected["stderr"] = encode(format!("[PreCompact] {reason}").as_bytes()).into();
+        let log = &mut expected["delta"][".mir/runtime/hook-invocations.jsonl"]["base64"];
+        let line = String::from_utf8(decode(log)).unwrap();
+        *log = encode(
+            line.replace("\"exit_code\":0", "\"exit_code\":1")
+                .as_bytes(),
+        )
+        .into();
+    }
     for entry in expected["delta"].as_object_mut().unwrap().values_mut() {
         if entry.get("base64").is_some() {
             entry["base64"] = native_wording(&entry["base64"]);
