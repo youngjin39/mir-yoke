@@ -1572,10 +1572,12 @@ fn doctor_main(
                 ));
             }
         }
-        if let Some(index) = report["vector"]["fact_index"].as_str()
-            && index != "ready"
-        {
-            text.push_str(&format!("  facts: {index}\n"));
+        for (name, index) in [("facts", "fact_index"), ("chunks", "chunk_index")] {
+            if let Some(index) = report["vector"][index].as_str()
+                && index != "ready"
+            {
+                text.push_str(&format!("  {name}: {index}\n"));
+            }
         }
         let chunks = report["vector"]["chunks_missing_vectors"].as_i64();
         if let Some(missing) = chunks.filter(|missing| *missing > 0) {

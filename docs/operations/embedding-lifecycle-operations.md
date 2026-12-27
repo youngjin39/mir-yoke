@@ -85,7 +85,8 @@ what changed.
 `embedding` (`ready`, `unavailable` with the reason, or `disabled`), and with the mode
 `required` also `documents_missing_vectors` and `chunk_rows`. With embeddings enabled
 `chunks_missing_vectors` counts the chunks without a vector in every mode, and
-`facts_missing_vectors` and `fact_index` speak about the facts. The report shows no user name, password or query of an
+`facts_missing_vectors` and `fact_index` speak about the facts. `chunk_index` says whether the chunk vectors
+are from the encoder of the configuration; the sync refuses them when they are not. The report shows no user name, password or query of an
 address.
 
 ### R3 — Another model or runtime
@@ -98,6 +99,17 @@ needs a second model builds it beside the active index, with tools of its own:
 2. Compare its rankings with the active index over the whole corpus. This gate carries the load: a
    process that ran out of GPU memory can write wrong vectors that pass every single check.
 3. Switch the pointer, and keep the former index as it is.
+
+A small project that accepts text search alone for a while can empty the index and fill it again. A sync
+with the new encoder refuses while an old vector exists, also the sync that would remove it, so the
+embedding is off for the first run:
+
+1. Set `enabled = false` in `[memory.embedding]` and `glob_include = ["no-such-file"]` in every archive,
+   then `mir context sync`. It removes the documents of the index with their vectors, never a file.
+2. Put the real settings back with the new fingerprint, then `mir context sync`.
+3. `mir memory doctor --json` says `chunk_index: ready` and `chunks_missing_vectors: 0`.
+
+Facts need none of this: `mir memory backfill-vec` replaces vectors of another encoder.
 
 A table layout for this is in the
 [archived shape](../_archive/architecture/embedding-index-lifecycle-shape-historical.md).

@@ -230,10 +230,11 @@ pub(super) fn main(
     Some(answer.or_else(|e| caller.refused(command.0, [&db, &shown], e)))
 }
 
-/// The columns as they are stored, the names behind both entity ids, and the source.
+/// The columns as they are stored, the names behind both entity ids, the source, and the
+/// reason of a retirement. Only the audit log has that one, and a null would leave no key.
 fn inspect(conn: &Connection, id: &str) -> Answer {
     let sql = format!(
-        "SELECT json_object('id', f.id, 'status', f.status,
+        "SELECT json_patch(json_object('id', f.id, 'status', f.status,
          'subject', s.slug, 'subject_entity_id', f.subject_entity_id, 'predicate', f.predicate,
          'object', coalesce(f.object_literal, o.slug), 'object_literal', f.object_literal,
          'object_entity_id', f.object_entity_id, 'polarity', f.polarity,
@@ -247,7 +248,10 @@ fn inspect(conn: &Connection, id: &str) -> Answer {
              = 'text' THEN json_object('kind', 'file', 'path', c.metadata ->> '$.path',
                'text_hash', c.text_hash)
            ELSE json_object('kind', 'malformed', 'metadata_json', c.metadata,
-             'text_hash', c.text_hash) END))
+             'text_hash', c.text_hash) END)), json_object('retire_reason',
+           (SELECT a.payload ->> '$.reason' FROM audit_log a
+            WHERE f.status = 'rejected' AND a.event = 'memory.retire'
+              AND a.payload ->> '$.fact_id' = f.id ORDER BY a.id DESC LIMIT 1)))
          FROM facts f LEFT JOIN entities s ON s.id = f.subject_entity_id
          LEFT JOIN entities o ON o.id = f.object_entity_id
          LEFT JOIN (SELECT id, text_hash, CAST(metadata_json AS TEXT) AS metadata

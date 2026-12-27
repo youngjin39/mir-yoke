@@ -3335,7 +3335,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/embedding-lifecycle-operations.md",
-      "sha256": "18ce05b2071c30d989ba1cc8e4d1bc22bf1e0f9718a5b909bcb3df1baa6402e8"
+      "sha256": "dc557af7802916862338e1f612d5a4c1952610becc2a880401e1a8414d37dc99"
     },
     {
       "classification": "reference",
@@ -4403,7 +4403,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/memory.rs",
-      "sha256": "c301e91dd827b74406d72448375b7b02b128c66e8e69718cf58bdea46fa63947"
+      "sha256": "b0c299e2c1a3a28a733ac23aee1944bf8b95f4d8846f35a998d1cf835fbba315"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4415,13 +4415,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/memory/doctor.rs",
-      "sha256": "fd58603dbaf2fe55ca0c0fd8ca28b9d12ef8067adb31c309b4f30c9bd84d4d18"
+      "sha256": "951d4b2b9bcfa1e9e7f94f1f3d89c735ca05e5752916977f7851482837fb5b19"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/memory/fact.rs",
-      "sha256": "c4b88ae02096eaf1d204658e6d65abef56699e1fcd4858a291a4603e2de3ab3a"
+      "sha256": "7416057b7a9ac1a9f961eb9d3520f9e0cd584dfffb81d29cc579acf159ffb904"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8945,7 +8945,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/move/h.json",
-      "sha256": "57ec069d0a107553e6e06901161f05d9e6ab17c6677a186d19acf4e4bb01ff73"
+      "sha256": "f3b702c4079ea4a904f9f9fdfba9ffa44d92935ed0778aaa9611930728548b91"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11423,7 +11423,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/move_dv.rs",
-      "sha256": "53e1b1e08326effc8c9ce3e93683e0916d2e79a932ce586fa64bfc8de0eddd75"
+      "sha256": "89ccbaab6abfce0afd92a273c266a1fe003aac37ddd534b966b1b8b6dff049a5"
     },
     {
       "classification": "template-maintainer-tool",

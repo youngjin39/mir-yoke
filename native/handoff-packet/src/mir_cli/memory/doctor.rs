@@ -1,8 +1,13 @@
 //! The vector part of `memory doctor`. Only the console asks for it: frozen cases pin what
 //! the library answers.
 use super::vector::encode;
-use crate::mir_core::memory::{fact_search, fact_vectors::Plan, store};
+use crate::mir_core::memory::{
+    external_store::EMBEDDING_FINGERPRINT_KEY, fact_search, fact_vectors::Plan, store,
+};
 use serde_json::{Value, json};
+
+const FOREIGN: &str =
+    "the vectors are from an unknown or another encoder, 'mir context sync' refuses them";
 
 /// What the embedding service did with one text; `None` if the configuration enables none.
 pub(super) type Service = Option<Result<(), String>>;
@@ -81,6 +86,12 @@ pub(super) fn check(
         };
         vector["facts_missing_vectors"] = json!(missing);
         vector["fact_index"] = json!(index);
+        let index = if foreign_vectors(c, encoder)? {
+            FOREIGN
+        } else {
+            "ready"
+        };
+        vector["chunk_index"] = json!(index);
         let bare = if c.table_exists(None, "external_chunks_vec")? {
             "external_chunks WHERE id NOT IN (SELECT rowid FROM external_chunks_vec_rowids)"
         } else {
@@ -89,6 +100,17 @@ pub(super) fn check(
         vector["chunks_missing_vectors"] = json!(count(bare)?);
     }
     Ok(())
+}
+
+/// Whether the store holds chunk vectors that a sync with this encoder refuses.
+fn foreign_vectors(c: &rusqlite::Connection, encoder: &str) -> rusqlite::Result<bool> {
+    let own = "SELECT EXISTS(SELECT 1 FROM external_store_meta WHERE key=? AND value=?)";
+    let any = "SELECT EXISTS(SELECT 1 FROM external_chunks_vec_rowids)";
+    Ok(c.table_exists(None, "external_chunks_vec")?
+        && c.query_row(any, [], |r| r.get(0))?
+        && !c.query_row(own, [EMBEDDING_FINGERPRINT_KEY, encoder], |r| {
+            r.get::<_, bool>(0)
+        })?)
 }
 
 #[cfg(test)]
