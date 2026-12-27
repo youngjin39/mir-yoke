@@ -383,7 +383,7 @@
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",
       "path": "plugins/mir-lifecycle-hooks",
-      "sha256": "ce843eeb00090a507ecfb59e49b84e692879cd1572ecbf7b28aae75659bc4766"
+      "sha256": "a3b0324763a0d72729f7771032799a4330ba828f40a5622fdbdb02610514c63f"
     },
     "mir-mcp": {
       "mcp": {

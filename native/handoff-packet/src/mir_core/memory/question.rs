@@ -3,6 +3,8 @@
 //! enough for a passage, and the rank of FTS5 (BM25) puts the passages with more and rarer words first.
 //! Mir Harness and Mir Yoke hold this file with the same bytes.
 
+use std::collections::HashSet;
+
 /// Words that nearly every English text holds. They choose nothing and only move the rank.
 const COMMON: &[&str] = &[
     "a", "about", "after", "all", "an", "and", "any", "are", "as", "at", "be", "before", "but",
@@ -39,6 +41,8 @@ pub struct Question {
     words: Vec<String>,
     /// The same words, but a name of several parts only as a whole.
     whole: Vec<String>,
+    /// The same words as they were written.
+    asked: Vec<Vec<String>>,
 }
 
 impl Question {
@@ -75,28 +79,30 @@ impl Question {
         } else {
             chosen
         };
-        let (mut words, mut whole) = (Vec::new(), Vec::new());
+        let (mut words, mut whole, mut asked) = (Vec::new(), Vec::new(), Vec::new());
         for word in chosen.into_iter().take(MOST_WORDS) {
             let (name, parts) = expression(word);
             let loose = [name.clone(), parts].concat().join(" OR ");
             if !words.contains(&loose) {
                 words.push(loose);
                 whole.push(name.join(" OR "));
+                asked.push(word.clone());
             }
         }
         Self {
             exact,
             words,
             whole,
+            asked,
         }
     }
 
     /// Matches a text with every quoted phrase and, without one, any of the words.
     pub fn any(&self) -> String {
-        self.asked(&self.words)
+        self.expression(&self.words)
     }
 
-    fn asked(&self, words: &[String]) -> String {
+    fn expression(&self, words: &[String]) -> String {
         let every: Vec<_> = self.exact.iter().chain(words).cloned().collect();
         match (every.is_empty(), self.exact.is_empty()) {
             (true, _) => NOTHING.into(),
@@ -113,7 +119,7 @@ impl Question {
     /// is one short sentence, so one word of a long question or one part of a name says nothing
     /// about it: it must hold more than half of the words.
     pub fn for_facts(&self) -> (String, String, &[String]) {
-        let every = self.asked(&self.whole);
+        let every = self.expression(&self.whole);
         if self.whole.len() < 2 {
             return (every, String::new(), &[]);
         }
@@ -124,13 +130,47 @@ impl Question {
             format!("AND f.id IN (SELECT id FROM ({each}) GROUP BY id HAVING COUNT(*)>={most})");
         (every, most, &self.whole)
     }
+
+    /// What to say about passages of which none holds more than half of the words: one of them
+    /// may be the answer, but an answer to another question looks the same.
+    pub fn weak<'a>(&self, passages: impl IntoIterator<Item = &'a str>) -> Option<String> {
+        let all = self.asked.len();
+        if all < 2 || !self.exact.is_empty() {
+            return None;
+        }
+        let held = passages.into_iter().map(|passage| {
+            let text: HashSet<_> = plain(passage).collect();
+            let holds = |part: String| {
+                let start = |s: &String| text.iter().any(|word| word.starts_with(&**s));
+                text.contains(&part) || stems(&part).iter().any(start)
+            };
+            let held = |word: &&Vec<String>| word.iter().all(|part| plain(part).all(holds));
+            let words = self.asked.iter().filter(held).map(|word| word.join("-"));
+            words.collect::<Vec<_>>()
+        });
+        let best = held.max_by_key(Vec::len)?;
+        (best.len() * 2 <= all).then(|| {
+            format!(
+                "[weak] no passage holds more than {} of the {all} words asked for ({}) \u{2014} it may \
+                 answer another question; try other words or the language of the documents",
+                best.len(),
+                best.join(", ")
+            )
+        })
+    }
+}
+
+/// The words of a text in small letters.
+fn plain(text: &str) -> impl Iterator<Item = String> {
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    words.filter(|w| !w.is_empty()).map(str::to_lowercase)
 }
 
 fn quoted(text: &str) -> String {
     format!("\"{text}\"")
 }
 
-fn is_common(token: &str) -> bool {
+pub(crate) fn is_common(token: &str) -> bool {
     COMMON.contains(&&*token.to_ascii_lowercase())
         || COMMON_KOREAN.contains(&token)
         || ASKS
@@ -141,7 +181,12 @@ fn is_common(token: &str) -> bool {
 /// A word with its stems, or a name such as `D-112` or a path as one phrase; and the longer
 /// parts of such a name, each alone.
 fn expression(word: &[String]) -> (Vec<String>, Vec<String>) {
-    let alone = |token: &String| [vec![quoted(token)], stems(token)].concat();
+    let alone = |token: &String| {
+        let stems = stems(token).into_iter().map(|start| quoted(&start) + "*");
+        std::iter::once(quoted(token))
+            .chain(stems)
+            .collect::<Vec<_>>()
+    };
     if let [token] = word {
         return (alone(token), Vec::new());
     }
@@ -167,8 +212,15 @@ fn is_korean(c: char) -> bool {
     ('\u{ac00}'..='\u{d7a3}').contains(&c)
 }
 
-/// A Korean word carries its particle at the end, one or two syllables: ask for its start too.
+/// A Korean word carries its particle at the end, one or two syllables, and an English one its
+/// plural: ask for its start too.
 fn stems(token: &str) -> Vec<String> {
+    if is_common(token) {
+        return Vec::new();
+    }
+    if token.len() > 3 && token.chars().all(|c| c.is_ascii_alphabetic()) {
+        return vec![token.strip_suffix('s').unwrap_or(token).to_owned()];
+    }
     let characters: Vec<char> = token.chars().collect();
     let syllables = characters
         .iter()
@@ -177,10 +229,7 @@ fn stems(token: &str) -> Vec<String> {
         .count();
     (1..=2)
         .filter(|cut| syllables >= cut + 2)
-        .map(|cut| {
-            let start: String = characters[..characters.len() - cut].iter().collect();
-            format!("{}*", quoted(&start))
-        })
+        .map(|cut| characters[..characters.len() - cut].iter().collect())
         .collect()
 }
 
@@ -200,17 +249,20 @@ mod tests {
     #[test]
     fn a_question_asks_for_any_of_its_own_words() {
         let question = ask("When does a release go out?");
-        assert_eq!(question.any(), r#""release" OR "go" OR "out""#);
+        assert_eq!(
+            question.any(),
+            r#""release" OR "release"* OR "go" OR "out""#
+        );
         let (every, most, words) = question.for_facts();
         assert_eq!(every, question.any());
         assert!(most.ends_with("HAVING COUNT(*)>=2)"));
         assert_eq!(words.len(), 3);
         let one = ask("release");
         assert_eq!(one.for_facts(), (one.any(), String::new(), &[][..]));
-        assert_eq!(ask("release").any(), r#""release""#);
+        assert_eq!(ask("release").any(), r#""release" OR "release"*"#);
         assert_eq!(
-            ask("release Release release").any(),
-            r#""release" OR "Release""#
+            ask("Backups backup Backups").any(),
+            r#""Backups" OR "Backup"* OR "backup" OR "backup"*"#
         );
     }
 
@@ -224,7 +276,10 @@ mod tests {
     fn a_name_of_several_parts_is_a_phrase_and_its_longer_parts() {
         assert_eq!(ask("D-112").any(), r#""D 112" OR "112""#);
         assert_eq!(ask("D-112").for_facts().0, r#""D 112""#);
-        assert_eq!(ask("docs/a.md").any(), r#""docs a md" OR "docs" OR "md""#);
+        assert_eq!(
+            ask("docs/a.md").any(),
+            r#""docs a md" OR "docs" OR "doc"* OR "md""#
+        );
     }
 
     #[test]
@@ -232,14 +287,37 @@ mod tests {
         let question = ask(r#"who wrote "in the end" and "it" there"#);
         assert_eq!(
             question.any(),
-            r#"("in the end" AND "it") AND ("in the end" OR "it" OR "wrote")"#
+            r#"("in the end" AND "it") AND ("in the end" OR "it" OR "wrote" OR "wrote"*)"#
         );
         assert_eq!(
             ask(r#""in the end""#).any(),
             r#"("in the end") AND ("in the end")"#
         );
-        assert_eq!(ask(r#"an open " quote"#).any(), r#""open" OR "quote""#);
-        assert_eq!(ask(r#""" word"#).any(), r#""word""#);
+        assert_eq!(
+            ask(r#"an open " quote"#).any(),
+            r#""open" OR "open"* OR "quote" OR "quote"*"#
+        );
+        assert_eq!(ask(r#""" word"#).any(), r#""word" OR "word"*"#);
+    }
+
+    #[test]
+    fn a_passage_with_few_of_the_words_is_weak() {
+        let question = ask("How many vacation days does an employee get?");
+        let told = question
+            .weak(["Backups are kept 30 days.", "Nothing"])
+            .unwrap();
+        assert!(told.starts_with("[weak] no passage holds more than 1 of the 5 words"));
+        assert!(told.contains("(days)"), "{told}");
+        assert_eq!(
+            question.weak(["Each employee has 30 days of VACATION"]),
+            None
+        );
+        assert_eq!(question.weak([]), None);
+        assert_eq!(ask("vacation").weak(["other"]), None);
+        assert_eq!(
+            ask(r#""30 days" of vacation leave"#).weak(["30 days"]),
+            None
+        );
     }
 
     #[test]
@@ -253,7 +331,10 @@ mod tests {
         );
         assert_eq!(ask("\u{bc31}\u{c5c5}").any(), "\"\u{bc31}\u{c5c5}\"");
         assert_eq!(ask("D-112\u{c740}").any(), ask("D-112").any());
-        assert_eq!(ask("GitHub\u{c5d0}\u{c11c}").any(), r#""GitHub""#);
+        assert_eq!(
+            ask("GitHub\u{c5d0}\u{c11c}").any(),
+            r#""GitHub" OR "GitHub"*"#
+        );
         // "mueos-inga" (what is it) asks; "inga" alone is a word (approval).
         let what = "D-112\u{c740} \u{bb34}\u{c5c7}\u{c778}\u{ac00}";
         assert_eq!(ask(what).any(), ask("D-112").any());

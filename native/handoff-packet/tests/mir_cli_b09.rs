@@ -446,7 +446,7 @@ fn frozen_records() {
             continue;
         }
         if NOTHING.contains(&name.as_str()) {
-            let line = "[none] no match in 6 indexed documents and the facts \u{2014} try other words; 'mir context sync' adds new documents, --history shows replaced ones";
+            let line = "[none] no match in 6 indexed documents and the facts \u{2014} try other words or the language of the documents; 'mir context sync' adds new documents, --history shows replaced ones";
             let told = expected["value"]["stdout"].as_str().unwrap();
             let told = told.replace(
                 "\"notices\": []",

@@ -1,6 +1,9 @@
 //! Facts by the name of their subject. The text index holds only the predicate and the text
 //! of a fact, but the lessons and the memory map show a fact under the name of its subject.
-use super::distill::{FactScope, fts_search};
+use super::{
+    distill::{FactScope, fts_search},
+    question::is_common,
+};
 use rusqlite::Connection;
 
 /// The fit of a name that is the whole question.
@@ -85,11 +88,15 @@ impl Question {
             let inside = |whole: &String| word.chars().count() > 2 && whole.contains(&**word);
             name.iter().any(|whole| whole == word || inside(whole))
         };
+        let asks = |part: &&Vec<String>| part.len() == 1 && is_common(&part[0]);
+        let common = self.0.iter().filter(asks).count();
+        let common = if common < self.0.len() { common } else { 0 };
         let held = self.0.iter().filter(|part| part.iter().all(holds));
+        let held = held.filter(|part| common == 0 || !asks(part));
         let (count, named) = held.fold((0, false), |(count, named), part| {
             (count + 1, named || part.len() > 1)
         });
-        if named || count * 2 >= self.0.len() {
+        if named || count * 2 >= self.0.len() - common {
             count
         } else {
             0
@@ -118,6 +125,13 @@ mod tests {
             // Half of the words is enough, less is not.
             ("copper lantern", "lantern-wick-first", 1),
             ("old copper lantern", "lantern-wick-first", 0),
+            // The common words of a question ask for nothing.
+            (
+                "which oil does the lantern wick use",
+                "lantern-wick-first",
+                2,
+            ),
+            ("what does it do", "lantern-wick-first", 0),
             // A whole name inside a sentence.
             ("why is it lantern-wick again", "lantern-wick-first", 1),
             ("why is it lantern-oil again", "lantern-wick-first", 0),

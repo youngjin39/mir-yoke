@@ -135,7 +135,7 @@ use crate::mir_core::{
         approval::Mismatch,
         distill, external_store,
         family::{self, Family},
-        provenance, store, subject_search, vector_index,
+        provenance, question, store, subject_search, vector_index,
     },
 };
 use serde_json::json;
@@ -1316,6 +1316,12 @@ fn answer(
             break;
         }
     }
+    // Vectors find by meaning, so the words say nothing about their hits.
+    if facts.is_empty() && (degraded || !enabled) {
+        let question = question::Question::new(query, distill::tokens);
+        let passages = chunks.iter().filter_map(|chunk| chunk["snippet"].as_str());
+        notices.extend(question.weak(passages));
+    }
     let mut remaining = 6144isize;
     let mut bounded = Vec::new();
     for mut chunk in chunks {
@@ -1350,7 +1356,8 @@ fn answer(
             |r| r.get(0),
         )?;
         notices.push(format!(
-            "[none] no match in {documents} indexed documents and the facts \u{2014} try other words; \
+            "[none] no match in {documents} indexed documents and the facts \u{2014} try other words or the \
+             language of the documents; \
              'mir context sync' adds new documents{}",
             if history { "" } else { ", --history shows replaced ones" }
         ));

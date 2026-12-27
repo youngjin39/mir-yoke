@@ -180,8 +180,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir context pull` and `mir memory query` answer a question in a sentence. The text search asked for a passage with
   every word, so a sentence found nothing; one word is enough now, and the passages with more and rarer words come
   first. Common English and Korean words of a question do not count, a Korean word is also found without its
-  particle, a name such as `D-12` counts as a whole first, and text in quote marks must be there. A fact is one
-  sentence, so it must hold more than half of the words.
+  particle and an English one with or without its plural `s`, a name such as `D-12` counts as a whole first, and
+  text in quote marks must be there. A fact is one sentence, so it must hold more than half of the words, or its
+  subject half of them.
+- `mir context pull` without a vector search says `[weak]`, with the words that were found, when no passage holds more
+  than half of the words of the question.
 - `mir memory inspect` takes the number of a fact as a search shows it: `mir memory inspect 7` or `'#7'`.
 - `mir relations` names the ordinary search when the project declares no relation there, or none with that anchor.
 - The default work method asks a brief for a sub-agent to say what comes back: its content, its length and what was not

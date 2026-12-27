@@ -47,7 +47,8 @@ fn diag(command: &str, message: &str) -> Output {
 }
 fn help(command: &str) -> Output {
     let body = if command.is_empty() {
-        "\nReads the relations that a project declares in spec/graph.yaml or stores as facts.\n\n\
+        "\nReads the relations that a project declares in spec/graph.yaml or stores as facts.\n\
+A line of the graph: - [REQ-LOGIN, implemented_in, src/login.py], below `edges:`.\n\n\
 positional arguments:\n  {query,bundle}\n    \
 query         one question about one anchor\n    \
 bundle        several questions about several anchors\n\noptions:\n  -h, --help      \

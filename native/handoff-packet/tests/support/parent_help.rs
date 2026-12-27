@@ -85,6 +85,7 @@ positional arguments:
         "usage: mir relations [-h] {query,bundle} ...
 
 Reads the relations that a project declares in spec/graph.yaml or stores as facts.
+A line of the graph: - [REQ-LOGIN, implemented_in, src/login.py], below `edges:`.
 
 positional arguments:
   {query,bundle}
