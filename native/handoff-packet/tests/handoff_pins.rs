@@ -183,16 +183,21 @@ fn the_text_names_the_command_that_the_project_has() {
     let wrapper = json!({ "scripts/mir.sh": "#!/bin/sh\n" });
     let both = json!({ "scripts/mir.sh": "#!/bin/sh\n", "scripts/mir_ontology.py": "" });
     for (files, want) in [(&both, old), (&wrapper, new), (&json!({}), bare)] {
+        let only = |text: &str| {
+            [old, new, bare]
+                .iter()
+                .all(|one| text.contains(one) == (*one == want))
+        };
         let folder = project();
         write(folder.path(), files);
         let message = "Qualified target: kettle:lid\nInspect docs/decisions.md.";
         let reason = objection(folder.path(), message);
-        assert!(reason.contains(want), "{files}: {reason}");
+        assert!(only(&reason), "{files}: {reason}");
         // The request, also when the project gives no pins.
         for change in [json!({}), json!({ ".mir/ontology-map.json": null })] {
             write(folder.path(), &change);
             let (context, _) = packet(&folder.path().join("src"), Path::new(&path));
-            assert!(context.contains(want), "{files} {change}: {context}");
+            assert!(only(&context), "{files} {change}: {context}");
         }
     }
 }
