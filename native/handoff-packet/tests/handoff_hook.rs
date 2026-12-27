@@ -238,6 +238,82 @@ fn only_the_last_request_and_its_turn_count() {
     }
 }
 
+/// The client writes rows for the user that say nothing of the user. The guard and the check at
+/// the end of the turn read past them to the same request.
+#[test]
+fn a_row_that_the_client_wrote_for_the_user_ends_no_request() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir(folder.path().join(".git")).unwrap();
+    let transcript = folder.path().join("turns.jsonl");
+    let tool = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "transcript_path": transcript,
+    });
+    let stop = json!({
+        "hook_event_name": "Stop",
+        "cwd": folder.path(),
+        "transcript_path": transcript,
+        "stop_hook_active": false,
+        "last_assistant_message": "Qualified target: example:review\nHEAD: abcdef1",
+    });
+    let row = |content: Value| json!({ "type": "user", "message": { "content": content } });
+    let block = |text: &str| json!([{ "type": "text", "text": text }]);
+    let ban = row(json!(
+        "Write a handoff for another agent.\nMay not: run commands"
+    ));
+    let task = "<task-notification>\n<status>completed</status>\n</task-notification>";
+    let reminder = "<system-reminder>\nThe date changed.\n</system-reminder>";
+    let command = "<command-name>/compact</command-name>\n            \
+        <command-message>compact</command-message>\n            <command-args></command-args>";
+    for (content, stands) in [
+        (json!(task), true),
+        (block(task), true),
+        (json!(reminder), true),
+        (json!(format!("{reminder}\n\n{task}\n")), true),
+        // Cut off: the rest is the client's too.
+        (json!("<task-notification>\n<status>"), true),
+        (json!("[Request interrupted by user]"), true),
+        (block("[Request interrupted by user for tool use]"), true),
+        (json!(command), true),
+        (
+            json!("<local-command-stdout>Compacted</local-command-stdout>"),
+            true,
+        ),
+        // Words of the person after such a beginning, and a form that nobody knows.
+        (json!(format!("{reminder}\nFix this bug.")), false),
+        (
+            json!([
+                { "type": "text", "text": reminder }, { "type": "text", "text": "Fix this bug." },
+            ]),
+            false,
+        ),
+        (json!("[Request interrupted by user] Fix this bug."), false),
+        (
+            json!(command.replace("args></", "args>Fix this bug.</")),
+            false,
+        ),
+        (
+            json!("<command-message>ship</command-message>\n<command-name>/ship</command-name>"),
+            false,
+        ),
+        (json!("<unknown-form>text</unknown-form>"), false),
+    ] {
+        let rows = format!("{ban}\n{}", row(content.clone()));
+        fs::write(&transcript, rows).unwrap();
+        let (code, stdout, _) = answer(&tool, folder.path(), None);
+        assert_eq!(code, if stands { 2 } else { 0 }, "{content}: {stdout}");
+        let (code, stdout, _) = answer(&stop, folder.path(), None);
+        let blocked = stdout.contains("\"decision\": \"block\"");
+        assert_eq!((code, blocked), (0, stands), "{content}: {stdout}");
+    }
+    // A session that a notification began has no request of a person, and that is no error.
+    fs::write(&transcript, row(json!(task)).to_string()).unwrap();
+    let silent = (0, String::new(), String::new());
+    assert_eq!(answer(&tool, folder.path(), None), silent);
+    assert_eq!(answer(&stop, folder.path(), None), silent);
+}
+
 /// The runner answers here, so its pins would show that it got the source.
 #[test]
 fn a_protected_source_is_not_given_to_the_runner() {

@@ -199,8 +199,50 @@ fn request(row: &Value) -> Result<Option<Value>> {
     }
     Ok(None)
 }
+/// Elements that Claude Code writes into rows of the user. The words behind a command are in
+/// `command-args`, and those are the person's.
+const CLIENT: [&str; 6] = [
+    "task-notification",
+    "system-reminder",
+    "command-name",
+    "command-message",
+    "local-command-stdout",
+    "local-command-stderr",
+];
+/// Whether a row of Claude Code holds no word of the person. The first form decides whether it
+/// is a row of the client, so a command that starts a turn (`command-message` is first) is none.
+fn by_client(row: &Value, text: &str) -> bool {
+    let mut rest = text.trim_start();
+    if row["type"] != "user" || rest.is_empty() || rest.starts_with("<command-message>") {
+        return false;
+    }
+    while !rest.is_empty() {
+        let end = if rest.starts_with("[Request interrupted by user") {
+            "]".to_owned()
+        } else if let Some(name) = CLIENT.iter().find(|name| {
+            let tag = rest.strip_prefix('<').and_then(|r| r.strip_prefix(*name));
+            tag.is_some_and(|tag| tag.starts_with('>'))
+        }) {
+            format!("</{name}>")
+        } else if let Some(args) = rest.strip_prefix("<command-args>") {
+            let Some(args) = args.trim_start().strip_prefix("</command-args>") else {
+                return false;
+            };
+            rest = args.trim_start();
+            continue;
+        } else {
+            return false;
+        };
+        rest = rest
+            .split_once(&end)
+            .map_or("", |(_, rest)| rest)
+            .trim_start();
+    }
+    true
+}
 /// The request of the current turn, and the bytes from its row to the end. The search goes
 /// backwards from the end, so a long turn costs more and nothing before the request counts.
+/// Where the person wrote nothing, the last row of the client counts.
 fn turn_tail(event: &Value) -> Result<(String, Vec<u8>)> {
     let mut file = open(event)?;
     let len = file.seek(SeekFrom::End(0))?;
@@ -210,6 +252,7 @@ fn turn_tail(event: &Value) -> Result<(String, Vec<u8>)> {
         file.seek(SeekFrom::Start(start))?;
         let mut tail = Vec::new();
         (&mut file).take(len - start).read_to_end(&mut tail)?;
+        let mut client = None;
         let mut end = tail.len();
         while end > 0 {
             let line = tail[..end]
@@ -227,8 +270,11 @@ fn turn_tail(event: &Value) -> Result<(String, Vec<u8>)> {
                     Ok(value) => {
                         if let Some(prompt) = request(&value)? {
                             let prompt = prompt.as_str().ok_or(Error::Shape)?.to_owned();
-                            tail.drain(..line);
-                            return Ok((prompt, tail));
+                            if !by_client(&value, &prompt) {
+                                tail.drain(..line);
+                                return Ok((prompt, tail));
+                            }
+                            client.get_or_insert((prompt, line));
                         }
                     }
                     // The client may still write the last row.
@@ -239,7 +285,9 @@ fn turn_tail(event: &Value) -> Result<(String, Vec<u8>)> {
             end = line.saturating_sub(1);
         }
         if start == 0 || window >= WINDOW {
-            return Err(Error::Shape);
+            let (prompt, line) = client.ok_or(Error::Shape)?;
+            tail.drain(..line);
+            return Ok((prompt, tail));
         }
         window *= 4;
     }

@@ -64,7 +64,10 @@ Never scan session directories. When the native Stop payload carries a nonempty
 the transcript can lag behind the final message.
 Support Claude `user`/`assistant` message records and Codex `event_msg.user_message`
 and `response_item` user/assistant text records (`final_answer` or absent phase).
-Ignore Claude meta/tool-result records and Codex commentary. A new native user
+Ignore Claude meta/tool-result records and Codex commentary, and the `user` rows that Claude
+Code writes itself: `<task-notification>`, `<system-reminder>`, `[Request interrupted by user ...]`,
+`<command-name>` and `<local-command-stdout>`, unless words of the person follow in the same
+row. PreToolUse and Stop read the same request. A new native user
 prompt clears any prior assistant candidate. Codex repair messages wrapped
 in `<hook_prompt hook_run_id="...">` are native feedback, not new owner prompts;
 retain the original scope and current-turn tool evidence. The last native prompt and final
