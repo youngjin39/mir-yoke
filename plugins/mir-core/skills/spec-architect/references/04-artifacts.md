@@ -5,7 +5,7 @@
 | # | Principle | Why |
 |---|---|---|
 | A-1 | `spec/` YAML is the single source of truth. Markdown is derived on request | The same structure in Markdown tables costs far more tokens than YAML, and two copies drift |
-| A-2 | Read the index first, then load only the shards needed | An order of magnitude less context than loading everything |
+| A-2 | Read `STATE.md`, then the index, then load only the shards needed | An order of magnitude less context than loading everything |
 | A-3 | Split files rather than growing them | A large file cannot be queried in part, so every read becomes a full read |
 | A-4 | Reference by id instead of copying the same fact | Copies always diverge |
 | A-5 | Every item carries a fixed-form, greppable anchor id | Search and back-tracing must work without tooling for neutrality to hold |
@@ -26,7 +26,7 @@ Tell the user the choice in one line.
 ```
 spec/
   STATE.md                session entry front page. derived            — §Session lifecycle
-  index.yaml              routing index. read first and written first
+  index.yaml              routing index. read after STATE.md, written first
   meta.yaml               mode / domain / system boundary / basis
   graph.yaml              ★ the single store of every relation          — §Graph
   feat/<FEAT-id>.yaml     feature attributes plus lattice coverage      — §Features
@@ -160,8 +160,8 @@ Example: a `CHK-` that verifies graph integrity enforces no particular spec elem
 
 ### A conflict is a node
 
-A clash between requirements, or between spec and code, is a **graph node**, not a line in
-`gaps.yaml`. Only then can "what does this conflict affect" be answered by traversal.
+A clash between requirements, or between spec and code, is an item of `gaps.yaml` **and** a graph node
+with an edge. Only the edge lets "what does this conflict affect" be answered by traversal.
 
 ```yaml
 # gaps.yaml
@@ -256,7 +256,7 @@ If the budget runs out, stop at that point in the order rather than truncating a
 
 ## index.yaml
 
-The first file an agent reads. Keep it under 40 lines.
+The second file an agent reads, after `STATE.md`. Keep it under 40 lines.
 
 ```yaml
 spec_version: 1
@@ -375,14 +375,14 @@ postconditions:
   - {title: "...", description: "...", on_unmet: "..."}
 basic_flow:                     # exactly one
   - {no: 1, description: "..."}   # first step's subject is the actor, second is the system
-sweep:                          # all seven axes. never left blank
+sweep:                          # all seven axes. never left blank: no scenario is na plus the reason
   A: [{scenario: "...", kind: exceptional, ends: return}]   # kind: optional|exceptional
   B: [{scenario: "...", kind: optional, ends: terminate}]
-  C: []
+  C: {na: "<reason>"}
   D: {na: "no device contact"}
-  E: []
-  F: []
-  G: []
+  E: {na: "<reason>"}
+  F: {na: "<reason>"}
+  G: {na: "<reason>"}
 ```
 
 Relations (`refines`, `realized_by`) go in `graph.yaml`. Do not write them here.
@@ -515,7 +515,8 @@ Missing code anchors or `verified_by` do not demote forward readiness; once code
 
 Injecting anchors modifies code. Do not do it without the user's approval.
 
-**Integrity checks** — all decidable by text search and simple traversal. No external tooling.
+**Integrity checks** — all decidable by text search and simple traversal. No external
+tooling is needed; count and traverse with a short throwaway script, not by reading.
 
 | Check | What a violation means | Action |
 |---|---|---|

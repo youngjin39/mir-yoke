@@ -127,7 +127,8 @@ Keep write authority to one module per store. If there are several, record the r
 ## Crosscutting concepts — `concepts/<name>.yaml`
 
 Rules that span modules. Without these, each module implements things differently and conceptual
-integrity collapses. **This is the first file an implementing AI agent should read.**
+integrity collapses. Read the concepts that govern the
+target module before you implement in it (order: 04 §Session lifecycle).
 
 ```yaml
 id: error-handling
@@ -230,7 +231,7 @@ here the **system being designed** is the AI system.
 | Concern | What the spec must record |
 |---|---|
 | Non-determinism | Acceptance criteria that assume the same input may produce different output. Judgement criteria and tolerances rather than exact equality |
-| Reproducibility | Model id and version, temperature and seed, prompt version, tool versions pinned. What, once fixed, makes a run reproducible |
+| Reproducibility | Model id and version, prompt version and tool versions pinned, and each setting that the provider accepts (some models refuse temperature or seed). What, once fixed, makes a run reproducible |
 | Evaluation | Location, size, and refresh cadence of the eval set; the passing bar; how regression is judged |
 | Guardrails | Input validation and injection blocking, output filtering, what the user sees when something is blocked |
 | Tool boundary | The list of tools the agent may call, and each one's permission scope and side effects |
@@ -244,6 +245,6 @@ An acceptance criterion example — written to admit non-determinism:
 ```yaml
 acceptance:
   - given: "eval set v3 (120 cases)"
-    when: "run with the model pinned and temperature 0"
+    when: "run with the model, prompt and accepted settings pinned"
     then: "pass rate >= 92%, spread across 3 repeats <= 2 percentage points"
 ```
