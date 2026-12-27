@@ -13,9 +13,9 @@ measured hot path or a distribution need. The existing implementation stays the
 reference until parity passes and is retired once the Rust path is stable.
 
 New code that runs as part of a product or tool (hooks, CLIs, MCP servers, services,
-libraries, distributed tools) starts in Rust unless the repository says otherwise;
-write the fixtures and tests first; they are the oracle that a reference implementation
-would otherwise provide. Shipping such code needs per-target builds and recorded
+libraries, distributed tools) starts in Rust unless the repository has an established language
+or says otherwise; write the fixtures and tests first; they are the oracle that a reference
+implementation would otherwise provide. Shipping such code needs per-target builds and recorded
 artifact digests (see structure); plan that before the first release.
 
 ## Procedure

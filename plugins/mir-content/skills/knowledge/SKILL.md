@@ -13,7 +13,8 @@ When identity, relation or status meaning affects the task, apply `mir-core:onto
 2. Record source identity, retrieval date, authority, scope, and licensing or privacy constraints.
 3. Separate source facts, interpretation, decisions, and open questions. Preserve citations or
    durable references for every reusable claim.
-   When answering from repository memory or notes, cite the exact supporting record. If
+   When answering from repository memory or notes, search the memory with
+   `mir context pull "<question>"` or `mir memory query <words>`, and cite the exact supporting record. If
    evidence contradicts the question's premise, state the contradiction; never substitute
    a near-match record, and keep conflicting records as an explicit unknown.
    For a learned lesson or memory note, default to no write. A positive note requires evidence

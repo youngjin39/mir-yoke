@@ -24,7 +24,7 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
 3. Fix a bug once, at its cause in shared code. When the cause is unknown, or for a change of structure,
    follow [repair and reshape](references/repair-and-reshape.md).
 4. Stop at the first sufficient solution: remove the need, reuse project code, use built-ins, use a
-   dependency that you can justify, an installed one first, and only then write minimum custom code (a new product or tool program in Rust, see `mir-code:rust`). Never simplify away security, privacy, protection of
+   dependency that you can justify, an installed one first, and only then write minimum custom code (a new product or tool program in Rust, unless the repository has an established language, see `mir-code:rust`). Never simplify away security, privacy, protection of
    data, compatibility, accessibility or an explicit requirement. Mark a deliberate limitation with a
    [`shortcut:` comment](../code-review/references/repository-audit-and-debt.md).
 5. When a change looks safe but much depends on it, name the one fact that makes it safe and prove it with a
