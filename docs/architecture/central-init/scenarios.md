@@ -135,9 +135,9 @@ Reading order: `domain-model.md` (terms), `components-and-data.md` (binaries, fi
 - Tests: `init_policy.rs`: valid_families_in_fixed_order, unknown_family_listed_not_refused, invalid_family_refuses_and_clears_operations, envelope_errors_refuse_without_family_lines, plan_reasons_match_job_declines. Carries: INV-12, SEAM-07, SEAM-08.
 
 ### SC-19 Policy valid for the planner but refused at run time
-- Given: `pre_compact` with `handoff` `preserve` and a `recovery_file` that, after ASCII lowercase folding and compared by path components, is the hook invocation log `.mir/runtime/hook-invocations.jsonl`, lies under it, or is a folder that holds it (`.mir`, `.mir/runtime`). When: `plan`.
-- Then: refused `policy-invalid` with `pre_compact: recovery_file conflicts with the invocation log`; a sibling such as `.mir/runtime/recovery.md` is accepted. [built] The job itself accepts these values when it reads the policy and refuses only when it writes: it prints `[PreCompact] ERROR: Failed to write recovery state.` and keeps the log. [built]
-- Tests: `init_policy.rs`: recovery_file_on_the_invocation_log_refused; `project_policy_compact.rs`: recovery_cannot_replace_the_invocation_log (job side). Carries: INV-12.
+- Given: `pre_compact` with `handoff` `preserve` and a `recovery_file` that, after ASCII lowercase folding and compared by path components, is the hook invocation log `.mir/runtime/hook-invocations.jsonl`, lies under it, or is a folder that holds it (`.mir`, `.mir/runtime`); or one with a `.git` component or that begins with `.mir/memory.db`. When: `plan`.
+- Then: refused `policy-invalid` with `pre_compact: recovery_file conflicts with the invocation log`, or `pre_compact: recovery_file is in the repository or on the memory`; a sibling such as `.mir/runtime/recovery.md` is accepted. [built] The job itself accepts these values when it reads the policy and refuses only when it writes: it prints `[PreCompact] ERROR: Failed to write recovery state.` and keeps the file there. [built]
+- Tests: `init_policy.rs`: recovery_file_on_the_invocation_log_refused, recovery_file_in_the_repository_or_on_the_memory_refused; `project_policy_compact.rs`: recovery_cannot_replace_the_invocation_log, recovery_replaces_only_a_file_that_it_wrote (job side). Carries: INV-12.
 - [open] The Windows-only path cases: decided by a check on Windows.
 
 ## 2. Options

@@ -404,6 +404,8 @@ fn post_compact_checks_recovery_markers_and_compact_resume_uses_curated_text() {
         invoke(root, "post-compact", true),
         warning("runtime snapshot markers must appear exactly once (begin=0, end=0)")
     );
+    // PreCompact does not replace a file that it did not write.
+    fs::remove_file(root.join(RECOVERY)).unwrap();
     invoke(root, "pre-compact", true);
     assert_eq!(invoke(root, "post-compact", true), "");
     assert_eq!(
@@ -532,6 +534,38 @@ fn recovery_cannot_replace_the_invocation_log() {
             preserved(root)
         )
     );
+}
+
+/// The file of a person or of a program, a repository and the memory are no place for the block.
+#[test]
+fn recovery_replaces_only_a_file_that_it_wrote() {
+    for (path, there) in [
+        ("src/main.rs", "fn main() {}\n"),
+        ("notes/empty.md", ""),
+        (
+            "notes/handoff.md",
+            "# Handoff\n\nMine.\n\nBEGIN\nold\nEND\n",
+        ),
+        (".git/info/recovery.md", "BEGIN\nold\nEND"),
+        (".GIT/config", "BEGIN\nold\nEND"),
+        (".mir/memory.db", "BEGIN\nold\nEND"),
+        (".mir/Memory.db-wal", "BEGIN\nold\nEND"),
+    ] {
+        let there = there.replace("BEGIN", BEGIN).replace("END", END);
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        seed_handoff(root);
+        write(root, path, &there);
+        let recovery = json!({"handoff":"preserve","recovery_file":path});
+        declare(root, json!({"schema_version":1,"pre_compact":recovery}));
+        let said = format!(
+            "{}\n[PreCompact] ERROR: Failed to write recovery state.\n",
+            preserved(root)
+        );
+        assert_eq!(invoke(root, "pre-compact", false), said, "{path}");
+        assert_eq!(fs::read_to_string(root.join(path)).unwrap(), there);
+        assert_eq!(logged(root), 1, "{path}");
+    }
 }
 
 /// The exit code in the last line of the log.

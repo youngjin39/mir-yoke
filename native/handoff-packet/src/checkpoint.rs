@@ -2,7 +2,7 @@
 use crate::compact_snapshot::{self, BEGIN, END, read_handoff};
 use handoff_packet::{
     invocation_log,
-    project_policy::{Family, read_family},
+    project_policy::{Family, read_family, recovery_conflict},
 };
 use regex::Regex;
 use std::{
@@ -127,17 +127,21 @@ fn recovery_path(project: &Path, relative: &str, create_parents: bool) -> io::Re
 }
 
 fn write_recovery(project: &Path, relative: &str, snapshot: &str) -> io::Result<()> {
-    // A recovery block and invocation records cannot share a file. Protect the
-    // log and its directory, including alternate case on case-insensitive volumes.
-    let folded = relative.to_ascii_lowercase();
-    let requested = Path::new(&folded);
-    let log = Path::new(invocation_log::LOG);
-    if requested.starts_with(log) || log.starts_with(requested) {
-        return Err(io::Error::other(
-            "recovery path conflicts with invocation log",
-        ));
+    if let Some(conflict) = recovery_conflict(relative) {
+        return Err(io::Error::other(conflict));
     }
     let path = recovery_path(project, relative, true)?;
+    let written = |body: &str| {
+        let body = body.trim();
+        body.starts_with(BEGIN) && body.ends_with(END)
+    };
+    match fs::read_to_string(&path) {
+        Ok(body) if !written(&body) => {
+            return Err(io::Error::other("another file is in the recovery path"));
+        }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     atomic_write(&path, snapshot.as_bytes(), || {
         let path = recovery_path(project, relative, false)?;
         // Case-insensitive filesystems can give the canonical handoff another spelling.

@@ -637,6 +637,31 @@ fn recovery_file_on_the_invocation_log_refused() {
     }
 }
 
+// As above: the job never writes into the repository or over the memory.
+#[test]
+fn recovery_file_in_the_repository_or_on_the_memory_refused() {
+    for (value, refused) in [
+        (".git", true),
+        (".Git/info/recovery.md", true),
+        (".mir/memory.db", true),
+        (".mir/memory.db-wal", true),
+        (".github/recovery.md", false),
+        (".mir/memory.md", false),
+    ] {
+        let policy = json!({
+            "schema_version": 1,
+            "pre_compact": {"handoff": "preserve", "recovery_file": value}
+        });
+        let (_tree, target) = with_policy(&policy.to_string());
+        let expected: Vec<String> = if refused {
+            vec!["pre_compact: recovery_file is in the repository or on the memory".into()]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(policy_details(&target), expected, "{value}");
+    }
+}
+
 #[test]
 fn prompt_submit_silent_note_only_without_wrapper() {
     fn noted(target: &Path, except: &[&str]) -> bool {

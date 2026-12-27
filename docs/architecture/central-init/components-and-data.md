@@ -226,7 +226,7 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `stop_audit` | `review` | `environment`, `off` | `environment` | `src/stop_audit.rs` | [built] `fn stop_audit` |
 | `prompt_submit` | `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | `src/prompt_submit.rs` | [built] `fn prompt_submit` |
 | `pre_compact` | `handoff` | `refresh`, `preserve` | `refresh` | `src/checkpoint.rs` `fn policy` | [built] `fn pre_compact` |
-| `pre_compact` | `recovery_file` | relative path as above, not the handoff file; only with `handoff: preserve`; for the planner also not, after ASCII lowercase folding and by path components, the invocation log, a path under it or a folder that holds it | absent | `src/checkpoint.rs` `fn policy` | [built] `fn pre_compact`, `fn conflicts_with_log` |
+| `pre_compact` | `recovery_file` | relative path as above, not the handoff file; only with `handoff: preserve`; for the planner also not, after ASCII lowercase folding and by path components, the invocation log, a path under it or a folder that holds it, a path with a `.git` component or one that begins with `.mir/memory.db` | absent | `src/checkpoint.rs` `fn policy` | [built] `fn pre_compact`; `src/project_policy.rs` `fn recovery_conflict` |
 | `session_end` | `handoff` | `refresh`, `preserve` | `refresh` | `src/checkpoint.rs` `fn policy` | [built] `fn session_end` |
 | `post_edit_check` | `credential_detail` | `first_three`, `presence` | `first_three` | `src/post_edit_check.rs` | [built] `fn post_edit_check` |
 | `post_edit_memory_sync` | `scope` | `native`, `adr_markdown` | `native` | `src/post_edit_memory_sync.rs` `fn policy` | [built] `fn post_edit_memory_sync` |
@@ -245,9 +245,12 @@ Defaults live only in the catalogue table. [built] `src/settings_catalog.rs` `co
 `checkpoint` `fn policy` share the `recovery_file` rule. The planner also refuses `policy-invalid` (reason
 `recovery_file conflicts with the invocation log`) a recovery file that, after ASCII lowercase folding and compared by
 path components, is `.mir/runtime/hook-invocations.jsonl`, lies under it, or is a folder that holds it (`.mir`,
-`.mir/runtime`); a sibling such as `.mir/runtime/recovery.md` is accepted. The job accepts these values when it reads
-the policy and refuses only when it writes. [built] `src/init_plan/policy.rs` `fn conflicts_with_log`, `fn pre_compact`;
-`tests/init_policy.rs` `recovery_file_on_the_invocation_log_refused`
+`.mir/runtime`); a sibling such as `.mir/runtime/recovery.md` is accepted. With the reason `recovery_file is in the
+repository or on the memory` it refuses a path with a `.git` component and one that begins with `.mir/memory.db`. The
+job accepts these values when it reads the policy and refuses only when it writes, by the same function; there it also
+refuses to replace a file that is not one snapshot block. [built] `src/project_policy.rs` `fn recovery_conflict`,
+`src/init_plan/policy.rs` `fn pre_compact`, `src/checkpoint.rs` `fn write_recovery`; `tests/init_policy.rs`
+`recovery_file_on_the_invocation_log_refused`, `recovery_file_in_the_repository_or_on_the_memory_refused`
 
 ### 4.4 Kind record `harness/project-kind.json`
 
