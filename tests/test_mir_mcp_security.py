@@ -68,7 +68,10 @@ def test_protected_direct_and_indirect(target):
     rows += [(tool, tool, {"target_root": str(indirect), **arguments}) for tool, arguments in {
         "ontology_lookup": {"query": "sample"}, "ontology_impact": {"paths": ["source.py"]},
         "ontology_validate": {}, "handoff_pins": {"paths": ["source.py"]}}.items()]
-    assert refusals(rows) == dict.fromkeys((name for name, *_ in rows), "E_PROTECTED")
+    # A protected reference inside a map is hidden, and the rest of the map answers.
+    assert refusals(rows) == {**dict.fromkeys(PROTECTED_NAMES, "E_PROTECTED"),
+                              **dict.fromkeys(("ontology_lookup", "ontology_impact",
+                                               "ontology_validate")), "handoff_pins": "E_GIT"}
 
 
 def test_explicit_root_alias_is_normalized_and_served(interpreter, target, tmp_path):
@@ -193,10 +196,12 @@ def test_symlink_special_and_profile(interpreter, block_tomllib, target, tmp_pat
     result = call(
         interpreter, target, "ontology_lookup", query="sample", block_tomllib=block_tomllib
     )
-    if profile_available(interpreter, block_tomllib):
-        assert result["error"] == {"code": "E_PROTECTED"}
-    else:
-        assert result["ok"] and result["profile_protections"] == "unavailable"
+    available = profile_available(interpreter, block_tomllib)
+    assert result["ok"]
+    assert result["profile_protections"] == ("available" if available else "unavailable")
+    [match] = result["data"]["matches"][:1]
+    assert ("source.py" in match["refs"]) is not available
+    assert ("[protected1]" in match["refs"]) is available
 
 
 def test_size_depth_and_stale_cursor(interpreter, target):

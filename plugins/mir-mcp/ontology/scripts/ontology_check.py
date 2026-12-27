@@ -879,8 +879,8 @@ def handoff_pins(repo, paths, report, io=None, git_runner=None):
         elif pins["head"] is not None:
             if git_runner is not None:
                 source["modified_vs_head"] = git(
-                    relative + ".modified_vs_head", "diff", "--quiet", "--no-ext-diff",
-                    "--no-textconv", "--ignore-submodules=all", "HEAD", "--", relative,
+                    relative + ".modified_vs_head", "status", "--porcelain=v1",
+                    "--untracked-files=no", "--ignore-submodules=all", "--", relative,
                 )
             else:
                 original = git(relative + ".modified_vs_head", "show", "HEAD:" + relative)

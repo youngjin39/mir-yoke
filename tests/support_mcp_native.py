@@ -22,6 +22,17 @@ META = {
 }
 
 
+EDGES = "edges:\n  - [A, has_req, B]\n"
+DOUBTS = [
+    "a: 1\na: 2\n", 'a: "x\n', "a: 'x\n", "a: [1,\n", "a: {b: 1,\n", "a: &x 1\n", "a: *x\n",
+    "a: !!str 1\n", "---\n", "...\n", "%YAML 1.1\n", "a b: 1\n", "a:1\n", "a\n", '"a": 1\n',
+    "a: 1\n\tb\n", 'a: "\n', "a: 1\n--- # c\n",
+]
+# Lines beside the edges that the bounded reader refuses, before and after them.
+GRAPHS_WITH_A_DOUBT = [text for doubt in DOUBTS for text in (doubt + EDGES, EDGES + doubt)]
+GRAPHS_WITH_A_DOUBT += ["- x\n" + EDGES, "  a: 1\n" + EDGES, EDGES + "a: 1\n" + EDGES, "a: 1\n"]
+
+
 def request(method="tools/list", params=None, **extra):
     return {
         "jsonrpc": "2.0",

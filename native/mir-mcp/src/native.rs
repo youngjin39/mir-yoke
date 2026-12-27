@@ -65,7 +65,7 @@ fn reason(tool: &str, code: &str) -> Option<&'static str> {
             "target_root or the graph file cannot be read. A project without spec/graph.yaml declares no relations: search directly."
         }
         (true, "E_FORMAT") => {
-            "The graph file does not have the form that this tool reads: only a top-level `edges:` with one `- [source, relation, target]` on each line. `mir relations query` reads more forms; or search the file."
+            "The graph file does not have the form that this tool reads: a top-level `edges:` with one `- [source, relation, target]` on each line. `mir relations query` reads more forms; or search the file."
         }
         (true, "E_SCHEMA") => {
             "No edge of the graph names this anchor exactly as written, or an argument is unknown or out of its limits."
@@ -77,7 +77,7 @@ fn reason(tool: &str, code: &str) -> Option<&'static str> {
             "The map, its contract or the Profile does not have the form that this tool reads. Open the file itself."
         }
         (false, "E_PROTECTED") => {
-            "The call or a reference in the map names a protected path; one such reference refuses the whole map. If the call names none, open .mir/ontology-map.json itself and leave the protected paths alone."
+            "The call names a protected path, or the map itself is one. Ask about another path. A protected reference inside the map refuses nothing: it reads `[protected1]`."
         }
         _ => return None,
     })

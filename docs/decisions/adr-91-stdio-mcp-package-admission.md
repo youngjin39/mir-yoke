@@ -103,7 +103,7 @@ operation. Do not reimplement checker rules in the server or allow raw checker I
 Add a canonical standalone `plugins/mir-core/skills/selective-relations/scripts/relations_query.py`,
 extracting existing purpose/direction/traversal rules [E4], and copy it identically into
 `mir-mcp/shared/`. Keep it stdlib-only: v1 accepts the documented `edges:` mapping with
-three-string flow-sequence rows; reject unsupported YAML forms, tags, anchors, aliases,
+three-string flow-sequence rows, beside other top-level keys that it skips (amendment of 2026-12-28); reject unsupported YAML forms, tags, anchors, aliases,
 duplicate keys, and multiple documents with `E_FORMAT`. Differential fixtures against the
 existing YAML CLI must prove equivalence on that admitted subset, not full PyYAML parity.
 Canonical helper scripts remain passive skill assets; only `mir-mcp` declares the active server.
@@ -168,7 +168,8 @@ Only `handoff_pins` needs Git; all other tools forbid children. Use existing tru
 Only four suffix templates are allowed: `rev-parse --verify HEAD`,
 `status --porcelain=v1 --untracked-files=all --ignore-submodules=all`,
 `log -1 --format=%H -- <validated-relative-path>`, and
-`diff --quiet --no-ext-diff --no-textconv --ignore-submodules=all HEAD -- <validated-relative-path>`.
+`status --porcelain=v1 --untracked-files=no --ignore-submodules=all -- <validated-relative-path>`
+(amendment of 2026-12-28).
 The last replaces file-body retrieval for modification status. Slots accept validated paths
 only, never options, revisions, shell text, or arbitrary argv. Decode only commits/status booleans.
 
@@ -775,5 +776,26 @@ its pointer; no question of those maps has either.
 - The `label` of a match is the first of `name`, `label`, `question`, `rule` and `id` that is not empty, otherwise
   the pointer.
 - The recorded transcript of `relations_query` changed in its 17 refusals and nowhere else.
-- What a tool accepts is unchanged. A graph with a further top-level key and a map with a protected reference are
-  still refused; the sentence names the way around them.
+- What a tool accepts is unchanged here. The next amendment changes it for a graph with a further top-level key and for
+  a map with a protected reference.
+
+## Amendment: 2026-12-28 — No write into the index, other keys of a graph, protected references of a map
+
+The same comparison on real repositories showed three things that this decision had fixed otherwise. The owner decided
+each of them on 2026-12-28.
+
+- **Git.** `git diff` writes new file times into the index of the repository that it reads, also with
+  `--no-optional-locks` (seen with Git 2.54.0). That breaks "no writes anywhere" of §4.4. The question whether a file
+  differs from `HEAD` now goes to `status` with one validated path. The answer differs in one case: a change that is
+  staged while the file has its old content again counts as modified, because the index holds it.
+- **Graph.** `relations_query` skips every top-level key beside `edges:`. A key that comes twice, a further document, a
+  tag, an anchor, an alias and a value that could go on in the next line at column 0 are still `E_FORMAT`, so no line
+  of another key is taken for an edge. The differential fixtures cover both.
+- **Protected references.** One reference to a protected path no longer refuses the whole map. The three map tools put
+  `[protected1]`, `[protected2]` … in its place, one mark for one path. `ontology_validate` names it by its pointer with the
+  warning `W_PROTECTED`; `ontology_impact` reports nothing about whether it still resolves. The path is neither read nor
+  shown, and a search does not find its words. `handoff_pins` reads no reference and goes on. A protected path in the call and a
+  protected map are refused as before, and so is a reference that leaves the root (`E_PATH`).
+
+Input and output schemas, server instructions and refusal codes are unchanged. The sentences for `E_FORMAT` of
+`relations_query` and `E_PROTECTED` of the map tools say the new rules.

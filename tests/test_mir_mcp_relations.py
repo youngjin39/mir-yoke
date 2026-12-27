@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 
 import pytest
+from support_mcp_native import GRAPHS_WITH_A_DOUBT
 
 from mir.core.relations import query_relations as existing_query
 
@@ -126,6 +127,29 @@ def test_quoted_subset_matches_existing(tmp_path, row):
     assert adapter().query_relations("A", "implementation", root=tmp_path) == existing_query(
         "A", "implementation", root=tmp_path
     )
+
+
+@pytest.mark.parametrize("graph", [
+    "kind: x\nedges:\n  - [A, has_req, B]\n",
+    "edges:\n- [A, has_req, B]\nkind: x\n",
+    "note: >-\n  a\n  edges:\n   - [A, has_req, NO]\nedges:\n - [A, has_req, B]\n",
+    "rows:\n- edges\n- [A, has_req, NO]\nedges: # c\n  - [A, has_req, B]\nlast: {a: [1]} # c\n",
+    "a: 'x: y'\nb: \"q\"\nc:\n  d: {e: f}\nedges:\n  - [A, has_req, B]\n",
+])
+def test_other_top_level_keys_match_existing(tmp_path, graph):
+    (tmp_path / "spec").mkdir()
+    (tmp_path / "spec/graph.yaml").write_text(graph)
+    result = adapter().query_relations("A", "implementation", root=tmp_path)
+    assert [edge["target"] for edge in result["edges"]] == ["B"]
+    assert result == existing_query("A", "implementation", root=tmp_path)
+
+
+@pytest.mark.parametrize("graph", GRAPHS_WITH_A_DOUBT)
+def test_what_could_hide_the_edges_is_refused(graph):
+    module = adapter()
+    with pytest.raises(module.RelationsError) as error:
+        module._parse_graph(graph.encode())
+    assert error.value.code == "E_FORMAT"
 
 
 @pytest.mark.parametrize(

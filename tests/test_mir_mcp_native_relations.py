@@ -6,12 +6,27 @@ import sys
 from pathlib import Path
 
 import pytest
-from support_mcp_native import REFERENCE, ask, both, structured
+from support_mcp_native import GRAPHS_WITH_A_DOUBT, REFERENCE, ask, both, structured
 from support_mcp_native import independent as independent
 from support_mcp_native import native as native
 
 FIXTURES = Path(__file__).with_name('fixtures') / 'mcp_native_relations'
 GRAPH_LIMIT = 1024 * 1024
+BESIDE = b'''# keys beside the edges
+kind: declared
+words: [has_req, "x"]  # one line
+note: |
+  text
+
+  edges:
+rows:
+- [A, has_req, NO]
+edges:
+  - [A, has_req, B]
+nested:
+  edges:
+    - [A, has_req, NO]
+'''
 
 
 def setup_target(target):
@@ -22,6 +37,7 @@ def setup_target(target):
         'spec/implicit-scalar.yaml': 'edges:\n  - [A, has_req, .ınf]\n'.encode(),
         'spec/invalid-utf8.yaml': b'edges:\n  - [A, has_req, "\xff"]\n',
         'spec/duplicate.yaml': b'edges: []\nedges: []\n',
+        'spec/beside.yaml': BESIDE,
         'spec/max-rows.yaml': b'edges:\n' + b'  - [A, has_req, B]\n' * 10_000,
         'spec/too-many-rows.yaml': b'edges:\n' + b'  - [A, has_req, B]\n' * 10_001,
         'spec/max-field.yaml': b'edges:\n  - [A, has_req, "' + b'X' * 4096 + b'"]\n',
@@ -157,6 +173,17 @@ def test_relations_beside_the_golden_transcript(independent, target):
     endpoint = replies['endpoint']['data']
     assert [edge['target'] for edge in endpoint['edges']] == ['src/m.py']
     assert endpoint['notices'] == ['skipped unsafe path endpoint: 1 edge(s)']
+
+
+def test_other_keys_of_a_graph_are_skipped(independent, target):
+    [reply] = both(independent, [query(target, 'x', anchor='A', graph='spec/beside.yaml')]).values()
+    assert [(edge['target'], edge['source_line']) for edge in reply['data']['edges']] == [('B', 11)]
+    rows = []
+    for number, graph in enumerate(GRAPHS_WITH_A_DOUBT):
+        (target / f'spec/{number}.yaml').write_text(graph)
+        rows.append(query(target, graph, anchor='A', graph=f'spec/{number}.yaml'))
+    codes = {name: reply['error'] for name, reply in both(independent, rows).items()}
+    assert codes == dict.fromkeys(GRAPHS_WITH_A_DOUBT, {'code': 'E_FORMAT'})
 
 
 def test_relations_cursor_continuation_and_binding(independent, target):

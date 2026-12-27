@@ -197,7 +197,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "cddba39d3ffe01606b99c948ad3b5ae63e5e28417a95b884d86f4c1db2d07bb5"
+      "sha256": "71615c0b85a710e427de40fcdbc5cc13c0a8d7091deb4957e3308d0ad2fa5e95"
     },
     {
       "classification": "reference",
@@ -3311,7 +3311,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-91-stdio-mcp-package-admission.md",
-      "sha256": "ef7f5a05be411282886c27088f61a3ae7d9792e20b4b947d20bff892fb9e4844"
+      "sha256": "f053df74cc79e199fed84b9fbbaf0792204bf3d5e561b8324ef9b225e4d9a056"
     },
     {
       "classification": "reference",
@@ -4991,7 +4991,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/plugin_scripts/ontology_check.rs",
-      "sha256": "11b525f147eb73f99a47a873f71d5aedc2cbe07d5ee1eeb0c3aae8ada95a1086"
+      "sha256": "89b6efe5975c17a72956eb430cf8b8edbc1e2121eaf6737614eaaefbb2451e4c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5123,7 +5123,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/relations_reader.rs",
-      "sha256": "bb2dba6a1d7fa094f7ca95099698882d7e292ffdfaf2c7071f321116d5770748"
+      "sha256": "8a3f8851bf83fadc8c063b153730ab3e94921737009d5f4b3038c993e649a2d1"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12161,7 +12161,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/src/checker.rs",
-      "sha256": "806b92ee30e8afd5b0d5618265fd9c76941695eadf5020a845e97c7b4a7b51da"
+      "sha256": "497d8c83608e05227448b3c258e8565e10a5a74384cfe1bda55eb51356583a2f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12179,7 +12179,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/src/git.rs",
-      "sha256": "68abdcd1fe9b02fdd15608f691e6ce07beb78d69613628b9aa11f94093145169"
+      "sha256": "95eab0e62e1ed5fc609963d512d88b1568eb4288f2d4bc440f2a4c06bc131fa2"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12191,7 +12191,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/src/handoff.rs",
-      "sha256": "99e321b4b3ef85d592d759ab346c0828e586e7c17925382bb4acd6376a654c8a"
+      "sha256": "8cd7f6b1e9ec1ebcb7bc83f1116e633b16cd1265fd6f445aaab76961aac779f7"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12203,13 +12203,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/src/native.rs",
-      "sha256": "57822bb91c0d3c5cb8c9e2586d5a1d6c0909f4a4aab80af0d5d26dc3c9045760"
+      "sha256": "328ff182bc2ef4a431711480a72df6892b7f4b23da728e8d52a8709fcb2ec1d0"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/src/ontology.rs",
-      "sha256": "d6d35cc44685c05cc5c72d15b990a8586f2e380617b0ad825bb9a1588bc672ca"
+      "sha256": "b0452fbb10f05e9cce2f402452f76f43c7702f0f115fca3c118dade1cbe284fc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12557,7 +12557,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/ontology/scripts/ontology_check.py",
-      "sha256": "ce08e6f93952318844b7651175678d4e346e3dd152a11e5a83892f4f5ded1209"
+      "sha256": "4ed2c9a69c2a3a5dc7103070ef8abc07eb7ebe3dd221b5e3a708e11bf11c793c"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12599,7 +12599,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/selective-relations/scripts/relations_query.py",
-      "sha256": "445f0d0b11860dd8e73e2342189c66be5e0eabe9ba90a57c5a7c9a1a389db7fa"
+      "sha256": "6688f22368a41b6a0fd9c5e721829d262ffb0576690b45bca5e4c82036ae9b8d"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12737,7 +12737,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-mcp/mir_mcp.py",
-      "sha256": "98d64aeef0896a4c1780a1bb02c2f2b8ee475f4e9d8441b1febcc18c8a73de7d"
+      "sha256": "494bd080095371d1eda6d9569914a36903c972877431366b6c6d9303bd1896ee"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12749,13 +12749,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-mcp/ontology/scripts/ontology_check.py",
-      "sha256": "ce08e6f93952318844b7651175678d4e346e3dd152a11e5a83892f4f5ded1209"
+      "sha256": "4ed2c9a69c2a3a5dc7103070ef8abc07eb7ebe3dd221b5e3a708e11bf11c793c"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-mcp/shared/relations_query.py",
-      "sha256": "445f0d0b11860dd8e73e2342189c66be5e0eabe9ba90a57c5a7c9a1a389db7fa"
+      "sha256": "6688f22368a41b6a0fd9c5e721829d262ffb0576690b45bca5e4c82036ae9b8d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13895,7 +13895,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/mcp_native_relations/oracle.stdout.jsonl",
-      "sha256": "1b142e66c0d011cb05f0d8ff14db14a29b8a74a414d3ad2484571b24ced10e5e"
+      "sha256": "4a41ec70a782a840bb61ac18ceb4b9ba9e9776d04aacb7ccda7baed3021e9b9a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14141,7 +14141,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_mcp_native.py",
-      "sha256": "5a5cb4d2d3f0099ff1f18db290718f6fcf12e740e95b6114b4d87ba8254b7c84"
+      "sha256": "a77d14cf6136b30612e09a57b59c453819740a6ed5b81d011149bc97bb30fee6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14651,13 +14651,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_checker.py",
-      "sha256": "50b0b668d94c13986641b0f0fd57de16317803e19185ba8cf9a47c78ee7c33cd"
+      "sha256": "981657215f8162a56bbf967a1105e759d495595597baaaa69bd3dcb7eab17bc7"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_git.py",
-      "sha256": "ecc1abf330c77c0f8edfa6cdf3328c693954fff44d70b2c897abc0346987e199"
+      "sha256": "7de279ac96915335e6cba911b7649553965784e693b5a8f68e7fc1f5e5a9be34"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14687,19 +14687,19 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_native_io.py",
-      "sha256": "df1f4406adc231f227975f9d68ddca0f32f6f80ba822385473ccec7b414b6b89"
+      "sha256": "19b9bb9b14c7028195b9d15d97b618c6109365566215eb79d29b76bb7a26902f"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_native_ontology.py",
-      "sha256": "43bec60d890f87efb09310cc8096d3c739bb5f9c3ebb70a062259cf84ab06c0d"
+      "sha256": "5b838ccbbe8572d9811fa226d896ae5ec5d45068f70ebe102b4ff958af910ca0"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_native_relations.py",
-      "sha256": "468c9ba89c8715e7e0f3fbd61f510d66622ca2dd87ddbbf78561fee9319829ab"
+      "sha256": "8f4715fe9dca02f8eb5c7d31070a452e32c63faf18118b836bcf4f68c31b3055"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14717,13 +14717,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_relations.py",
-      "sha256": "207e0335e044f3a2484ad2075da9eebb7ee513797e8f4598202ee49f45ef7fac"
+      "sha256": "ddf5ad364153ed8b121db6d533845d13e016ac85512c714f6ca0aaf8cdcf0a30"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_security.py",
-      "sha256": "2db22b03960e4b8d0035f176291bc332339705a1c68ac2b9b7d35644c2ed0377"
+      "sha256": "0c49b95281579dbe6ac0bd648c8b2e9ebf5a63d500f8c3d6f3e0c508db7c710a"
     },
     {
       "classification": "template-maintainer-tool",

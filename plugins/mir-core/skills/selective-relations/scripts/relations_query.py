@@ -518,13 +518,29 @@ def _row(text):
     return values
 
 
+def _top_key(line):
+    """The key of a line at column 0. A value that YAML could continue there is refused."""
+    match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_-]*):(?: +(.*))?", line)
+    if match is None:
+        raise RelationsError("E_FORMAT")
+    value = re.sub(r"(^| +)#.*$", "", match[2] or "").rstrip(" ")
+    closing = {'"': '"', "'": "'", "[": "]", "{": "}"}.get(value[:1])
+    if value[:1] in tuple("&*!") or (
+        closing is not None and (len(value) < 2 or not value.endswith(closing))
+    ):
+        raise RelationsError("E_FORMAT")
+    return match[1]
+
+
 def _parse_graph(raw):
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise RelationsError("E_FORMAT") from None
     edges = []
-    found = False
+    # The block that a line belongs to: none yet, another key (skipped), or the edges.
+    block = None
+    keys = set()
     empty = False
     indent = None
     for number, line in enumerate(text.split("\n"), 1):
@@ -534,11 +550,20 @@ def _parse_graph(raw):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if not found:
-            if not re.fullmatch(r"edges: *(\[\])? *(?:#.*)?", line):
+        if line[0] not in " -" or line.startswith("--"):
+            key = _top_key(line)
+            if key in keys:
                 raise RelationsError("E_FORMAT")
-            found = True
-            empty = "[]" in line.split("#", 1)[0]
+            keys.add(key)
+            block = key
+            if key == "edges":
+                if not re.fullmatch(r"edges: *(\[\])? *(?:#.*)?", line):
+                    raise RelationsError("E_FORMAT")
+                empty = "[]" in line.split("#", 1)[0]
+            continue
+        if block is None:
+            raise RelationsError("E_FORMAT")
+        if block != "edges":
             continue
         leading = len(line) - len(line.lstrip(" "))
         if indent is None:
@@ -549,7 +574,7 @@ def _parse_graph(raw):
         edges.append(Edge(*values, source_line=number))
         if len(edges) > MAX_GRAPH_EDGES:
             raise RelationsError("E_LIMIT")
-    if not found or (not edges and not empty):
+    if "edges" not in keys or (not edges and not empty):
         raise RelationsError("E_FORMAT")
     return edges
 

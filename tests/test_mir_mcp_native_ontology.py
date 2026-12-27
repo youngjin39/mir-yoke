@@ -83,16 +83,18 @@ def test_ontology_refusals(independent, tmp_path):
         ('integer with 4301 digits', 'E_FORMAT', number(4301)),
         ('depth goes before digits', 'E_LIMIT',
          b'{"value":' + b'[' * 32 + b'9' * 4301 + b']' * 32 + b'}'),
-        ('protected reference', 'E_PROTECTED', b'{"domain":{"concepts":[{"ref":".env"}]}}'),
         ('reference outside', 'E_PATH', b'{"domain":{"concepts":[{"ref":"../outside"}]}}'),
         ('match over the envelope', 'E_LIMIT', {'domain': {'concepts': [{
             'name': 'sample', 'evidence': [f'source.py#{"x" * 200}{i}' for i in range(100)]}]}}),
     ]:
         table.add(name, code, table.target(name, mapping), LOOKUP, query='sample')
     (tmp_path / 'no map/.mir/ontology-map.json').unlink()
-    table.add('protected by the profile', 'E_PROTECTED', table.target('profile', SAMPLE, {
-        '.mir/repo-profile.toml': 'slug="fixture"\nprotected_paths=["source.py"]\n'}),
-        IMPACT, paths=['check.json'])
+    guarded = table.target('profile', SAMPLE, {
+        '.mir/repo-profile.toml': 'slug="fixture"\nprotected_paths=["source.py"]\n'})
+    table.add('protected path of the call', 'E_PROTECTED', guarded, IMPACT, paths=['source.py'])
+    table.add('protected map', 'E_PROTECTED', table.target('protected map', SAMPLE, {
+        '.mir/repo-profile.toml': 'slug="fixture"\nprotected_paths=[".mir/ontology-map.json"]\n'}),
+        LOOKUP, query='sample')
     for digits, code in {4300: None, 4301: 'E_FORMAT'}.items():
         root = table.target(f'json {digits}', SAMPLE, {
             'check.json': b'{"sample":true,"value":' + b'9' * digits + b'}'})
@@ -267,18 +269,57 @@ def test_a_match_without_a_name_is_called_by_its_words(independent, tmp_path):
         '/domain/invariants/1': 'The sample stays.', '/domain/concepts/0': '/domain/concepts/0'}
 
 
+def test_a_protected_reference_is_hidden_and_the_rest_answers(independent, tmp_path):
+    table = Table(tmp_path)
+    secret = 'DO_NOT_DISCLOSE_SENTINEL'
+    root = table.target('guarded', {
+        'contract': {'id': 'mir.common-semantics', 'version': '1.1.0'},
+        'domain': {
+            'concepts': [{'name': 'open sample', 'ref': 'source.py'},
+                         {'name': 'closed sample', 'ref': 'private/a.py#hidden_name'},
+                         {'name': 'other', 'ref': 'private/b.py', 'evidence': ['private/a.py:3']}],
+            'invariants': [{'name': 'mixed sample', 'ref': 'source.py',
+                            'check': 'private/a.py#hidden_name'}]},
+        'error_cases': [{'case': 'x', 'status': 'covered', 'check': 'private/a.py#hidden_case'},
+                        {'case': 'y', 'status': 'covered', 'check': 'private/b.py'}]},
+        {'private/a.py': secret, 'private/b.py': secret,
+         '.mir/repo-profile.toml': 'slug="fixture"\nprotected_paths=["private/**"]\n'})
+    table.add('lookup', None, root, LOOKUP, query='sample', limit=16)
+    table.add('its words', None, root, LOOKUP, query='private hidden', limit=16)
+    table.add('impact', None, root, IMPACT, paths=['source.py'])
+    table.add('validate', None, root, VALIDATE, scope='mapping', page_size=64)
+    data = table.answers(independent)
+    assert {match['label']: match['refs'] for match in data['lookup']['matches']} == {
+        'open sample': ['source.py'], 'closed sample': ['[protected1]'],
+        'mixed sample': ['source.py', '[protected1]']}
+    assert data['its words']['matches'] == []
+    impact = data['impact']
+    assert [entry['refs'] for entry in impact['affected_entries']] == [
+        ['source.py'], ['source.py', '[protected1]']]
+    # One path has one mark: the case with the same check still belongs to the invariant.
+    assert impact['checks_to_run'] == ['[protected1]'] and impact['stale_refs'] == []
+    findings = data['validate']['findings']
+    hidden = [f['pointer'] for f in findings if f['code'] == 'W_PROTECTED']
+    assert sorted(hidden) == sorted([
+        '/domain/concepts/1/ref', '/domain/concepts/2/ref', '/domain/concepts/2/evidence/0',
+        '/domain/invariants/0/check', '/error_cases/0/check', '/error_cases/1/check'])
+    shown = json.dumps(data)
+    assert secret not in shown and 'private' not in shown and 'hidden' not in shown
+
+
 def test_a_refusal_of_a_map_says_what_to_do(independent, tmp_path):
     table = Table(tmp_path)
     expected = {
         'no map': ('E_IO', b'{}', 'has no map'),
         'no JSON': ('E_FORMAT', b'{', 'the form that this tool reads'),
-        'protected reference': ('E_PROTECTED', b'{"domain":{"concepts":[{"ref":".env"}]}}',
-                                'refuses the whole map'),
+        'protected map': ('E_PROTECTED', b'{}', 'Ask about another path'),
     }
     for name, (code, mapping, _) in expected.items():
         root = table.target(name, mapping)
         if name == 'no map':
             (root / '.mir/ontology-map.json').unlink()
+        if name == 'protected map':
+            (root / '.mir/repo-profile.toml').write_text('protected_paths=[".mir/*-map.json"]\n')
         table.add(name, code, root, LOOKUP, query='x')
     raw = ask(independent, table.rows)
     data = table.answers(independent)

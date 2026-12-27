@@ -123,7 +123,7 @@ def test_handoff_refusals(independent, tmp_path):
         ('contract is a list', 'E_FORMAT', '{"contract":[]}'),
         ('contract version is a number', 'E_FORMAT', '{"contract":{"version":1}}'),
         ('reference outside', 'E_PATH', '{"domain":{"concepts":[{"ref":"../outside"}]}}'),
-        ('reference protected', 'E_PROTECTED', '{"domain":{"concepts":[{"ref":".env"}]}}'),
+        ('reference protected', 'E_GIT', '{"domain":{"concepts":[{"ref":".env"}]}}'),
     ]:
         table.add(name, code, table.target(name, mapping=mapping))
     deep = {f'{"/".join(str(i) + "a" * 95 for i in range(8))}/source-{i}.txt': b'fixture\n'
@@ -174,6 +174,23 @@ def test_handoff_pins(independent, tmp_path):
     assert 0 < len(pins['wide']['sources']) < 16 and replies['wide']['next_cursor']
     assert len(json.dumps(replies['wide'], ensure_ascii=False, separators=(',', ':'))
                .encode()) <= 15360
+
+
+def test_handoff_pins_leave_the_index_alone(independent, tmp_path):
+    """`git diff` would write new file times into it, also with `--no-optional-locks`."""
+    table = Table(tmp_path)
+    root = table.target('work')
+    commit(root)
+    index = root / '.git/index'
+    before = index.read_bytes()
+    for path in ('source.txt', 'second.txt'):
+        os.utime(root / path, (1_000_000_000, 1_000_000_000))
+    (root / 'second.txt').write_bytes(b'changed\n')
+    table.add('touched', None, root, ['source.txt', 'second.txt'])
+    for command in (REFERENCE, independent):
+        sources = structured(ask(command, table.rows)['touched'])['data']['sources']
+        assert [source['modified_vs_head'] for source in sources] == [False, True]
+        assert index.read_bytes() == before
 
 
 # The dialect itself is in `git.rs`; these rows prove that the handoff asks before it runs Git.

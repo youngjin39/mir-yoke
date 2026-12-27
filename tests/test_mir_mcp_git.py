@@ -39,8 +39,8 @@ SUFFIXES = [
     ("rev-parse", "--verify", "HEAD"),
     ("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=all"),
     ("log", "-1", "--format=%H", "--", "source.txt"),
-    ("diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all",
-     "HEAD", "--", "source.txt"),
+    ("status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all",
+     "--", "source.txt"),
 ]
 
 
@@ -228,7 +228,10 @@ def test_should_refuse_invalid_head_before_spawn(server, tmp_path, monkeypatch, 
     ("log", "-1", "--format=%H", "--", "./source.txt"),
     ("log", "-1", "--format=%H", "--", "-option"),
     ("log", "-1", "--format=%H", "--", ".env"),
-    ("diff", "--quiet", "--no-ext-diff", "--no-textconv", "HEAD", "--", ".env"),
+    ("status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all", "--", ".env"),
+    # It answers the same question and rewrites the index of the project.
+    ("diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all",
+     "HEAD", "--", "source.txt"),
     ("status", ";", "touch", "marker"),
     # A temporary index copy would need this form. ADR-91 admits neither.
     ("rev-parse", "--path-format=absolute", "--git-path", "index"),
@@ -428,7 +431,7 @@ def unknown_seconds(pins, label, code):
 
 
 def test_should_let_slow_status_use_the_call_budget(server, repo, monkeypatch):
-    slow_clock(server, monkeypatch, {"status": (6.0, None)})
+    slow_clock(server, monkeypatch, {"--untracked-files=all": (6.0, None)})
     result = pins_call(server, repo)
     assert result["ok"] is True and result["error"] is None
     assert result["data"]["dirty"] is False
@@ -439,9 +442,9 @@ def test_should_let_slow_status_use_the_call_budget(server, repo, monkeypatch):
 def test_should_cost_a_failed_query_only_its_own_pin(server, repo, monkeypatch, mode):
     head = setup_git(repo, "rev-parse", "HEAD")
     if mode == "error":
-        slow_clock(server, monkeypatch, {"status": (0.0, "import sys; sys.exit(2)")})
+        slow_clock(server, monkeypatch, {"--untracked-files=all": (0.0, "import sys; sys.exit(2)")})
     else:
-        slow_clock(server, monkeypatch, {"status": (9.5, None)})
+        slow_clock(server, monkeypatch, {"--untracked-files=all": (9.5, None)})
     result = pins_call(server, repo)
     assert result["ok"] is True and result["error"] is None
     pins = result["data"]

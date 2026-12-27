@@ -1299,9 +1299,8 @@ MAP_REASONS = {
         "Open the file itself."
     ),
     "E_PROTECTED": (
-        "The call or a reference in the map names a protected path; one such reference "
-        "refuses the whole map. If the call names none, open .mir/ontology-map.json itself "
-        "and leave the protected paths alone."
+        "The call names a protected path, or the map itself is one. Ask about another path. A "
+        "protected reference inside the map refuses nothing: it reads `[protected1]`."
     ),
 }
 GRAPH_REASONS = {
@@ -1310,9 +1309,9 @@ GRAPH_REASONS = {
         "declares no relations: search directly."
     ),
     "E_FORMAT": (
-        "The graph file does not have the form that this tool reads: only a top-level "
-        "`edges:` with one `- [source, relation, target]` on each line. `mir relations "
-        "query` reads more forms; or search the file."
+        "The graph file does not have the form that this tool reads: a top-level `edges:` "
+        "with one `- [source, relation, target]` on each line. `mir relations query` reads "
+        "more forms; or search the file."
     ),
     "E_SCHEMA": (
         "No edge of the graph names this anchor exactly as written, or an argument is "
@@ -1495,14 +1494,14 @@ def run_git(io, label, *suffix, windows=None):
         kind = "status"
     elif len(suffix) == 5 and suffix[:4] == ("log", "-1", "--format=%H", "--"):
         kind = "log"
-    elif len(suffix) == 8 and suffix[:7] == (
-        "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all",
-        "HEAD", "--"
+    elif len(suffix) == 6 and suffix[:5] == (
+        "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all", "--"
     ):
-        kind = "diff"
+        # `git diff` would answer too, but it rewrites the index of the project.
+        kind = "modified"
     else:
         raise Refusal("E_GIT")
-    if kind in ("log", "diff"):
+    if kind in ("log", "modified"):
         try:
             if relative_path(suffix[-1]) != suffix[-1]:
                 raise Refusal("E_GIT")
@@ -1544,11 +1543,9 @@ def run_git(io, label, *suffix, windows=None):
                 if remaining <= 0:
                     raise Refusal("E_TIMEOUT")
                 code = child.wait(timeout=remaining)
-        if kind == "diff":
-            return bool(code) if code in (0, 1) else None
         if code != 0:
             return None
-        if kind == "status":
+        if kind in ("status", "modified"):
             return bool(output)
         commit = output.decode("ascii").strip()
         if kind == "log" and not commit:
@@ -1569,10 +1566,51 @@ def run_git(io, label, *suffix, windows=None):
             child.stderr.close()
 
 
-def guarded_refs(mapping, io):
+def guarded_refs(mapping, raw, io):
+    """The map with a mark in the place of each reference to a protected path, and the marks.
+
+    One path has one mark, so what belongs together stays together. The path itself is neither
+    read nor shown.
+    """
+    marks = {}
+    hidden = []
     for at, entry in ONTOLOGY.map_entries(mapping):
-        for _, ref in ONTOLOGY.entry_refs(entry, at):
-            io.path(ONTOLOGY.ref_path(ref), allow_missing=True)
+        for location, ref in ONTOLOGY.entry_refs(entry, at):
+            path = ONTOLOGY.ref_path(ref)
+            try:
+                io.path(path, allow_missing=True)
+            except Refusal as exc:
+                if exc.code != "E_PROTECTED":
+                    raise
+                hidden.append((location, marks.setdefault(path, f"[protected{len(marks) + 1}]")))
+    if not hidden:
+        return mapping, set()
+    mapping = parse_json(raw)
+    for location, mark in hidden:
+        io.path(mark, allow_missing=True)
+        *parents, last = [
+            part.replace("~1", "/").replace("~0", "~") for part in location.split("/")[1:]
+        ]
+        place = mapping
+        for part in parents:
+            place = place[int(part) if isinstance(place, list) else part]
+        place[int(last) if isinstance(place, list) else last] = mark
+    return mapping, set(marks.values())
+
+
+def skip_protected(checker):
+    """Warn of a protected reference: it cannot be checked, and nothing says that it is wrong."""
+    check = checker.ref
+
+    def ref(value, at, root):
+        try:
+            return check(value, at, root)
+        except Refusal as exc:
+            if exc.code != "E_PROTECTED":
+                raise
+            checker.warn(at, "ref names a protected path", "W_PROTECTED")
+
+    checker.ref = ref
 
 
 def tool_data(name, args, io):
@@ -1604,9 +1642,10 @@ def tool_data(name, args, io):
         if any(key in declaration and not isinstance(declaration[key], str)
                for key in ("id", "version", "version_range", "sha256")):
             raise Refusal("E_FORMAT")
-        guarded_refs(mapping, io)
+        shown, marks = guarded_refs(mapping, mapping_raw, io)
     if name == "ontology_validate":
         checker = ONTOLOGY.Checker(io=io)
+        skip_protected(checker)
         checker.contract(contract)
         if args.get("scope", "both") != "contract":
             checker.mapping(mapping, contract, contract_raw, io.root)
@@ -1626,7 +1665,7 @@ def tool_data(name, args, io):
             "findings": findings,
         }
     if name == "ontology_lookup":
-        result = ONTOLOGY.lookup(mapping, args["query"], args.get("limit", 3), io=io)
+        result = ONTOLOGY.lookup(shown, args["query"], args.get("limit", 3), io=io)
         matches = []
         for item in result["matches"]:
             entry = item["entry"]
@@ -1648,13 +1687,14 @@ def tool_data(name, args, io):
             "matches": matches,
         }
     if name == "ontology_impact":
-        result = ONTOLOGY.impact(mapping, io.root, args["paths"], io=io)
+        result = ONTOLOGY.impact(shown, io.root, args["paths"], io=io)
         return {
             "affected_entries": result["affected_entries"],
             "checks_to_run": result["checks_to_run"],
             "stale_refs": [
                 {"pointer": item["pointer"], "ref": item["ref"], "code": "E_REF"}
                 for item in result["stale_refs"]
+                if item["ref"] not in marks
             ],
             "undeclared_check_links": [
                 {"pointer": item["pointer"], "ref": item.get("ref")}

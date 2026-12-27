@@ -150,7 +150,7 @@ def test_should_route_handoff_reads_and_all_git_calls_through_callbacks(checker,
         calls.append((label, args))
         value = {
             "rev-parse": b"a" * 40 + b"\n", "status": b" M model.py\n",
-            "log": b"b" * 40 + b"\n", "diff": True,
+            "log": b"b" * 40 + b"\n",
         }[args[0]]
         if decoded and args[0] in ("rev-parse", "log"):
             return value.decode("ascii").strip()
@@ -168,13 +168,13 @@ def test_should_route_handoff_reads_and_all_git_calls_through_callbacks(checker,
     assert result["head"] == "a" * 40
     assert result["dirty"] is True
     assert result["sources"][0]["sha256"] == hashlib.sha256(b"current\r\n").hexdigest()
-    assert result["sources"][0]["modified_vs_head"] is True
+    assert result["sources"][0]["modified_vs_head"]
     assert [args for _, args in calls] == [
         ("rev-parse", "--verify", "HEAD"),
         ("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=all"),
         ("log", "-1", "--format=%H", "--", "model.py"),
-        ("diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all",
-         "HEAD", "--", "model.py"),
+        ("status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all",
+         "--", "model.py"),
     ]
 
 
