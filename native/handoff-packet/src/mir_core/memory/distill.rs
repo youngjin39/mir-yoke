@@ -1,7 +1,9 @@
 //! Pure distill helpers; frozen Python oracle, no live ingest/search callers.
 //! BORROWED-FROM: codenamev/claude_memory@d0e523cd06d6adeae4744d89736f79564d9db41d
 //! lib/claude_memory/distill/json_schema.md#schema (MIT).
-use super::{predicates, provenance, relation_facts as relations, sanitize, store};
+use super::{
+    predicates, provenance, question::Question, relation_facts as relations, sanitize, store,
+};
 use crate::mir_core::audit_log::{AuditLog, now_iso};
 use crate::{Result, captures, executor_brief_authority::python_space, executor_execute::repr};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -338,28 +340,11 @@ pub fn sanitize_fts_query(query: &str) -> Result<String> {
     })
 }
 pub use sanitize_fts_query as _sanitize_fts_query;
+/// The words of a text, as the text index cuts it.
+pub(crate) fn tokens(text: &str) -> Vec<String> {
+    findall(_FTS5_TOKEN_RE, text).unwrap_or_default()
+}
 
-#[derive(Debug)]
-pub enum SearchError {
-    Sanitize(crate::Error),
-    Sql(rusqlite::Error),
-}
-impl std::fmt::Display for SearchError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Sanitize(e) => write!(f, "{e:?}"),
-            Self::Sql(e) => e.fmt(f),
-        }
-    }
-}
-impl std::error::Error for SearchError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Sanitize(_) => None,
-            Self::Sql(e) => Some(e),
-        }
-    }
-}
 /// Id, predicate and text. A relation fact has no text, and the schema allows a fact
 /// without a predicate.
 pub type FoundFact = (i64, Option<String>, Option<String>);
@@ -388,35 +373,35 @@ impl FactScope {
         }
     }
 }
-/// Frozen query semantics: active status only; terminal subjects remain visible.
+/// Active status only; terminal subjects remain visible. A fact must hold most of the words.
 pub fn fts_search(
     conn: &rusqlite::Connection,
     query: &str,
     limit: i64,
     include_history: bool,
     scope: FactScope,
-) -> std::result::Result<Vec<FoundFact>, SearchError> {
-    let safe_query = sanitize_fts_query(query).map_err(SearchError::Sanitize)?;
+) -> rusqlite::Result<Vec<FoundFact>> {
+    let question = Question::new(query, tokens);
+    let (any, most, words) = question.for_facts();
     let status_clause = if include_history {
         ""
     } else {
         "AND f.status = 'active'"
     };
     let scope_clause = scope.clause(include_history);
-    let mut statement = conn
-        .prepare(&format!(
+    let mut parameters: Vec<rusqlite::types::Value> = vec![any.into()];
+    parameters.extend(words.iter().cloned().map(Into::into));
+    parameters.push(limit.into());
+    let mut statement = conn.prepare(&format!(
             "SELECT f.id, f.predicate, f.object_literal FROM facts_fts s
-         JOIN facts f ON f.id = s.rowid WHERE facts_fts MATCH ? {status_clause} {scope_clause}
+         JOIN facts f ON f.id = s.rowid WHERE facts_fts MATCH ? {status_clause} {scope_clause} {most}
          ORDER BY bm25(facts_fts), f.id LIMIT ?"
-        ))
-        .map_err(SearchError::Sql)?;
+        ))?;
     statement
-        .query_map(rusqlite::params![safe_query, limit], |r| {
+        .query_map(rusqlite::params_from_iter(parameters), |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
-        .map_err(SearchError::Sql)?
-        .collect::<std::result::Result<_, _>>()
-        .map_err(SearchError::Sql)
+        })?
+        .collect()
 }
 fn put(out: &mut Frontmatter, key: String, value: Value) {
     if let Some((_, old)) = out.iter_mut().find(|(k, _)| *k == key) {

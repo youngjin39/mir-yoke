@@ -461,13 +461,7 @@ impl Error {
                 "IsADirectoryError"
             };
         }
-        let sql = self.0.downcast_ref::<rusqlite::Error>().or_else(|| {
-            match self.0.downcast_ref::<distill::SearchError>() {
-                Some(distill::SearchError::Sql(e)) => Some(e),
-                Some(distill::SearchError::Sanitize(_)) | None => None,
-            }
-        });
-        if sql.is_some() {
+        if self.0.is::<rusqlite::Error>() {
             return "OperationalError";
         }
         if let Some(store::Error::Sql(rusqlite::Error::SqliteFailure(e, _))) =

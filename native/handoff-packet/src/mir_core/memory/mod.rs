@@ -9,6 +9,7 @@ pub(crate) mod fact_vectors;
 pub mod family;
 pub mod predicates;
 pub mod provenance;
+pub(crate) mod question;
 pub mod relation_facts;
 pub mod sanitize;
 pub mod store;

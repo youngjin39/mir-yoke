@@ -32,12 +32,51 @@ const NONE: &str = "[none] no match in 4 indexed documents and the facts \u{2014
 
 /// Exempt since 2026-12-24, six answers; the case file keeps those of before. A path outside
 /// the project is refused, it was left out with an advisory. A path without a match says so,
-/// and since 2026-12-27 a search without one.
+/// and since 2026-12-27 a search without one. Since then one of the words is enough, too.
 fn wanted(name: &str, step: usize, before: &Value) -> Value {
     match (name, step) {
         ("a path outside", 3..=7) => json!([2, OUTSIDE, ""]),
         ("pull", 4) => json!([0, format!("{}{EMPTY}", before[1].as_str().unwrap()), ""]),
         ("only outdated hits", 5) => json!([0, NONE, ""]),
+        ("pull", 3) => {
+            let hit = |path, from, to, score, text| {
+                format!(
+                    "{{\"archive_slug\": \"notes\", \"relative_path\": \"{path}\", \"byte_start\": {from}, \"byte_end\": {to}, \"score\": {score}, \"status\": \"active\", \"snippet\": \"{text}\"}}"
+                )
+            };
+            let others = [
+                hit(
+                    "apple.md",
+                    0,
+                    20,
+                    0.01639344262295082,
+                    "# Apple\\n\\napple note\\n",
+                ),
+                hit(
+                    "long.md",
+                    0,
+                    30,
+                    0.016129032258064516,
+                    "First part of the long note.\\n\\n",
+                ),
+                hit(
+                    "long.md",
+                    30,
+                    61,
+                    0.016129032258064516,
+                    "Second part of the long note.\\n\\n",
+                ),
+                hit(
+                    "long.md",
+                    61,
+                    90,
+                    0.016129032258064516,
+                    "Third part of the long note.\\n",
+                ),
+            ];
+            let one = before[1].as_str().unwrap().strip_suffix("]}\n").unwrap();
+            json!([0, format!("{one}, {}]}}\n", others.join(", ")), ""])
+        }
         _ => before.clone(),
     }
 }

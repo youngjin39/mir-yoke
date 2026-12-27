@@ -341,7 +341,8 @@ fn replay(name: &str, root: &Path) -> Value {
 /// references that the Profile always selects, and so hides every other archive. The console
 /// searches them all; `move_cp` has the whole answers. Here everything but the document
 /// chunks stays the provider's, and the console finds every chunk that the provider found.
-const WITHOUT_A_PATH: [&str; 10] = [
+/// In `pull.profile_scope` it also finds the chunks with one of the two words of the query.
+const WITHOUT_A_PATH: [&str; 11] = [
     "pull.archive_only",
     "pull.deleted",
     "pull.embed_error",
@@ -349,6 +350,7 @@ const WITHOUT_A_PATH: [&str; 10] = [
     "pull.human",
     "pull.json",
     "pull.no_config",
+    "pull.profile_scope",
     "pull.range_inverted",
     "pull.range_past_end",
     "pull.stale",
@@ -457,7 +459,7 @@ fn frozen_records() {
         assert_eq!(&actual, expected, "{name}");
         replayed += 1;
     }
-    assert_eq!((replayed, exempt), (18, WITHOUT_A_PATH.to_vec()));
+    assert_eq!((replayed, exempt), (17, WITHOUT_A_PATH.to_vec()));
     assert_eq!(silent, NOTHING);
     assert_eq!(refused, REFUSED.map(|(id, _)| id));
     assert_eq!(own_first, OWN_HITS_FIRST.map(|(id, _)| id));

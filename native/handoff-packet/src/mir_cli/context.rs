@@ -660,14 +660,7 @@ fn search_fact_rows(
     history: bool,
     scope: distill::FactScope,
 ) -> Result<(Vec<Value>, Vec<i64>)> {
-    let ids = subject_search::matching(c, q, k, history, scope).map_err(
-        |e| -> Box<dyn std::error::Error> {
-            match e {
-                distill::SearchError::Sql(e) => e.into(),
-                e => e.into(),
-            }
-        },
-    )?;
+    let ids = subject_search::matching(c, q, k, history, scope)?;
     let mut stmt = c.prepare(&format!(
         "SELECT f.id,COALESCE(f.status,'unknown'),
          COALESCE(s.slug,s.canonical_name,'unknown-subject'),

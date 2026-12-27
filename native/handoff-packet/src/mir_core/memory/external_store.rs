@@ -2219,8 +2219,7 @@ fn search_ranked(
         }
         vectors.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
     }
-    let safe = super::distill::sanitize_fts_query(query)
-        .map_err(|e| std::io::Error::other(format!("{e:?}")))?;
+    let safe = super::question::Question::new(query, super::distill::tokens).any();
     let mut stmt = conn.prepare(
         "SELECT rowid, rank FROM external_chunks_fts
         WHERE external_chunks_fts MATCH ? ORDER BY rank, rowid ASC",

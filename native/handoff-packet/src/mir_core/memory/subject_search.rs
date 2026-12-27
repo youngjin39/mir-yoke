@@ -1,6 +1,6 @@
 //! Facts by the name of their subject. The text index holds only the predicate and the text
 //! of a fact, but the lessons and the memory map show a fact under the name of its subject.
-use super::distill::{FactScope, SearchError, fts_search};
+use super::distill::{FactScope, fts_search};
 use rusqlite::Connection;
 
 /// The fit of a name that is the whole question.
@@ -14,9 +14,9 @@ pub(crate) fn matching(
     limit: i64,
     history: bool,
     scope: FactScope,
-) -> Result<Vec<i64>, SearchError> {
+) -> rusqlite::Result<Vec<i64>> {
     let text = fts_search(c, question, limit, history, scope)?;
-    let mut named = named(c, &Question::new(question), history, scope).map_err(SearchError::Sql)?;
+    let mut named = named(c, &Question::new(question), history, scope)?;
     let part = named.split_off(named.partition_point(|(fit, _)| *fit == EXACT));
     let ids = |facts: Vec<(usize, i64)>| facts.into_iter().map(|(_, id)| id);
     let text = text.into_iter().map(|(id, ..)| id);
