@@ -1,5 +1,5 @@
 //! Portable marked-snapshot validation and bounded canonical recovery.
-//! The shell hooks remain the live callers; these primitives perform no writes.
+//! The compaction hooks of `project-hooks` call it through `checkpoint`; nothing here writes.
 use std::{fs, io, path::Path};
 
 pub const BEGIN: &str = "<!-- mir:runtime-snapshot:begin -->";

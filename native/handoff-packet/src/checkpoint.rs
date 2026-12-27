@@ -1,4 +1,5 @@
-//! Portable checkpoint capture; registrations still use the shell reference.
+//! The snapshot of a session in the handoff: the PreCompact, PostCompact and SessionEnd jobs of
+//! `project-hooks`.
 use crate::compact_snapshot::{self, BEGIN, END, read_handoff};
 use handoff_packet::{
     invocation_log,

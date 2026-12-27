@@ -1,4 +1,5 @@
-//! The executor's commands and their routes. Exit 64 silently requests the Python reference.
+//! The executor's commands and their routes. Exit 64 without a word declines a request that this
+//! program does not serve; a caller reads it as no answer.
 #![forbid(unsafe_code)]
 #![cfg_attr(
     not(test),

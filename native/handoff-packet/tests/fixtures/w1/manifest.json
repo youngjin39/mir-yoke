@@ -87,7 +87,7 @@
     "native/handoff-packet/src/adoption.rs": "c9a3cb00e4dbbd701769507464c7325b7f8b6aedc71ab514d9f610f6b5bc00a3",
     "native/handoff-packet/src/executor_admission.rs": "82e598e67912084c685caa33c003af393bdcf683cf678b3e02bac8385946bdc5",
     "native/handoff-packet/src/executor_dispatch.rs": "1f624f729eb9302ea82288e62ed8b9cf1eb6bfe12586014f5ff4c3c3ccbdf99a",
-    "native/handoff-packet/src/executor_query.rs": "53280b333e7ea3084d0a01b9cce9eefe36d5761fd5d62eaec258f0a9c7e25e16",
+    "native/handoff-packet/src/executor_query.rs": "fef1b73a56b00c976b89a25b51b68ef2c5075771390075079d88de78124962be",
     "native/handoff-packet/Cargo.toml": "6f467f0dc1a7f4eeaa62134e14f9104e12a6b8e33285ec604b60429cc1991773",
     "native/handoff-packet/Cargo.lock": "4f3d1fb64b4760fd61b3230133a5ed44385b85816bb0c13806a16882288fd953"
   },

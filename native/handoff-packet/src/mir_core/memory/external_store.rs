@@ -1,4 +1,5 @@
-//! Library-only archive helpers and vector/FTS indexer; Python remains the live reference.
+//! The archive of the external memory: `mir context sync` and `mir memory ingest-md` index it for
+//! full-text and vector search.
 #![forbid(unsafe_code)]
 use super::{
     approval::{Mismatch, Refusal, absolute_root},
