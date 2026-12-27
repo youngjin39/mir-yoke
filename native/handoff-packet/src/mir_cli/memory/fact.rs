@@ -18,7 +18,7 @@ pub(super) const COMMANDS: [(&str, &str); 3] = [
     (
         "inspect",
         "usage: mir memory inspect [-h] --fact-id FACT_ID [--db DB]\n\noptions:\n  \
-         -h, --help         show this help message and exit\n  --fact-id FACT_ID\n  --db DB\n",
+         -h, --help         show this help message and exit\n  --fact-id FACT_ID  the number that a search shows; also as the only argument\n  --db DB\n",
     ),
     (
         "replace",
@@ -26,10 +26,13 @@ pub(super) const COMMANDS: [(&str, &str); 3] = [
          \x20                         --object OBJ [--consent {ephemeral,persistent}]\n\
          \x20                         [--method {authored,extracted,measured,inferred,imported}]\n\
          \x20                         [--source SOURCE] [--db DB]\n\noptions:\n  \
-         -h, --help            show this help message and exit\n  --subject SUBJECT\n  \
-         --predicate PREDICATE\n  --object OBJ\n  --consent {ephemeral,persistent}\n  \
-         --method {authored,extracted,measured,inferred,imported}\n  \
-         --source SOURCE\n  --db DB\n",
+         -h, --help            show this help message and exit\n  \
+         --subject SUBJECT     whom or what the fact is about, a short name\n  \
+         --predicate PREDICATE\n                        what is said of it, for example uses_database\n  \
+         --object OBJ          the value or the sentence\n  --consent {ephemeral,persistent}\n  \
+         --method {authored,extracted,measured,inferred,imported}\n                        \
+         how the fact was reached\n  \
+         --source SOURCE       where it comes from; only with --method\n  --db DB\n",
     ),
     (
         "retire",
@@ -104,6 +107,17 @@ fn parse<'a>(
             return Err(fail(problem));
         }
         fields.entry(option).or_default().push(value);
+    }
+    // A search prints `#7`, and only a read takes the number without its option.
+    if name == "inspect"
+        && !fields.contains_key("--fact-id")
+        && let [token] = unknown[..]
+    {
+        let id = token.strip_prefix('#').unwrap_or(token);
+        if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
+            fields.insert("--fact-id", vec![id]);
+            unknown.clear();
+        }
     }
     let absent: Vec<_> = named(usage).filter(|o| !fields.contains_key(o)).collect();
     if !absent.is_empty() {

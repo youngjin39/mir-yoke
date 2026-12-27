@@ -13,12 +13,15 @@ use std::{
 };
 
 const USAGE: &str = "usage: mir settings [--diff-release]\n";
+const HELP: &str = "\nShows the shared settings that hold in this project, each with the layer it comes from:\n\
+delegation, model routes, limits. Reads only.\n\n  \
+--diff-release  the account file beside the defaults of the installed release\n";
 
 /// Exit code, stdout and stderr. `account` is asked for only when there is something to show.
 pub fn main(argv: &[&str], account: impl FnOnce() -> Option<PathBuf>) -> (i32, String, String) {
     let failed = |reason: &str| (1, String::new(), format!("[mir settings] {reason}\n"));
     match argv {
-        ["--help" | "-h"] => return (0, USAGE.to_owned(), String::new()),
+        ["--help" | "-h"] => return (0, format!("{USAGE}{HELP}"), String::new()),
         [] | ["--diff-release"] => {}
         _ => return (2, String::new(), USAGE.to_owned()),
     }

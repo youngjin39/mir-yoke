@@ -28,12 +28,16 @@ fn fixture() -> Value {
 const OUTSIDE: &str = "context pull refused: --path is '../escape', it must name a file or folder inside the project, relative to its root and without '..'\n";
 const EMPTY: &str = "[degraded] no document matches inside the requested path scope (docs/plan.md) \u{2014} retry without --path, or with --history\n";
 
+const NONE: &str = "[none] no match in 4 indexed documents and the facts \u{2014} try other words; 'mir context sync' adds new documents, --history shows replaced ones\n";
+
 /// Exempt since 2026-12-24, six answers; the case file keeps those of before. A path outside
-/// the project is refused, it was left out with an advisory. A path without a match says so.
+/// the project is refused, it was left out with an advisory. A path without a match says so,
+/// and since 2026-12-27 a search without one.
 fn wanted(name: &str, step: usize, before: &Value) -> Value {
     match (name, step) {
         ("a path outside", 3..=7) => json!([2, OUTSIDE, ""]),
         ("pull", 4) => json!([0, format!("{}{EMPTY}", before[1].as_str().unwrap()), ""]),
+        ("only outdated hits", 5) => json!([0, NONE, ""]),
         _ => before.clone(),
     }
 }

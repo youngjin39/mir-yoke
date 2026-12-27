@@ -128,7 +128,8 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
         return mir_cli::settings::main(&refs, handoff_packet::delegation_policy::account_file);
     }
     if argv[0] == "policy" || argv[0] == "migrate" {
-        if argv[0] == "policy" && argv.get(1).is_some_and(|a| a == "resolve") {
+        let asks_help = argv.len() == 3 && (argv[2] == "--help" || argv[2] == "-h");
+        if argv[0] == "policy" && argv.get(1).is_some_and(|a| a == "resolve") && !asks_help {
             let cwd = match std::env::current_dir() {
                 Ok(path) => path,
                 Err(error) => return (1, String::new(), format!("OSError: {error}\n")),

@@ -174,7 +174,7 @@ fn frozen_context_parser_and_removed_cwd() {
             "stdout":String::from_utf8(out.stdout).unwrap().replace(root.to_str().unwrap(), "{ROOT}"),
             "stderr":String::from_utf8(out.stderr).unwrap().replace(root.to_str().unwrap(), "{ROOT}")});
         if actual["exit"] != r["exit"]
-            || actual["stdout"] != r["stdout"]
+            || actual["stdout"] != parent_help::stdout(r["stdout"].as_str().unwrap())
             || actual["stderr"] != r["stderr"]
         {
             failures.push(format!(
@@ -212,6 +212,7 @@ fn the_windows_usages_name_the_same_commands() {
             {
                 let same = |u: &&&Value| u["argv"] == r["argv"];
                 let same = unix.iter().find(same).unwrap()[stream].as_str().unwrap();
+                let same = parent_help::stdout(same);
                 assert_eq!(text, same.replace('\n', "\r\n"), "{}", r["argv"]);
                 compared += 1;
             }

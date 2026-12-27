@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#[path = "support/parent_help.rs"]
+mod parent_help;
 use handoff_packet::mir_cli::policy;
 use serde_json::{Value, json};
 
@@ -49,7 +51,15 @@ fn frozen_policy_records() {
             "stderr": String::from_utf8(stderr).unwrap(),
             "native_argv": calls,
         }});
-        assert_eq!(actual, *expected, "{name}");
+        let mut expected = expected.clone();
+        // Exempt: `resolve --help` went on to the resolver, which has no help.
+        if name == "main.resolve_help_forwarded" {
+            assert_eq!(expected["value"]["exit"], 7);
+            expected = records["main.help_long"].clone();
+        }
+        let shown = &mut expected["value"]["stdout"];
+        *shown = parent_help::stdout(shown.as_str().unwrap()).into();
+        assert_eq!(actual, expected, "{name}");
         replayed += 1;
     }
     assert_eq!(replayed, 12);

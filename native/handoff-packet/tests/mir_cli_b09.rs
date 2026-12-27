@@ -364,6 +364,8 @@ const OWN_HITS_FIRST: [(&str, &str); 4] = [
         "[chunk] [active] sample:private/hidden.md@0-24",
     ),
 ];
+/// Exempt: the provider says nothing when it finds nothing.
+const NOTHING: [&str; 1] = ["pull.empty"];
 /// Exempt: the provider answers a blank query, a `--k` outside 1 to 50 and a path outside the
 /// repository. The console refuses them and names the argument.
 const REFUSED: [(&str, &str); 4] = [
@@ -400,7 +402,7 @@ fn frozen_records() {
     let records: Value =
         serde_json::from_str(include_str!("fixtures/w2/b09-context-pull.json")).unwrap();
     let (mut replayed, mut exempt, mut own_first) = (0, Vec::new(), Vec::new());
-    let mut refused = Vec::new();
+    let (mut refused, mut silent) = (Vec::new(), Vec::new());
     for (name, expected) in records.as_object().unwrap() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(tmp.path().starts_with(std::env::temp_dir()));
@@ -441,10 +443,22 @@ fn frozen_records() {
             refused.push(name.as_str());
             continue;
         }
+        if NOTHING.contains(&name.as_str()) {
+            let line = "[none] no match in 6 indexed documents and the facts \u{2014} try other words; 'mir context sync' adds new documents, --history shows replaced ones";
+            let told = expected["value"]["stdout"].as_str().unwrap();
+            let told = told.replace(
+                "\"notices\": []",
+                &format!("\"notices\": {}", json!([line])),
+            );
+            assert_eq!(actual["value"]["stdout"], told, "{name}");
+            silent.push(name.as_str());
+            continue;
+        }
         assert_eq!(&actual, expected, "{name}");
         replayed += 1;
     }
-    assert_eq!((replayed, exempt), (19, WITHOUT_A_PATH.to_vec()));
+    assert_eq!((replayed, exempt), (18, WITHOUT_A_PATH.to_vec()));
+    assert_eq!(silent, NOTHING);
     assert_eq!(refused, REFUSED.map(|(id, _)| id));
     assert_eq!(own_first, OWN_HITS_FIRST.map(|(id, _)| id));
 }

@@ -4,6 +4,8 @@
 #[path = "support/memory_readers.rs"]
 #[allow(dead_code)]
 mod memory_readers;
+#[path = "support/parent_help.rs"]
+mod parent_help;
 
 use handoff_packet::mir_core::{
     audit_log::AuditLog,
@@ -280,7 +282,9 @@ fn arguments_are_checked_before_the_open() {
         assert!(start.elapsed() < Duration::from_secs(5), "{argv}: waited");
     };
     for case in data["arguments"].as_array().unwrap() {
-        check(&case["argv"], &case["answer"]);
+        let mut answer = case["answer"].clone();
+        answer[1] = parent_help::stdout(answer[1].as_str().unwrap()).into();
+        check(&case["argv"], &answer);
     }
     // Checks of `retire` that its parser leaves to the command.
     for case in data["cases"].as_array().unwrap() {

@@ -15,30 +15,25 @@ pub fn native_help(mut bytes: Vec<u8>) -> Vec<u8> {
             bytes.splice(at..at, fields.bytes());
         }
     }
-    // The frozen console also exercises UTF-16LE and UTF-32LE.
+    // Its list of names has become one line for each command. The frozen console also exercises
+    // UTF-16LE and UTF-32LE.
+    let mark = if bytes.starts_with(b"\xef\xbb\xbf") {
+        3
+    } else {
+        0
+    };
     for width in [1, 2, 4] {
         let encode = |s: &str| {
             s.bytes()
                 .flat_map(|b| u32::from(b).to_le_bytes().into_iter().take(width))
                 .collect::<Vec<_>>()
         };
-        if bytes.ends_with(&encode("runtime-manifest\n")) {
-            bytes.truncate(bytes.len() - width);
-            bytes.extend(encode(", settings, test\n"));
-            let after = encode("capability, ");
-            if let Some(at) = bytes.windows(after.len()).position(|w| w == after) {
-                let at = at + after.len();
-                bytes.splice(at..at, encode("check, "));
-            }
-            let next = encode("policy, ");
-            if let Some(at) = bytes.windows(next.len()).position(|w| w == next) {
-                bytes.splice(at..at, encode("ontology, "));
-            }
-            let next = encode("project-hooks, ");
-            if let Some(at) = bytes.windows(next.len()).position(|w| w == next) {
-                bytes.splice(at..at, encode("problem, "));
-            }
-            break;
+        if bytes[mark..].starts_with(&encode("usage: mir <subcommand> [args]\nsubcommands: ")) {
+            let help = handoff_packet::mir_front::root(&["--help".into()])
+                .unwrap()
+                .1;
+            let help = encode(&String::from_utf8(help).unwrap());
+            return [&bytes[..mark], &help].concat();
         }
     }
     bytes

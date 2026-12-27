@@ -19,8 +19,14 @@ const UNVERIFIED: &str = "archive sync refused: unverified memory.db schema\n";
 /// Every command with its line in the help. The console refuses all others before it
 /// dispatches one, so a command that is missing here cannot run.
 const COMMANDS: &[(&str, &str)] = &[
-    ("pull", "ADR-53 D2: hybrid context retrieval"),
-    ("sync", "ADR-53 D2: scan all configured archives"),
+    (
+        "pull",
+        "find passages of the documents and facts of the project",
+    ),
+    (
+        "sync",
+        "renew the search index after documents were added or changed",
+    ),
     (chunks::COMMAND, "embed the chunks that have no vector"),
 ];
 pub(super) fn usage() -> String {

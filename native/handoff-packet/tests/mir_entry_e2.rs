@@ -1,4 +1,6 @@
 #[cfg(unix)]
+#[path = "support/parent_help.rs"]
+mod parent_help;
 #[path = "support/shared_program.rs"]
 mod shared_program;
 use serde_json::Value;
@@ -270,7 +272,7 @@ fn check_family(family: &str) {
         );
         assert_eq!(
             normalize(output.stdout),
-            r["stdout"].as_str().unwrap(),
+            parent_help::stdout(r["stdout"].as_str().unwrap()),
             "{}",
             r["argv"]
         );

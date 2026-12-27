@@ -172,6 +172,13 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
+- `mir`, `mir --help` and `mir help` give one line for each command. The help of `mir memory`, `mir context`,
+  `mir relations`, `mir policy`, `mir problem` and `mir settings` says in plain words what a command and its
+  arguments are for; the numbers of old decisions are gone from it. `mir policy resolve --help` works.
+- `mir context pull` says so when it finds nothing: `[none] no match in 12 indexed documents and the facts`, with what to
+  try next, also among the `notices` of the JSON answer. An empty answer read like "there is no such decision".
+- `mir memory inspect` takes the number of a fact as a search shows it: `mir memory inspect 7` or `'#7'`.
+- `mir relations` names the ordinary search when the project declares no relation there, or none with that anchor.
 - The first line of a session and the default work method ask for evidence that still covers the final
   state, no longer for each check again. After a compaction the handoff says that no open item was read
   from `tasks/plan.md` instead of that there is none. The skills `rust`, `testing`, `code-review`,

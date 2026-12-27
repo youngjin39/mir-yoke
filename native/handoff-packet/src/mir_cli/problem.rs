@@ -4,6 +4,9 @@ use crate::{invocation_log, plugin_pre_tool_entry::plugin_project};
 use std::{ffi::OsString, fs};
 
 const USAGE: &str = "usage: mir problem --about <subject> \"<sentence>\"\n       mir problem --last-refusal \"<why it was wrong>\"\n";
+const HELP: &str = "\nReports a Mir part that failed or misled you, as one line of the hook log of this project.\n\n  \
+<subject>       a name of a-z 0-9 . _ : - such as mir-context-pull\n  \
+--last-refusal  the subject is the last refusal of the guard\n";
 const MAX_SUBJECT: usize = 60;
 const MAX_SENTENCE: usize = 300;
 
@@ -116,7 +119,7 @@ pub fn console(args: &[OsString]) -> (i32, String, String) {
         .first()
         .is_some_and(|arg| arg == "--help" || arg == "-h")
     {
-        return (0, USAGE.to_owned(), String::new());
+        return (0, format!("{USAGE}{HELP}"), String::new());
     }
     match record(args) {
         Ok(line) => (0, line, String::new()),

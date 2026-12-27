@@ -47,7 +47,10 @@ fn diag(command: &str, message: &str) -> Output {
 }
 fn help(command: &str) -> Output {
     let body = if command.is_empty() {
-        "\npositional arguments:\n  {query,bundle}\n\noptions:\n  -h, --help      \
+        "\nReads the relations that a project declares in spec/graph.yaml or stores as facts.\n\n\
+positional arguments:\n  {query,bundle}\n    \
+query         one question about one anchor\n    \
+bundle        several questions about several anchors\n\noptions:\n  -h, --help      \
 show this help message and exit\n"
             .into()
     } else {
@@ -57,8 +60,11 @@ show this help message and exit\n"
             "anchors"
         };
         format!(
-            "\npositional arguments:\n  {anchor}\n\noptions:\n  \
--h, --help            show this help message and exit\n  --purpose {{{CHOICES}}}\n  \
+            "\npositional arguments:\n  \
+{anchor:21} an id or file path that the graph names, such as REQ-LOGIN\n\noptions:\n  \
+-h, --help            show this help message and exit\n  --purpose {{{CHOICES}}}\n                        \
+where it is implemented, what a change of it affects,\n                        \
+what verifies it, or what it depends on\n  \
 --root ROOT\n  --graph GRAPH\n  --memory              \
 read only the canonical <root>/.mir/memory.db relation\n                        facts\n  \
 --depth DEPTH         omit: dependencies=1; implementation, verification,\n                        \
@@ -67,6 +73,18 @@ and impact=3; an explicit value applies to every facet\n  --max-edges MAX_EDGES\
         )
     };
     (0, (usage(command) + &body).into_bytes(), vec![])
+}
+/// What a caller does next when there is nothing to read.
+fn hint(error: &str) -> &'static str {
+    if error == "unknown anchor" {
+        "relations: no declared relation names it; use the ordinary search\n"
+    } else if error == "anchor unavailable endpoint" {
+        "relations: the project has no such file\n"
+    } else if error.ends_with(" is unavailable") && error != "memory database is unavailable" {
+        "relations: the project declares no relations there; use the ordinary search\n"
+    } else {
+        ""
+    }
 }
 fn option_like(s: &str) -> bool {
     s.len() > 1 && s.starts_with('-') && s[1..].parse::<f64>().is_err()
@@ -254,6 +272,10 @@ pub fn main(
     });
     match rendered {
         Ok(out) => (0, out.into_bytes(), vec![]),
-        Err(e) => (2, vec![], format!("relations: {e}\n").into_bytes()),
+        Err(e) => {
+            let e = e.to_string();
+            let hint = hint(&e);
+            (2, vec![], format!("relations: {e}\n{hint}").into_bytes())
+        }
     }
 }

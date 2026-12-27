@@ -496,22 +496,25 @@ const WARNING: &str = "sqlite-vec unavailable, FTS5-only mode: sqlite-vec packag
 /// Every command with its line in the help. The console refuses all others before it
 /// dispatches one, so a command that is missing here cannot run.
 const COMMANDS: &[(&str, &str)] = &[
-    ("insert", "insert a minimal triple"),
+    ("insert", "store a fact: subject, predicate, object"),
     ("inspect", "show one fact and where it came from"),
     ("replace", "put a new value in the place of an active fact"),
     ("retire", "end facts with a reason"),
-    ("query", "FTS5 keyword search"),
+    (
+        "query",
+        "find facts by their words or the name of their subject",
+    ),
     (
         "ingest-md",
-        "ADR-05 S1: ingest a whitelisted markdown file\nfrontmatter",
+        "store the front matter of a decision record as facts",
     ),
     (
         "render",
-        "P50-B: project DB contents into markdown (dry-run by\ndefault)",
+        "write the stored facts as Markdown (a dry run unless\nasked otherwise)",
     ),
     (
         "reconcile-missing",
-        "B2-FOLLOWUP: expire active facts whose source doc no\nlonger exists",
+        "end active facts whose source document no longer exists",
     ),
     ("doctor", "verify the required memory baseline"),
     ("gc", "expire facts whose valid_to date has passed"),
@@ -1069,10 +1072,14 @@ fn dispatch(
                 }
                 let text = if origin {
                     "\noptions:\n  -h, --help            show this help message and exit\n\
-                     \x20 --subject SUBJECT\n  --predicate PREDICATE\n  --object OBJ\n\
+                     \x20 --subject SUBJECT     whom or what the fact is about, a short name\n\
+                     \x20 --predicate PREDICATE\n\
+                     \x20                       what is said of it, for example uses_database\n\
+                     \x20 --object OBJ          the value or the sentence\n\
                      \x20 --consent {ephemeral,persistent}\n\
                      \x20 --method {authored,extracted,measured,inferred,imported}\n\
-                     \x20 --source SOURCE\n  --db DB\n"
+                     \x20                       how the fact was reached\n\
+                     \x20 --source SOURCE       where it comes from; only with --method\n  --db DB\n"
                 } else if insert {
                     "\noptions:\n  -h, --help            show this help message and exit\n\
                      \x20 --subject SUBJECT\n  --predicate PREDICATE\n  --object OBJ\n\

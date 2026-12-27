@@ -2,6 +2,8 @@
 mod digest;
 #[path = "../src/entry_supply.rs"]
 mod entry_supply;
+#[path = "support/parent_help.rs"]
+mod parent_help;
 use serde_json::Value;
 use std::{fs, process::Command};
 
@@ -209,8 +211,8 @@ fn frozen_relations_and_project_hooks() {
             "stdout":String::from_utf8(out.stdout).unwrap(),
             "stderr":String::from_utf8(out.stderr).unwrap()});
         if actual["exit"] != r["exit"]
-            || actual["stdout"] != r["stdout"]
-            || actual["stderr"] != r["stderr"]
+            || actual["stdout"] != parent_help::stdout(r["stdout"].as_str().unwrap())
+            || actual["stderr"] != parent_help::stderr(r["stderr"].as_str().unwrap())
         {
             failures.push(format!("{}: {actual} != {r}", r["argv"]));
         }

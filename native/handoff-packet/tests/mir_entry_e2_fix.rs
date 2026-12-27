@@ -1,4 +1,6 @@
 #![cfg(unix)]
+#[path = "support/parent_help.rs"]
+mod parent_help;
 #[path = "support/shared_program.rs"]
 mod shared_program;
 use serde_json::Value;
@@ -109,7 +111,11 @@ fn check(indices: &[usize]) {
             Some(r["exit"].as_i64().unwrap() as i32),
             "exit record {i}"
         );
-        assert_eq!(out.stdout, bytes(&r["stdout"]), "stdout record {i}");
+        let stdout = match String::from_utf8(bytes(&r["stdout"])) {
+            Ok(text) => parent_help::stdout(&text).into_bytes(),
+            Err(raw) => raw.into_bytes(),
+        };
+        assert_eq!(out.stdout, stdout, "stdout record {i}");
         assert_eq!(out.stderr, bytes(&r["stderr"]), "stderr record {i}");
         let cwd = root.join("cwd");
         let raw_db = cwd.join(OsString::from_vec(b"raw-\xff.db".to_vec()));

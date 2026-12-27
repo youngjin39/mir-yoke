@@ -848,7 +848,7 @@ pub(super) fn console_parent(
     main_inner(argv, cwd, None, path, parent_unknown)
 }
 const PULL_USAGE: &str = "usage: mir context pull [-h] [--history] [--json] [--k K]\n                        [--path TARGET_PATHS] [--risk {low,normal,high}]\n                        [--db DB] [--project-root PROJECT_ROOT]\n                        query\n";
-const PULL_HELP: &str = "\npositional arguments:\n  query                 search query\n\noptions:\n  -h, --help            show this help message and exit\n  --history             include expired/archived docs and facts\n  --json                machine-readable JSON output\n  --k K                 number of results, 1 to 50 (default: 8)\n  --path TARGET_PATHS   repository-relative task target (repeatable)\n  --risk {low,normal,high}\n                        main-agent task risk classification (default: normal)\n  --db DB\n  --project-root PROJECT_ROOT\n";
+const PULL_HELP: &str = "\npositional arguments:\n  query                 a question or words of the text that you look for\n\noptions:\n  -h, --help            show this help message and exit\n  --history             include expired/archived docs and facts\n  --json                machine-readable JSON output\n  --k K                 number of results, 1 to 50 (default: 8)\n  --path TARGET_PATHS   only what belongs to this path of the project\n                        (repeatable)\n  --risk {low,normal,high}\n                        main-agent task risk classification (default: normal)\n  --db DB\n  --project-root PROJECT_ROOT\n";
 /// What one pull answers from, apart from the database and the query's vector.
 struct Pull<'a> {
     query: &'a str,
@@ -1280,7 +1280,8 @@ fn answer(
         }
     };
     // Without this line an empty scope reads like "there is no such decision".
-    if archives != 0 && hits.is_empty() && !scopes.is_empty() {
+    let scoped_out = archives != 0 && hits.is_empty() && !scopes.is_empty();
+    if scoped_out {
         degraded = true;
         notices.push(format!(
             "[degraded] no document matches inside the requested path scope ({}) \u{2014} retry without --path, or with --history",
@@ -1348,6 +1349,19 @@ fn answer(
         bounded.push(chunk);
     }
     let only_outdated = outdated && bounded.is_empty() && facts.is_empty();
+    // An empty answer reads like "there is no such decision".
+    if archives != 0 && !outdated && !scoped_out && bounded.is_empty() && facts.is_empty() {
+        let documents: i64 = c.query_row(
+            "SELECT COUNT(*) FROM external_documents WHERE ?1 OR status='active'",
+            [history],
+            |r| r.get(0),
+        )?;
+        notices.push(format!(
+            "[none] no match in {documents} indexed documents and the facts \u{2014} try other words; \
+             'mir context sync' adds new documents{}",
+            if history { "" } else { ", --history shows replaced ones" }
+        ));
+    }
     let total = facts.len() + bounded.len();
     // The first `shown` hits; the facts are the first of them.
     let render = |shown: usize| {
