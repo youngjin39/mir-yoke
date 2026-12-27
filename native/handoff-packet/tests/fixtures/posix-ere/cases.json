@@ -1467,9 +1467,21 @@
         {
           "hex": "6769740970757368096f726967696e096d61696e092d2d666f72636566756c",
           "matches": false
+        },
+        {
+          "hex": "737368206820276769742070757368206f726967696e206d61696e202d2d666f72636527",
+          "matches": true
+        },
+        {
+          "hex": "226769742070757368206f726967696e206d61696e202d2d666f72636522",
+          "matches": true
+        },
+        {
+          "hex": "6769742070757368206f726967696e206d61696e202d2d666f7263657827",
+          "matches": false
         }
       ],
-      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+((-f|--force|--force-with-lease)([[:space:]]|[;&|]|$)|[+])",
+      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+((-f|--force|--force-with-lease)([[:space:]]|[;&|\"']|$)|[+])",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
@@ -1481,9 +1493,21 @@
         {
           "hex": "6769740970757368096f726967696e096d61696e74656e616e6365",
           "matches": false
+        },
+        {
+          "hex": "737368206820276769742070757368202d2d666f726365206f726967696e206d61696e27",
+          "matches": true
+        },
+        {
+          "hex": "226769742070757368202d2d666f726365206f726967696e206d61696e22",
+          "matches": true
+        },
+        {
+          "hex": "276769742070757368206f726967696e206d61696e74656e616e636527",
+          "matches": false
         }
       ],
-      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|]|$)",
+      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {

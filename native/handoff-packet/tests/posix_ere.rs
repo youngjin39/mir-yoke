@@ -262,7 +262,7 @@ fn native_patterns(source: &str) -> Vec<String> {
     let calls = Regex::new(r"\b(safety|posix)\s*\(").unwrap();
     let argument = Regex::new(
         r#"(?x) ^\s*(?:&?\w+|"")\s*,\s*
-        (?:r"([^"]*)"|&format!\("\{push\}([^"]*)"\)|(pattern|&pattern))\s*[,)]"#,
+        (?:r"([^"]*)"|&format!\("\{push\}((?:\\"|[^"\\])*)"\)|(pattern|&pattern))\s*[,)]"#,
     )
     .unwrap();
     let loop_rows = Regex::new(r"(?s)for \(reason, pattern, message\) in \[(.*?)\]\s*\{").unwrap();
@@ -282,7 +282,7 @@ fn native_patterns(source: &str) -> Vec<String> {
         if let Some(literal) = fields.get(1) {
             patterns.push(literal.as_str().to_owned());
         } else if let Some(suffix) = fields.get(2) {
-            patterns.push(format!("{prefix}{}", suffix.as_str()));
+            patterns.push(format!("{prefix}{}", suffix.as_str().replace("\\\"", "\"")));
         } else if call.as_str().starts_with("safety") {
             let rows = loop_rows.captures(source).unwrap();
             let mut rows = &rows[1];
