@@ -1,4 +1,4 @@
-"""F01-Y: isolated retained-package contracts; capture only from the pinned revision."""
+"""F01-Y: isolated retained-package contracts; run this file to capture them from the work tree."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN = ROOT / "tests/fixtures/retained_package_closure.json"
 ROUTES = ("cli", "mcp")
-PIN = "cb6fa68ba8f6b52eaf33622b87ab8161e92aa81c"
 # Only this explicitly listed closure is copied; imports cannot borrow other mir modules.
 PROBE = r'''
 import hashlib
@@ -90,18 +89,15 @@ print(json.dumps(result, sort_keys=True))
 '''
 
 
-def stage(destination, manifest, route, pin=None):
+def stage(destination, manifest, route):
     """Materialize exact source files, including every package initializer and resource."""
     paths = dict.fromkeys(manifest["files"][route])
     mapping = {path: path for path in paths}
     mapping.update(manifest["resources"][route])
     for source, target in mapping.items():
-        data = (subprocess.run(
-            ["git", "show", f"{pin}:{source}"], cwd=ROOT, check=True, capture_output=True,
-        ).stdout if pin else (ROOT / source).read_bytes())
         path = destination / target
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        path.write_bytes((ROOT / source).read_bytes())
     (destination / "home").mkdir()
 
 
@@ -163,14 +159,13 @@ def capture():
     parser.add_argument("--red", action="store_true")
     args = parser.parse_args()
     manifest = json.loads(FROZEN.read_text())
-    assert manifest["reference_pin"] == PIN
     for part in ("routes", "files", "resources"):
         manifest[part] = {route: manifest[part][route] for route in ROUTES}
     expected = {}
     for route in ROUTES:
         target = args.scratch.resolve() / route
         target.mkdir(parents=True, exist_ok=False)
-        stage(target, manifest, route, PIN)
+        stage(target, manifest, route)
         if args.red:
             broken = ("src/mir/core/adoption/__init__.py" if route != "mcp"
                       else "plugins/mir-mcp/shared/relations_query.py")

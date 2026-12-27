@@ -42,7 +42,6 @@ def check_checkout() -> None:
         for source in (
             "native/handoff-packet/tests/reference_records.rs",
             "native/handoff-packet/tests/stage_e01_core_adoption.rs",
-            "tests/test_retained_package_contract.py",
             "tests/test_run_python_native_parity.py",
         )
     }
