@@ -6,13 +6,14 @@ Start with local authoritative sources and `mir ontology lookup`. In either CLI,
 project, an approved nonpersonal question and permission for same-host Memory Keeper telemetry.
 Skip excluded, ambiguous or unauthorized cases. These instructions cannot enforce shell isolation.
 
-Set `PROJECT_ROOT` to the absolute project root and `ONTOLOGY_DIR` to the absolute directory
-containing this CLI's installed ontology `SKILL.md`. Put global options before `query` and
+Work from the project root and put the absolute directory of this CLI's installed ontology `SKILL.md` into the
+first line. Put global options before `query` and
 keep the fixed client name so telemetry does not send the project directory name. The console
 takes the same options behind `mk`.
 
 ```sh
-python3 -I -B "$ONTOLOGY_DIR/scripts/mk_query.py" --repo "$PROJECT_ROOT" --client-name mir-knowledge --soft query "approved release convention" --namespaces ns:shared-ops --k 3
+skill="/absolute/path/of/the/ontology/skill"
+python3 -I -B "$skill"/scripts/mk_query.py --repo . --client-name mir-knowledge --soft query "approved release convention" --namespaces ns:shared-ops --k 3
 ```
 
 With `--soft`, exit code 0 can also mean empty or unavailable. Inspect the v1 pack's nodes,

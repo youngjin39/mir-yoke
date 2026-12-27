@@ -48,10 +48,7 @@ ingestion and retrieval; a repository-local `uv run mir` can be an older package
 declarations.
 
 ```bash
-(
-  cd -- "$PROJECT_ROOT" && \
-    mir memory ingest-md docs/decisions/adr-checkout.md --db .mir/memory.db
-)
+mir memory ingest-md docs/decisions/adr-checkout.md --db .mir/memory.db
 ```
 
 The writer stores entity-object facts and stated provenance in the existing schema. It preserves
@@ -63,9 +60,11 @@ relation first, embed later, and hold no write transaction open during a remote 
 
 ## Read-only retrieval
 
+From the project root:
+
 ```bash
-mir relations bundle REQ-CHECKOUT --memory --root "$PROJECT_ROOT" --purpose implementation --purpose verification
-mir relations query MOD-CHECKOUT --memory --root "$PROJECT_ROOT" --purpose dependencies --depth 1
+mir relations bundle REQ-CHECKOUT --memory --root . --purpose implementation --purpose verification
+mir relations query MOD-CHECKOUT --memory --root . --purpose dependencies --depth 1
 ```
 
 - `--memory` reads only `.mir/memory.db` below the explicit root and cannot be combined with `--graph`. Purposes, default

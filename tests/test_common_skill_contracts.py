@@ -99,11 +99,18 @@ def test_all_portable_skills_omit_provider_migration_milestones() -> None:
 
 
 def test_the_skills_call_the_account_console_by_its_name() -> None:
-    """No variable that nothing sets, and no wrapper that only some projects have."""
-    call = re.compile(r'"\$MIR_\w+" +[a-z]|scripts/mir\.sh +[a-z][\w-]* ')
+    """A copied command works: no wrapper of only some projects, no variable without a value."""
+    wrong = []
     for path in sorted((ROOT / "plugins").glob("*/skills/**/*.md")):
-        found = call.findall(path.read_text(encoding="utf-8"))
-        assert found == [], f"{path.relative_to(ROOT)}: {found}"
+        text = path.read_text(encoding="utf-8")
+        blocks = re.findall(r"^```(?:sh|bash|shell|zsh|console)?\n(.*?)^```", text, re.M | re.S)
+        blocks += re.findall(r"`([^`\n]+ [^`\n]+)`", text)
+        for block in blocks:
+            unset = set(re.findall(r"\$\{?([A-Za-z_]\w*)", block))
+            unset -= set(re.findall(r"(?:^|[\s;])([A-Za-z_]\w*)=", block))
+            wrapper = re.findall(r"scripts/mir\.sh [a-z]", block)
+            wrong += [f"{path.relative_to(ROOT)}: {word}" for word in sorted(unset) + wrapper]
+    assert wrong == []
 
 
 # How a reference names its source: `Inspired by <owner>/<repository> at <seven hex digits>.`, with

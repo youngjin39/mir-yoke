@@ -25,8 +25,9 @@ is not declared.
 ## Command
 
 `mir relations query` and `mir relations bundle`, where `mir` is the account console on the PATH; a project of the
-Project Agent Kit starts the same console with `scripts/mir.sh`. Name the project with `--root` and quote the path. Do
-not take `uv run mir` or `.venv/bin/mir`: a program of the project with that name can be another or an older one.
+Project Agent Kit starts the same console with `scripts/mir.sh`. Name the project with `--root`, from
+its root `--root .`. Do not take `uv run mir` or `.venv/bin/mir`: a program of the project with that name can be
+another or an older one.
 
 For the YAML graph the tool `relations_query` of the server `mir-mcp` reads the same relations, but not
 the memory. When `mir relations query --help` shows no `--memory`, or the relation source is missing, use

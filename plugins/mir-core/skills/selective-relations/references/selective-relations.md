@@ -17,11 +17,13 @@ edges:
   - [MOD-TOKEN, implemented_in, src/auth/token_store.py]
 ```
 
+From the project root:
+
 ```bash
-mir relations query REQ-LOGIN --purpose implementation --root "$PROJECT_ROOT"
-mir relations bundle REQ-LOGIN --purpose implementation --purpose verification --root "$PROJECT_ROOT"
-mir relations query MOD-AUTH --purpose dependencies --root "$PROJECT_ROOT" --depth 1
-mir relations query REQ-LOGIN --purpose implementation --root "$PROJECT_ROOT" --graph relations/declared.yaml
+mir relations query REQ-LOGIN --purpose implementation --root .
+mir relations bundle REQ-LOGIN --purpose implementation --purpose verification --root .
+mir relations query MOD-AUTH --purpose dependencies --root . --depth 1
+mir relations query REQ-LOGIN --purpose implementation --root . --graph relations/declared.yaml
 ```
 
 - **Source.** The reader takes `spec/graph.yaml` below the explicit root, or a repository-relative `--graph`. It

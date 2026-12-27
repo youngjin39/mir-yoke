@@ -2,15 +2,10 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
 from pathlib import Path
 
 from mir.cli.relations import main as relations_main
 from mir.core.relations import bundle_relations
-
-ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "plugins" / "mir-core" / "skills" / "selective-relations"
 
 
 def test_selective_relations_example_runs_against_existing_fixture_files(
@@ -64,51 +59,3 @@ def test_absent_graph_uses_search_route_without_creating_it(tmp_path: Path) -> N
     assert result["route"] == "search"
     assert result["reason"] == "graph unavailable"
     assert not (tmp_path / "spec/graph.yaml").exists()
-
-
-def test_memory_ingest_example_changes_to_the_explicit_target_root(tmp_path: Path) -> None:
-    reference = (SKILL / "references" / "memory-relations.md").read_text(encoding="utf-8")
-    snippet = (
-        "(\n"
-        '  cd -- "$PROJECT_ROOT" && \\\n'
-        "    mir memory ingest-md docs/decisions/adr-checkout.md "
-        "--db .mir/memory.db\n"
-        ")\n"
-    )
-    assert f"```bash\n{snippet}```" in reference
-    root = tmp_path / "target root with spaces"
-    root.mkdir()
-    console = tmp_path / "bin with spaces" / "mir"
-    console.parent.mkdir()
-    console.write_text('#!/bin/sh\nprintf \'<%s>\\n\' "$PWD" "$@"\n', encoding="utf-8")
-    console.chmod(0o755)
-    path = f"{console.parent}{os.pathsep}{os.environ['PATH']}"
-
-    completed = subprocess.run(
-        ["sh", "-c", snippet],
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=tmp_path,
-        env={**os.environ, "PATH": path, "PROJECT_ROOT": str(root)},
-    )
-
-    assert completed.returncode == 0
-    assert f"<{root}>" in completed.stdout
-    assert "<memory>" in completed.stdout
-    assert "<ingest-md>" in completed.stdout
-    assert "<docs/decisions/adr-checkout.md>" in completed.stdout
-    assert "<.mir/memory.db>" in completed.stdout
-
-    missing_root = tmp_path / "missing target root"
-    missing = subprocess.run(
-        ["sh", "-c", snippet],
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=tmp_path,
-        env={**os.environ, "PATH": path, "PROJECT_ROOT": str(missing_root)},
-    )
-
-    assert missing.returncode != 0
-    assert missing.stdout == ""
