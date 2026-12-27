@@ -268,10 +268,11 @@ fn an_answer_marks_only_an_automatic_fact() {
         assert_eq!(t.run(&write("insert", "plum", more))[0], 0);
     }
     let query = |more: &[&str]| t.run(&json!([&["memory", "query", "plum"], more].concat()));
-    let lines = "  #8  [inferred]  color  plum\n  #9  color  plum\n  #10  color  plum";
+    let lines = "  #8  [inferred]  fruit  color  plum\n  #9  fruit  color  plum\n  \
+                 #10  fruit  color  plum";
     assert_eq!(query(&[]), ok(lines));
-    let lines = "  #8  [active]  [inferred]  color  plum\n  #9  [active]  color  plum\n  \
-                 #10  [active]  color  plum";
+    let lines = "  #8  [active]  [inferred]  fruit  color  plum\n  #9  [active]  fruit  color  \
+                 plum\n  #10  [active]  fruit  color  plum";
     assert_eq!(query(&["--history"]), ok(lines));
     let pull = |more: &[&str]| {
         let answer = t.run(&json!([&["context", "pull", "plum"], more].concat()));

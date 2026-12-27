@@ -50,7 +50,9 @@ pub(crate) fn merge(text: &[i64], vectors: &[i64]) -> Vec<i64> {
 /// one its method.
 pub(crate) fn lines(c: &Connection, ids: &[i64], history: bool) -> Result<String> {
     let mut fact = c.prepare(&format!(
-        "SELECT f.status,f.predicate,f.object_literal,{AUTOMATIC} FROM facts f WHERE f.id=?"
+        "SELECT f.status,f.predicate,f.object_literal,{AUTOMATIC},
+            COALESCE(s.slug,s.canonical_name,'unknown-subject')
+         FROM facts f LEFT JOIN entities s ON s.id=f.subject_entity_id WHERE f.id=?"
     ))?;
     let line = |id: &i64| {
         fact.query_row([id], |r| {
@@ -62,8 +64,10 @@ pub(crate) fn lines(c: &Connection, ids: &[i64], history: bool) -> Result<String
             };
             let method = r.get::<_, Option<String>>(3)?;
             let method = method.map_or_else(String::new, |method| format!("[{method}]  "));
-            let (predicate, object) = (text(1)?, text(2)?);
-            Ok(format!("  #{id}  {status}{method}{predicate}  {object}\n"))
+            let (subject, predicate, object) = (text(4)?, text(1)?, text(2)?);
+            Ok(format!(
+                "  #{id}  {status}{method}{subject}  {predicate}  {object}\n"
+            ))
         })
     };
     ids.iter().map(line).collect()

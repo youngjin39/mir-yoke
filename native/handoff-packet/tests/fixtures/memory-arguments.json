@@ -525,7 +525,7 @@
     "--limit",
     "1"
    ],
-   "  #1  p  plum\n"
+   "  #1  fruit  p  plum\n"
   ],
   [
    [
@@ -535,7 +535,7 @@
     "--limit",
     "1000"
    ],
-   "  #1  p  plum\n  #2  p  plum two\n"
+   "  #1  fruit  p  plum\n  #2  fruit  p  plum two\n"
   ],
   [
    [
@@ -546,7 +546,7 @@
     "1000",
     "--history"
    ],
-   "  #1  [active]  p  plum\n  #2  [active]  p  plum two\n  #3  [expired]  p  plum number three\n"
+   "  #1  [active]  fruit  p  plum\n  #2  [active]  fruit  p  plum two\n  #3  [expired]  fruit  p  plum number three\n"
   ],
   [
    [

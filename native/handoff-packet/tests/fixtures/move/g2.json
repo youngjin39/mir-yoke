@@ -73,8 +73,8 @@
    "argv": [
     "apple"
    ],
-   "semantic": "  #3  lesson  fruit salad\n  #6  lesson  pear\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
-   "hybrid": "  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n  #5  apple_of  None\n  #3  lesson  fruit salad\n  #6  lesson  pear\n"
+   "semantic": "  #3  fruit  lesson  fruit salad\n  #6  fruit  lesson  pear\n  #1  fruit  lesson  apple pie\n  #4  fruit  lesson  an apple tree in the garden\n  #9  fruit  lesson  a past apple of the year\n",
+   "hybrid": "  #1  fruit  lesson  apple pie\n  #4  fruit  lesson  an apple tree in the garden\n  #9  fruit  lesson  a past apple of the year\n  #5  fruit  apple_of  None\n  #3  fruit  lesson  fruit salad\n  #6  fruit  lesson  pear\n"
   },
   {
    "argv": [
@@ -82,8 +82,8 @@
     "--limit",
     "1"
    ],
-   "semantic": "  #3  lesson  fruit salad\n",
-   "hybrid": "  #5  apple_of  None\n"
+   "semantic": "  #3  fruit  lesson  fruit salad\n",
+   "hybrid": "  #5  fruit  apple_of  None\n"
   },
   {
    "argv": [
@@ -91,8 +91,8 @@
     "--limit",
     "2"
    ],
-   "semantic": "  #3  lesson  fruit salad\n  #6  lesson  pear\n",
-   "hybrid": "  #1  lesson  apple pie\n  #5  apple_of  None\n"
+   "semantic": "  #3  fruit  lesson  fruit salad\n  #6  fruit  lesson  pear\n",
+   "hybrid": "  #1  fruit  lesson  apple pie\n  #5  fruit  apple_of  None\n"
   },
   {
    "argv": [
@@ -109,16 +109,16 @@
     "--limit",
     "-1"
    ],
-   "semantic": "  #3  lesson  fruit salad\n  #6  lesson  pear\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
-   "hybrid": "  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n  #5  apple_of  None\n  #3  lesson  fruit salad\n  #6  lesson  pear\n"
+   "semantic": "  #3  fruit  lesson  fruit salad\n  #6  fruit  lesson  pear\n  #1  fruit  lesson  apple pie\n  #4  fruit  lesson  an apple tree in the garden\n  #9  fruit  lesson  a past apple of the year\n",
+   "hybrid": "  #1  fruit  lesson  apple pie\n  #4  fruit  lesson  an apple tree in the garden\n  #9  fruit  lesson  a past apple of the year\n  #5  fruit  apple_of  None\n  #3  fruit  lesson  fruit salad\n  #6  fruit  lesson  pear\n"
   },
   {
    "argv": [
     "apple",
     "--history"
    ],
-   "semantic": "  #3  [active]  lesson  fruit salad\n  #6  [active]  lesson  pear\n  #1  [active]  lesson  apple pie\n  #4  [active]  lesson  an apple tree in the garden\n  #9  [active]  lesson  a past apple of the year\n",
-   "hybrid": "  #1  [active]  lesson  apple pie\n  #4  [active]  lesson  an apple tree in the garden\n  #9  [active]  lesson  a past apple of the year\n  #5  [active]  apple_of  None\n  #3  [active]  lesson  fruit salad\n  #6  [active]  lesson  pear\n  #2  [superseded]  lesson  old apple\n  #7  [rejected]  lesson  rejected apple\n  #8  [expired]  lesson  expired apple\n"
+   "semantic": "  #3  [active]  fruit  lesson  fruit salad\n  #6  [active]  fruit  lesson  pear\n  #1  [active]  fruit  lesson  apple pie\n  #4  [active]  fruit  lesson  an apple tree in the garden\n  #9  [active]  fruit  lesson  a past apple of the year\n",
+   "hybrid": "  #1  [active]  fruit  lesson  apple pie\n  #4  [active]  fruit  lesson  an apple tree in the garden\n  #9  [active]  fruit  lesson  a past apple of the year\n  #5  [active]  fruit  apple_of  None\n  #3  [active]  fruit  lesson  fruit salad\n  #6  [active]  fruit  lesson  pear\n  #2  [superseded]  fruit  lesson  old apple\n  #7  [rejected]  fruit  lesson  rejected apple\n  #8  [expired]  fruit  lesson  expired apple\n"
   },
   {
    "argv": [
@@ -127,15 +127,15 @@
     "3",
     "--history"
    ],
-   "semantic": "  #3  [active]  lesson  fruit salad\n  #6  [active]  lesson  pear\n  #1  [active]  lesson  apple pie\n",
-   "hybrid": "  #1  [active]  lesson  apple pie\n  #5  [active]  apple_of  None\n  #3  [active]  lesson  fruit salad\n"
+   "semantic": "  #3  [active]  fruit  lesson  fruit salad\n  #6  [active]  fruit  lesson  pear\n  #1  [active]  fruit  lesson  apple pie\n",
+   "hybrid": "  #1  [active]  fruit  lesson  apple pie\n  #5  [active]  fruit  apple_of  None\n  #3  [active]  fruit  lesson  fruit salad\n"
   },
   {
    "argv": [
     "zebra"
    ],
-   "semantic": "  #4  lesson  an apple tree in the garden\n  #1  lesson  apple pie\n  #3  lesson  fruit salad\n  #6  lesson  pear\n  #9  lesson  a past apple of the year\n",
-   "hybrid": "  #4  lesson  an apple tree in the garden\n  #1  lesson  apple pie\n  #3  lesson  fruit salad\n  #6  lesson  pear\n  #9  lesson  a past apple of the year\n"
+   "semantic": "  #4  fruit  lesson  an apple tree in the garden\n  #1  fruit  lesson  apple pie\n  #3  fruit  lesson  fruit salad\n  #6  fruit  lesson  pear\n  #9  fruit  lesson  a past apple of the year\n",
+   "hybrid": "  #4  fruit  lesson  an apple tree in the garden\n  #1  fruit  lesson  apple pie\n  #3  fruit  lesson  fruit salad\n  #6  fruit  lesson  pear\n  #9  fruit  lesson  a past apple of the year\n"
   }
  ],
  "retired": {
@@ -147,19 +147,19 @@
      "--limit",
      "1"
     ],
-    "semantic": "  #3  lesson  fruit salad\n",
-    "hybrid": "  #5  apple_of  None\n"
+    "semantic": "  #3  fruit  lesson  fruit salad\n",
+    "hybrid": "  #5  fruit  apple_of  None\n"
    },
    {
     "argv": [
      "apple"
     ],
-    "semantic": "  #3  lesson  fruit salad\n  #6  lesson  pear\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
-    "hybrid": "  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n  #5  apple_of  None\n  #3  lesson  fruit salad\n  #6  lesson  pear\n"
+    "semantic": "  #3  fruit  lesson  fruit salad\n  #6  fruit  lesson  pear\n  #1  fruit  lesson  apple pie\n  #4  fruit  lesson  an apple tree in the garden\n  #9  fruit  lesson  a past apple of the year\n",
+    "hybrid": "  #1  fruit  lesson  apple pie\n  #4  fruit  lesson  an apple tree in the garden\n  #9  fruit  lesson  a past apple of the year\n  #5  fruit  apple_of  None\n  #3  fruit  lesson  fruit salad\n  #6  fruit  lesson  pear\n"
    }
   ]
  },
- "text": "  #5  apple_of  None\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
+ "text": "  #5  fruit  apple_of  None\n  #1  fruit  lesson  apple pie\n  #4  fruit  lesson  an apple tree in the garden\n  #9  fruit  lesson  a past apple of the year\n",
  "notices": [
   {
    "id": "no enabled service",
@@ -299,7 +299,7 @@
    ],
    "hybrid": [
     0,
-    "  #5  apple_of  None\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
+    "  #5  fruit  apple_of  None\n  #1  fruit  lesson  apple pie\n  #4  fruit  lesson  an apple tree in the garden\n  #9  fruit  lesson  a past apple of the year\n",
     "vector search unavailable: the vectors are from an unknown or another encoder, run 'mir memory backfill-vec'\n"
    ]
   },
@@ -313,12 +313,12 @@
    "sql": "UPDATE facts SET status='superseded' WHERE id=3",
    "semantic": [
     0,
-    "  #6  lesson  pear\n",
+    "  #6  fruit  lesson  pear\n",
     ""
    ],
    "hybrid": [
     0,
-    "  #5  apple_of  None\n",
+    "  #5  fruit  apple_of  None\n",
     ""
    ]
   }

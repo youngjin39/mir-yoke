@@ -228,7 +228,7 @@ fn long_sync(count: usize) -> (Case, Child) {
 fn readers_answer_during_a_sync_of_2000_documents() {
     let (t, mut child) = long_sync(2000);
     let query = json!(["memory", "query", "apple"]);
-    let rows = "  #1  lesson  apple\n  #2  lesson  old apple\n";
+    let rows = "  #1  fruit  lesson  apple\n  #2  fruit  lesson  old apple\n";
     let mut during = 0;
     while child.try_wait().unwrap().is_none() {
         let started = documents(&t.db) > 0;

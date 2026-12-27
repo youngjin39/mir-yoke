@@ -111,7 +111,13 @@ fn a_project_can_keep_facts_without_a_document_out_of_an_answer() {
         }
         // The question to the memory itself is not a pull and stays as it is.
         let asked = t.run(&json!(["memory", "query", "letter-from-mara"]));
-        assert!(asked[1].as_str().unwrap().contains("#1  said"), "{asked}");
+        assert!(
+            asked[1]
+                .as_str()
+                .unwrap()
+                .contains("#1  letter-from-mara  said"),
+            "{asked}"
+        );
     }
     none(&failures);
 }

@@ -10,8 +10,8 @@
   "files": {"harness_a.toml": "[memory]\n", "out.md": "manual\n"},
   "seed": "INSERT INTO entities(id,slug) VALUES (1,'fruit'),(2,'plant'); INSERT INTO content_items(id,source,metadata_json) VALUES (1,'self_ingest_md','{\"path\":\"gone.md\"}'),(2,'self_ingest_md','{\"path\":\"kept.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from,valid_to) VALUES (1,'lesson','apple café','active',1,'2001-01-01'),(1,'title','apple guide','active',1,NULL),(2,'lesson','pear','active',2,'2999-01-01'),(2,'tag','apple history','expired',2,NULL),(2,'tag','apple old','superseded',NULL,NULL);",
   "readers": {
-    "query": {"argv": ["memory", "query", "apple"], "answer": [0, "  #1  lesson  apple café\n  #2  title  apple guide\n", ""]},
-    "history": {"argv": ["memory", "query", "apple", "--history"], "answer": [0, "  #1  [active]  lesson  apple café\n  #2  [active]  title  apple guide\n  #4  [expired]  tag  apple history\n  #5  [superseded]  tag  apple old\n", ""]},
+    "query": {"argv": ["memory", "query", "apple"], "answer": [0, "  #1  fruit  lesson  apple café\n  #2  fruit  title  apple guide\n", ""]},
+    "history": {"argv": ["memory", "query", "apple", "--history"], "answer": [0, "  #1  [active]  fruit  lesson  apple café\n  #2  [active]  fruit  title  apple guide\n  #4  [expired]  plant  tag  apple history\n  #5  [superseded]  plant  tag  apple old\n", ""]},
     "render": {"argv": ["memory", "render"], "answer": [0, "<!-- mir:generated:start -->\n## Keyword → File Index (DB projection)\n\n| Keyword | File | Title |\n|---|---|---|\n| — | gone.md | apple guide |\n| — | kept.md | plant |\n\n## Active Lessons (DB projection)\n\n- **fruit**: apple café\n- **plant**: pear\n<!-- mir:generated:end -->\n", ""]},
     "reconcile": {"argv": ["memory", "reconcile-missing", "--dry-run"], "answer": [0, "dry_run: would_expire=3\n", ""]},
     "gc": {"argv": ["memory", "gc", "--json"], "answer": [0, "{\"applied\":false,\"expired\":1,\"kept_active\":3}\n", ""]},

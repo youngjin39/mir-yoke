@@ -299,11 +299,11 @@ fn linked_database_leaf_uses_external_wal() {
             "fact id=1\n",
         ),
         // `p` is the name of the subject.
-        (&["memory", "query", "p"], 0, "  #1  q  r\n"),
+        (&["memory", "query", "p"], 0, "  #1  p  q  r\n"),
         (
             &["memory", "query", "p", "--db", ".mir/memory.db"],
             0,
-            "  #1  q  r\n",
+            "  #1  p  q  r\n",
         ),
         (
             &["memory", "gc"],
