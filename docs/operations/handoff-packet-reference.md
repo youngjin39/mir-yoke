@@ -44,10 +44,11 @@ silently without running the pin supplier.
 The common handoff packet uses no target adapter, environment configuration,
 persisted state or file writes. No network, model, Memory Keeper or agent is called. The
 handler walks upward from native absolute cwd to the nearest `.git` marker (file
-or directory) and computes there itself what `scripts/mir.sh ontology mapping --handoff <paths>`
+or directory) and computes there itself what `mir ontology mapping --handoff <paths>`
 prints. It starts no program of the project, needs no interpreter and accepts no environment
 override; a copied `scripts/mir_ontology.py` is not started. The supplied text and the end-of-turn
-check name that copy where it exists, and `scripts/mir.sh ontology` elsewhere. A missing repository
+check name that copy where it exists, else `scripts/mir.sh ontology` where the project has that file, else
+`mir ontology`. A missing repository
 or map, or a map with errors, warns and skips. The contract is the one of the installed release; the repository
 that supplies the contract is checked against its own file. The only children are read-only Git
 calls with `GIT_OPTIONAL_LOCKS=0`. All of them share a 5-second deadline; Git is killed and

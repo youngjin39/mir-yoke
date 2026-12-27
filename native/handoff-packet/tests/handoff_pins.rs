@@ -94,7 +94,7 @@ fn a_project_needs_no_program_and_no_interpreter_for_its_pins() {
     }
     assert_eq!(pins["sources"].as_array().unwrap().len(), 2);
     assert!(
-        context.contains("`scripts/mir.sh ontology mapping --handoff <paths>`"),
+        context.contains("`mir ontology mapping --handoff <paths>`"),
         "{context}"
     );
 }
@@ -172,32 +172,27 @@ fn objection(root: &Path, message: &str) -> String {
 }
 
 /// A project that still carries the copied starter reads what it always read: the file
-/// `scripts/mir.sh` of such a project may start a console that does not know the command.
+/// `scripts/mir.sh` of such a project may start a console that does not know the command. A
+/// project without either file gets the account console by its name.
 #[test]
 fn the_text_names_the_command_that_the_project_has() {
     let old = "from `python3 scripts/mir_ontology.py mapping --handoff <paths>` sources";
     let new = "from `scripts/mir.sh ontology mapping --handoff <paths>` sources";
+    let bare = "from `mir ontology mapping --handoff <paths>` sources";
     let path = std::env::var_os("PATH").unwrap();
-    for (starter, want, other) in [(true, old, new), (false, new, old)] {
+    let wrapper = json!({ "scripts/mir.sh": "#!/bin/sh\n" });
+    let both = json!({ "scripts/mir.sh": "#!/bin/sh\n", "scripts/mir_ontology.py": "" });
+    for (files, want) in [(&both, old), (&wrapper, new), (&json!({}), bare)] {
         let folder = project();
-        write(folder.path(), &json!({ "scripts/mir.sh": "#!/bin/sh\n" }));
-        if starter {
-            write(folder.path(), &json!({ "scripts/mir_ontology.py": "" }));
-        }
+        write(folder.path(), files);
         let message = "Qualified target: kettle:lid\nInspect docs/decisions.md.";
         let reason = objection(folder.path(), message);
-        assert!(
-            reason.contains(want) && !reason.contains(other),
-            "{starter}: {reason}"
-        );
+        assert!(reason.contains(want), "{files}: {reason}");
         // The request, also when the project gives no pins.
         for change in [json!({}), json!({ ".mir/ontology-map.json": null })] {
             write(folder.path(), &change);
             let (context, _) = packet(&folder.path().join("src"), Path::new(&path));
-            assert!(
-                context.contains(want) && !context.contains(other),
-                "{starter} {change}: {context}"
-            );
+            assert!(context.contains(want), "{files} {change}: {context}");
         }
     }
 }

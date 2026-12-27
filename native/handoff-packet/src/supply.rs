@@ -39,11 +39,15 @@ pub fn tool_attempt_rule(owner: &Owner) -> Result<String> {
     Ok(out)
 }
 /// The command that gives the pins of further files. A project that still carries the copied
-/// starter keeps it: its `scripts/mir.sh` may start a console that does not know the command.
+/// starter keeps it: its `scripts/mir.sh` may start a console that does not know the command. A
+/// project without a wrapper calls the account console by its name.
 pub(crate) fn pin_command(event: &Value) -> &'static str {
     match repository_root(event) {
-        Ok(root) if !root.join("scripts/mir_ontology.py").is_file() => "scripts/mir.sh ontology",
-        _ => "python3 scripts/mir_ontology.py",
+        Ok(root) if root.join("scripts/mir_ontology.py").is_file() => {
+            "python3 scripts/mir_ontology.py"
+        }
+        Ok(root) if root.join("scripts/mir.sh").is_file() => "scripts/mir.sh ontology",
+        _ => "mir ontology",
     }
 }
 fn context_text(
