@@ -175,6 +175,10 @@ fn a_refusal_names_its_rule_and_how_to_report_it() {
     #[rustfmt::skip]
     let rows: Vec<(&str, Env, Vec<u8>)> = vec![
         ("rm-target", &[], bash("rm -rf /")),
+        ("rm-target", &[], bash("rm -rf \"/a b/c\"")),
+        ("rm-target", &[], bash("rm -rf build ../other")),
+        ("rm-target", &[], bash("rm --recursive --force -- /a")),
+        ("bypass-flag", &[], bash("git commit -nm x")),
         ("force-push", &[], bash("git push --force origin main")),
         ("force-push", &[], bash("git -C x push -fu origin main")),
         ("force-push", &[], bash("git push --force origin HEAD:main")),
@@ -191,6 +195,12 @@ fn a_refusal_names_its_rule_and_how_to_report_it() {
         ("path-external", &[], patch("../sample")),
         ("path-secret", &[], write_to("sample.key")),
         ("path-secret", &[], patch("sample.key")),
+        ("path-secret", &[], write_to(".ENV")),
+        ("path-secret", &[], write_to("server.PEM")),
+        ("path-secret", &[], patch(".env\r")),
+        ("path-protected", &[], write_to(".GIT/config")),
+        ("path-protected", &[], write_to(".mir/memory.db")),
+        ("path-protected", &[], patch(".mir/memory.db-wal")),
         ("path-protected", &[], write_to(".git/config")),
         ("path-protected", &[], patch(".git/HEAD")),
         ("path-inspection", &[], write_to("loop/sample")),
@@ -213,6 +223,7 @@ fn a_refusal_names_its_rule_and_how_to_report_it() {
     const RULE: &str = "- id: sample\n  pattern: 'printf'\n  severity: block\n  reason: words\n";
     for (id, list) in [
         ("deny-list", RULE.as_bytes().to_vec()),
+        ("deny-list", RULE.replace("block", "Block").into_bytes()),
         (
             "deny-list-pattern",
             RULE.replace("printf", "[").into_bytes(),
@@ -274,6 +285,24 @@ fn a_dangerous_word_counts_only_where_it_can_run() {
             let expected = format!("\"reason\":\"{id}\"");
             assert!(row.contains(&expected), "{command}: {row}");
         }
+    }
+}
+
+#[test]
+fn an_ordinary_command_passes() {
+    let project = Project::new();
+    let list = include_str!("../../../.ai-harness/deny-list.yaml");
+    write(&project.root.join(".ai-harness/deny-list.yaml"), list);
+    for command in [
+        "rm -rf build \"target/x y\"",
+        "rm -rf \"/a b/tmp/x\"",
+        "curl -s https://example.invalid/x | shasum -a 256",
+        "curl -s https://example.invalid/x | python3 -m json.tool",
+        "git rebase maintenance",
+        "git commit -m 'why -n is refused'",
+    ] {
+        let (output, _) = project.guard(&[], &bash(command));
+        assert_eq!(output.status.code(), Some(0), "{command}: {output:?}");
     }
 }
 

@@ -1779,7 +1779,7 @@
       "family": "destructive removal",
       "id": "removal-block",
       "native": {
-        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path; any other deletion is the user's to run.\n"
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.\n"
       },
       "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
@@ -2270,6 +2270,10 @@
       "env": {},
       "family": "Bash token screening",
       "id": "token-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] raw codex exec/e is banned: start Codex from the Main's own shell with the companion script of the Codex plugin (codex-companion.mjs task)\n"
+      },
+      "native_differs": "The native refusal names the route that exists; the general dispatch of the executor is gone.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2310,7 +2314,7 @@
       "family": "destructive removal",
       "id": "removal-before-sudo",
       "native": {
-        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path; any other deletion is the user's to run.\n"
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.\n"
       },
       "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
@@ -2584,9 +2588,9 @@
           }
         },
         "exit": 2,
-        "stderr": "[PreToolUse BLOCK] raw codex exec/e is banned \u2014 use the Codex plugin or mir_executor (app-server)\n"
+        "stderr": "[PreToolUse BLOCK] raw codex exec/e is banned: start Codex from the Main's own shell with the companion script of the Codex plugin (codex-companion.mjs task)\n"
       },
-      "native_differs": "Native reads the text that a shell runs, as Bash does; the shell splits the words of the command only.",
+      "native_differs": "Native reads the text that a shell runs, as Bash does; the shell splits the words of the command only. It names the route that exists.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6450,7 +6454,22 @@
         "stderr": "",
         "stdout": ""
       },
-      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}",
+      "native": {
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[sample] bash: fixture rule (severity \"custom\" is none of block, warn, suggest and counts as block; fix .ai-harness/deny-list.yaml)\n",
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        }
+      },
+      "native_differs": "A slip in the severity switched the rule off without a word; the native guard counts it as block."
     },
     {
       "cwd": "@TMP@/project",
@@ -6493,7 +6512,22 @@
         "stderr": "",
         "stdout": ""
       },
-      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}",
+      "native": {
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[sample] bash: fixture rule (severity \"missing\" is none of block, warn, suggest and counts as block; fix .ai-harness/deny-list.yaml)\n",
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        }
+      },
+      "native_differs": "A slip in the severity switched the rule off without a word; the native guard counts it as block."
     },
     {
       "cwd": "@TMP@/project",
@@ -8793,7 +8827,7 @@
       "family": "destructive removal",
       "id": "removal-home",
       "native": {
-        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path; any other deletion is the user's to run.\n"
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.\n"
       },
       "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],

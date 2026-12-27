@@ -51,6 +51,10 @@ pub enum Search {
     ForcePush,
     /// `git` that writes the history of a shared branch anew
     Rewrite,
+    /// `rm` with force or recursion on a target that is not plainly inside the project
+    Removal,
+    /// `git commit -n`, the short form of `--no-verify`
+    NoVerify,
     /// One of these programs
     Program(&'static [&'static str]),
 }
@@ -90,21 +94,92 @@ impl Search {
                                 || v.starts_with("--force")
                                 || v.starts_with('+'))
                     })
-                    && words
-                        .iter()
-                        .any(|v| ["main", "master", "release"].iter().any(|b| v.contains(b)))
+                    && words.iter().any(|v| {
+                        v.trim_start_matches('+')
+                            .split([':', '/'])
+                            .any(|v| ["main", "master"].contains(&v) || v.starts_with("release"))
+                    })
             }
             Self::Rewrite => match git(name, args) {
                 [reset, hard, to, ..] if reset == "reset" && hard == "--hard" => {
                     to.starts_with("origin")
                 }
-                [rebase, to @ ..] if rebase == "rebase" => to.iter().any(|v| v.contains("main")),
+                [rebase, to @ ..] if rebase == "rebase" => to
+                    .iter()
+                    .any(|v| v.split(['/', '~', '^', '@', '.']).any(|v| v == "main")),
                 [first, ..] => ["filter-branch", "filter-repo"].contains(&first.as_str()),
                 [] => false,
+            },
+            Self::Removal => name == "rm" && removes_outside(args),
+            Self::NoVerify => match git(name, args) {
+                [commit, words @ ..] if commit == "commit" => skips_hooks(words),
+                _ => false,
             },
             Self::Program(names) => names.contains(&name),
         }
     }
+}
+
+/// Whether the words of `rm` hold force or recursion, and a target that is absolute, below a home
+/// folder, a pattern, on the way up, or the whole state of Git or Mir. An exact path below a folder `tmp`
+/// is a temporary file and may go.
+fn removes_outside(args: &[String]) -> bool {
+    let end = args.iter().position(|v| v == "--").unwrap_or(args.len());
+    let flag = |v: &&String| v.len() > 1 && v.starts_with('-');
+    let forced = args[..end].iter().filter(flag).any(|v| {
+        ["--recursive", "--force"].contains(&v.as_str())
+            || !v.starts_with("--") && v.contains(['r', 'R', 'f'])
+    });
+    let targets = args[..end].iter().filter(|v| !flag(v));
+    let mut targets = targets.chain(args.iter().skip(end + 1));
+    forced
+        && targets.any(|target| {
+            let parts: Vec<_> = target.trim_end_matches('/').split('/').collect();
+            let temporary = target.starts_with('/')
+                && !target.contains(['*', '?', '[', '{', '$', '`'])
+                && !parts.contains(&".")
+                && parts.iter().rev().skip(1).any(|v| *v == "tmp");
+            parts.contains(&"..")
+                || !temporary
+                    && (["/", "~", "$HOME", "${HOME", "*", ".*", "./"]
+                        .iter()
+                        .any(|start| target.starts_with(start))
+                        || [".", ".git", ".mir"].contains(&parts.join("/").as_str())
+                        || target.starts_with(".mir/memory.db"))
+        })
+}
+
+/// Whether the words of `git commit` hold `-n`, also in a group. The value of another option does
+/// not count.
+fn skips_hooks(words: &[String]) -> bool {
+    let mut value = false;
+    for word in words {
+        if std::mem::take(&mut value) {
+            continue;
+        }
+        if word == "--" {
+            break;
+        }
+        let Some(group) = word.strip_prefix('-').filter(|v| !v.starts_with('-')) else {
+            value = ["--message", "--file", "--author", "--date", "--template"]
+                .contains(&word.as_str());
+            continue;
+        };
+        for (i, flag) in group.char_indices() {
+            match flag {
+                'n' => return true,
+                // The rest of the word is the value, or the next word.
+                'm' | 'F' | 'C' | 'c' | 't' => {
+                    value = i + 1 == group.len();
+                    break;
+                }
+                // A value stands only in the same word.
+                'u' | 'S' => break,
+                _ => (),
+            }
+        }
+    }
+    false
 }
 
 /// The words of `git` from its subcommand on, without the options that stand before it.
@@ -135,6 +210,12 @@ pub fn runs(command: &str, search: Search) -> Option<bool> {
     starts(command, (), |start, ()| {
         search.finds(start.name, start.args)
     })
+}
+
+/// The text without a pipe into `python -m json.tool`, which only formats what it reads.
+pub fn without_json_tool(text: &str) -> String {
+    text.replace("python3 -m json.tool", "_")
+        .replace("python -m json.tool", "_")
 }
 
 /// Shows `see` every start of a program, until it answers `true`: also in a substitution, in a text
@@ -2519,6 +2600,81 @@ mod tests {
                 *loaded && start.name == "use"
             });
             assert_eq!(found, Some(expected), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_removal_is_found_by_its_words() {
+        for (command, expected) in [
+            ("rm -rf \"/a b/c\"", true),
+            ("rm -rf '/a'", true),
+            ("rm -rf -- /a", true),
+            ("rm -rf build ../other", true),
+            ("rm -rfv /a", true),
+            ("rm --recursive --force /a", true),
+            ("rm -rf \"$HOME\"", true),
+            ("rm -rf ${HOME}/x", true),
+            ("rm -rf build/../..", true),
+            ("rm -rf .git", true),
+            ("rm -rf .mir/", true),
+            ("rm -f .mir/memory.db-wal", true),
+            ("rm -f .mir/logs/x.jsonl .git/index.lock", false),
+            ("true; sudo rm -r ~/x", true),
+            ("rm -rf /tmp", true),
+            ("rm -rf '/a/tmp/'", true),
+            ("rm -rf '/a/tmp/*'", true),
+            ("rm -rf '/a/tmp/../b'", true),
+            ("rm -rf '/a/tmp/.'", true),
+            ("rm -rf '/a b/tmp/x'", false),
+            ("rm -rf build \"target/x y\"", false),
+            ("rm -rf .venv .pytest_cache", false),
+            ("rm -rf \"$TMPDIR/x\"", false),
+            ("rm /a/b", false),
+            ("rm -i /a/b", false),
+            ("echo rm -rf /a", false),
+            ("git commit -m 'rm -rf /a'", false),
+        ] {
+            assert_eq!(runs(command, Search::Removal), Some(expected), "{command}");
+        }
+    }
+
+    #[test]
+    fn the_short_flag_that_skips_hooks_is_found() {
+        for (command, expected) in [
+            ("git commit -n -m x", true),
+            ("git commit -nm x", true),
+            ("git commit -anm x", true),
+            ("git -C x commit -m x -n", true),
+            ("git commit -m -n", false),
+            ("git commit -m x -- -n", false),
+            ("git commit -mn", false),
+            ("git commit -uno -m x", false),
+            ("git commit --message -n", false),
+            ("git push -n", false),
+            ("git log -n 3", false),
+        ] {
+            assert_eq!(runs(command, Search::NoVerify), Some(expected), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_branch_counts_by_its_whole_name() {
+        for (command, search, expected) in [
+            ("git push -f origin main", Search::ForcePush, true),
+            (
+                "git push origin +x:refs/heads/master",
+                Search::ForcePush,
+                true,
+            ),
+            ("git push -f origin release/1.2", Search::ForcePush, true),
+            ("git push -f origin release-1.2", Search::ForcePush, true),
+            ("git push -f origin maintenance", Search::ForcePush, false),
+            ("git push -f origin fix/domain", Search::ForcePush, false),
+            ("git rebase origin/main", Search::Rewrite, true),
+            ("git rebase --onto x main~2", Search::Rewrite, true),
+            ("git rebase maintenance", Search::Rewrite, false),
+        ] {
+            assert_eq!(runs(command, search), Some(expected), "{command}");
         }
     }
 

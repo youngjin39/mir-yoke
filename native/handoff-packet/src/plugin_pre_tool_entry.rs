@@ -160,9 +160,10 @@ pub fn read_event(reader: impl Read) -> Result<Vec<u8>, (u8, &'static str)> {
     Ok(input)
 }
 
-/// The name of a file that holds a credential.
+/// The name of a file that holds a credential. Many volumes ignore the case of a name.
 #[doc(hidden)]
 pub fn secret(name: &str) -> bool {
+    let name = &*name.to_ascii_lowercase();
     matches!(name, ".env" | "credentials" | "id_rsa" | "id_ed25519")
         || name.starts_with(".env.")
         || name.starts_with("credentials.")

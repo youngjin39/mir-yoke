@@ -342,6 +342,14 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- The write guard finds a forced or recursive removal by its words: a target in quotes, in second place, after `--`, with
+  `-rfv`, the long options or `${HOME}`. An exact path below a folder `tmp` passes in quotes. `git commit -n` counts like
+  its long form, and secret names, `.git` and `.mir/memory.db` are protected in any case of the letters.
+- The write guard no longer refuses a download that goes to `shasum` or `python3 -m json.tool`, nor a rebase or push of a
+  branch whose name only begins with `main`.
+- A deny-list rule without a valid severity counts as `block` and says so. It was switched off without a word before.
+- `mir capability` asks Codex for the plugins of its own marketplace only. The wide question loads the whole remote
+  catalogue: on one computer it took over two minutes, and the status answered `no-answer`.
 - The write guard refuses a forced push to a protected branch also as `git -C <folder> push --force`, as
   `HEAD:main` and in the quoted command of `ssh`. It let these through before.
 - Codex refuses a tool call when it cannot run the guard of `mir-lifecycle-hooks`

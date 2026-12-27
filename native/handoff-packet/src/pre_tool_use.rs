@@ -9,7 +9,7 @@ use handoff_packet::{
     },
     posix_ere,
     project_path::{below, clean},
-    shell_read::{Search, git, runs, starts, without_carried},
+    shell_read::{Search, git, runs, starts, without_carried, without_json_tool},
 };
 use serde_json::Value;
 use std::{
@@ -139,7 +139,10 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
     if !row[0].is_empty() {
         rows.push(row);
     }
-    for row in rows {
+    for mut row in rows {
+        if row[2].is_empty() {
+            row[2] = "missing".into();
+        }
         // Bash read with whitespace IFS collapses empty fields.
         let fields: Vec<_> = row
             .iter()
@@ -178,7 +181,15 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
                     "[hook SUGGEST] pre-tool-use/deny-list[{id}]: {message}\n"
                 ));
             }
-            _ => (),
+            // A slip in the list must not switch its rule off.
+            _ => {
+                return Err(block(
+                    "deny-list",
+                    format!(
+                        "{message} (severity {severity:?} is none of block, warn, suggest and counts as block; fix .ai-harness/deny-list.yaml)"
+                    ),
+                ));
+            }
         }
     }
     Ok(())
@@ -295,6 +306,12 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
     }
     inner(path, 0)
 }
+const STORE: &str =
+    "The memory database is written only by `mir memory`; an edit of the file destroys it.";
+/// Whether a path in lower case names the memory database or a file beside it.
+fn memory_store(path: &str) -> bool {
+    path.starts_with(".mir/memory.db") || path.contains("/.mir/memory.db")
+}
 /// What the rules for a target say, or `Err` when it cannot be inspected.
 fn root_gate(root: &Path, path: &str) -> Result<Gate, ()> {
     let root = resolve(root).map_err(|_| ())?;
@@ -303,11 +320,17 @@ fn root_gate(root: &Path, path: &str) -> Result<Gate, ()> {
     let Ok(relative) = candidate.strip_prefix(&root) else {
         return Ok(Err(block(PATH_EXTERNAL, "patch path outside project root")));
     };
-    if relative.components().any(|p| p.as_os_str() == ".git") {
+    if relative
+        .components()
+        .any(|p| p.as_os_str().eq_ignore_ascii_case(".git"))
+    {
         return Ok(Err(block(
             PATH_PROTECTED,
             "patch targets git internal state",
         )));
+    }
+    if memory_store(&relative.to_string_lossy().to_ascii_lowercase()) {
+        return Ok(Err(block(PATH_PROTECTED, STORE)));
     }
     Ok(
         if relative
@@ -451,11 +474,15 @@ fn screen_path(
             format!("Write to secret/credential file: {path}"),
         ));
     }
-    if safety(path, r"(^|/)\.git/(config|hooks/|refs/|objects/)")? {
+    let folded = path.to_ascii_lowercase();
+    if safety(&folded, r"(^|/)\.git/(config|hooks/|refs/|objects/)")? {
         return Err(block(
             PATH_PROTECTED,
             format!("Write to git internal state: {path}"),
         ));
+    }
+    if memory_store(&folded) {
+        return Err(block(PATH_PROTECTED, STORE));
     }
     if delegated() && (path == "tasks/plan.md" || path.ends_with("/tasks/plan.md")) {
         return Err(block(
@@ -616,15 +643,16 @@ fn policy(
             return Err(block(PAYLOAD, "Empty Bash command payload"));
         }
         // The rules for the raw text do not see a word that the command only carries.
-        let text = without_carried(&command);
-        let text = text.as_deref().unwrap_or(&command);
+        let text = without_carried(&command).unwrap_or_else(|| command.clone());
+        let text = &*without_json_tool(&text);
         if safety(
             text,
             r"rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.|\.\./)",
-        )? {
+        )? || runs(&command, Search::Removal) == Some(true)
+        {
             return Err(block(
                 "rm-target",
-                "Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path; any other deletion is the user's to run.",
+                "Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.",
             ));
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
@@ -649,12 +677,12 @@ fn policy(
             ),
             (
                 "history-rewrite",
-                r"git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+.*main|filter-branch|filter-repo)",
+                r"git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+([^;&|]*[[:space:]/])?main([^[:alnum:]_-]|$)|filter-branch|filter-repo)",
                 "History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.",
             ),
             (
                 "piped-install",
-                r"(curl|wget)[^|]*\|[[:space:]]*(bash|sh|zsh|python)",
+                r"(curl|wget)[^|]*\|[[:space:]]*(bash|sh|zsh|python[0-9.]*)([^[:alnum:]_-]|$)",
                 "Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.",
             ),
             (
@@ -663,7 +691,9 @@ fn policy(
                 "This command needs administrator rights: ask the user to run it.",
             ),
         ] {
-            if safety(text, pattern)? {
+            if safety(text, pattern)?
+                || reason == "bypass-flag" && runs(&command, Search::NoVerify) == Some(true)
+            {
                 return Err(block(reason, message));
             }
         }
@@ -672,7 +702,7 @@ fn policy(
             Some(true) => {
                 return Err(block(
                     "codex-exec",
-                    "raw codex exec/e is banned — use the Codex plugin or mir_executor (app-server)",
+                    "raw codex exec/e is banned: start Codex from the Main's own shell with the companion script of the Codex plugin (codex-companion.mjs task)",
                 ));
             }
             None => return Err(block("bash-screening", "Bash command screening failed")),
@@ -717,7 +747,7 @@ fn policy(
             .filter(|p| !p.is_empty())
             .ok_or_else(|| block(PAYLOAD, "Malformed apply_patch payload"))?;
         let patch = patch.replace('\0', "");
-        for line in patch.split('\n') {
+        for line in patch.split('\n').map(str::trim) {
             for prefix in [
                 "*** Add File: ",
                 "*** Update File: ",
@@ -725,7 +755,7 @@ fn policy(
                 "*** Move to: ",
             ] {
                 if let Some(path) = line.strip_prefix(prefix) {
-                    path_guard(root, &cwd, &tool, path, false, output)?;
+                    path_guard(root, &cwd, &tool, path.trim(), false, output)?;
                     break;
                 }
             }
