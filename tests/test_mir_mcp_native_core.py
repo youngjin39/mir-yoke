@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import runpy
 import subprocess
 import sys
 import time
@@ -188,6 +189,12 @@ if seen == 4: time.sleep(60)
     assert time.monotonic() - start < 15
     assert [said(reply) for reply in replies] == [*outcomes, 'result']
     assert replies[3] == answer, 'the bytes of the child pass unchanged'
+    # The parent speaks here, not a server that has the tables: it says what the reference says.
+    timed_out = json.loads(replies[4])['result']
+    [reason] = timed_out['structuredContent']['data']['unknowns']
+    assert timed_out['content'] == [{'type': 'text', 'text': json.dumps(
+        {'code': 'E_TIMEOUT', 'unknowns': [reason]}, separators=(',', ':'))}]
+    assert reason == runpy.run_path(str(SCRIPT))['TIMED_OUT']
     # Each request went out once, whole, and a failure did not stop the next one.
     assert [json.loads(line) for line in log.read_bytes().splitlines()] == [
         json.loads(frame) for frame in frames]

@@ -57,10 +57,13 @@ fn execute(args: &Value) -> Result<Value, &'static str> {
     pagination::page(data, args, &hash, error, io.profile_protections)
 }
 pub static TIMED_OUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The same for every tool, also where the parent gives up on a worker. `mir_mcp.py` holds it too.
+pub const TIMED_OUT_REASON: &str = "The call ran out of its ten seconds: there is no answer, which is not an empty answer. Ask for less in one call, for example fewer paths, or read the files yourself.";
 /// What a caller can do about a refusal whose code leaves that open. Fixed texts: no file content
 /// and no path of the project gets into them. `mir_mcp.py` holds the same texts.
 fn reason(tool: &str, code: &str) -> Option<&'static str> {
     Some(match (tool == "relations_query", code) {
+        (_, "E_TIMEOUT") => TIMED_OUT_REASON,
         (true, "E_IO") => {
             "target_root or the graph file cannot be read. A project without spec/graph.yaml declares no relations: search directly."
         }
@@ -69,6 +72,9 @@ fn reason(tool: &str, code: &str) -> Option<&'static str> {
         }
         (true, "E_SCHEMA") => {
             "No edge of the graph names this anchor exactly as written, or an argument is unknown or out of its limits."
+        }
+        (false, "E_IO") if tool == "handoff_pins" => {
+            "target_root, or a file of the project that this call needs, cannot be read. Check the path. A project without a map still gets its pins."
         }
         (false, "E_IO") => {
             "target_root or .mir/ontology-map.json cannot be read. Without that file the project has no map: read its documents instead."

@@ -147,8 +147,14 @@ impl Protocol {
                     match response {
                         Ok(bytes) => return Response::Raw(bytes),
                         Err(code) => {
-                            json!({"content":[{"type":"text","text":format!("{{\"code\":\"{code}\"}}") }],"structuredContent":{
-                        "ok":false,"data":null,"error":{"code":code},"next_cursor":null,"profile_protections":"available"},"isError":true})
+                            let mut said = json!({ "code": code });
+                            let mut data = Value::Null;
+                            if code == "E_TIMEOUT" {
+                                data = json!({"unknowns":[crate::native::TIMED_OUT_REASON]});
+                                said["unknowns"] = data["unknowns"].clone();
+                            }
+                            json!({"content":[{"type":"text","text":said.to_string()}],"structuredContent":{
+                        "ok":false,"data":data,"error":{"code":code},"next_cursor":null,"profile_protections":"available"},"isError":true})
                         }
                     }
                 }

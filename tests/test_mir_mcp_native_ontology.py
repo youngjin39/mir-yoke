@@ -330,6 +330,13 @@ def test_a_refusal_of_a_map_says_what_to_do(independent, tmp_path):
         assert json.loads(text) == {'code': code, 'unknowns': [reason]}
 
 
+def test_a_refusal_of_the_pins_does_not_speak_of_a_missing_map(independent, tmp_path):
+    table = Table(tmp_path)
+    table.add('no root', 'E_IO', tmp_path / 'no root', 'handoff_pins', paths=['a.txt'])
+    [reason] = table.answers(independent)['no root']['unknowns']
+    assert 'Check the path' in reason and 'has no map' not in reason
+
+
 def test_ontology_pages(independent, tmp_path):
     table = Table(tmp_path)
     plain = table.target('plain', SAMPLE)

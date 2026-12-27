@@ -55,6 +55,8 @@ m.main()
     replies = [json.loads(line) for line in completed.stdout.splitlines()]
     assert len(replies) == 2
     assert _tool_result(replies[0])["error"] == {"code": "E_TIMEOUT"}
+    [reason] = _tool_result(replies[0])["data"]["unknowns"]
+    assert "Ask for less in one call" in reason
     assert replies[1]["id"] == 2
     assert _success(replies[1])["tools"]
 
@@ -186,8 +188,13 @@ sys.exit(m.main(windows=True))
     assert child.returncode == 0 and child.stderr == b""
     assert child.stdout.endswith(b"\n") and b"\r\n" not in child.stdout
     response = json.loads(child.stdout.splitlines()[-1])
-    expected = {"content": [{"type": "text", "text": '{"code":"E_TIMEOUT"}'}],
-                "structuredContent": {"ok": False, "data": None,
+    result = response["result"]
+    [reason] = result["structuredContent"]["data"]["unknowns"]
+    assert "Ask for less in one call" in reason
+    said = {"code": "E_TIMEOUT", "unknowns": [reason]}
+    assert json.loads(result["content"][0]["text"]) == said
+    expected = {"content": result["content"],
+                "structuredContent": {"ok": False, "data": {"unknowns": [reason]},
                     "error": {"code": "E_TIMEOUT"}, "next_cursor": None,
                     "profile_protections": "available"}, "isError": True}
     if modern:

@@ -1303,6 +1303,18 @@ MAP_REASONS = {
         "protected reference inside the map refuses nothing: it reads `[protected1]`."
     ),
 }
+# The same for every tool, also where the server gives up on a call from outside.
+TIMED_OUT = (
+    "The call ran out of its ten seconds: there is no answer, which is not an empty answer. Ask "
+    "for less in one call, for example fewer paths, or read the files yourself."
+)
+PIN_REASONS = {
+    **MAP_REASONS,
+    "E_IO": (
+        "target_root, or a file of the project that this call needs, cannot be read. Check the "
+        "path. A project without a map still gets its pins."
+    ),
+}
 GRAPH_REASONS = {
     "E_IO": (
         "target_root or the graph file cannot be read. A project without spec/graph.yaml "
@@ -1849,7 +1861,10 @@ def execute(name, arguments):
         if io is not None:
             io.close()
     if unknowns is None and isinstance(name, str) and name in TOOL_BY_NAME:
-        reason = (GRAPH_REASONS if name == "relations_query" else MAP_REASONS).get(code)
+        reasons = {"relations_query": GRAPH_REASONS, "handoff_pins": PIN_REASONS}
+        reason = reasons.get(name, MAP_REASONS).get(code)
+        if code == "E_TIMEOUT":
+            reason = TIMED_OUT
         unknowns = None if reason is None else [reason]
     return {
         "ok": False,
@@ -1988,8 +2003,8 @@ class Protocol:
                     worker.join(10)
                     if worker.is_alive():
                         structured = {
-                            "ok": False, "data": None, "error": {"code": "E_TIMEOUT"},
-                            "next_cursor": None,
+                            "ok": False, "data": {"unknowns": [TIMED_OUT]},
+                            "error": {"code": "E_TIMEOUT"}, "next_cursor": None,
                             "profile_protections": (
                                 "unavailable" if tomllib is None else "available"
                             ),
