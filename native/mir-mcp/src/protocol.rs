@@ -104,6 +104,13 @@ impl Protocol {
                 return schema(id);
             }
         }
+        // The question whether the server lives may come before the session is open.
+        if method == "ping" && !modern {
+            if params != &empty && !keys(params, &["_meta"]) {
+                return schema(id);
+            }
+            return Response::Value(json!({"jsonrpc":"2.0","id":id,"result":{}}));
+        }
         if (modern && requested != MODERN) || (!modern && !self.initialized) {
             let mut e = error(id, -32022, "E_VERSION");
             e["error"]["message"] = json!("Unsupported protocol version");
