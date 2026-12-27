@@ -13,7 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SCAFFOLD: &str = "# Session Handoff \u{2014} Current\n\n## Completed Work\n- (nothing recorded)\n\n## Decisions\n- (nothing recorded)\n\n## Unresolved Issues\n- (nothing recorded)\n\n## Next Actions\n- (nothing recorded)\n\n## Modified Files\n- (nothing recorded)\n\n## Verification Results\n- (nothing recorded)\n\n## Key Risks\n- (nothing recorded)\n";
+/// Replaces a lost handoff. It says so, because an empty form looks like a session without a request.
+const SCAFFOLD: &str = "# Session Handoff \u{2014} Current\n\nThis file was missing when the context was compacted. If Git has an earlier version, restore that one (`git log -- tasks/handoffs/session-handoff-LATEST.md`); otherwise fill this form in and delete this line.\n\n## User Intent\n- (nothing recorded)\n\n## Completed Work\n- (nothing recorded)\n\n## Decisions\n- (nothing recorded)\n\n## Unresolved Issues\n- (nothing recorded)\n\n## Next Actions\n- (nothing recorded)\n\n## Modified Files\n- (nothing recorded)\n\n## Verification Results\n- (nothing recorded)\n\n## Key Risks\n- (nothing recorded)\n";
 
 pub const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
 pub const POLICY_FILE: &str = "project-policy.json";

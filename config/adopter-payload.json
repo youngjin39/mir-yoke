@@ -197,7 +197,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "71615c0b85a710e427de40fcdbc5cc13c0a8d7091deb4957e3308d0ad2fa5e95"
+      "sha256": "d1c0ba9745c1c1cb12ee0fb8a4865054b4f53250351451a2b11a854fe42f2a92"
     },
     {
       "classification": "reference",
@@ -3623,7 +3623,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/checkpoint.rs",
-      "sha256": "1e5f61087c29f82fe7a138e88730af972d7638f56943d0a1d0048dad0d4f57b3"
+      "sha256": "d23f7173c06742001857c74b8d2453444e6c1246910a4c8bd6a2e001839eca69"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11999,7 +11999,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/replay.rs",
-      "sha256": "16b6df4d549334a639efaaceb8543f1712564c9246de55f1d5e294cfd5f190b3"
+      "sha256": "aed318efa6b652a55f472bd7d0e766cb68524751b6db68492fcfb3e7ae559805"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12563,7 +12563,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/repo-maintenance/SKILL.md",
-      "sha256": "e17a2549871b87bec6f1caffa59ceb166b1fb3fbdb8a0ce05c72259bd13a9508"
+      "sha256": "b8e8bd8c154d0e5440ad79376b5340c191109633475556acc0a6ce87f43496d3"
     },
     {
       "classification": "optional-consumer-tool",

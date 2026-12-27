@@ -378,7 +378,7 @@
     "mir-core": {
       "package_kind": "skills",
       "path": "plugins/mir-core",
-      "sha256": "99993e40beb811d6ef5324cbd66617e0bb9412b30963115064e0db9a6e71d09c"
+      "sha256": "985badef21b804035e766016a69911ee203546ea0d3096495da7a168968ab516"
     },
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",

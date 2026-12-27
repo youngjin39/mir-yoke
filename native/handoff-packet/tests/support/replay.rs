@@ -160,7 +160,7 @@ fn stable(name: &str, mut entry: Value) -> Value {
     }
     entry
 }
-/// Three wordings that the native programs changed on 2026-12-25 and 2026-12-27: the first text of each
+/// Three wordings that the native programs changed since 2026-12-25: the first text of each
 /// pair is that of the frozen shell records, the second the native one. All other bytes of a record stay the reference.
 const WORDING: [[&str; 2]; 3] = [
     [
@@ -172,8 +172,8 @@ const WORDING: [[&str; 2]; 3] = [
         "canonical_source: tasks/handoffs/session-handoff-LATEST.md\nThis file can be older than the summary above. Where they differ, check the repository.\n\n",
     ],
     [
-        "## Completed Work\n- Add only completed outcomes useful to the next session.\n\n## Decisions\n- Add only durable decisions needed by the next session.\n\n## Unresolved Issues\n- Add only unresolved work or blockers.\n\n## Next Actions\n- Add only the next actions needed to resume.\n\n## Modified Files\n- Add only files or groups needed to understand the handoff.\n\n## Verification Results\n- Add the checks run and their observed results.\n\n## Key Risks\n- Add only risks that remain relevant to the next session.\n",
-        "## Completed Work\n- (nothing recorded)\n\n## Decisions\n- (nothing recorded)\n\n## Unresolved Issues\n- (nothing recorded)\n\n## Next Actions\n- (nothing recorded)\n\n## Modified Files\n- (nothing recorded)\n\n## Verification Results\n- (nothing recorded)\n\n## Key Risks\n- (nothing recorded)\n",
+        "# Session Handoff \u{2014} Current\n\n## Completed Work\n- Add only completed outcomes useful to the next session.\n\n## Decisions\n- Add only durable decisions needed by the next session.\n\n## Unresolved Issues\n- Add only unresolved work or blockers.\n\n## Next Actions\n- Add only the next actions needed to resume.\n\n## Modified Files\n- Add only files or groups needed to understand the handoff.\n\n## Verification Results\n- Add the checks run and their observed results.\n\n## Key Risks\n- Add only risks that remain relevant to the next session.\n",
+        "# Session Handoff \u{2014} Current\n\nThis file was missing when the context was compacted. If Git has an earlier version, restore that one (`git log -- tasks/handoffs/session-handoff-LATEST.md`); otherwise fill this form in and delete this line.\n\n## User Intent\n- (nothing recorded)\n\n## Completed Work\n- (nothing recorded)\n\n## Decisions\n- (nothing recorded)\n\n## Unresolved Issues\n- (nothing recorded)\n\n## Next Actions\n- (nothing recorded)\n\n## Modified Files\n- (nothing recorded)\n\n## Verification Results\n- (nothing recorded)\n\n## Key Risks\n- (nothing recorded)\n",
     ],
 ];
 const CONTEXT_LIMIT: usize = 8192;

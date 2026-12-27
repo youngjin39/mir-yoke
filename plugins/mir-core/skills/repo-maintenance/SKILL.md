@@ -61,8 +61,9 @@ the installed version states it; its patterns change with the models.
 ## Workflow
 1. Read the repository's contract and profile. Record the request in its cursor only when the request authorizes writes.
 2. Start from a clean or snapshotted worktree, so that changes can be attributed.
-3. Run the checklist and the Anthropic audits. `mir-core:governance`, `mir-core:verify`, `mir-code:testing` and
-   `mir-code:code-review` hold the procedures for single items. Handle each of several repositories under its own contract.
+3. Run the checklist and the Anthropic audits. `mir-core:governance` and `mir-core:verify` hold the
+   procedures for single items, and so do `mir-code:testing` and `mir-code:code-review` where the project has them switched
+   on; elsewhere use the project's own checks. Handle each of several repositories under its own contract.
 4. Verify with the repository's documented tests and gates, and re-run them yourself before you accept delegated work.
 5. Report each of the twenty-two items and each Anthropic audit, then changed files, sizes of the instruction docs
    before and after, checks with pass and fail counts, fail-first evidence, integrity evidence to renew, owner decisions and residual risks.
