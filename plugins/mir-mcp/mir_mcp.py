@@ -1976,6 +1976,11 @@ class Protocol:
                     raise Refusal("E_SCHEMA")
                 if not isinstance(meta.get("io.modelcontextprotocol/clientCapabilities"), dict):
                     raise Refusal("E_SCHEMA")
+            elif method == "ping":
+                # The question whether the server lives may come before the session is open.
+                if set(params) - {"_meta"}:
+                    raise Refusal("E_SCHEMA")
+                return {"jsonrpc": "2.0", "id": identity, "result": {}}
             elif not self.initialized:
                 raise Refusal("E_VERSION")
             ordinary = {key: value for key, value in params.items() if key != "_meta"}

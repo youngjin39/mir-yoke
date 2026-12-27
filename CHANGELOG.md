@@ -362,6 +362,13 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   links that a store has lost.
 - `mir context sync` names a folder that it cannot read and deletes nothing below it. A linked file, or one that is not
   UTF-8, is skipped and no longer an error, and a failure no longer makes the next sync write every document again.
+- An answer of `mir memory query` names the subject of a fact before the predicate.
+- Two sessions that open an old memory store at the same time both succeed. One of them failed with "table already exists".
+- `mir loop mark` loses no mark of another session, keeps the mode of the plan, and refuses a reason that would begin another
+  line or another field.
+- PreCompact replaces a file at the path of `recovery_file` only when that file is a snapshot, and never one in `.git` or
+  the memory database. A refresh that failed prints one line, and the log of the hooks has exit code 1 for it.
+- `mir-mcp` answers `ping`, also before the session is open.
 - The write guard refuses a forced push to a protected branch also as `git -C <folder> push --force`, as
   `HEAD:main` and in the quoted command of `ssh`. It let these through before.
 - Codex refuses a tool call when it cannot run the guard of `mir-lifecycle-hooks`

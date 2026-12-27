@@ -450,6 +450,24 @@ def test_null_meta_returns_short_error_and_continues(interpreter, tmp_path):
     _assert_inventory(_success(replies[1]))
 
 
+def test_a_ping_gets_an_empty_result_also_before_the_session_is_open(interpreter, tmp_path):
+    ping = {"jsonrpc": "2.0", "method": "ping"}
+    replies = _run(
+        interpreter,
+        [
+            {**ping, "id": 1},
+            CODEX_INITIALIZE,
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {**ping, "id": 3, "params": {"_meta": {"progressToken": 0}}},
+            {**ping, "id": 4, "params": {"text": "x"}},
+        ],
+        cwd=tmp_path,
+    )
+    assert replies[0] == {"jsonrpc": "2.0", "id": 1, "result": {}}
+    assert replies[2] == {"jsonrpc": "2.0", "id": 3, "result": {}}
+    assert replies[3]["error"]["data"] == {"code": "E_SCHEMA"}
+
+
 def test_null_request_id_is_invalid(interpreter, tmp_path):
     reply = _run(interpreter, [_request("tools/list", identity=None)], cwd=tmp_path)[0]
     assert reply["error"]["data"] == {"code": "E_SCHEMA"}
