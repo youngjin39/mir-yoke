@@ -67,7 +67,12 @@ fn show(project: &Path, file: &Path) -> (i32, String, String) {
         if (model.as_str(), effort.as_str()) == ("-", "-") {
             return format!("{name}: not set\n");
         }
-        format!("{name}: {model} {effort} ({})\n", resolved.routing_layer)
+        let layer = if resolved.own.contains(category) {
+            PROJECT
+        } else {
+            resolved.routing_layer
+        };
+        format!("{name}: {model} {effort} ({layer})\n")
     };
     let mut out = format!(
         "project: {}\naccount: {}\nrelease: {}\ndelegation.mode: {} ({mode_layer})\ndelegation.claude_sub_agent_codex_launch: {launch} ({launch_layer})\n",

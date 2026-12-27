@@ -663,11 +663,14 @@ fn account_executor_cross_root_requires_invoking_authorization() {
         fixture.run(&["policy-resolve", "--category=unit", "--repo-root=../target"]),
         "target-model",
     );
-    // The copy in the target's lock does not count beside a file in the account file's place.
+    // Beside a file in the account file's place a lock adds its own routes; an unreadable one is named.
     fs::write(target.join("config/model-routing.lock.json"), "{").unwrap();
-    success(
-        fixture.run(&["policy-resolve", "--category=unit", "--repo-root=../target"]),
-        "target-model",
+    let output = fixture.run(&["policy-resolve", "--category=unit", "--repo-root=../target"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("target-model"));
+    let line = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        line.ends_with("model-routing.lock.json (routes): cannot be read as one JSON object\n")
     );
     fs::write(target.join("config/sub-agent-policy.json"), "{").unwrap();
     refusal(

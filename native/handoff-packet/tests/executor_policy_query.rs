@@ -94,7 +94,8 @@ fn every_recorded_answer_is_given_or_refused() {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, text.as_str().unwrap()).unwrap();
     }
-    let (mut read, mut unlisted, mut refused, mut wrong) = (0, 0, 0, Vec::new());
+    let (mut read, mut unlisted, mut refused, mut unknown) = (0, 0, 0, 0);
+    let mut wrong = Vec::new();
     for (name, records) in record["cases"].as_object().unwrap() {
         let name = name.split_once("::").unwrap().1;
         for (index, case) in records.as_array().unwrap().iter().enumerate() {
@@ -165,6 +166,18 @@ fn every_recorded_answer_is_given_or_refused() {
                     case["expected"]["exit"].as_i64().unwrap() as i32,
                 )
             };
+            // Python gave the default route for a name that no route has; it is an error now.
+            if let Some((name, known)) = actual
+                .1
+                .strip_prefix("[mir policy] unknown category: ")
+                .and_then(|line| line.trim_end().split_once("; known: "))
+                && args.iter().any(|arg| arg == name)
+                && known.split(", ").all(|known| known != name)
+                && (actual.0.as_str(), actual.2, expected.2) == ("", 2, 0)
+            {
+                unknown += 1;
+                continue;
+            }
             if actual != expected {
                 wrong.push(format!("{name}#{index}: {actual:?} is not {expected:?}"));
             }
@@ -172,7 +185,7 @@ fn every_recorded_answer_is_given_or_refused() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
     let counted = if cfg!(windows) { 54 } else { 53 };
-    assert_eq!((read, unlisted, refused), (438, 13, counted));
+    assert_eq!((read, unlisted, refused, unknown), (438, 13, counted, 36));
     let text = "[mir policy] unsupported native policy input or environment; no routing result\n";
     assert_eq!(refusal(), (String::new(), text.into(), 2));
 }
@@ -338,5 +351,46 @@ fn this_repository_routes_from_its_own_lock() {
             Some((text, String::new(), 0)),
             "{category}"
         );
+    }
+}
+
+/// The same bytes stand in Mir Harness, whose `mir` runs them too.
+#[test]
+fn own_routes_then_the_account_file_then_the_copy_in_the_lock() {
+    let file: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/policy_resolve_order.json"
+    ))
+    .unwrap();
+    for case in file["cases"].as_array().unwrap() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        fs::create_dir(root.join("config")).unwrap();
+        fs::create_dir_all(root.join(".mir/model-routing")).unwrap();
+        for (key, path) in [
+            ("account", ".mir/model-routing/sub-agent-policy.json"),
+            ("lock", "config/model-routing.lock.json"),
+        ] {
+            let value = case.get(key).unwrap_or(&file[key]);
+            if !value.is_null() {
+                let text = value.as_str().map_or(value.to_string(), str::to_owned);
+                fs::write(root.join(path), text).unwrap();
+            }
+        }
+        let category = case["category"].as_str().unwrap();
+        let args = ["policy-resolve", "--category", category, "--format", "text"];
+        let (stdout, stderr, code) =
+            query(&args.map(OsString::from), &root, &root, &BTreeMap::new()).unwrap();
+        if let Some(line) = case["error"].as_str() {
+            assert_eq!(
+                (code, stdout.as_str(), stderr.as_str()),
+                (2, "", line),
+                "{case}"
+            );
+            continue;
+        }
+        let [model, effort] = [0, 1].map(|i| case["answer"][i].as_str().unwrap());
+        let text = format!("model={model}\nreasoning_effort={effort}\n");
+        assert_eq!((code, stdout), (0, text), "{case}: {stderr}");
+        assert_eq!(!stderr.is_empty(), case["warns"] == true, "{case}");
     }
 }

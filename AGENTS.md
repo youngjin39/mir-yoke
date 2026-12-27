@@ -17,7 +17,7 @@ It supplies Mir Central: public, not an agent runtime, with no standing authorit
 - `plugins/` owns common skills, hooks and `mir-mcp`; `config/capability-sources.json` pins runtime selection. `native/` and `src/mir/` own the console, which acts only on an explicit target and operation.
 - `starter/` is the way without an install. `recipes/project-agent-kit/` creates a project with its own SQLite+FTS5 memory in an empty directory; its wrapper runs the exact provider revision below ignored `.mir/`.
 - `config/template-assets.json` classifies assets; `.mir/repo-profile.toml` owns local boundaries; `ARCHITECTURE.md` describes the flows; `.mir/ontology-map.json` indexes meaning (`mir-core:ontology`).
-- Sub-agent model/effort: the account's global settings, then the generated `config/model-routing.lock.json`; never edit it.
+- Sub-agent model/effort: the project's own `routes` in the generated `config/model-routing.lock.json` (never edit it), then the account's global settings, then the lock's copy of them.
 
 ## Authority and safety
 

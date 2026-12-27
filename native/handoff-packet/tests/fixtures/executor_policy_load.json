@@ -579,7 +579,7 @@
       },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": ""
+      "warning": "[mir policy] ${LOCK_FILE} (routes): sub-agent policy must be a JSON object\n"
     }
   },
   {

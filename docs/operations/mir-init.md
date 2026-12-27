@@ -596,18 +596,19 @@ A sentence that says that a path is not there names it without backticks.
 The values that are the same in every project stand in one file,
 `.mir/model-routing/sub-agent-policy.json` under the home of the account (never `HOME`): the
 delegation mode, the model tiers, the default route and the category routes with their efforts, and
-the spawn limits. A project can set its own mode; every other value comes from this file for all
-projects. The hook and the executor read it, and a change counts from the next call on.
+the spawn limits. A project can set its own mode and routes of its own; every other value comes from
+this file for all projects. The hook and the executor read it, and a change counts from the next call on.
 
 | Layer | Place | Who changes it |
 |---|---|---|
-| project | `harness/project-policy.json` | the project |
+| project | `harness/project-policy.json` for the mode, `routes` in `config/model-routing.lock.json` for routes | the project, through the control plane for the lock |
 | account | `.mir/model-routing/sub-agent-policy.json` in the home of the account | the control plane, or a person |
 | release | inside the installed plugin | a new release |
 
 With a valid account file the `policy` in a project's `config/model-routing.lock.json` decides
 nothing: it is a copy for a machine without that file, and it fills no gap of the file. The lock
-still decides what is the project's own: `routes`, `claude` and `agent_criteria`.
+still decides what is the project's own: `routes`, `claude` and `agent_criteria`. A route in `routes`
+stands before a shared one of the same name.
 
 A release carries defaults for the whole file. The `SessionStart` job looks after the file, in each
 project whose declaration serves `session-start`. It prints one line at most, which starts with
@@ -630,9 +631,9 @@ touches the file. To get the defaults back, delete the file; the next session wr
 `mir settings` shows, for the project around the current folder, the mode, the permission to start
 Codex through a Claude sub-agent, the default route and each category route, every one with the layer
 it comes from. The layer `lock` is the copy above; it shows up only without a valid account file. A
-route from `project` stands in the project's `config/sub-agent-policy.json`, which counts only where
-no shared layer has routes. The values that the project sets in its family `context_pull` follow at
-the end.
+route from `project` stands in `routes` of the project's lock, or in its `config/sub-agent-policy.json`,
+which counts only where no shared layer has routes. The values that the project sets in its family
+`context_pull` follow at the end.
 `mir settings --diff-release` lists each value in which the account file differs from the defaults of
 the installed release. The command only reads. To change a value, edit the account file, or let the
 control plane render it.

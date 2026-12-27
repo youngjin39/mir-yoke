@@ -27,8 +27,8 @@ Keep it short and repository-specific. Add optional machinery only after a real 
 - Protected paths: {{PROTECTED_PATHS_OR_NONE}}.
 - Generated paths: {{GENERATED_PATHS_OR_NONE}}; edit their source and regenerate.
 - Preserve unrelated local changes and never erase work merely to make a check pass.
-- Sub-agent model and effort come from the account's global settings, else from a generated
-  `config/model-routing.lock.json`; never edit that lock.
+- Sub-agent model and effort come from `routes` in a generated `config/model-routing.lock.json`, then
+  from the account's global settings, else from the copy in that lock; never edit it.
 
 ## Work style
 

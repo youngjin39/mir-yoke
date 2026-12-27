@@ -24,6 +24,15 @@
     "stderr": ""
   },
   {
+    "name": "a route of the project's own beside the account file",
+    "project": {
+      "config/model-routing.lock.json": "{\"policy\": {\"routing\": {\"by_category\": {\"edge\": {\"model\": \"copy-edge\"}}}}, \"routes\": {\"headline_ideas\": {\"model\": \"own-model\", \"effort\": \"low\", \"tier\": \"economy\"}}}"
+    },
+    "account": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"account-edge\", \"reasoning_effort\": \"high\"}}}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\nrouting.by_category.headline_ideas: own-model low (project)\n",
+    "stderr": ""
+  },
+  {
     "name": "a route without a value of its own takes the default route",
     "account": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"low\"}, \"by_category\": {\"edge\": {\"reasoning_effort\": \"high\"}, \"unit\": {}}}}",
     "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model low (account)\nrouting.by_category.edge: account-model high (account)\nrouting.by_category.unit: account-model low (account)\n",

@@ -167,7 +167,8 @@ const POLICY_HELP: &str = "
 Shows the model and the effort of the central routing for one kind of task.
 
   CATEGORY  narrow, unit, exploration, implementation, complex_logic, edge, architecture,
-            security or final_review; any other name gets the default route\n";
+            security or final_review, a name below `routes` in the project's lock, or default;
+            any other name is an error\n";
 
 /// What the help of `mir memory query` says since it finds names and refuses limits.
 const QUERY: [(&str, &str); 2] = [

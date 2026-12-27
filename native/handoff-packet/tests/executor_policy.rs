@@ -216,8 +216,12 @@ fn python_policy_loading_goldens() {
         }
         let mut actual = load(&root, &root.join("account"), &BTreeMap::new()).snapshot();
         let warning = actual["warning"].as_str().unwrap();
-        actual["warning"] =
-            json!(warning.replace(&account.display().to_string(), "${ACCOUNT_FILE}"));
+        let lock = root.join("config").join("model-routing.lock.json");
+        actual["warning"] = json!(
+            warning
+                .replace(&account.display().to_string(), "${ACCOUNT_FILE}")
+                .replace(&lock.display().to_string(), "${LOCK_FILE}")
+        );
         assert_eq!(actual, case["expected"], "{case}");
     }
     fs::remove_dir_all(root).unwrap();

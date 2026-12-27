@@ -5,7 +5,8 @@ const USAGE: &str =
     "usage: mir policy resolve --category CATEGORY [--repo-root PATH] [--format json|text]\n";
 const HELP: &str = "\nShows the model and the effort of the central routing for one kind of task.\n\n  \
 CATEGORY  narrow, unit, exploration, implementation, complex_logic, edge, architecture,\n            \
-security or final_review; any other name gets the default route\n";
+security or final_review, a name below `routes` in the project's lock, or default;\n            \
+any other name is an error\n";
 const UNAVAILABLE: &str =
     "[mir policy] pinned native policy resolver unavailable or incompatible; no routing result\n";
 

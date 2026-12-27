@@ -115,10 +115,10 @@ Generated `HARNESS.md` must name
 `scripts/mir.sh context pull "<task query>" --db .mir/memory.db --project-root .` for tasks where a
 past decision or memory could change the answer. The query must describe the actual task and must not
 reuse `intent.context_probe`, which exists only to prove bootstrap retrieval. It must also state in
-one line where models and efforts come from: the account file
-([Global settings](../../docs/operations/mir-init.md#global-settings)), and without it a deployed
-`config/model-routing.lock.json`, which the project must never edit. `scripts/mir.sh policy resolve`
-reads them in this order.
+one line where models and efforts come from: the project's own `routes` in a deployed
+`config/model-routing.lock.json`, which the project must never edit, then the account file
+([Global settings](../../docs/operations/mir-init.md#global-settings)), and without it the copy in that
+lock. `scripts/mir.sh policy resolve` reads them in this order.
 
 The target must never copy `src/mir/`, `tools/`, or `plugins/`. `scripts/mir.sh` invokes the exact
 external provider revision and confines its home, caches, tools, Python installs, and temporary

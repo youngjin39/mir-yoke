@@ -1,9 +1,9 @@
 //! Library-only policy resolution. Unknown external fields are retained like Python.
 use crate::delegation_policy::{Delegation, account_document, account_file_in, delegation};
 use crate::executor_local::{Error, LocalConfig};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -136,6 +136,24 @@ impl Policy {
                 .map(str::to_owned)
         };
         json!({"model":field("model", "default_model"), "reasoning_effort":field("reasoning_effort", "default_reasoning_effort")})
+    }
+    /// The line about a name that no route has. `default` names the default route; settings
+    /// without any category have nothing to compare with, and their default route answers.
+    pub(crate) fn unknown_category(&self, category: &str) -> Option<String> {
+        let categories = object(&self.data["routing"]["by_category"]);
+        let mut known: BTreeSet<&str> = categories
+            .as_object()
+            .into_iter()
+            .flat_map(|map| map.keys().map(String::as_str))
+            .collect();
+        if known.is_empty() || category == "default" || known.contains(category) {
+            return None;
+        }
+        known.insert("default");
+        let known = Vec::from_iter(known).join(", ");
+        Some(format!(
+            "[mir policy] unknown category: {category}; known: {known}\n"
+        ))
     }
     /// The built-in review takes the category `final_review` where the settings hold one. Without
     /// it, and for the other built-in operations, the route names nothing and the default applies.
@@ -295,6 +313,8 @@ pub(crate) struct Resolved {
     pub(crate) policy: Policy,
     pub(crate) delegation: Delegation,
     pub(crate) routing_layer: &'static str,
+    /// The names of the project's own `routes`.
+    pub(crate) own: BTreeSet<String>,
 }
 
 /// `account` is the file in the account file's place; `warning` holds the lines about its choice.
@@ -307,11 +327,11 @@ pub(crate) fn resolve_layers(
     let delegation = delegation(root, Some(account), launcher);
     warning.push_str(&delegation_warning(&delegation));
     let loaded = load_data(root, account, read, &mut warning);
-    let (data, routing_layer) = loaded.unwrap_or_else(|error| {
+    let (data, routing_layer, own) = loaded.unwrap_or_else(|error| {
         warning.push_str(&format!(
             "[mir policy] unreadable sub-agent policy ({error}); using default routes\n"
         ));
-        (json!({}), PROJECT)
+        (json!({}), PROJECT, BTreeSet::new())
     });
     let mut policy = Policy::with_mode(&data, delegation.mode);
     policy.warning.insert_str(0, &warning);
@@ -319,6 +339,7 @@ pub(crate) fn resolve_layers(
         policy,
         delegation,
         routing_layer,
+        own,
     }
 }
 
@@ -360,23 +381,53 @@ pub(crate) fn account_values(account: &Path, warning: &mut String) -> Option<Val
     }
 }
 
+/// The project's own `routes` in its lock, as category routes: there an effort is `effort`.
+fn own_routes(lock: &Value) -> Result<Map<String, Value>, String> {
+    let Some(routes) = lock.get("routes") else {
+        return Ok(Map::new());
+    };
+    let routes = routes
+        .as_object()
+        .ok_or("model-routing lock `routes` must be a JSON object")?;
+    let route = |own: &Value| json!({"model": own["model"], "reasoning_effort": own["effort"]});
+    Ok(routes
+        .iter()
+        .map(|(name, own)| (name.clone(), route(own)))
+        .collect())
+}
+
 /// One precedence/merge implementation for the routes; query admission supplies a stricter
-/// reader without changing mutation-library diagnostics. A valid account file supplies every
-/// shared value, and the `policy` copy in the project's lock counts only without one. The
-/// project's local file lies below both. The mode in these files decides nothing. The second
-/// value names the layer of the routes.
+/// reader without changing mutation-library diagnostics. The project's own `routes` come first.
+/// A valid account file supplies every shared value, and the `policy` copy in the project's lock
+/// counts only without one. The project's local file lies below both. The mode in these files
+/// decides nothing. The second value names the layer of the shared routes, the third the
+/// project's own ones.
 pub(crate) fn load_data(
     root: &Path,
     account: &Path,
     read: impl Fn(&Path) -> Result<Value, String>,
     warning: &mut String,
-) -> Result<(Value, &'static str), String> {
+) -> Result<(Value, &'static str, BTreeSet<String>), String> {
     let lock_path = root.join("config").join("model-routing.lock.json");
     let local_path = root.join("config").join("sub-agent-policy.json");
+    let mut own = Map::new();
     let shared = match account_values(account, warning) {
-        Some(values) => Some((values, ACCOUNT)),
+        Some(values) => {
+            if lock_path.is_file() {
+                match read(&lock_path).and_then(|lock| own_routes(&lock)) {
+                    Ok(routes) => own = routes,
+                    Err(reason) => {
+                        let file = lock_path.display();
+                        warning.push_str(&format!("[mir policy] {file} (routes): {reason}\n"));
+                    }
+                }
+            }
+            Some((values, ACCOUNT))
+        }
         None if lock_path.is_file() => {
-            let policy = read(&lock_path)?["policy"].take();
+            let mut lock = read(&lock_path)?;
+            own = own_routes(&lock)?;
+            let policy = lock["policy"].take();
             if !policy.is_object() {
                 return Err("model-routing lock `policy` must be a JSON object".into());
             }
@@ -389,12 +440,23 @@ pub(crate) fn load_data(
     } else {
         json!({})
     };
-    Ok(match shared {
+    let (mut data, layer) = match shared {
         // `routing` comes whole from the uppermost layer that has it.
         Some((values, layer)) if values.get("routing").is_some() => (merge(&local, &values), layer),
         Some((values, _)) => (merge(&local, &values), PROJECT),
         None => (local, PROJECT),
-    })
+    };
+    let names = own.keys().cloned().collect();
+    if !own.is_empty() {
+        let mut routing = object(&data["routing"]);
+        let mut categories = object(&routing["by_category"]);
+        if let Some(categories) = categories.as_object_mut() {
+            categories.extend(own);
+        }
+        routing["by_category"] = categories;
+        data["routing"] = routing;
+    }
+    Ok((data, layer, names))
 }
 
 pub(crate) fn validate_agent_name(name: &str) -> Result<Option<Operation>, String> {

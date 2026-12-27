@@ -61,11 +61,17 @@ limit of the job. Remove a worktree with `git worktree remove <folder>`.
 An explicit `--model` or `--reasoning-effort` of `execute` wins, each for itself. Without one, the route of
 the category in the policy gives it.
 
-The values that all projects share come from the account file
-([Global settings](mir-init.md#global-settings)). The `policy` in `config/model-routing.lock.json` counts
-only without a valid account file, and `config/sub-agent-policy.json` adds the project's own values
-beneath the shared ones. An invalid layer prints `[mir policy] <file> (delegation): <reason>`, or
-`(routing)` for the other values, and the next layer decides.
+A route that the project's lock names in `routes` is the project's own and comes first. The values that
+all projects share come from the account file ([Global settings](mir-init.md#global-settings)). The
+`policy` in `config/model-routing.lock.json` counts only without a valid account file, and
+`config/sub-agent-policy.json` adds the project's own values beneath the shared ones. An invalid layer
+prints `[mir policy] <file> (delegation): <reason>`, or `(routing)` for the other values, and the next
+layer decides. A lock that cannot be read beside a valid account file prints `(routes)`: only the
+project's own routes are missing then.
+
+`mir policy resolve` answers for the shared categories, the project's own routes and `default`, the default
+route. Any other name ends with exit 2 and a line that names the known ones. `execute` takes the default route
+for such a name.
 
 ## A project with its own copy
 

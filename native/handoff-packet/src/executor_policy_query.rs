@@ -83,8 +83,8 @@ fn load(root: &Path, account: &Path, env: &BTreeMap<String, String>) -> Option<P
         None => None,
     };
     let account = account_policy_file(account, named, &mut warning);
-    let read = |path: &Path| read(path).ok_or_else(|| "query JSON admission".into());
-    let (data, _) = load_data(root, &account, read, &mut warning).ok()?;
+    let read = |path: &Path| read(path).ok_or_else(|| "cannot be read as one JSON object".into());
+    let (data, ..) = load_data(root, &account, read, &mut warning).ok()?;
     let declared = data
         .get("delegation")
         .and_then(|d| d.get("mode"))
@@ -179,6 +179,9 @@ fn admitted_query(
         Err(output) => return Some(output),
     };
     let policy = load(&root, account, env)?;
+    if let Some(line) = policy.unknown_category(category) {
+        return Some((String::new(), policy.warning + &line, 2));
+    }
     let result = policy.category(category);
     let stdout = if format == "json" {
         format!(
