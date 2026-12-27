@@ -14,7 +14,7 @@ No open task.
 2. While the task runs, its open steps stand under "Open work" as `- [ ]` items. The compaction hook puts
    them into the handoff.
 3. An exception to a rule, or a change of who does which work, is recorded here with its reason.
-4. When it is finished, [the change log](change_log.md) gets one entry with the evidence, and this file
+4. When it is finished, [the changelog](../CHANGELOG.md) names what users see, the commit message holds the evidence, and this file
    goes back to "No open task".
 5. A session that ends with open work updates [the handoff](handoffs/session-handoff-LATEST.md): finished
    work and decisions, open points with the next action, changed files, observed results and remaining

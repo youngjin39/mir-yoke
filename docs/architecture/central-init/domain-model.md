@@ -134,7 +134,7 @@ Conventions:
 | X-08 | request lines `harness/requests.jsonl` | CTX-3 to CTX-4 | an agent in the repository, by the steps in `references/project-settings.md` | none in this repository | [built] The Harness fleet observer counts valid and invalid lines (`native/mir-hooks/src/fleet_observe/measure/harness.rs`, `measure_requests`). [planned] The control plane answers individual requests. |
 | X-09 | the caller's extra index | CTX-4 to `mir-init` (file given with `--guard-index`) | CTX-4 | `fn extra_index`, `src/init_plan/guard_copy.rs`; `fn read_guard_index`, `src/mir_init.rs` | [built] |
 | X-10 | kind choice and provider revision | CTX-4 to `mir-init` (`--kind`, `--provider-revision`) | CTX-4 or a person | `fn run`, `src/mir_init.rs` | [built] |
-| X-11 | kind record and receipt, read only | CTX-3 to CTX-4 | not written by CTX-4 | none in this repository | [built] Harness compares the recorded kind with its registry (`native/mir-hooks/src/mir_core/fleet/repo_checks/agents.rs`, `repo_kinds`) and audits the central-form receipt (`native/mir-hooks/src/fleet_bootstrap_adoption/report.rs`, `audit_central`). |
+| X-11 | kind record and receipt, read only | CTX-3 to CTX-4 | not written by CTX-4 | none in this repository | [built] Harness compares the recorded kind with its registry (`native/mir-hooks/src/mir_core/fleet/repo_checks/agents.rs`, `repo_kinds`). [removed] Its audit of the central-form receipt left with the old adoption report. |
 
 The order and checks of each crossing at run time are in `flows-and-invariants.md`; the file
 formats are in `components-and-data.md`.
