@@ -51,13 +51,18 @@ fn one_line(sentence: &str) -> (String, bool) {
     (kept, cut)
 }
 
+/// `refusal:<reason>` is the class that `--last-refusal` finds: for a guard with a log of its own.
 fn report_class(subject: &str) -> Option<String> {
     let name = subject.to_lowercase();
     let allowed = |c: char| {
         c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | ':' | '-')
     };
-    ((1..=MAX_SUBJECT).contains(&name.len()) && name.chars().all(allowed))
-        .then(|| format!("report:{name}"))
+    ((1..=MAX_SUBJECT).contains(&name.len()) && name.chars().all(allowed)).then(|| {
+        match name.strip_prefix("refusal:") {
+            Some(reason) if !reason.is_empty() => name,
+            _ => format!("report:{name}"),
+        }
+    })
 }
 
 fn record(args: &[OsString]) -> Result<String, (i32, String)> {

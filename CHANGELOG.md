@@ -164,6 +164,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir problem --about <subject> "<sentence>"` records in the project's own hook log that a Mir tool, hook
   or instruction fails or misleads, and `mir problem --last-refusal "<why>"` that the guard was wrong. It
   works offline and sends nothing. A refusal of the guard and the first line of a session name the command.
+  `--about refusal:<reason>` counts under the class of that refusal, for a guard with a log of its own.
   A session also names, with their count, the classes that its project reported twice or more in 14 days.
 - A line of `.mir/runtime/hook-invocations.jsonl` names the rule of a refusal (`reason`) and the Mir
   subcommands, skills and MCP tools of the call (`use`), as fixed words. It holds no command, path or
@@ -260,6 +261,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   model as `additionalContext`. A finding reached only the person before, and a warning
   nobody. No pattern and no decision changed.
 - A refusal of the write guard says what to do instead.
+- The write guard no longer refuses a dangerous word that a command only carries: the arguments of `echo` and
+  `printf`, the pattern of `grep`, `rg` and `sed -n '/x/p'`, the message of `git commit` and `git tag`, a
+  heredoc for `cat` or `tee`, the sentence of `mir problem`. This counts only when every program of the call
+  is one of a short list, the text is in a small grammar that Bash and zsh read alike, and it does not write
+  a file and start `git` or `mir` together. Any other call is read as whole text, as before. A `block` rule
+  that a project added to its own deny list still sees the whole text.
 - The five tools of `mir-mcp` say what they return and when to use them, and the server
   explains its refusal codes and paging in its instructions. Names, parameters and limits
   are the same.
@@ -314,6 +321,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- The write guard refuses a forced push to a protected branch also as `git -C <folder> push --force`, as
+  `HEAD:main` and in the quoted command of `ssh`. It let these through before.
 - Codex refuses a tool call when it cannot run the guard of `mir-lifecycle-hooks`
   (`"onFailure": "block"`, Codex 0.173.0 and later). A Codex session that was open during an
   update of the plugin ran every command without the guard before.

@@ -152,6 +152,664 @@ pub fn starts<S: Clone>(
     Reader { see, state, left }.text(command).ok()
 }
 
+/// The command without the words that it only carries: a text for `echo`, a pattern for `grep`, a
+/// message for `git commit`, a heredoc for `cat`. Each becomes `_`. For the gates that look for words
+/// in the raw text: such a word starts nothing.
+///
+/// `None` when the raw text has to be read. That is the answer for every command outside a small
+/// grammar that Bash and zsh read alike (`Plain`), for every program beside the few of `Call::carried`,
+/// and when a command writes a file in the same text that starts `git` or `mir`: both can run a file.
+/// To widen the grammar, first run the new form in both shells.
+pub fn without_carried(command: &str) -> Option<String> {
+    let calls = Plain::read(command)?;
+    let mut places = Vec::new();
+    let mut writes = false;
+    let mut runs_files = false;
+    for call in &calls {
+        let carried = call.carried()?;
+        writes |= call.writes || carried.writes;
+        runs_files |= carried.runs_files;
+        places.extend(carried.words.iter().map(|i| call.words[*i].at.clone()));
+        places.extend(call.body.clone().filter(|_| carried.reads));
+    }
+    // A hook or a setting of Git starts with the next command. A pattern can stand for its path. The
+    // file can also be a program that the text starts: `cat > bin/rg`.
+    let programs: Vec<String> = calls
+        .iter()
+        .filter_map(|v| v.words.first().map(Word::file))
+        .collect();
+    let of_git = |word: &Word| {
+        let text = word.text.to_lowercase();
+        word.made || text.contains(".git") || text.contains("/git/")
+    };
+    let mut words = calls
+        .iter()
+        .flat_map(|v| v.words.iter().skip(1).chain(&v.targets));
+    if writes && (runs_files || words.any(|v| of_git(v) || programs.contains(&v.file()))) {
+        return None;
+    }
+    places.sort_by_key(|at| at.start);
+    let chars: Vec<char> = command.chars().collect();
+    let mut out = String::new();
+    let mut from = 0;
+    for at in places {
+        out.extend(chars.get(from..at.start)?);
+        out.push('_');
+        from = at.end;
+    }
+    out.extend(chars.get(from..)?);
+    Some(out)
+}
+
+struct Word {
+    text: String,
+    /// Its place in the characters of the command, with its quotes.
+    at: Range<usize>,
+    /// The shell makes one or more paths of it: `docs/*.md`, `~/notes`.
+    made: bool,
+}
+
+impl Word {
+    /// The last part of its path.
+    fn file(&self) -> String {
+        self.text.rsplit('/').next().unwrap_or("").to_lowercase()
+    }
+}
+
+/// One program with its words, redirections and input.
+#[derive(Default)]
+struct Call {
+    words: Vec<Word>,
+    targets: Vec<Word>,
+    /// The heredoc with the line that ends it.
+    body: Option<Range<usize>>,
+    /// Behind a pipe, or with a redirected input.
+    input: bool,
+    writes: bool,
+}
+
+/// What a program does with its words.
+#[derive(Default)]
+struct Carried {
+    words: Vec<usize>,
+    /// Its input is only a text.
+    reads: bool,
+    writes: bool,
+    /// It can start a file of the project: a hook, a setting of Git, the code of `mir`.
+    runs_files: bool,
+}
+
+struct Heredoc {
+    /// The number of its call.
+    call: usize,
+    label: String,
+    /// The shell expands the text, because no quote stands around the label.
+    expands: bool,
+    /// `<<-` drops the tabs before a line.
+    tabs: bool,
+}
+
+/// Reads the grammar: words of `A-Za-z0-9_./:@%+=,-` with `*`, `?` and a leading `~/`, text in single
+/// quotes, text in double quotes with nothing but `$HOME`, `$PWD` or `$TMPDIR` in it, `; & && | ||`, a redirection, one
+/// heredoc for each line, a line of plain words behind `#`, and `"$(cat <<'EOF' ... )"` as one text.
+struct Plain {
+    chars: Vec<char>,
+    i: usize,
+    calls: Vec<Call>,
+    word: Option<Word>,
+    /// The operator that waits for its file.
+    target: Option<&'static str>,
+}
+
+impl Plain {
+    fn read(command: &str) -> Option<Vec<Call>> {
+        let mut plain = Plain {
+            chars: command.chars().collect(),
+            i: 0,
+            calls: vec![Call::default()],
+            word: None,
+            target: None,
+        };
+        let other = |c: &char| c.is_control() && !['\n', '\t'].contains(c);
+        if plain.chars.iter().any(other) {
+            return None;
+        }
+        let mut heredoc: Option<Heredoc> = None;
+        while let Some(&c) = plain.chars.get(plain.i) {
+            match c {
+                ' ' | '\t' => {
+                    plain.end_word()?;
+                    plain.i += 1;
+                }
+                '\n' => {
+                    plain.boundary("\n")?;
+                    plain.i += 1;
+                    if let Some(heredoc) = heredoc.take() {
+                        let body = plain.body(&heredoc)?;
+                        plain.calls.get_mut(heredoc.call)?.body = Some(body);
+                    }
+                }
+                ';' | '&' | '|' | '<' | '>' => {
+                    let rest: String = plain.chars[plain.i..].iter().take(3).collect();
+                    let operators = [
+                        "&>>", "<<-", "&>", "&&", "||", "<<", ">>", ">&", "&", ";", "|", "<", ">",
+                    ];
+                    let operator = operators.into_iter().find(|v| rest.starts_with(v))?;
+                    let next = plain.chars.get(plain.i + operator.len());
+                    if next.is_some_and(|c| "|&;<>!".contains(*c)) {
+                        return None;
+                    }
+                    if ["&&", "||", "&", ";", "|"].contains(&operator) {
+                        plain.boundary(operator)?;
+                        plain.i += operator.len();
+                        continue;
+                    }
+                    plain.descriptor()?;
+                    plain.end_word()?;
+                    plain.i += operator.len();
+                    if plain.target.is_some() {
+                        return None;
+                    }
+                    if operator.starts_with("<<") {
+                        let call = plain.calls.len() - 1;
+                        let last = plain.calls.last_mut()?;
+                        if heredoc.is_some() || last.words.is_empty() {
+                            return None;
+                        }
+                        last.input = true;
+                        let (label, expands) = plain.label()?;
+                        let tabs = operator == "<<-";
+                        heredoc = Some(Heredoc {
+                            call,
+                            label,
+                            expands,
+                            tabs,
+                        });
+                    } else {
+                        plain.target = Some(operator);
+                    }
+                }
+                '\'' | '"' => {
+                    let start = plain.i;
+                    match c {
+                        '"' => plain.double()?,
+                        _ => plain.single()?,
+                    }
+                    if heredoc.is_some() && plain.chars[start..plain.i].contains(&'\n') {
+                        return None;
+                    }
+                }
+                '#' => plain.comment()?,
+                '~' if plain.word.is_none() && plain.chars.get(plain.i + 1) == Some(&'/') => {
+                    plain.path(c)?;
+                }
+                '*' | '?' => plain.path(c)?,
+                // zsh reads `=x` as the path of a program.
+                '=' if plain.word.is_none() => return None,
+                _ if c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c) => {
+                    plain.push(c);
+                    plain.i += 1;
+                }
+                _ => return None,
+            }
+        }
+        plain.boundary("\n")?;
+        if heredoc.is_some() {
+            return None;
+        }
+        plain.calls.pop();
+        Some(plain.calls)
+    }
+
+    /// Adds to the word at this place. The caller moves on.
+    fn push(&mut self, c: char) {
+        let i = self.i;
+        let word = self.word.get_or_insert_with(|| Word {
+            text: String::new(),
+            at: i..i,
+            made: false,
+        });
+        word.text.push(c);
+    }
+
+    /// A character that makes paths of its word.
+    fn path(&mut self, c: char) -> Option<()> {
+        if self.target.is_some() {
+            return None;
+        }
+        self.push(c);
+        self.word.as_mut()?.made = true;
+        self.i += 1;
+        Some(())
+    }
+
+    /// Only a line that would run nothing as a command either, because an interactive zsh reads it.
+    fn comment(&mut self) -> Option<()> {
+        let call = self.calls.last()?;
+        let begins = self.word.is_none() && self.target.is_none();
+        if !begins || call.input || !call.words.is_empty() || !call.targets.is_empty() {
+            return None;
+        }
+        self.i += 1;
+        while let Some(c) = self.chars.get(self.i).filter(|c| **c != '\n') {
+            if !c.is_alphanumeric() && !" #,.:_/-".contains(*c) {
+                return None;
+            }
+            self.i += 1;
+        }
+        Some(())
+    }
+
+    /// The rest of `"$(cat <<'EOF'` with its text, up to the last quote: the form in which Claude Code
+    /// gives a message to `git commit -m`. Bash 3.2 looks for the `)` in the text, too, and counts
+    /// quotes and brackets there. So the text has no quote, and its brackets are paired in each line.
+    fn message(&mut self) -> Option<()> {
+        let begin: Vec<char> = "$(cat <<'".chars().collect();
+        if !self.chars.get(self.i..)?.starts_with(&begin) {
+            return None;
+        }
+        self.i += begin.len() - 1;
+        let (label, expands) = self.label()?;
+        if self.chars.get(self.i) != Some(&'\n') {
+            return None;
+        }
+        self.i += 1;
+        let at = self.body(&Heredoc {
+            call: 0,
+            label,
+            expands,
+            tabs: false,
+        })?;
+        let text: String = self.chars.get(at)?.iter().collect();
+        for line in text.lines() {
+            let mut depth = 0_i32;
+            for c in line.chars() {
+                depth += i32::from(c == '(') - i32::from(c == ')');
+                if depth < 0 {
+                    return None;
+                }
+            }
+            let hidden = line.contains('#') && line.contains('(');
+            if depth != 0 || hidden || line.contains(['\'', '"', '\\', '`', '$']) {
+                return None;
+            }
+        }
+        if !self.chars.get(self.i..)?.starts_with(&['\n', ')', '"']) {
+            return None;
+        }
+        self.i += 3;
+        self.word.as_mut()?.text.push_str(&text);
+        Some(())
+    }
+
+    fn end_word(&mut self) -> Option<()> {
+        let Some(mut word) = self.word.take() else {
+            return Some(());
+        };
+        word.at.end = self.i;
+        let call = self.calls.last_mut()?;
+        match self.target.take() {
+            None => call.words.push(word),
+            Some(operator) => {
+                let copy = operator == ">&" && word.text.bytes().all(|b| b.is_ascii_digit());
+                call.input |= operator == "<";
+                call.writes |= operator != "<" && !copy && word.text != "/dev/null";
+                call.targets.push(word);
+            }
+        }
+        Some(())
+    }
+
+    /// The end of a call. A line may end behind `|` and `&&`.
+    fn boundary(&mut self, operator: &str) -> Option<()> {
+        self.end_word()?;
+        let call = self.calls.last()?;
+        let empty = call.words.is_empty() && call.targets.is_empty();
+        if self.target.is_some() || (empty && operator != "\n") {
+            return None;
+        }
+        if !empty {
+            self.calls.push(Call {
+                input: operator == "|",
+                ..Call::default()
+            });
+        }
+        Some(())
+    }
+
+    /// `2` of `2>&1`. zsh takes one digit only.
+    fn descriptor(&mut self) -> Option<()> {
+        let digits = |word: &Word| {
+            let text = &self.chars[word.at.start..self.i];
+            text.iter().all(char::is_ascii_digit).then_some(text.len())
+        };
+        match self.word.as_ref().and_then(digits) {
+            Some(1) => self.word = None,
+            Some(_) => return None,
+            None => {}
+        }
+        Some(())
+    }
+
+    fn single(&mut self) -> Option<()> {
+        self.open();
+        self.i += 1;
+        loop {
+            match *self.chars.get(self.i)? {
+                '\'' => break,
+                c => self.push(c),
+            }
+            self.i += 1;
+        }
+        self.i += 1;
+        Some(())
+    }
+
+    fn double(&mut self) -> Option<()> {
+        self.open();
+        self.i += 1;
+        if self.chars.get(self.i..)?.starts_with(&['$', '(']) {
+            return self.message();
+        }
+        loop {
+            let next = self.chars.get(self.i + 1).copied();
+            match *self.chars.get(self.i)? {
+                '"' => break,
+                '`' => return None,
+                '\\' if next == Some('\n') => return None,
+                '\\' if next.is_some_and(|c| "\"\\$`".contains(c)) => {
+                    self.i += 1;
+                    self.push(next?);
+                }
+                '$' => {
+                    // Not `$_`, which is the last word of the call before, and not a name that can be
+                    // empty: `"$x--option"`.
+                    let rest = &self.chars[self.i + 1..];
+                    let name = |c: &&char| !"/\" ".contains(**c);
+                    let name: String = rest.iter().take_while(name).collect();
+                    if !["", "HOME", "PWD", "TMPDIR"].contains(&name.as_str()) {
+                        return None;
+                    }
+                    self.push('$');
+                }
+                c => self.push(c),
+            }
+            self.i += 1;
+        }
+        self.i += 1;
+        Some(())
+    }
+
+    /// An empty quote is a word, too.
+    fn open(&mut self) {
+        let i = self.i;
+        self.word.get_or_insert_with(|| Word {
+            text: String::new(),
+            at: i..i,
+            made: false,
+        });
+    }
+
+    /// The label of a heredoc, and whether the shell expands its text.
+    fn label(&mut self) -> Option<(String, bool)> {
+        while matches!(self.chars.get(self.i)?, ' ' | '\t') {
+            self.i += 1;
+        }
+        let quote = self
+            .chars
+            .get(self.i)
+            .filter(|c| "'\"".contains(**c))
+            .copied();
+        self.i += usize::from(quote.is_some());
+        let name = |c: &&char| c.is_ascii_alphanumeric() || **c == '_';
+        let label: String = self.chars.get(self.i..)?.iter().take_while(name).collect();
+        self.i += label.len();
+        if quote.is_some() {
+            quote.filter(|c| self.chars.get(self.i) == Some(c))?;
+            self.i += 1;
+        }
+        let ends = " \t\n;&|<>".contains(*self.chars.get(self.i)?);
+        (ends && !label.is_empty()).then_some((label, quote.is_none()))
+    }
+
+    /// The text of a heredoc up to its last line, without the line break behind it.
+    fn body(&mut self, heredoc: &Heredoc) -> Option<Range<usize>> {
+        let start = self.i;
+        loop {
+            let rest = self.chars.get(self.i..).filter(|v| !v.is_empty())?;
+            let line: String = rest.iter().take_while(|c| **c != '\n').collect();
+            self.i += line.chars().count();
+            let text = line.trim_start_matches(|c| heredoc.tabs && c == '\t');
+            if text == heredoc.label {
+                return Some(start..self.i);
+            }
+            if heredoc.expands && line.contains(['$', '`', '\\']) {
+                return None;
+            }
+            self.i += 1;
+        }
+    }
+}
+
+impl Call {
+    /// `None` for a program that is not known to start nothing.
+    fn carried(&self) -> Option<Carried> {
+        let words: Vec<&str> = self.words.iter().map(|v| v.text.as_str()).collect();
+        let start = match words[..] {
+            ["uv", "run", "--no-sync", ..] => 3,
+            ["uv", "run", ..] => 2,
+            _ => 0,
+        };
+        let (name, args) = words.get(start..)?.split_first()?;
+        let name = ["/usr/bin/", "/bin/"]
+            .iter()
+            .find_map(|folder| name.strip_prefix(folder))
+            .unwrap_or(name);
+        let mir = name == "mir" || name == ".mir/bin/mir" || name.ends_with("/.mir/bin/mir");
+        if start > 0 && !mir {
+            return None;
+        }
+        // Behind a pattern without a beginning a file can be an option: `-x`.
+        for word in self.words.iter().filter(|v| v.made) {
+            let begins = !word.text.starts_with(['*', '?']);
+            match name {
+                "grep" | "egrep" | "fgrep" | "ls" | "cat" | "head" | "tail" | "wc" => {}
+                "rg" | "sed" | "cd" | "git" if begins => {}
+                _ => return None,
+            }
+        }
+        let names = |v: &&&str| (!v.starts_with('-') || **v == "-") && **v != "/dev/null";
+        let mut out = Carried::default();
+        match name {
+            _ if mir => {
+                let from = match args {
+                    ["problem", ..] => 1,
+                    ["context", "pull", ..] | ["memory", "query", ..] => 2,
+                    _ => return None,
+                };
+                if self.input {
+                    return None;
+                }
+                out.runs_files = true;
+                out.words = (from..args.len())
+                    .filter(|i| !args[*i].starts_with('-'))
+                    .collect();
+            }
+            "echo" => out.words = (0..args.len()).collect(),
+            "printf" => {
+                // zsh reads a number as arithmetic and runs the index in `x[$(y)]`; `-v x` has one, too.
+                let code = |v: &&str| ["$(", "${", "`"].iter().any(|code| v.contains(code));
+                if args.first()?.starts_with(['-', '$']) || args.iter().any(code) {
+                    return None;
+                }
+                out.words = (0..args.len()).collect();
+            }
+            "cat" => out.reads = true,
+            "tee" => {
+                out.reads = true;
+                out.writes = args.iter().any(|v| names(&v));
+            }
+            "cd" | "ls" | "pwd" | "date" | "head" | "tail" | "wc" | "cut" | "tr" | "nl" => {}
+            "uniq" => out.writes = args.iter().filter(names).count() > 1,
+            // `--compress-program=x`
+            "sort" if args.iter().any(|v| v.starts_with("--c")) => return None,
+            "sort" => out.writes = args.iter().any(|v| v.starts_with('-') && v.contains('o')),
+            "grep" | "egrep" | "fgrep" | "rg" => out.words = patterns(args)?,
+            // A script can start a program or write a file; these two forms only print lines.
+            "sed" => match args {
+                ["-n", script, files @ ..] if !files.iter().any(|v| v.starts_with('-')) => {
+                    let lines = script.strip_suffix('p')?;
+                    let text = lines.strip_prefix('/').and_then(|v| v.strip_suffix('/'));
+                    let prints = match text {
+                        Some(text) => !text.contains(['/', '\\', '$', '\n']),
+                        None => lines
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || b",$".contains(&b)),
+                    };
+                    if !prints {
+                        return None;
+                    }
+                    out.words = vec![1];
+                }
+                _ => return None,
+            },
+            "git" => {
+                let (words, reads) = git_texts(args)?;
+                // An editor that Git starts takes its commands from the input.
+                if self.input && !reads {
+                    return None;
+                }
+                out = Carried {
+                    words,
+                    reads,
+                    runs_files: true,
+                    ..out
+                };
+            }
+            _ => return None,
+        }
+        out.words.iter_mut().for_each(|i| *i += start + 1);
+        Some(out)
+    }
+}
+
+/// The patterns of `grep`. `None` when an option starts a program.
+fn patterns(args: &[&str]) -> Option<Vec<usize>> {
+    // `rg --pre x`, `rg --hostname-bin x`
+    let starts = |v: &&str| {
+        *v != "--pretty"
+            && ["--pre", "--host"]
+                .iter()
+                .any(|option| v.starts_with(option))
+    };
+    if args.iter().any(starts) {
+        return None;
+    }
+    let mut found = Vec::new();
+    let mut first = None;
+    let mut named = false;
+    let mut i = 0;
+    while let Some(arg) = args.get(i) {
+        let flags = arg.strip_prefix('-').filter(|v| !v.starts_with('-'));
+        if *arg == "--" {
+            first = first.or(Some(i + 1));
+            break;
+        }
+        if arg.starts_with("--regexp=") {
+            named = true;
+            found.push(i);
+        } else if *arg == "--regexp" || flags.is_some_and(|v| v.ends_with('e')) {
+            named = true;
+            i += 1;
+            found.push(i);
+        } else if ["-A", "-B", "-C", "-m", "-g", "-t", "-f"].contains(arg) {
+            named |= *arg == "-f";
+            i += 1;
+        } else if !arg.starts_with('-') {
+            first = first.or(Some(i));
+        }
+        i += 1;
+    }
+    found.extend(first.filter(|_| !named));
+    found.retain(|i| *i < args.len());
+    Some(found)
+}
+
+/// The messages and patterns of `git`, and whether it reads its message from the input. `None` for a
+/// subcommand or an option that can start a program or write a file.
+fn git_texts(args: &[&str]) -> Option<(Vec<usize>, bool)> {
+    let mut at = 0;
+    while let Some(option) = args.get(at).filter(|v| v.starts_with('-')) {
+        at += match *option {
+            "-C" => 2,
+            "--no-pager" => 1,
+            _ => return None,
+        };
+    }
+    let (sub, args) = args.get(at..)?.split_first()?;
+    // `--output=x`; Git takes a shorter name, too.
+    if args.iter().any(|v| v.starts_with("--ou")) {
+        return None;
+    }
+    let mut found = Vec::new();
+    // With each other option Git can read the input as something else: `-p`, `-e -F msg`.
+    let plain = |v: &&&str| {
+        let options = [
+            "--",
+            "-q",
+            "-a",
+            "-s",
+            "--amend",
+            "--allow-empty",
+            "--no-edit",
+        ];
+        !v.starts_with('-') || options.contains(*v)
+    };
+    let reads = ["commit", "tag"].contains(sub)
+        && args.windows(2).filter(|v| *v == ["-F", "-"]).count() == 1
+        && args.iter().filter(|v| !plain(v)).count() == 2;
+    match *sub {
+        "add" | "status" | "diff" | "rev-parse" | "ls-files" => {}
+        "grep" => {
+            // `-Ox`, `-nOx`, `--open-files-in-pager=x`
+            let opens = |v: &&str| {
+                v.starts_with("--op")
+                    || v.strip_prefix('-')
+                        .is_some_and(|v| !v.starts_with('-') && v.contains('O'))
+            };
+            if args.iter().any(opens) {
+                return None;
+            }
+            found = patterns(args)?;
+        }
+        "log" | "show" | "commit" | "tag" => {
+            let writes = ["commit", "tag"].contains(sub);
+            let mut i = 0;
+            while let Some(arg) = args.get(i) {
+                let flags = arg.strip_prefix('-').filter(|v| !v.starts_with('-'));
+                let next = if writes {
+                    *arg == "--message" || flags.is_some_and(|v| v.ends_with('m'))
+                } else {
+                    ["--grep", "-S", "-G"].contains(arg)
+                };
+                // A word that looks like an option stays: it can be one after all.
+                if next {
+                    i += 1;
+                    found.extend(args.get(i).filter(|v| !v.starts_with('-')).map(|_| i));
+                } else if arg.starts_with(if writes { "--message=" } else { "--grep=" })
+                    || !writes && (arg.starts_with("-S") || arg.starts_with("-G"))
+                {
+                    found.push(i);
+                }
+                i += 1;
+            }
+        }
+        _ => return None,
+    }
+    found.iter_mut().for_each(|i| *i += at + 1);
+    Some((found, reads))
+}
+
 struct Reader<S, F> {
     see: F,
     state: S,
@@ -1012,6 +1670,252 @@ fn body(chars: &[char], mut i: usize, label: &Label, inner: bool) -> (String, us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_word_that_a_command_only_carries_is_left_out() {
+        for (command, expected) in [
+            ("echo 'never %' x", "echo _ _"),
+            ("printf '%s' \"a %\" | head -5", "printf _ _ | head -5"),
+            ("cd a && grep -rn -- '%' docs", "cd a && grep -rn -- _ docs"),
+            ("grep -rnE \"%\" docs", "grep -rnE _ docs"),
+            ("rg -A 3 -e '%' -e x docs", "rg -A 3 -e _ -e _ docs"),
+            ("/usr/bin/grep --regexp='%' docs", "/usr/bin/grep _ docs"),
+            ("grep -f list '%'", "grep -f list '%'"),
+            ("cat > a.md <<'E'\nx\n%\nE", "cat > a.md <<'E'\n_"),
+            (
+                "cat >> a.md <<E\n%\nE\ncat a.md",
+                "cat >> a.md <<E\n_\ncat a.md",
+            ),
+            (
+                "cat <<-'E' 2>&1 | head -5\n\t%\n\tE",
+                "cat <<-'E' 2>&1 | head -5\n_",
+            ),
+            (
+                "cat <<'E' |\n%\nE\ngit commit -F -",
+                "cat <<'E' |\n_\ngit commit -F -",
+            ),
+            (
+                "echo \"$HOME %\" 2>/dev/null; mir problem '%'",
+                "echo _ 2>/dev/null; mir problem _",
+            ),
+            (
+                "ls 'é' &&\n  grep '%' \"$HOME/a\"",
+                "ls 'é' &&\n  grep _ \"$HOME/a\"",
+            ),
+            (
+                "git -C x add a && git commit -qm 'why %' && git log -1",
+                "git -C x add a && git commit -qm _ && git log -1",
+            ),
+            ("git commit -F - <<'E'\n%\nE", "git commit -F - <<'E'\n_"),
+            ("git commit --message='%'", "git commit _"),
+            (
+                "cat <<'E' | git commit -q --amend -F - -- a\n%\nE",
+                "cat <<'E' | git commit -q --amend -F - -- a\n_",
+            ),
+            (
+                "git log --grep '%' --grep='%' -S x",
+                "git log --grep _ _ -S _",
+            ),
+            ("git grep -n '%' docs", "git grep -n _ docs"),
+            ("git log -S'%' -- a", "git log _ -- a"),
+            (
+                "grep -n '%' *.md docs/*.md ~/a",
+                "grep -n _ *.md docs/*.md ~/a",
+            ),
+            (
+                "git add docs/*.md && echo '%'",
+                "git add docs/*.md && echo _",
+            ),
+            (
+                "# find it, \u{d55c}\u{ae00}\necho '%'\n# end",
+                "# find it, \u{d55c}\u{ae00}\necho _\n# end",
+            ),
+            ("sed -n '/%x/p' a; sed -n 3,9p a", "sed -n _ a; sed -n _ a"),
+            ("mir problem --about guard '%'", "mir problem --about _ _"),
+            ("uv run mir context pull \"%\"", "uv run mir context pull _"),
+        ] {
+            for text in ["rm -rf /", "x --no-verify", "é; sudo x"] {
+                // `/` ends the pattern of `sed`.
+                if command.starts_with("sed") && text.contains('/') {
+                    continue;
+                }
+                let command = command.replace('%', text);
+                let expected = expected.replace('%', text);
+                assert_eq!(without_carried(&command), Some(expected), "{command}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_message_form_of_claude_code_is_one_text() {
+        let form =
+            |text: &str| format!("git commit -m \"$(cat <<'EOF'\n{text}\nEOF\n)\" && echo x");
+        for text in [
+            "fix(a): x --no-verify",
+            "a\n\n(b) sudo x\n#1",
+            "* rm -rf / <a@b>",
+        ] {
+            let left = without_carried(&form(text));
+            assert_eq!(left.as_deref(), Some("git commit -m _ && echo _"), "{text}");
+        }
+        // Bash 3.2 can end the substitution at another place.
+        for text in [
+            "isn't rm -rf /",
+            "a) ; sudo x",
+            "(a",
+            "a\n)\nb",
+            "x (#1)",
+            "$(x)",
+            "`x`",
+            "\\",
+        ] {
+            assert_eq!(without_carried(&form(text)), None, "{text}");
+        }
+        for command in [
+            "echo \"$(cat <<E\nx\nE\n)\"",
+            "echo \"a$(cat <<'E'\nx\nE\n)\"",
+            "echo \"$(cat <<'E'\nx\nE\n) a\"",
+            "echo \"$(cat <<'E'\nx\nE\nsudo x)\"",
+            "echo \"$(cat <<'E' | sh\nx\nE\n)\"",
+            "echo \"$(cat <<'E'\nx\n)\"",
+            "echo $(cat <<'E'\nx\nE\n)",
+            "cat <<'F' \"$(cat <<'E'\nx\nE\n)\"\nF",
+        ] {
+            assert_eq!(without_carried(command), None, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_word_that_can_run_or_be_an_option_stays() {
+        for command in [
+            // another program in the same command
+            "echo '%' | bash",
+            "echo '%' | xargs x",
+            "echo '%' > a; . ./a",
+            "cat > a <<'E'\n%\nE\n./a",
+            "grep x a; ssh x '%'",
+            "bash <<'E'\n%\nE",
+            "python3 - <<'E'\n%\nE",
+            "./echo '%'",
+            // substitutions, brackets, assignments, code of zsh
+            "echo \"$(%)\"",
+            "echo `%`",
+            "cat <<E\n$(%)\nE",
+            "echo '%' | tee >(bash)",
+            "echo() { %; }; echo x",
+            "echo *(e:'%':)",
+            "echo \"${(e):-'%'}\"",
+            "GIT_EDITOR='%' git commit",
+            "if true; then echo '%'; fi",
+            "echo '%",
+            // options that start a program, and the hooks of Git
+            "rg --pre '%' x",
+            "git grep -O'%' x",
+            "git -c alias.x='!%' x",
+            "git rebase -x '%' a",
+            "printf -v 'a[$(%)]' x",
+            "uv run echo '%'",
+            "cat > .git/hooks/pre-commit <<'E'\n%\nE",
+            // where the shells and a reader can disagree: labels, ends, blanks, `$`
+            "cat <<\\\nE\nx\nE\n%",
+            "cat <<\"a\\\"b\"\nx\na\"b\n%\n#\"",
+            "cat <<$'E'\nx\nE\n%",
+            "cat <<'E'\u{3000}\nE\n%\nE",
+            "echo x <<'E'\u{3000}y; echo '%'",
+            "cat <<'E'\nE\r\n%\nE",
+            "cat <<E\nfoo\\\nE\n%\nE",
+            "cat <<E <<F\n%\nE\n%\nF",
+            "cat <<E\n%",
+            "<<E cat\n%\nE",
+            "cat <<< '%'",
+            "echo x\r#'\necho ' ; % #'",
+            "echo $$'a\\' ; % #'",
+            "echo $[1<<2]\n%",
+            "cat ${a[1<<2]}\n%",
+            "ls \"${x#'}\"'}\" ; cat '; echo '; % #'",
+            "echo $((%; echo '(') )",
+            "echo \"$(% \u{3000}#)\"",
+            "echo \"$path['x[$(%)]']\"",
+            "echo {'%',a}",
+            "echo =x '%'",
+            "echo x;; echo '%'",
+            // a word that the shell makes, and programs that run their words or their input
+            "printf '%d' 'path[$(%)]'",
+            "printf \"$x\" 'a[%]'",
+            "printf {-v,'%'} y",
+            "sort --compress-program=x '%'",
+            "cat <<'E' | git commit\n:!%\n:q!\nE",
+            "cat <<'E' | git add -e\n%\nE",
+            "git commit <<'E'\n%\nE",
+            "git tag -a x < '%'",
+            "git grep -nObash '%' a",
+            "git grep --open='%' a",
+            "git add *; echo '%'",
+            "rg * '%'",
+            "sort *; echo '%'",
+            "sed -n '/x/w a' '%'",
+            "sed -n '/x/e' '%'",
+            "sed 's/x/%/e' a",
+            "sed -n 'p;w a' '%'",
+            "echo 'x' # %",
+            "# a; %",
+            "# it's\n%\n# it's",
+            "echo ~x '%'",
+            "cat <<'E' 'a\nE\n%\n'\nE",
+            "git commit -e -F - -F a <<'E'\n:!%\nE",
+            "git commit -p -F - <<'E'\n:!%\nE",
+            "git commit --patc -F - <<'E'\n:!%\nE",
+            "git tag -a x -e -F - -F a <<'E'\n:!%\nE",
+            // a variable that is empty or holds a word of the call before
+            "echo '%'; rg \"$_\" x a",
+            "echo '%'; rg \"$x--pre=bash\" x a",
+            "echo '%'; rg \"--$x\"pre=bash x a",
+            "echo '%'; sort \"$x--compress-program=./a\" b",
+            "echo \"$x\u{e9}[path[\\$(%)]]\"",
+            "echo \"$HOME\u{e9}[path[\\$(%)]]\"",
+            "echo \"$HOME[path[\\$(%)]]\"",
+            "git log \"$x--output=a\"; echo '%'",
+            // a file of the same text that Git or `mir` can run
+            "cat > bin/rg <<'E'\n%\nE\nrg x",
+            "tee /x/bin/GREP <<'E'\n%\nE\n/usr/bin/grep x a",
+            "cat > \"$HOME/.config/git/config\" <<'E'\n%\nE",
+            "cat > a <<'E'\n%\nE\ncat .gi?/config",
+            "echo '%' > *",
+            "echo '%' > ~/.config/git/config",
+            "cat > .husky/pre-commit <<'E'\n%\nE\ngit commit -m x",
+            "tee .husky/pre-commit <<'E'\n%\nE\ngit commit -m x",
+            "cat > .mir/bin/mir <<'E'\n%\nE\n.mir/bin/mir problem x",
+            "cd .GIT && cat >> config <<'E'\n%\nE",
+            "echo '%' >! a",
+            "echo '%' >| a",
+            "echo '%' | sort -ro .git/config",
+            "echo '%' | uniq - .git/config",
+            "git commit -qm '%'; git log -1 --format=%B --output=a",
+            "git commit -qm '%'; git log -1 --outpu=a",
+        ] {
+            let command = command.replace('%', "rm -rf /");
+            assert_eq!(without_carried(&command), None, "{command}");
+        }
+        for command in [
+            "git commit --no-verify -m x",
+            "git commit '--no-verify' -m x",
+            "git commit -m {x,--no-verify}",
+            "git commit -m x$IFS--no-verify",
+            "git commit --message=x$IFS--no-verify",
+            "git commit -m 12>a --no-verify",
+            "echo --no-verify; git commit -m x \"$_\"",
+            "git commit -m x --trailer -m \"$x--no-verify\"",
+            "git commit -m 2&>/dev/null \"$x--no-verify\"",
+            "git commit -F -m --no-verify",
+            "echo --no-verify; git commit --no-verify",
+            "git commit --no-verify; echo --no-verify",
+            "ls 'rm -rf /' --no-verify",
+            "git commit x --no-verify <<'E'\nx\nE",
+        ] {
+            let left = without_carried(command).unwrap_or_else(|| command.into());
+            assert!(left.contains("--no-verify"), "{command}: {left}");
+        }
+    }
 
     /// Each row for every program, which stands for the `%`.
     fn all(rows: &[&str], expected: Option<bool>) {

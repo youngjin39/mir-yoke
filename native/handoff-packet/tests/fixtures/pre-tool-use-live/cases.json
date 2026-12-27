@@ -1861,7 +1861,7 @@
       "family": "protected force push",
       "id": "force-push-block",
       "native": {
-        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.\n"
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.\n"
       },
       "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
@@ -2353,7 +2353,7 @@
       "family": "protected force push",
       "id": "force-push-plus",
       "native": {
-        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.\n"
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.\n"
       },
       "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
@@ -8836,7 +8836,7 @@
       "family": "protected force push",
       "id": "force-push-lease",
       "native": {
-        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.\n"
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.\n"
       },
       "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
@@ -8879,7 +8879,7 @@
       "family": "protected force push",
       "id": "force-push-refspec",
       "native": {
-        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.\n"
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.\n"
       },
       "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],

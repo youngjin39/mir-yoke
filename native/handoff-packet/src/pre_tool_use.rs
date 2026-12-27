@@ -9,7 +9,7 @@ use handoff_packet::{
     },
     posix_ere,
     project_path::{below, clean},
-    shell_read::{Search, runs},
+    shell_read::{Search, git, runs, starts, without_carried},
 };
 use serde_json::Value;
 use std::{
@@ -69,16 +69,42 @@ fn posix(subject: &str, pattern: &str) -> Result<bool, posix_ere::Unsupported> {
 fn safety(subject: &str, pattern: &str) -> Result<bool, Refusal> {
     posix(subject, pattern).map_err(|_| block("safety-pattern", "safety pattern matching failed"))
 }
-fn deny(root: &Path, subject: &str, label: &str, output: &mut String) -> Gate {
+/// The rules that this repository ships. A refusal by one of them does not count a word that the
+/// command only carries. A project's own rule sees the raw text: it can be about a commit message.
+const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
+/// Whether a push forces a protected branch. The pattern over the raw text finds one in the text for
+/// another program (`ssh x '...'`); this finds the ones that it does not see: behind an option of
+/// `git` (`git -C x push`), and `HEAD:main`.
+fn forces_protected(command: &str) -> bool {
+    let found = starts(command, (), |start, ()| {
+        let words = match git(start.name, start.args) {
+            [push, words @ ..] if push == "push" => words,
+            _ => return false,
+        };
+        let forces = |v: &String| {
+            v.starts_with("--force")
+                || v.starts_with('+')
+                || v.strip_prefix('-')
+                    .is_some_and(|v| !v.starts_with('-') && !v.contains('o') && v.contains('f'))
+        };
+        let protected = |v: &String| {
+            let name = v.trim_start_matches('+').rsplit([':', '/']).next();
+            name.is_some_and(|v| ["main", "master", "release"].contains(&v))
+        };
+        words.iter().any(forces) && words.iter().any(protected)
+    });
+    found == Some(true)
+}
+fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) -> Gate {
     let path = root.join(".ai-harness/deny-list.yaml");
-    if subject.is_empty() || !path.is_file() {
+    if raw.is_empty() || !path.is_file() {
         return Ok(());
     }
-    let text = fs::read_to_string(path)
+    let list = fs::read_to_string(path)
         .map_err(|_| block("deny-list-unreadable", "deny-list parsing failed"))?;
     let mut rows: Vec<[String; 4]> = Vec::new();
     let mut row: [String; 4] = Default::default();
-    for line in text.lines() {
+    for line in list.lines() {
         let trimmed = line.trim_start_matches(char::is_whitespace);
         let key = if trimmed.strip_prefix('-').is_some_and(|rest| {
             rest.starts_with(char::is_whitespace) && rest.trim_start().starts_with("id:")
@@ -127,6 +153,11 @@ fn deny(root: &Path, subject: &str, label: &str, output: &mut String) -> Gate {
         if id.is_empty() || pattern.is_empty() {
             continue;
         }
+        let shipped = severity == "block"
+            && SHIPPED
+                .lines()
+                .any(|line| line.trim() == format!("pattern: '{pattern}'"));
+        let subject = if shipped { text } else { raw };
         let pattern = pattern.replace("\\\\", "\\");
         if !posix(subject, &pattern).map_err(|_| {
             block(
@@ -373,7 +404,7 @@ fn screen_path(
     if matches!(tool, "apply_patch" | "ApplyPatch") {
         root_gate(root, path)
             .map_err(|()| block(PATH_INSPECTION, "patch path safety inspection failed"))??;
-        return deny(root, path, "path", output);
+        return deny(root, path, path, "path", output);
     }
     let resolved_root =
         resolve(root).map_err(|_| block(PATH_INSPECTION, "project path resolution failed"))?;
@@ -432,12 +463,8 @@ fn screen_path(
             "ADR-60 R5: a sub-agent/codex context must not edit the main control-plane cursor tasks/plan.md — the control_plane main owns it (report your result via your final message + the JobRegistry, never plan.md)",
         ));
     }
-    deny(
-        root,
-        if relative.is_empty() { path } else { relative },
-        "path",
-        output,
-    )?;
+    let subject = if relative.is_empty() { path } else { relative };
+    deny(root, subject, subject, "path", output)?;
     if surface {
         // The checks of `root_gate` that still apply to a target outside the root.
         if resolved.components().any(|p| p.as_os_str() == ".git") {
@@ -588,8 +615,11 @@ fn policy(
         if command.is_empty() {
             return Err(block(PAYLOAD, "Empty Bash command payload"));
         }
+        // The rules for the raw text do not see a word that the command only carries.
+        let text = without_carried(&command);
+        let text = text.as_deref().unwrap_or(&command);
         if safety(
-            &command,
+            text,
             r"rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.|\.\./)",
         )? {
             return Err(block(
@@ -599,15 +629,16 @@ fn policy(
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
         if safety(
-            &command,
-            &format!("{push}((-f|--force|--force-with-lease)([[:space:]]|[;&|]|$)|[+])"),
+            text,
+            &format!("{push}((-f|--force|--force-with-lease)([[:space:]]|[;&|\"']|$)|[+])"),
         )? && safety(
-            &command,
-            &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|]|$)"),
-        )? {
+            text,
+            &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)"),
+        )? || forces_protected(&command)
+        {
             return Err(block(
                 "force-push",
-                "Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.",
+                "Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.",
             ));
         }
         for (reason, pattern, message) in [
@@ -632,7 +663,7 @@ fn policy(
                 "This command needs administrator rights: ask the user to run it.",
             ),
         ] {
-            if safety(&command, pattern)? {
+            if safety(text, pattern)? {
                 return Err(block(reason, message));
             }
         }
@@ -660,7 +691,7 @@ fn policy(
                 ));
             }
         }
-        deny(root, &command, "bash", output)?;
+        deny(root, &command, text, "bash", output)?;
     }
     if matches!(tool.as_str(), "Write" | "Edit" | "NotebookEdit") {
         let path=tin_extract(&["file_path","path","notebook_path"]).ok_or_else(|| block(PAYLOAD, "Malformed PreToolUse payload for filter: .tool_input.file_path // .tool_input.path // .tool_input.notebook_path"))?;
