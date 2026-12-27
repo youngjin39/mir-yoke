@@ -1,6 +1,6 @@
 ---
 name: runtime-continuity
-description: "Resume after a compaction or restart, check handoff authority, or set up a harness behaviour that a person asks for in a project."
+description: "Resume work after a compaction or restart, answer the handoff check of the hooks, or set up in a project a behaviour of the harness that a person asks for, such as a hook or a reminder."
 ---
 
 # Runtime Continuity

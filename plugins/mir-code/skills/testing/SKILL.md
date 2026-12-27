@@ -1,6 +1,6 @@
 ---
 name: testing
-description: "Write code test first (TDD), write and run scenario tests, or compare performance, or on the owner's request memory quality, in controlled experiments."
+description: "Write tests: code test first (TDD) or scenario tests. Measure performance: compare speed, memory use or two versions in a controlled experiment; on the owner's request also memory quality."
 ---
 
 # Testing

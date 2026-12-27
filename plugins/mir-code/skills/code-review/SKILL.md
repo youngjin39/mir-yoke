@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: "Review diffs and PRs or audit code quality, debt and merge risk. Use verify for spec compliance and completion evidence, bluebricks for architecture."
+description: "Review a diff or PR against its plan, callers and trust boundaries with a severity and verdict that the Main can accept, or audit the code quality and debt of a repository. Use verify for spec compliance and completion evidence, bluebricks for architecture."
 allowed-tools: Read, Grep, Glob, Bash
 ---
 
