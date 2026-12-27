@@ -19,7 +19,7 @@
       ],
       "answer": [
         0,
-        "  #1  implemented_in  None\n",
+        "  #1  adr-7  implemented_in  None\n",
         ""
       ]
     },
@@ -31,7 +31,7 @@
       ],
       "answer": [
         0,
-        "  #3  verified_by  None\n  #2  lesson  an apple is verified by a much longer sentence about fruit\n",
+        "  #3  adr-7  verified_by  None\n  #2  adr-7  lesson  an apple is verified by a much longer sentence about fruit\n",
         ""
       ]
     },
@@ -45,7 +45,7 @@
       ],
       "answer": [
         0,
-        "  #3  verified_by  None\n",
+        "  #3  adr-7  verified_by  None\n",
         ""
       ]
     },
@@ -58,7 +58,7 @@
       ],
       "answer": [
         0,
-        "  #4  [superseded]  depends_on  None\n",
+        "  #4  [superseded]  adr-7  depends_on  None\n",
         ""
       ]
     },
@@ -71,7 +71,7 @@
       ],
       "answer": [
         0,
-        "  #3  [active]  verified_by  None\n  #2  [active]  lesson  an apple is verified by a much longer sentence about fruit\n",
+        "  #3  [active]  adr-7  verified_by  None\n  #2  [active]  adr-7  lesson  an apple is verified by a much longer sentence about fruit\n",
         ""
       ]
     },
@@ -83,7 +83,7 @@
       ],
       "answer": [
         0,
-        "  #5  None  stray pear\n",
+        "  #5  adr-7  None  stray pear\n",
         ""
       ]
     },

@@ -138,8 +138,8 @@ positional arguments:
     ),
     (
         "  --path TARGET_PATHS   repository-relative task target (repeatable)\n",
-        "  --path TARGET_PATHS   only what belongs to this path of the project
-                        (repeatable)\n",
+        "  --path TARGET_PATHS   what belongs to this path of the project; without a
+                        Profile the rest comes after it (repeatable)\n",
     ),
     (
         "  --subject SUBJECT\n  --predicate PREDICATE\n  --object OBJ

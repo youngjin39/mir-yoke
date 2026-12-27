@@ -141,7 +141,7 @@
     ],
     "out": [
      0,
-     "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=3 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 3; repair: mir context backfill-vectors\n",
+     "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=1 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 3; repair: mir context backfill-vectors\n",
      ""
     ],
     "vectors": "apple.md 1/1, long.md 0/4, pear.md 1/1, plum.md 1/1"
@@ -170,7 +170,7 @@
     ],
     "out": [
      0,
-     "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=3 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 0; repair: mir context backfill-vectors\n",
+     "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=1 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 0; repair: mir context backfill-vectors\n",
      ""
     ],
     "vectors": "apple.md 1/1, long.md 0/3, pear.md 1/1, plum.md 1/1"
@@ -239,7 +239,7 @@
     ],
     "out": [
      0,
-     "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=3 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 3; repair: mir context backfill-vectors\n",
+     "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=1 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 3; repair: mir context backfill-vectors\n",
      ""
     ],
     "vectors": "apple.md 1/1, long.md 0/4, pear.md 1/1, plum.md 1/1"
@@ -554,7 +554,7 @@
    {"id": "a new piece without a service", "settings": "off", "write": {"notes/long.md": "First part of the long note.\n\nA new line that is a piece of its own.\n\nSecond part of the long note.\n\nThird part of the long note.\n"}, "argv": ["context", "sync"], "out": [0, "notes: inserted=0 reindexed=1 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 0; repair: mir context backfill-vectors (needs memory.embedding.enabled=true)\n", ""], "vectors": "apple.md 1/1, long.md 3/4, pear.md 1/1, plum.md 1/1"},
    {"id": "the document has that hole already", "write": {"notes/long.md": "First part of the long note.\n\nA newer line that is a piece of its own.\n\nSecond part of the long note.\n\nThird part of the long note.\n"}, "argv": ["context", "sync"], "out": [0, "notes: inserted=0 reindexed=1 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n", ""], "vectors": "apple.md 1/1, long.md 3/4, pear.md 1/1, plum.md 1/1"},
    {"id": "the repair sends the new piece alone", "settings": "on", "argv": ["context", "backfill-vectors"], "out": [0, "notes: vector_coverage=6/6 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""], "sent": [["A newer line that is a piece of its own.\n\n"]], "vectors": "apple.md 1/1, long.md 4/4, pear.md 1/1, plum.md 1/1"},
-   {"id": "the service is down", "fault": "down", "write": {"notes/long.md": "First part of the long note.\n\nA new line that is a piece of its own.\n\nSecond part of the long note.\n\nThird part of the long note.\n"}, "argv": ["context", "sync"], "out": [0, "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=3 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 1; repair: mir context backfill-vectors\n", ""], "vectors": "apple.md 1/1, long.md 3/4, pear.md 1/1, plum.md 1/1"}
+   {"id": "the service is down", "fault": "down", "write": {"notes/long.md": "First part of the long note.\n\nA new line that is a piece of its own.\n\nSecond part of the long note.\n\nThird part of the long note.\n"}, "argv": ["context", "sync"], "out": [0, "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=1 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 1; repair: mir context backfill-vectors\n", ""], "vectors": "apple.md 1/1, long.md 3/4, pear.md 1/1, plum.md 1/1"}
   ],
   "relative folders": [
    {"settings": "on", "argv": ["context", "sync"], "out": [0, "notes: inserted=3 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n", ""], "requests": [1, 3, 1, 1], "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"},

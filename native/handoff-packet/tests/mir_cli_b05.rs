@@ -160,6 +160,27 @@ fn found_by_name(record: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+/// The reference named no subject, so two facts on different things read alike. Its records get the
+/// subject that `seed` gives the fact.
+fn with_subject(output: &str) -> String {
+    let line = |line: &str| {
+        let Some((id, rest)) = line.strip_prefix("  #").and_then(|l| l.split_once("  ")) else {
+            return line.to_owned();
+        };
+        let (status, rest) = match rest.split_once("]  ") {
+            Some((status, rest)) if status.starts_with('[') => (format!("{status}]  "), rest),
+            _ => (String::new(), rest),
+        };
+        let subject = match id {
+            "1" | "3" | "4" | "9" => "alpha",
+            "2" | "5" | "8" => "beta",
+            "6" | "7" => "retired",
+            _ => "unknown-subject",
+        };
+        format!("  #{id}  {status}{subject}  {rest}")
+    };
+    output.split_inclusive('\n').map(line).collect()
+}
 #[test]
 fn frozen_query_records() {
     let records: Value =
@@ -175,6 +196,9 @@ fn frozen_query_records() {
         let mut expected = parent_help::current(expected);
         if let Some(found) = found_by_name(name) {
             expected["value"]["stdout"] = found.into();
+        }
+        if let Some(output) = expected["value"]["stdout"].as_str() {
+            expected["value"]["stdout"] = with_subject(output).into();
         }
         assert_eq!(replay(name, tmp.path()), expected, "{name}");
         replayed += 1;
