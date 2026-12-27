@@ -8,7 +8,7 @@ Keep repository policy, state and write authority with the repository.
 | Step | Method | Action |
 | --- | --- | --- |
 | 1 | Method and intent | Record the user's intent in the repository's single active cursor only when the request authorizes writes. Read-only reviews record nothing and add no approval detour. |
-| 2 | Design | Use a decision record, spec, phase, plan or architecture at the depth the task needs. Also produce [Behaviour scenarios](#behaviour-scenarios) for changed flows. |
+| 2 | Design | Use a decision record, spec, phase, plan or architecture at the depth the task needs. Settle domain words and responsibilities where [their question](#from-words-to-tests) is open. Also produce [Behaviour scenarios](#behaviour-scenarios) for changed flows. |
 | 3 | TDD | Run a failing test or check before the change. |
 | 4 | Eval | Define judging criteria and the request matrix: each requested target × item; scenario rows are request-matrix cells. |
 | 5 | Develop | Implement with code, architecture and relation analysis as relevant. |
@@ -22,6 +22,23 @@ repository-declared relation graph and memory links/embeddings current through
 its documented lifecycle. Surface conflicting new instructions with both sides.
 
 Accept delegated work only on checks you ran yourself.
+
+## From words to tests
+
+Four known methods answer four questions about one change. Take each only where its question is open. A small change with
+an obvious check needs none of them: a corrected typo leaves no new test and no new document.
+
+| Method | Question | Take it for | It leaves behind |
+| --- | --- | --- | --- |
+| DDD, domain words | What do the words mean, and which rules always hold? | Business rules, a word with two meanings, a new boundary | The words and rules in the project's own place, and the same words in the code |
+| BDD, behaviour | What must happen, also when it goes wrong? | Changed state, flow or asynchronous behaviour | [Scenario rows](#behaviour-scenarios) that the owner can read |
+| RDD, responsibilities | Which part knows, does and decides what? | A new structure of several parts, or a part that grew too large | Each scenario has an owner for every step, and each part one purpose |
+| TDD, test first | Does it happen? | A bug, a rule, each scenario row with a known outcome | A check that failed for the expected reason and then passed |
+
+A result of one is the input of the next: the words name the scenarios, the scenarios are walked through the parts, and each
+becomes a test at the contract of the part that owns it. When a later step shows that an earlier one was wrong, correct the
+earlier text first. Where a `spec/` tree or an approved specification exists, it stays the source and these four fill
+it. How: `mir-core:design` with its `references/domain-and-responsibility.md`, and `mir-code:testing` where that plugin is on.
 
 ## Behaviour scenarios
 

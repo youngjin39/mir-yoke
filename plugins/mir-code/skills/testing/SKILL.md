@@ -1,6 +1,6 @@
 ---
 name: testing
-description: "Write and run scenario tests or compare performance, or on the owner's request memory quality, in controlled experiments."
+description: "Write code test first (TDD), write and run scenario tests, or compare performance, or on the owner's request memory quality, in controlled experiments."
 ---
 
 # Testing
@@ -14,6 +14,20 @@ description: "Write and run scenario tests or compare performance, or on the own
 4. Reuse existing coverage; add or extend tests only when the changed behavior lacks evidence.
 5. Follow local test patterns and add only meaningful edge or boundary cases.
 6. Run the selected commands. On failure, inspect the cause before deciding whether to fix, change approach, or return control.
+
+## Test first (TDD)
+
+For a bug, a rule, and each scenario row whose outcome is known beforehand. Settle the shape of the solution
+first, then take one scenario at a time, not one line.
+
+1. **Red.** Write the test, run it, and see it fail because the behaviour is missing, not because of an import or the setup.
+2. **Green.** Write the least code that passes. Do not weaken, skip or delete the test, and do not write its
+   values into the code. An expected value changes only when the requirement does; then say so in the report.
+3. **Clean up while it is green:** names, repetition, and whether each part still has one purpose.
+4. Before you trust the green, read the diff of the test files, and compare the number of tests that ran with the red run.
+
+Not for a throwaway experiment, a matter of taste on the screen or thin glue to another program: check those
+by a run after the change.
 
 ## Behaviour scenarios
 

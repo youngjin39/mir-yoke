@@ -38,7 +38,8 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
 
 ## Limits
 
-- Keep the module boundaries and one source of truth. Report a violation outside the task instead of rewriting it.
+- Keep the module boundaries, one source of truth and the project's own words for its domain. Report a violation
+  outside the task instead of rewriting it.
 - Do not edit generated files, except where generation is the task, or merged migrations; add a new migration.
 - Do not remove a legacy field before its dependents are checked.
 - Search with `rg`; read large logs, databases and generated files by slice.

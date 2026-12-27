@@ -17,6 +17,8 @@ Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).
 
 ## A change of structure
 
+When it is open what each part is for, settle that first: responsibilities, in `mir-core:design`.
+
 1. Pin the behaviour first: a test, a snapshot or a comparison of old and new output that passes
    before anything moves. Type check and lint are no pin.
 2. Remove what is dead or only forwards, then bring in the new shape, in steps that keep the pin green.

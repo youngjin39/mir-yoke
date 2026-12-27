@@ -14,7 +14,8 @@ allowed-tools: Read, Grep, Glob, Bash
    with their real producer.
 3. Inspect each changed file with its callers and consumers for what a run may not show: rejected inputs;
    command, path, SQL, template and credential boundaries; atomic or recoverable multi-step writes; schemas
-   and generated files that must move together; widened permissions; unrelated cleanup or somebody else's work.
+   and generated files that must move together; a second name for a known domain word; a rule decided outside the
+   part that owns it; widened permissions; unrelated cleanup or somebody else's work.
    For load, performance and lean alternatives, and for a requested repository audit or shortcut review, use
    [audit and debt guidance](references/repository-audit-and-debt.md).
 4. Run or inspect the smallest check that can fail for the changed behavior. A missing tool or an unrunnable

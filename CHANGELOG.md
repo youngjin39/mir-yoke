@@ -187,6 +187,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   than half of the words of the question.
 - `mir memory inspect` takes the number of a fact as a search shows it: `mir memory inspect 7` or `'#7'`.
 - `mir relations` names the ordinary search when the project declares no relation there, or none with that anchor.
+- The default work method names four methods in one line: the domain words (DDD), the behaviour scenarios (BDD), the
+  responsibilities of the parts (RDD, responsibility-driven design) and the test first (TDD), each with the question that
+  calls for it. `mir-core:design` has a new reference for words and responsibilities, and `mir-code:testing` says how a test
+  comes first without being bent to pass. Nothing new blocks.
 - The default work method asks a brief for a sub-agent to say what comes back: its content, its length and what was not
   checked. A long result goes to a file that the answer names.
 - The first line of a session and the default work method ask for evidence that still covers the final

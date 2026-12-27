@@ -114,6 +114,7 @@ LICENCE_NOTES = {
 # no-ai-slop in LICENSE, ontology in SOURCE.md. A new reference names its source or enters here.
 WITHOUT_SOURCE = {
     "app-investigation": "platform-commands.md",
+    "design": "domain-and-responsibility.md",
     "no-ai-slop": "eval.md words-and-patterns.md",
     "ontology": "SOURCE.md checker.md common-contract.json knowledge-supply.md mapping-guide.md",
     "repo-maintenance": "improvement-loop.md runtime-parity.md",

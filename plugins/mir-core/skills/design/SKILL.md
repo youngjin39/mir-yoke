@@ -1,6 +1,6 @@
 ---
 name: design
-description: "Resolve open design choices, plan implementation, interview for requirements or stress-test a plan."
+description: "Resolve open design choices, plan implementation, interview for requirements, stress-test a plan, or settle domain words and responsibilities before the code (DDD, RDD)."
 ---
 
 # Design
@@ -19,9 +19,11 @@ When identity, relation or status meaning affects the task, apply `mir-core:onto
 3. For a shape that is costly to change, sketch two different ones and take the one in which each state has
    one owner, each task has one way, and callers need to know least. Settle what a run can answer with the
    smallest throwaway experiment instead of a question.
-4. Put the recommendation first, then its grounds, the strongest objection to it, and what would reverse it.
-5. Break a plan into small steps that each end in a check, the riskiest unknown first.
-6. A design of a harness also names the source to edit, how generated surfaces are renewed and checked, how it
+4. When rules or the meaning of words are open, settle the domain words and their boundary; when several parts share
+   the work, settle which part knows, does and decides what. See [domain words, responsibilities](references/domain-and-responsibility.md).
+5. Put the recommendation first, then its grounds, the strongest objection to it, and what would reverse it.
+6. Break a plan into small steps that each end in a check, the riskiest unknown first.
+7. A design of a harness also names the source to edit, how generated surfaces are renewed and checked, how it
    is rolled out, where the evidence goes and, for public or cross-repository wording, what it may claim.
 
 ## Intent Extraction
