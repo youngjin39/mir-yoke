@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
 import tempfile
+import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,6 +31,7 @@ from tools.plan_archive.archiver import (  # noqa: E402
 PLAN_PATH = Path("tasks/plan.md")
 MARK_STATUSES = STEP_STATUS_VOCAB
 DONE_STATUSES = {"DONE", "CLOSED"}
+_LINE_ENDS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
 class LoopError(RuntimeError):
@@ -237,6 +241,8 @@ def _rewrite_step_line(line: str, status: str, reason: str | None) -> tuple[str,
     if status == "FAILED":
         updated = _set_field(updated, "attempts", str(step.attempts + 1))
     if reason:
+        if any(end in reason for end in _LINE_ENDS) or " | " in f"{reason} ":
+            raise LoopError("a reason is one line without ` | `")
         updated = _set_field(updated, "reason", reason)
     return updated, updated != line
 
@@ -246,6 +252,7 @@ def _atomic_write(path: Path, content: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(content)
+        os.chmod(tmp_path, path.stat().st_mode & 0o777)
         os.replace(tmp_path, path)
     except Exception:
         try:
@@ -253,6 +260,31 @@ def _atomic_write(path: Path, content: str) -> None:
         except OSError:
             pass
         raise
+
+
+@contextlib.contextmanager
+def _alone(plan_path: Path) -> Iterator[None]:
+    """No other `mark` of this plan from the read to the rename, as in the native console."""
+    try:
+        import fcntl
+    except ImportError:  # Windows
+        yield
+        return
+    folder = os.open(plan_path.parent, os.O_RDONLY)
+    try:
+        for _ in range(200):
+            try:
+                fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(0.05)
+            except OSError:  # A volume without locks.
+                break
+        else:
+            raise LoopError("another session is writing the plan; nothing was changed")
+        yield
+    finally:
+        os.close(folder)
 
 
 def mark_step(
@@ -264,6 +296,11 @@ def mark_step(
     if status not in MARK_STATUSES:
         raise LoopError(f"unsupported status: {status}")
 
+    with _alone(plan_path):
+        return _mark(step_id, status, reason, plan_path)
+
+
+def _mark(step_id: int, status: str, reason: str | None, plan_path: Path) -> dict[str, Any]:
     lines = plan_path.read_text(encoding="utf-8").splitlines(keepends=True)
     for index, line in enumerate(lines):
         step = _parse_step_line(line)

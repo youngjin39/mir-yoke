@@ -300,6 +300,12 @@ pub fn rewrite_step_line(
         updated = set_field(&updated, "attempts", &(step.attempts() + 1).to_string());
     }
     if let Some(reason) = reason.filter(|s| !s.is_empty()) {
+        // A line end in it would begin another line of the plan, a separator another field.
+        if crate::lines(&format!("{reason}.")).count() != 1 || format!("{reason} ").contains(" | ")
+        {
+            let message = "a reason is one line without ` | `";
+            return Err(Error::named("LoopError", message));
+        }
         updated = set_field(&updated, "reason", reason);
     }
     let changed = updated != line;
@@ -359,6 +365,27 @@ pub fn mark_step(
         atomic_write(path, text, |_, _| Ok(()))
     })
 }
+/// Holds off every other `mark` of this plan from the read to the rename. The lock is on the
+/// folder, because each write puts a new file in the place of the plan.
+#[cfg(unix)]
+fn alone(path: &Path) -> Result<Option<fs::File>, Error> {
+    // Without a folder there is no plan, and the reader says so.
+    let Some(folder) = path.parent().and_then(|p| fs::File::open(p).ok()) else {
+        return Ok(None);
+    };
+    for _ in 0..200 {
+        match folder.try_lock() {
+            Ok(()) => return Ok(Some(folder)),
+            Err(fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            // A volume without locks.
+            Err(fs::TryLockError::Error(_)) => return Ok(None),
+        }
+    }
+    let message = "another session is writing the plan; nothing was changed";
+    Err(Error::named("LoopError", message))
+}
 fn mark_step_with(
     id: u64,
     status: &str,
@@ -373,6 +400,8 @@ fn mark_step_with(
             format!("unsupported status: {status}"),
         ));
     }
+    #[cfg(unix)]
+    let _alone = alone(path)?;
     let text = read_raw(path)?;
     let Some(place) = step_place(&text, id, choice)? else {
         return Err(Error::named("LoopError", format!("step not found: {id}")));

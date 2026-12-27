@@ -3,7 +3,12 @@
 
 use handoff_packet::mir_cli::r#loop::PLAN_PATH;
 use serde_json::{Value, json};
-use std::{fs, os::unix::fs::MetadataExt as _, path::Path, process::Command};
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt as _, PermissionsExt as _},
+    path::Path,
+    process::Command,
+};
 
 /// The plan's identity and text. A write gives it a new inode.
 fn state(plan: &Path) -> (u64, String) {
@@ -95,4 +100,62 @@ fn a_step_with_an_unknown_word_is_open_work() {
 #[test]
 fn next_names_the_heading_and_the_step() {
     check("fields", 1);
+}
+
+/// `mir loop mark` once for each step and status, all at the same time.
+fn marks(root: &Path, wanted: &[(usize, &str)]) -> Vec<Value> {
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = wanted
+            .iter()
+            .map(|(step, status)| {
+                let argv = json!(["mark", "--step", step.to_string(), "--status", status]);
+                scope.spawn(move || mir_loop(root, &argv))
+            })
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    })
+}
+
+/// Two sessions work with one plan: each mark arrives, and one of them gets the step.
+#[test]
+fn marks_at_the_same_time_lose_nothing_and_give_a_step_to_one() {
+    for _ in 0..8 {
+        let dir = tempfile::tempdir().unwrap();
+        let plan = dir.path().join(PLAN_PATH);
+        fs::create_dir(plan.parent().unwrap()).unwrap();
+        let steps: String = (1..=8).map(|n| format!("Step {n}: TODO\n")).collect();
+        fs::write(&plan, format!("# Plan\n\n## Active\n{steps}")).unwrap();
+        fs::set_permissions(&plan, fs::Permissions::from_mode(0o644)).unwrap();
+        let claims = marks(dir.path(), &[(1, "IN_PROGRESS"); 4]);
+        let won = |answer: &&Value| answer[1].as_str().unwrap().contains("\"changed\": true");
+        assert_eq!(claims.iter().filter(won).count(), 1, "{claims:?}");
+        let every: Vec<_> = (1..=8).map(|n| (n, "DONE")).collect();
+        for answer in marks(dir.path(), &every) {
+            assert_eq!(answer[0], 0, "{answer}");
+        }
+        let text = fs::read_to_string(&plan).unwrap();
+        assert_eq!(text.matches(": DONE").count(), 8, "{text}");
+        assert_eq!(plan.metadata().unwrap().mode() & 0o777, 0o644);
+        // Neither the lock nor a cut write leaves a file.
+        assert_eq!(fs::read_dir(plan.parent().unwrap()).unwrap().count(), 1);
+    }
+}
+
+/// A reason is one field of one line. Anything else would write other lines and fields.
+#[test]
+fn a_reason_that_is_more_than_one_field_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let plan = dir.path().join(PLAN_PATH);
+    fs::create_dir(plan.parent().unwrap()).unwrap();
+    fs::write(&plan, "# Plan\n\n## Active\nStep 1: TODO | brief=b\n").unwrap();
+    let before = state(&plan);
+    for reason in ["a\n## New", "a\rb", "a\u{2028}b", "a | brief=evil", "a |"] {
+        let argv = json!([
+            "mark", "--step", "1", "--status", "FAILED", "--reason", reason
+        ]);
+        let answer = mir_loop(dir.path(), &argv);
+        let said = "[mir loop] a reason is one line without ` | `\n";
+        assert_eq!(answer, json!([1, "", said]), "{reason:?}");
+        assert_eq!(state(&plan), before, "{reason:?}");
+    }
 }
