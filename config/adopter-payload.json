@@ -3335,7 +3335,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/embedding-lifecycle-operations.md",
-      "sha256": "dc557af7802916862338e1f612d5a4c1952610becc2a880401e1a8414d37dc99"
+      "sha256": "2aa138dccc0b8bbbd74c2db86212576247830b8145918609648d36679c07a186"
     },
     {
       "classification": "reference",
@@ -4415,7 +4415,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/memory/doctor.rs",
-      "sha256": "951d4b2b9bcfa1e9e7f94f1f3d89c735ca05e5752916977f7851482837fb5b19"
+      "sha256": "2f2e960626ae385dc9bcf437946d1b91ea03bdb03b872534a4be6c01e1662a43"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8909,7 +8909,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/move/dv.json",
-      "sha256": "104eb6e0da1ead4cde008e641954ef80e01e2c64b2b44e525192a7c60c7d73dc"
+      "sha256": "79b8b7ac4be801d07982b39d3963fcfea6f96a045012901a22c1e898726c54f2"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11423,7 +11423,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/move_dv.rs",
-      "sha256": "89ccbaab6abfce0afd92a273c266a1fe003aac37ddd534b966b1b8b6dff049a5"
+      "sha256": "bf451297c5b191df6daa3b1bec86a18fd5003bd6f63c19da062fec6260d6cf66"
     },
     {
       "classification": "template-maintainer-tool",

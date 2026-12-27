@@ -6,8 +6,8 @@ use crate::mir_core::memory::{
 };
 use serde_json::{Value, json};
 
-const FOREIGN: &str =
-    "the vectors are from an unknown or another encoder, 'mir context sync' refuses them";
+const FOREIGN: &str = "the vectors are from an unknown or another encoder and 'mir context sync' refuses them; \
+     sync once with embedding off and a glob_include that matches nothing, then with the real settings";
 
 /// What the embedding service did with one text; `None` if the configuration enables none.
 pub(super) type Service = Option<Result<(), String>>;

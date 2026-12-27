@@ -211,7 +211,8 @@ fn document_vectors_of_another_encoder_are_named_and_can_be_rebuilt() {
     open(&t).conn.execute_batch(seeded).unwrap();
     let sync = json!(["context", "sync"]);
     let index = || report(&t.run(&doctor(&["--json"])))["vector"]["chunk_index"].clone();
-    let old = "the vectors are from an unknown or another encoder, 'mir context sync' refuses them";
+    let old = "the vectors are from an unknown or another encoder and 'mir context sync' refuses them; \
+        sync once with embedding off and a glob_include that matches nothing, then with the real settings";
     let first = t.run(&sync);
     assert_eq!(first[0], 0, "{first}");
     assert_eq!(index(), "ready");

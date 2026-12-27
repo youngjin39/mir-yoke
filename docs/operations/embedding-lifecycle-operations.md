@@ -100,7 +100,11 @@ needs a second model builds it beside the active index, with tools of its own:
    process that ran out of GPU memory can write wrong vectors that pass every single check.
 3. Switch the pointer, and keep the former index as it is.
 
-A small project that accepts text search alone for a while can empty the index and fill it again. A sync
+A table layout for this is in the
+[archived shape](../_archive/architecture/embedding-index-lifecycle-shape-historical.md).
+
+A small project that accepts text search alone for a while can empty the one index and fill it
+again. This has no way back but the same steps with the old encoder. A sync
 with the new encoder refuses while an old vector exists, also the sync that would remove it, so the
 embedding is off for the first run:
 
@@ -110,9 +114,6 @@ embedding is off for the first run:
 3. `mir memory doctor --json` says `chunk_index: ready` and `chunks_missing_vectors: 0`.
 
 Facts need none of this: `mir memory backfill-vec` replaces vectors of another encoder.
-
-A table layout for this is in the
-[archived shape](../_archive/architecture/embedding-index-lifecycle-shape-historical.md).
 
 ### R4 — Way back
 
