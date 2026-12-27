@@ -799,3 +799,13 @@ each of them on 2026-12-28.
 
 Input and output schemas, server instructions and refusal codes are unchanged. The sentences for `E_FORMAT` of
 `relations_query` and `E_PROTECTED` of the map tools say the new rules.
+
+## Amendment: 2026-12-28 — The sentences for a wrong folder and for a time-out
+
+An inspection found that the sentence of `E_IO` sent the caller of `handoff_pins` the wrong way: that tool needs no map,
+and most of its `E_IO` come from a wrong `target_root`. A time-out was still a bare code.
+
+- `handoff_pins` has its own sentence for `E_IO`. The other sentences of the four map tools are shared as before.
+- `E_TIMEOUT` carries one sentence for all five tools, also where the server gives up on a call from outside.
+- Both sentences are fixed texts of the program, so §4.4 stands. Codes, schemas and server instructions are unchanged. The
+  package digest changes, so every host renews its approval of `mir-mcp` when it takes the new bytes.

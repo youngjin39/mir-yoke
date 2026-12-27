@@ -350,6 +350,18 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - A deny-list rule without a valid severity counts as `block` and says so. It was switched off without a word before.
 - `mir capability` asks Codex for the plugins of its own marketplace only. The wide question loads the whole remote
   catalogue: on one computer it took over two minutes, and the status answered `no-answer`.
+- `mir policy resolve` gives a category of the project's own the route that the project declares. It gave the default
+  route without a word. A name that no route has is an error with exit 2, and `default` names the default route.
+- `mir migrate up` refuses a store of the other Mir program by the name of its last migration. Both programs have a
+  migration 018, and it called such a store up to date.
+- The handoff text names a command that the project has: `mir ontology` where there is no `scripts/mir.sh`.
+- `mir-mcp` says what to do after a wrong folder in `handoff_pins` and after a time-out.
+- An order of the owner in a handoff turn holds when the client writes a row of its own, such as the end of a background
+  task. The row counted as the next request, and a ban on commands or file changes ended with it.
+- `mir context sync` keeps the link between a fact and its document when the document was away for one sync, and mends the
+  links that a store has lost.
+- `mir context sync` names a folder that it cannot read and deletes nothing below it. A linked file, or one that is not
+  UTF-8, is skipped and no longer an error, and a failure no longer makes the next sync write every document again.
 - The write guard refuses a forced push to a protected branch also as `git -C <folder> push --force`, as
   `HEAD:main` and in the quoted command of `ssh`. It let these through before.
 - Codex refuses a tool call when it cannot run the guard of `mir-lifecycle-hooks`
