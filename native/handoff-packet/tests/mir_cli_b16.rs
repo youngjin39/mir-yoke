@@ -376,3 +376,31 @@ fn default_database_path() {
         );
     }
 }
+
+/// Mir Harness has a migration 018 of its own. Such a store is not called current here.
+#[test]
+fn up_names_a_store_whose_last_migration_is_another_one() {
+    let tmp = scratch();
+    let path = tmp.path().join("memory.db");
+    let db = Connection::open(&path).unwrap();
+    store::apply_migrations(&db).unwrap();
+    db.execute(
+        "UPDATE schema_migrations SET name = '018_vec_index_meta.sql' WHERE version = '018'",
+        [],
+    )
+    .unwrap();
+    let mut failure = None;
+    let (code, stdout, stderr) = migrate::main(
+        &["up", "--db", path.to_str().unwrap()],
+        tmp.path(),
+        |path| store::connect(path, None),
+        |error| failure = Some(error.to_string()),
+    );
+    assert_eq!((code, stdout, failure), (2, vec![], None));
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "migration refused, nothing applied: migration 018 of this memory DB is \
+         018_vec_index_meta.sql, of this program 018_external_archive_history_globs.sql; \
+         the other Mir program (Mir Harness or Mir Yoke) made it\n"
+    );
+}

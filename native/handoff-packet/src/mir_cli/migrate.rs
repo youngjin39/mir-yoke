@@ -305,7 +305,7 @@ fn run(
         (stderr, versions(c, action != "status"))
     };
     let mut admitting = false;
-    let mut absent = None;
+    let mut refusal = None;
     let result = (|| -> Result<Answer, store::Error> {
         let default;
         let path = if let Some(s) = db {
@@ -317,7 +317,7 @@ fn run(
         if let Some(read) = read {
             let answer = read(path, &report)?;
             return Ok(answer.unwrap_or_else(|| {
-                absent = Some(super::memory::missing(path));
+                refusal = Some(super::memory::missing(path));
                 (vec![], Ok(String::new()))
             }));
         }
@@ -332,9 +332,15 @@ fn run(
         } else {
             connect(path)?
         };
+        if action != "status"
+            && let Some(line) = other_program(&c.conn)
+        {
+            refusal = Some((2, vec![], line.into_bytes()));
+            return Ok((vec![], Ok(String::new())));
+        }
         Ok(report(&c))
     })();
-    if let Some(refusal) = absent {
+    if let Some(refusal) = refusal {
         return refusal;
     }
     let (stderr, error) = match result {
@@ -345,6 +351,20 @@ fn run(
     };
     failure(plain(error));
     (1, vec![], stderr)
+}
+/// Mir Harness and Mir Yoke each have a migration 018 of their own, so the highest version does not
+/// say whose store this is; its name does. `None` when the names agree or there is none to compare.
+fn other_program(conn: &rusqlite::Connection) -> Option<String> {
+    let own = store::migrations().pop()?;
+    let sql = "SELECT name FROM schema_migrations WHERE version = ?1";
+    let name: String = conn.query_row(sql, [&own.version], |row| row.get(0)).ok()?;
+    (name != own.name).then(|| {
+        format!(
+            "migration refused, nothing applied: migration {} of this memory DB is {name}, of this \
+             program {}; the other Mir program (Mir Harness or Mir Yoke) made it\n",
+            own.version, own.name
+        )
+    })
 }
 /// The lines of one command. Only `up` writes.
 fn versions(c: &store::Connection, up: bool) -> Result<String, store::Error> {
