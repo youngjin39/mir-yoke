@@ -179,6 +179,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   try next, also among the `notices` of the JSON answer. An empty answer read like "there is no such decision".
 - `mir memory inspect` takes the number of a fact as a search shows it: `mir memory inspect 7` or `'#7'`.
 - `mir relations` names the ordinary search when the project declares no relation there, or none with that anchor.
+- The default work method asks a brief for a sub-agent to say what comes back: its content, its length and what was not
+  checked. A long result goes to a file that the answer names.
 - The first line of a session and the default work method ask for evidence that still covers the final
   state, no longer for each check again. After a compaction the handoff says that no open item was read
   from `tasks/plan.md` instead of that there is none. The skills `rust`, `testing`, `code-review`,
