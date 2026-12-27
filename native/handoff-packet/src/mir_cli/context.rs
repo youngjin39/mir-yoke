@@ -458,6 +458,9 @@ fn sync_archives<'e>(
         for (rel, reason) in &result.failed {
             output.push_str(&format!("  [failed] {rel}: {reason}\n"));
         }
+        for (rel, reason) in &result.skipped {
+            output.push_str(&format!("  [skipped] {rel}: {reason}\n"));
+        }
         output.push_str(&format!(
             "{slug}: inserted={} reindexed={} unchanged={} deleted={}",
             result.inserted, result.reindexed, result.unchanged, result.deleted
@@ -466,14 +469,21 @@ fn sync_archives<'e>(
             failed = true;
             output.push_str(&format!(" failed={}", result.failed.len()));
         }
+        if !result.skipped.is_empty() {
+            output.push_str(&format!(" skipped={}", result.skipped.len()));
+        }
         output.push('\n');
     }
     Ok((i32::from(failed), output))
 }
-/// Whether a document failed for its vectors, not for another run that changed it.
+/// Whether a document failed for its vectors, not for another run that changed it or for a
+/// folder that was not listed.
 fn vectors_failed(result: &external_store::ScanResult) -> bool {
     let mut reasons = result.failed.iter().map(|(_, reason)| reason);
-    reasons.any(|reason| !reason.ends_with(external_store::CHANGED_MEANWHILE))
+    reasons.any(|reason| {
+        !reason.ends_with(external_store::CHANGED_MEANWHILE)
+            && !reason.starts_with(external_store::NOT_LISTED)
+    })
 }
 /// Frozen FTS fixture factory result; the console uses the configured provider.
 #[derive(Clone, Copy)]

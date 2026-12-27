@@ -11,7 +11,7 @@ use handoff_packet::{
 };
 use rusqlite::{Connection, types::Value as Cell};
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
+use std::{fs, os::unix::fs::PermissionsExt as _, path::Path, process::Command};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/move/k8.json")).unwrap()
@@ -90,6 +90,8 @@ impl Project {
     fn write(&self, file: &str, bytes: &[u8]) {
         let path = self.root().join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // The one before may be closed to every writer.
+        let _ = fs::remove_file(&path);
         fs::write(path, bytes).unwrap();
     }
 
@@ -151,7 +153,12 @@ fn step(p: &mut Project, f: &Value, step: &Value, at: &str) {
                             .as_bytes(),
                     )
                 }),
-                "unreadable" => p.write(value.as_str().unwrap(), &[0xff]),
+                "unreadable" => {
+                    let file = value.as_str().unwrap();
+                    p.write(file, b"");
+                    let closed = fs::Permissions::from_mode(0);
+                    fs::set_permissions(p.root().join(file), closed).unwrap();
+                }
                 "remove" => fs::remove_file(p.root().join(value.as_str().unwrap())).unwrap(),
                 "sql" => p.db().execute_batch(value.as_str().unwrap()).unwrap(),
                 "archive" => {

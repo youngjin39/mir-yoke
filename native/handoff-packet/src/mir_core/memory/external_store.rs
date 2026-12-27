@@ -20,6 +20,10 @@ pub const DEFAULT_CHUNK_SIZE: i64 = 800;
 pub const DEFAULT_CHUNK_OVERLAP: i64 = 100;
 pub const DEFAULT_EMBED_DIM: usize = 1024;
 pub const CURRENT_METADATA_VERSION: &str = "5";
+/// The marker after a scan in which a document failed, and each stored document that the next
+/// scan would not find by its hash is current. An older program reads it as no version, so it
+/// refreshes everything, and the doctor as no evidence of a sync.
+const INCOMPLETE_METADATA_VERSION: &str = "5 incomplete";
 pub const ARCHIVE_METADATA_VERSION_PREFIX: &str = "schema_metadata_version:archive:";
 pub const ARCHIVE_CONTENT_REINDEX_PREFIX: &str = "force_content_reindex:archive:";
 /// The reviewed classifier that every later sync of the archive uses. Until a current
@@ -187,6 +191,16 @@ fn chunk_vectors(c: &rusqlite::Connection) -> Result<Option<i64>> {
     Ok(count("external_chunks_vec")
         .or_else(|_| count("external_chunks_vec_rowids"))
         .ok())
+}
+
+/// How the reason of a folder that was not listed begins.
+pub(crate) const NOT_LISTED: &str = "not listed, so its documents stay as they are";
+const LINK: &str = "symbolic links are not indexed";
+const NOT_UTF8: &str = "not utf-8 (";
+/// The reason, when no later sync can read this document either as long as it stays as it is.
+fn without_text(rel: &str, error: &HelperError) -> Option<String> {
+    let reason = error.message.strip_prefix(rel)?.strip_prefix(": ")?;
+    (reason == LINK || reason.starts_with(NOT_UTF8)).then(|| reason.to_owned())
 }
 
 fn outdated(version: Option<String>) -> bool {
@@ -446,15 +460,20 @@ pub struct ScanResult {
     pub reindexed: usize,
     pub unchanged: usize,
     pub failed: Vec<(String, String)>,
+    /// Files that hold no text for the index, with the reason.
+    pub skipped: Vec<(String, String)>,
 }
 impl Serialize for ScanResult {
     fn serialize<S: serde::Serializer>(
         &self,
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
-        serde_json::json!({"inserted":self.inserted,"deleted":self.deleted,
-            "reindexed":self.reindexed,"unchanged":self.unchanged,"failed":self.failed})
-        .serialize(serializer)
+        let mut value = serde_json::json!({"inserted":self.inserted,"deleted":self.deleted,
+            "reindexed":self.reindexed,"unchanged":self.unchanged,"failed":self.failed});
+        if !self.skipped.is_empty() {
+            value["skipped"] = serde_json::json!(self.skipped);
+        }
+        value.serialize(serializer)
     }
 }
 pub type EmbedFn<'a> = dyn FnMut(&[String]) -> Result<Vec<Vec<f64>>> + 'a;
@@ -976,9 +995,7 @@ impl<'a> ExternalStore<'a> {
         let root = crate::supply::resolve(&authored).map_err(|e| store_error(format!("{e:?}")))?;
         let path = root.join(rel);
         if path.is_symlink() {
-            return Err(store_error(format!(
-                "{rel}: symbolic links are not indexed"
-            )));
+            return Err(store_error(format!("{rel}: {LINK}")));
         }
         let resolved = crate::supply::resolve(&path).map_err(|e| store_error(format!("{e:?}")))?;
         if !resolved.starts_with(&root) {
@@ -1015,7 +1032,7 @@ impl<'a> ExternalStore<'a> {
                 "invalid start byte"
             };
             store_error(format!(
-                "{rel}: not utf-8 ('utf-8' codec can't decode byte 0x{:02x} \
+                "{rel}: {NOT_UTF8}'utf-8' codec can't decode byte 0x{:02x} \
                 in position {i}: {reason})",
                 data[i]
             ))
@@ -1483,6 +1500,14 @@ impl<'a> ExternalStore<'a> {
         (result.indexed, result.eligible) = self.vector_coverage(archive_id)?;
         Ok(result)
     }
+    fn drop_document(&self, archive: i64, rel: &str, result: &mut ScanResult) -> Result<()> {
+        match self.cascade_delete_document(archive, rel) {
+            Ok(()) => result.deleted += 1,
+            Err(e) if self.ends_scan(&e) => return Err(e),
+            Err(e) => result.failed.push((rel.into(), format!("delete: {e}"))),
+        }
+        Ok(())
+    }
     pub fn scan(&self, id: i64, embed_fn: Option<&mut EmbedFn<'_>>) -> Result<ScanResult> {
         self.scan_with_vectors(id, embed_fn, None, None)
     }
@@ -1499,10 +1524,11 @@ impl<'a> ExternalStore<'a> {
             self.ensure_encoder_fingerprint(fingerprint)?;
         }
         let a = &archive.registration;
-        let fs: BTreeSet<_> =
-            walk_archive(Path::new(&a.root_path), &a.glob_include, &a.glob_exclude)?
-                .into_iter()
-                .collect();
+        let mut unread = Vec::new();
+        let root = Path::new(&a.root_path);
+        let fs: BTreeSet<_> = walk_archive(root, &a.glob_include, &a.glob_exclude, &mut unread)?
+            .into_iter()
+            .collect();
         let c = &self.connection.conn;
         let stored: BTreeSet<String> = c
             .prepare("SELECT relative_path FROM external_documents WHERE archive_id=?")?
@@ -1515,6 +1541,8 @@ impl<'a> ExternalStore<'a> {
         let was_current = self.rules.was_current.take();
         let refresh = if self.meta(&content)?.is_some() {
             Refresh::Content
+        } else if self.meta(&meta)?.as_deref() == Some(INCOMPLETE_METADATA_VERSION) {
+            Refresh::Changed
         } else if outdated(self.meta(&meta)?) {
             Refresh::Metadata {
                 keep_terminal: self.rules.keep_terminal && self.meta(&glob_changed)?.is_none(),
@@ -1525,12 +1553,15 @@ impl<'a> ExternalStore<'a> {
         };
         let mut result = ScanResult::default();
         for rel in stored.difference(&fs) {
-            match self.cascade_delete_document(id, rel) {
-                Ok(()) => result.deleted += 1,
-                Err(e) if self.ends_scan(&e) => return Err(e),
-                Err(e) => result.failed.push((rel.clone(), format!("delete: {e}"))),
+            if unread
+                .iter()
+                .any(|(folder, _)| Path::new(rel).starts_with(folder))
+            {
+                continue;
             }
+            self.drop_document(id, rel, &mut result)?;
         }
+        let not_deleted = result.failed.len();
         for rel in fs.difference(&stored) {
             match self.index_file_with_vectors(
                 &archive,
@@ -1541,6 +1572,10 @@ impl<'a> ExternalStore<'a> {
                 Ok(_) => result.inserted += 1,
                 Err(e) if self.ends_scan(&e) => return Err(e),
                 Err(e) => {
+                    if let Some(reason) = without_text(rel, &e) {
+                        result.skipped.push((rel.clone(), reason));
+                        continue;
+                    }
                     let reason = match self.stored_document(&archive, rel)? {
                         // The table takes a path once, so the other one is first.
                         Some(_) => CHANGED_MEANWHILE.into(),
@@ -1552,6 +1587,7 @@ impl<'a> ExternalStore<'a> {
                 }
             }
         }
+        let not_inserted = result.failed.len() - not_deleted;
         for rel in fs.intersection(&stored) {
             match self.reindex_with_vectors(
                 &archive,
@@ -1563,8 +1599,24 @@ impl<'a> ExternalStore<'a> {
                 Ok(true) => result.reindexed += 1,
                 Ok(false) => result.unchanged += 1,
                 Err(e) if self.ends_scan(&e) => return Err(e),
-                Err(e) => result.failed.push((rel.clone(), format!("reindex: {e}"))),
+                Err(e) => match without_text(rel, &e) {
+                    Some(reason) => {
+                        self.drop_document(id, rel, &mut result)?;
+                        result.skipped.push((rel.clone(), reason));
+                    }
+                    None => result.failed.push((rel.clone(), format!("reindex: {e}"))),
+                },
             }
+        }
+        for (folder, reason) in unread {
+            let folder = if folder.is_empty() {
+                ".".into()
+            } else {
+                folder
+            };
+            result
+                .failed
+                .push((folder, format!("{NOT_LISTED}: {reason}")));
         }
         let tx = self.begin(id)?;
         // Bootstrap publishes a physical SQLite snapshot. REPLACE assigns the
@@ -1574,12 +1626,20 @@ impl<'a> ExternalStore<'a> {
         } else {
             MARKER_UPSERT
         };
-        if result.failed.is_empty() {
+        // A document that was not inserted has no row, and in a scan for changes a document that
+        // failed still has its old hash. The next scan finds both without the others.
+        let refreshed = result.failed.len() == not_inserted || matches!(refresh, Refresh::Changed);
+        if refreshed {
+            let version = if result.failed.is_empty() {
+                CURRENT_METADATA_VERSION
+            } else {
+                INCOMPLETE_METADATA_VERSION
+            };
             tx.execute(
                 "DELETE FROM external_store_meta WHERE key=?",
                 [&glob_changed],
             )?;
-            tx.execute(marker_sql, [&meta, CURRENT_METADATA_VERSION])?;
+            tx.execute(marker_sql, [&meta, version])?;
             tx.execute("DELETE FROM external_store_meta WHERE key=?", [&content])?;
         } else {
             tx.execute("DELETE FROM external_store_meta WHERE key=?", [&meta])?;
@@ -1866,25 +1926,80 @@ pub fn matches_regex_any(rel: &str, compiled: &[String]) -> Result<bool> {
     }
     Ok(false)
 }
-fn rglob(root: &Path, out: &mut Vec<PathBuf>) {
-    // pathlib suppresses directory listing errors, and does not recurse through symlinks.
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
+/// What lies below `folder`, without following links. A folder that does not give its whole
+/// content goes to `unread`; one that is gone meanwhile is no error.
+fn rglob(folder: &Path, out: &mut Vec<PathBuf>, unread: &mut Vec<(PathBuf, String)>) {
+    let listed = (|| {
+        let entries = std::fs::read_dir(folder)?.collect::<std::io::Result<Vec<_>>>()?;
+        // Without the right to search the folder it still lists names, but no file is found.
+        if let Some(entry) = entries.first() {
+            entry.path().symlink_metadata()?;
+        }
+        Ok::<_, std::io::Error>(entries)
+    })();
+    let entries = match listed {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => {
+            unread.push((folder.into(), e.to_string()));
+            return;
+        }
     };
-    let entries: Vec<_> = entries.filter_map(std::result::Result::ok).collect();
     out.extend(entries.iter().map(|e| e.path()));
     for entry in entries {
         if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            rglob(&entry.path(), out);
+            rglob(&entry.path(), out, unread);
         }
     }
 }
-pub fn walk_archive(root: &Path, include: &[String], exclude: &[String]) -> Result<Vec<String>> {
-    walk_archive_with(root, include, exclude, |root| {
+/// Whether the globs can name a document below `folder`.
+fn may_hold(folder: &str, include: &[String], exclude: &[String]) -> Result<bool> {
+    let reaches = |glob: &String| {
+        let mut parts = glob.split('/').peekable();
+        for name in folder.split('/') {
+            let part = parts.next().unwrap_or_default();
+            if part.contains("**") {
+                return true;
+            }
+            // The last part names the document itself.
+            if parts.peek().is_none() || !part.contains(['*', '?', '[']) && part != name {
+                return false;
+            }
+        }
+        true
+    };
+    if folder.is_empty() {
+        return Ok(true);
+    }
+    let deep = format!("{folder}/_/_");
+    Ok((include.is_empty() || include.iter().any(reaches))
+        && !matches_regex_any(&deep, &compile_pattern_set(exclude)?)?)
+}
+/// The documents of an archive. `unread` gets each folder that can hold some and was not
+/// listed, relative to the root, with the reason.
+pub fn walk_archive(
+    root: &Path,
+    include: &[String],
+    exclude: &[String],
+    unread: &mut Vec<(String, String)>,
+) -> Result<Vec<String>> {
+    let mut folders = Vec::new();
+    let found = walk_archive_with(root, include, exclude, |root| {
         let mut paths = Vec::new();
-        rglob(root, &mut paths);
+        rglob(root, &mut paths, &mut folders);
+        for (folder, _) in &mut folders {
+            *folder = folder.strip_prefix(root).unwrap_or(folder).into();
+        }
         Ok(paths)
-    })
+    })?;
+    for (folder, reason) in folders {
+        let parts: Vec<_> = folder.iter().map(|part| part.to_string_lossy()).collect();
+        let folder = parts.join("/");
+        if may_hold(&folder, include, exclude)? {
+            unread.push((folder, reason));
+        }
+    }
+    Ok(found)
 }
 /// Inject the Path.rglob listing boundary, preserving its supplied order.
 pub fn walk_archive_with(

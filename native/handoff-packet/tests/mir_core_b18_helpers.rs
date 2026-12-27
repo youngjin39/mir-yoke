@@ -243,7 +243,7 @@ fn walk(mode: &str) -> Value {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("archive");
     if mode == "missing" {
-        return observed(es::walk_archive(&root, &[], &[]));
+        return observed(es::walk_archive(&root, &[], &[], &mut vec![]));
     }
     std::fs::create_dir(&root).unwrap();
     for name in [
@@ -268,7 +268,7 @@ fn walk(mode: &str) -> Value {
         symlink(root.join("absent.md"), root.join("broken.md")).unwrap();
     }
     if mode == "not_dir" {
-        return observed(es::walk_archive(&root.join("a.md"), &[], &[]));
+        return observed(es::walk_archive(&root.join("a.md"), &[], &[], &mut vec![]));
     }
     if mode == "order" {
         return observed(es::walk_archive_with(&root, &[], &[], |r| {
@@ -287,7 +287,7 @@ fn walk(mode: &str) -> Value {
     } else {
         vec![]
     };
-    let mut files = es::walk_archive(&root, &include, &exclude).unwrap();
+    let mut files = es::walk_archive(&root, &include, &exclude, &mut vec![]).unwrap();
     files.sort();
     if mode == "unreadable" {
         // The reference patches Path.open, not traversal: inject the same denied read.
