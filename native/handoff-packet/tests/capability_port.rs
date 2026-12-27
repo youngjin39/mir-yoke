@@ -967,6 +967,20 @@ fn somebody_else_changes_something_meanwhile() {
         assert_eq!(there, [(&format!("{name}/own"), &own)], "{stop}");
     }
 }
+/// A runtime that waits for the network does not keep the status waiting. The record cannot hold
+/// it: the Python program had no limit.
+#[test]
+fn status_of_a_runtime_that_does_not_answer() {
+    let case = json!({"name": "", "remote": "A", "state": "active", "argv": ["status", "--json"],
+        "edit": {}, "faults": ["always|codex plugin list --json|HANG|"]});
+    let outcome = Console::with_python(LOUD).run(&case);
+    assert_eq!(outcome["exit"], 0, "{outcome}");
+    let runtimes = &outcome["stdout"]["json"]["activation"]["runtimes"];
+    let codex = &runtimes["codex-cli-desktop"];
+    assert_eq!(codex["verified"], false, "{outcome}");
+    assert_eq!(codex["reason"], "no-answer");
+    assert_eq!(runtimes["claude-code"]["verified"], true);
+}
 /// The place of the home without a name differs by system, so no record can hold it.
 #[test]
 fn status_of_the_usual_home() {

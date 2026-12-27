@@ -368,7 +368,7 @@
     "mir-code": {
       "package_kind": "skills",
       "path": "plugins/mir-code",
-      "sha256": "bf6348c5e1ea5872373758be8468b91998906f822e0537eb5eeb3adf532ab525"
+      "sha256": "6bd5f04267de516862ed11cce0b4a3bd94e546df66549b828259e8e02505120d"
     },
     "mir-content": {
       "package_kind": "skills",
@@ -383,7 +383,7 @@
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",
       "path": "plugins/mir-lifecycle-hooks",
-      "sha256": "a3b0324763a0d72729f7771032799a4330ba828f40a5622fdbdb02610514c63f"
+      "sha256": "c7f39b8061aeda3bd741edc20c98755e8a4431c33dbd89f10c287f0e35fe243b"
     },
     "mir-mcp": {
       "mcp": {
@@ -436,7 +436,7 @@
       },
       "package_kind": "mcp-stdio",
       "path": "plugins/mir-mcp",
-      "sha256": "c23beb57d7e8bb748ea8f19675e6a2fabb337686717bf99936bd6934597a9b0b"
+      "sha256": "a084df6af393700971f040d059a9c088e9396ab145dbbeec231bab0a712d48f3"
     }
   },
   "profile": "hybrid_pipeline",

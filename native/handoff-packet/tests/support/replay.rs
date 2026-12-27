@@ -160,9 +160,13 @@ fn stable(name: &str, mut entry: Value) -> Value {
     }
     entry
 }
-/// Two wordings that the native programs changed on 2026-12-25: the first line pair is the text of the
-/// frozen shell records, the second the native one. All other bytes of a record stay the reference.
-const WORDING: [[&str; 2]; 2] = [
+/// Three wordings that the native programs changed on 2026-12-25 and 2026-12-27: the first text of each
+/// pair is that of the frozen shell records, the second the native one. All other bytes of a record stay the reference.
+const WORDING: [[&str; 2]; 3] = [
+    [
+        "\n[mir] recovery context truncated at 8192 bytes\n",
+        CONTEXT_CUT,
+    ],
     [
         "canonical_source: tasks/handoffs/session-handoff-LATEST.md\n\n",
         "canonical_source: tasks/handoffs/session-handoff-LATEST.md\nThis file can be older than the summary above. Where they differ, check the repository.\n\n",
@@ -173,7 +177,7 @@ const WORDING: [[&str; 2]; 2] = [
     ],
 ];
 const CONTEXT_LIMIT: usize = 8192;
-const CONTEXT_CUT: &str = "\n[mir] recovery context truncated at 8192 bytes\n";
+const CONTEXT_CUT: &str = "\n[mir] recovery context truncated at 8192 bytes: read the rest in the canonical source above, then keep that file below 8000\n";
 
 fn native_wording(encoded: &Value) -> Value {
     let Ok(mut text) = String::from_utf8(decode(encoded)) else {

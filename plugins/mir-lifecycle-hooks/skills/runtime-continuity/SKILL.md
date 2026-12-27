@@ -6,7 +6,8 @@ description: "Resume after a compaction or restart, check handoff authority, or 
 # Runtime Continuity
 
 - **Resuming.** Re-establish the task from the repository's own cursor and current evidence before you act. Policy,
-  paths, state and write authority stay with the repository; a hook adds context, never permission.
+  paths, state and write authority stay with the repository; a hook adds context, never permission. After a
+  compaction a session gets the first 8,192 bytes of the handoff: keep that file below 8,000, the present state on top.
 - **Method.** Use the steps of the [default work method](references/default-work-method.md) that help the task; its
   finish check always applies.
 - **A harness behaviour that a person asks for.** Follow [project settings](references/project-settings.md): match it

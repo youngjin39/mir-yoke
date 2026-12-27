@@ -15,6 +15,10 @@ use std::{
 
 pub const RUNTIMES: [&str; 2] = ["claude-code", "codex-cli-desktop"];
 
+/// A list of a runtime takes less than a second. Codex asks the network for it, and a call that
+/// gets no answer there never ends.
+pub const LIMIT: Duration = Duration::from_secs(30);
+
 /// Runs a program and keeps what it printed as text, in which each fault becomes a sign.
 pub fn run(
     host: &mut impl Host,
@@ -119,7 +123,10 @@ impl State<'_> {
         let cwd = self.at.beside(codex);
         let program = named(&program)?;
         let words = ["plugin", "list", "--json"];
-        let (code, printed, told) = run(host, program, &words, cwd, &[], None)?;
+        let (code, printed, told) = match run(host, program, &words, cwd, &[], Some(LIMIT)) {
+            Err(error) if error.class == "TimeoutExpired" => return failed("no-answer"),
+            ran => ran?,
+        };
         if code != 0 {
             let detail = Text::from(told).strip();
             return Ok(object([

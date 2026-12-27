@@ -93,6 +93,20 @@ def golden_cases():
     }
 
 
+def test_a_refusal_says_what_to_do(independent, target):
+    cases = {
+        'missing-graph': ({'graph': 'spec/missing.yaml'}, 'declares no relations'),
+        'malformed-graph': ({'graph': 'spec/malformed.yaml'}, '`edges:`'),
+        'unknown-anchor': ({'anchor': 'ABSENT'}, 'names this anchor'),
+        'invalid-cursor': ({'cursor': 'invalid'}, None),
+    }
+    replies = both(independent, [query(target, case, **options)
+                                 for case, (options, _) in cases.items()])
+    for case, (_, words) in cases.items():
+        data = replies[case]['data']
+        assert (data is None) if words is None else (words in data['unknowns'][0]), case
+
+
 def test_relations_golden_transcript(independent, target):
     cases = golden_cases()
     rows = [query(target, case, **options) for case, (options, _) in cases.items()]

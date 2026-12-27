@@ -1287,6 +1287,40 @@ INSTRUCTIONS = (
 )
 
 
+# What a caller can do about a refusal whose code leaves that open. Fixed texts: no file content and
+# no path of the project gets into them. The native server holds the same texts.
+MAP_REASONS = {
+    "E_IO": (
+        "target_root or .mir/ontology-map.json cannot be read. Without that file the "
+        "project has no map: read its documents instead."
+    ),
+    "E_FORMAT": (
+        "The map, its contract or the Profile does not have the form that this tool reads. "
+        "Open the file itself."
+    ),
+    "E_PROTECTED": (
+        "The call or a reference in the map names a protected path; one such reference "
+        "refuses the whole map. If the call names none, open .mir/ontology-map.json itself "
+        "and leave the protected paths alone."
+    ),
+}
+GRAPH_REASONS = {
+    "E_IO": (
+        "target_root or the graph file cannot be read. A project without spec/graph.yaml "
+        "declares no relations: search directly."
+    ),
+    "E_FORMAT": (
+        "The graph file does not have the form that this tool reads: only a top-level "
+        "`edges:` with one `- [source, relation, target]` on each line. `mir relations "
+        "query` reads more forms; or search the file."
+    ),
+    "E_SCHEMA": (
+        "No edge of the graph names this anchor exactly as written, or an argument is "
+        "unknown or out of its limits."
+    ),
+}
+
+
 def validate(value, schema):
     kind = schema.get("type")
     if kind == "object":
@@ -1597,7 +1631,7 @@ def tool_data(name, args, io):
         for item in result["matches"]:
             entry = item["entry"]
             label = (
-                entry.get("name") or entry.get("label") or item["pointer"]
+                next(filter(None, map(entry.get, LABELS)), item["pointer"])
                 if isinstance(entry, dict)
                 else item["pointer"]
             )
@@ -1671,6 +1705,8 @@ def tool_data(name, args, io):
     return pins
 
 
+# The words of an entry that name it, best first.
+LABELS = ("name", "label", "question", "rule", "id")
 PAGE_KEYS = {
     "ontology_validate": ("findings",),
     "ontology_lookup": ("matches",),
@@ -1772,6 +1808,9 @@ def execute(name, arguments):
     finally:
         if io is not None:
             io.close()
+    if unknowns is None and isinstance(name, str) and name in TOOL_BY_NAME:
+        reason = (GRAPH_REASONS if name == "relations_query" else MAP_REASONS).get(code)
+        unknowns = None if reason is None else [reason]
     return {
         "ok": False,
         "data": {"unknowns": unknowns} if unknowns is not None else None,

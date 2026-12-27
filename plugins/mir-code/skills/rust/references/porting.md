@@ -53,5 +53,8 @@ Use the owning repository's port criteria. Pin the existing implementation for p
    result is already determined; keep boundary fixtures for special case folds,
    Unicode words, markup, line breaks and near misses. Demonstrate that deliberately
    wrong prefilters fail those fixtures before accepting the optimization.
-6. Switch callers after parity and the owning repository's required platform and performance
+6. Before the switch, run both implementations on the inputs that real use has, read-only: the files of the
+   projects, the calls of the logs. Fixtures hold the cases somebody thought of. Compare the answers and count the
+   refusals too: a refusal that both give is parity, and on a real file it is still a defect of the contract.
+7. Switch callers after parity and the owning repository's required platform and performance
    checks pass. Apply the repository's cutover and recovery policy.

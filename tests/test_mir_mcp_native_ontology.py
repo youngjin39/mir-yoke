@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import sys
 
-from support_mcp_native import ROOT, both
+from support_mcp_native import ROOT, ask, both
 from support_mcp_native import independent as independent
 from support_mcp_native import native as native
 
@@ -250,6 +250,43 @@ def test_ontology_lookup_and_impact(independent, tmp_path):
         f'/domain/invariants/{index}/ref' for index, row in enumerate(SYMBOLS) if not row[3]]
     assert data['finite numbers']['undeclared_check_links'] == [
         {'pointer': '/domain/invariants/0', 'ref': {'numbers': [-0.0, 1e-7, 1e16]}}]
+
+
+def test_a_match_without_a_name_is_called_by_its_words(independent, tmp_path):
+    table = Table(tmp_path)
+    root = table.target('words', {
+        'questions': [{'id': 'Q1', 'question': 'Who owns the sample?', 'evidence': ['source.py']}],
+        'domain': {'invariants': [{'id': 'INV-SAMPLE', 'ref': 'source.py'},
+                                  {'rule': 'The sample stays.', 'ref': 'source.py'}],
+                   'concepts': [{'name': 7, 'ref': 'sample.py'}]}})
+    table.add('labels', None, root, LOOKUP, query='sample', limit=16)
+    matches = table.answers(independent)['labels']['matches']
+    labels = {match['pointer']: match['label'] for match in matches}
+    assert labels == {
+        '/questions/0': 'Who owns the sample?', '/domain/invariants/0': 'INV-SAMPLE',
+        '/domain/invariants/1': 'The sample stays.', '/domain/concepts/0': '/domain/concepts/0'}
+
+
+def test_a_refusal_of_a_map_says_what_to_do(independent, tmp_path):
+    table = Table(tmp_path)
+    expected = {
+        'no map': ('E_IO', b'{}', 'has no map'),
+        'no JSON': ('E_FORMAT', b'{', 'the form that this tool reads'),
+        'protected reference': ('E_PROTECTED', b'{"domain":{"concepts":[{"ref":".env"}]}}',
+                                'refuses the whole map'),
+    }
+    for name, (code, mapping, _) in expected.items():
+        root = table.target(name, mapping)
+        if name == 'no map':
+            (root / '.mir/ontology-map.json').unlink()
+        table.add(name, code, root, LOOKUP, query='x')
+    raw = ask(independent, table.rows)
+    data = table.answers(independent)
+    for name, (code, _, words) in expected.items():
+        [reason] = data[name]['unknowns']
+        assert words in reason and '.env' not in reason
+        text = json.loads(raw[name])['result']['content'][0]['text']
+        assert json.loads(text) == {'code': code, 'unknowns': [reason]}
 
 
 def test_ontology_pages(independent, tmp_path):

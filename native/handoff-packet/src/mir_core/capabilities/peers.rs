@@ -6,6 +6,7 @@ use super::enrollment::{State, locked};
 use super::files::{hex, read_json, refused, rows, same, set, text};
 use super::older::form;
 use super::reader::{Reader, found, identity};
+use super::runtime::LIMIT;
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::{self, Value};
 use serde_json::json;
@@ -15,7 +16,6 @@ use std::{
     io::{self, Read},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 fn text_of(value: &Value) -> bool {
@@ -358,8 +358,6 @@ fn proven(at: &Reader, host: &mut impl Host) -> Result<bool, Error> {
     }
     Ok(state(at)? == held && provider.provider_integrity(host)?)
 }
-/// The guard is held while a runtime answers.
-const LIMIT: Duration = Duration::from_secs(30);
 /// Do both runtimes have this marketplace and exactly these packages of it, by their own answer?
 fn installed(at: &Reader, names: &[&str], host: &mut impl Host) -> Result<bool, Error> {
     let mut at = at.clone();

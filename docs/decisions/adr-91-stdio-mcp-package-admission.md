@@ -759,3 +759,21 @@ of 256 plain characters. A longer text needs the same measurement first. An id o
 characters that JSON must escape can pass the limit, and its answer is then a refusal.
 `tests/support_mcp_protocol.py` holds the limits. The package digest changes, so every host renews its
 approval of `mir-mcp` when it takes the new bytes.
+
+## Amendment: 2026-12-27 — A refusal says what to do, and a match has a name
+
+A comparison of both servers on the maps and graphs of real repositories gave equal answers for every request, and
+showed two gaps that no fixture had. Most repositories declare no graph, and some have no map: the answer was a bare
+`E_IO`, a code that the server instructions do not explain. And an entry without `name` or `label` was called by
+its pointer; no question of those maps has either.
+
+- `E_IO`, `E_FORMAT` and `E_PROTECTED` of the four map tools and `E_IO`, `E_FORMAT` and `E_SCHEMA` of
+  `relations_query` carry one fixed sentence in `data.unknowns` and in the text of the failure, as `E_CLOUD_SYNC`
+  does. A sentence names the file that the tool reads and the next step. It holds no path, value or content of the
+  repository, so the rule "no protected output" of §4.4 stands. Codes, output schemas and server instructions are
+  unchanged.
+- The `label` of a match is the first of `name`, `label`, `question`, `rule` and `id` that is not empty, otherwise
+  the pointer.
+- The recorded transcript of `relations_query` changed in its 17 refusals and nowhere else.
+- What a tool accepts is unchanged. A graph with a further top-level key and a map with a protected reference are
+  still refused; the sentence names the way around them.

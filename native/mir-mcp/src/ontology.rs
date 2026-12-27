@@ -9,6 +9,16 @@ mod python_float;
 #[path = "../../handoff-packet/src/python_text.rs"]
 pub(crate) mod python_text;
 
+/// The words of an entry that name it, best first.
+const LABELS: [&str; 5] = ["name", "label", "question", "rule", "id"];
+pub const TOOLS: [&str; 5] = [
+    "ontology_validate",
+    "ontology_lookup",
+    "ontology_impact",
+    "handoff_pins",
+    "relations_query",
+];
+
 fn text(v: &Value, max: usize) -> bool {
     v.as_str().is_some_and(|s| !s.is_empty() && s.len() <= max)
 }
@@ -162,11 +172,8 @@ fn lookup(mapping: &Value, args: &Value) -> Result<Value, &'static str> {
                 refs.push(reference);
             }
         }
-        let label = if truthy(&entry["name"]) {
-            &entry["name"]
-        } else {
-            &entry["label"]
-        };
+        let label = LABELS.iter().map(|key| &entry[*key]).find(|v| truthy(v));
+        let label = label.unwrap_or(&Value::Null);
         matches.push(json!({"pointer":at,"score":score,"label":label.as_str().filter(|s| !s.is_empty()).unwrap_or(&at),"refs":refs}));
     }
     matches.sort_by_key(|m| std::cmp::Reverse(m["score"].as_u64().unwrap_or(0)));
