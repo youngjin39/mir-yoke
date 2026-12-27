@@ -686,6 +686,19 @@ fn a_recipient_names_each_pin_and_proves_what_it_claims() {
             head,
             not_computed.into(),
         ),
+        // The command that the skills name counts for the base pins; without the pins it does not.
+        (
+            "",
+            Some(shell("mir ontology mapping --handoff docs/plan.md")),
+            "pin head=verified-in-repo\npin mapping.digest=verified-in-repo",
+            String::new(),
+        ),
+        (
+            "",
+            Some(shell("mir ontology mapping")),
+            head,
+            not_computed.into(),
+        ),
         ("May not: run commands", None, no_reader, String::new()),
         ("", Some(shell("rg item .")), absent, String::new()),
         (
