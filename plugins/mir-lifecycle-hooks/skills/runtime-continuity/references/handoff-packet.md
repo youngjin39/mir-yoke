@@ -26,7 +26,7 @@ Handoff section of `mir-core:ontology` without their help. The check compares wo
 - Label every base pin and every named source pin `verified-in-repo`, `parent-supplied` or `unavailable`, for example
   `pin sources[0].digest=parent-supplied`.
 - `verified-in-repo` for a digest, a revision or `head` needs a command of this turn that computes it: `shasum -a 256`,
-  `sha256sum`, `openssl dgst -sha256`, `git log`, `git rev-parse` or `scripts/mir.sh ontology mapping --handoff <paths>`. Write
+  `sha256sum`, `openssl dgst -sha256`, `git log`, `git rev-parse` or `mir ontology mapping --handoff <paths>`. Write
   the path of the packet out in the command; a variable or a `cd` before it does not count. Identity, version and
   root need only a read of this turn.
 - When you called no tool, write `no local check was run`.

@@ -419,7 +419,7 @@ def test_runtime_marketplace_manifest_shapes_are_distinct() -> None:
 
 def test_should_keep_the_permission_aware_handoff_rule_where_the_session_line_points() -> None:
     ontology = (ROOT / "plugins/mir-core/skills/ontology/SKILL.md").read_text(encoding="utf-8")
-    rule = "When commands are permitted, use `scripts/mir.sh ontology mapping --handoff"
+    rule = "When commands are permitted, use `mir ontology mapping --handoff"
     assert rule in ontology
 
 

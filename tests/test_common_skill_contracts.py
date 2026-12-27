@@ -98,6 +98,14 @@ def test_all_portable_skills_omit_provider_migration_milestones() -> None:
             assert marker not in text, f"{skill_path.relative_to(ROOT)}: {marker}"
 
 
+def test_the_skills_call_the_account_console_by_its_name() -> None:
+    """No variable that nothing sets, and no wrapper that only some projects have."""
+    call = re.compile(r'"\$MIR_\w+" +[a-z]|scripts/mir\.sh +[a-z][\w-]* ')
+    for path in sorted((ROOT / "plugins").glob("*/skills/**/*.md")):
+        found = call.findall(path.read_text(encoding="utf-8"))
+        assert found == [], f"{path.relative_to(ROOT)}: {found}"
+
+
 # How a reference names its source: `Inspired by <owner>/<repository> at <seven hex digits>.`, with
 # the licence note in brackets before the full stop, or `Inspired by ADR-<number> item <number>.`
 PROVENANCE = re.compile(

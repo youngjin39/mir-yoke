@@ -5,10 +5,10 @@
 `mir ontology` in the account console checks and reads the map of a project:
 
 ```sh
-scripts/mir.sh ontology mapping
-scripts/mir.sh ontology impact --git-diff --strict
-scripts/mir.sh ontology lookup "<question>"
-scripts/mir.sh ontology mk query "<question>" --soft
+mir ontology mapping
+mir ontology impact --git-diff --strict
+mir ontology lookup "<question>"
+mir ontology mk query "<question>" --soft
 ```
 
 It takes the nearest folder upward that has `.mir/ontology-map.json` or is a repository, needs no

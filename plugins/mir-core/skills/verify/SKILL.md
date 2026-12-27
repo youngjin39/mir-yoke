@@ -34,11 +34,10 @@ for a recurring problem is proven by the next period's measurement; follow the
 
 ## Checks that a project declares
 
-The account console runs them in either client. Set `MIR_CONSOLE` to its verified absolute path, and work from
-the project root. This is optional.
+The account console `mir` runs them in either client. Work from the project root. This is optional.
 
 ```sh
-printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | "$MIR_CONSOLE" test inspect
+printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | mir test inspect
 ```
 
 - `inspect` runs nothing. It shows which checks are `runnable`, with their claim, level and gaps; take the narrowest

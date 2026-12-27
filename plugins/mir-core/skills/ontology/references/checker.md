@@ -2,13 +2,13 @@
 
 ## Commands
 
-In a project with the account console:
+With the account console `mir`:
 
 ```sh
-scripts/mir.sh ontology mapping
-scripts/mir.sh ontology mapping --json
-scripts/mir.sh ontology impact --git-diff HEAD --strict
-scripts/mir.sh ontology lookup "current artifact identity" --limit 3
+mir ontology mapping
+mir ontology mapping --json
+mir ontology impact --git-diff HEAD --strict
+mir ontology lookup "current artifact identity" --limit 3
 ```
 
 The console takes the project around the current folder and the contract of its release;
@@ -60,7 +60,7 @@ scripts. It reads the map without dumping it and requires no Harness CLI.
 ## External context
 
 ```sh
-scripts/mir.sh ontology mk query "bounded question" --k 3 --soft
+mir ontology mk query "bounded question" --k 3 --soft
 ```
 
 Without the console: `python3 scripts/mk_query.py --repo "$PROJECT_ROOT" --soft query "bounded question" --k 3`.

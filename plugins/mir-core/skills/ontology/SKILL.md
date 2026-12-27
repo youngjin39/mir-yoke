@@ -1,6 +1,6 @@
 ---
 name: ontology
-description: "Write or receive a handoff or brief for another agent, or use the project map and common contract for identity, belief, status, evidence validity, authority or relation scope."
+description: "Check what a term, identity, status, relation or piece of evidence means with the project map and common contract, or write or receive a handoff that goes to another repository. Not for a brief inside one repository."
 ---
 
 # Ontology and Shared Meaning
@@ -64,7 +64,7 @@ carries six fields:
 - Restrictions bind the author too: no command when commands are forbidden, no scratch file when file changes are
   forbidden. Then use inherited pins and list each gap; run nothing to fill it.
 - Excluded data stays out of the whole forwarded text, including headings, quotes and enclosing text.
-- When commands are permitted, use `scripts/mir.sh ontology mapping --handoff <paths>` (also `--json`), or
+- When commands are permitted, use `mir ontology mapping --handoff <paths>` (also `--json`), or
   `python3 scripts/mir_ontology.py` in its place while the project has that file, and carry its complete pins
   block unchanged. A `revision` there is the last-change commit and `sha256` covers the file bytes; neither is a blob ID.
 - Name each task source that you left out as unknown. An inherited pin stays unchecked until somebody checks it.
@@ -76,11 +76,13 @@ carries six fields:
 ## Deterministic checker
 
 Read the [mapping guide](references/mapping-guide.md) when authoring or changing a mapping.
-Run `scripts/mir.sh ontology mapping` after mapping, Profile, referenced source or
-contract-distribution changes, and before claiming mapping compatibility. The account console
-holds the checker and the common contract; it needs no Python and no copy in the project.
-Without that console, invoke the [checker](scripts/ontology_check.py) with Python 3.11 or newer
-from the installed skill directory; both give the same answers. mir-mcp refuses to start below 3.11.
+Run `mir ontology mapping` after mapping, Profile, referenced source or
+contract-distribution changes, and before claiming mapping compatibility. `mir` is the account console:
+it holds the checker and the common contract, and needs no Python and no copy in the project. A project of the
+Project Agent Kit starts the same console with `scripts/mir.sh`. The server `mir-mcp` offers the same work
+as the tools `ontology_validate`, `ontology_lookup`, `ontology_impact` and `handoff_pins`.
+Without the console, invoke the [checker](scripts/ontology_check.py) with Python 3.11 or newer
+from the installed skill directory; both give the same answers.
 
 Before checking a map, read [commands and reference rules](references/checker.md#commands).
 A project that still has the copied [runner](scripts/mir_ontology_runner.py) in
@@ -88,7 +90,7 @@ A project that still has the copied [runner](scripts/mir_ontology_runner.py) in
 [mapping guide](references/mapping-guide.md#existing-verification-and-retrieval-paths) says how.
 For exit codes, impact selection and lookup, read [checker results](references/checker.md#results).
 
-For external context, follow the [MK procedure](references/checker.md#external-context) with `scripts/mir.sh ontology mk`.
+For external context, follow the [MK procedure](references/checker.md#external-context) with `mir ontology mk`.
 Use the [knowledge supply guide](references/knowledge-supply.md) for configuration, refusal handling,
 provenance and explicit feedback. Never add host paths, credentials or config to a repository.
 

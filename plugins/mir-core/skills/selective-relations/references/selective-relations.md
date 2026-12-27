@@ -18,10 +18,10 @@ edges:
 ```
 
 ```bash
-"$MIR_SRR_PROVIDER" relations query REQ-LOGIN --purpose implementation --root "$MIR_SRR_ROOT"
-"$MIR_SRR_PROVIDER" relations bundle REQ-LOGIN --purpose implementation --purpose verification --root "$MIR_SRR_ROOT"
-"$MIR_SRR_PROVIDER" relations query MOD-AUTH --purpose dependencies --root "$MIR_SRR_ROOT" --depth 1
-"$MIR_SRR_PROVIDER" relations query REQ-LOGIN --purpose implementation --root "$MIR_SRR_ROOT" --graph relations/declared.yaml
+mir relations query REQ-LOGIN --purpose implementation --root "$PROJECT_ROOT"
+mir relations bundle REQ-LOGIN --purpose implementation --purpose verification --root "$PROJECT_ROOT"
+mir relations query MOD-AUTH --purpose dependencies --root "$PROJECT_ROOT" --depth 1
+mir relations query REQ-LOGIN --purpose implementation --root "$PROJECT_ROOT" --graph relations/declared.yaml
 ```
 
 - **Source.** The reader takes `spec/graph.yaml` below the explicit root, or a repository-relative `--graph`. It

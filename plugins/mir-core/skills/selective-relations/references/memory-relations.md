@@ -1,8 +1,8 @@
 # Declared relationships in repository memory
 
 Use this adapter when the repository already has Mir memory and the task needs maintained explicit
-relationships. The memory adapter supports `--memory` on
-the selected provider's `relations query` and `relations bundle` commands below. Older versions continue with their existing adapter or
+relationships. It is the option `--memory` of
+`mir relations query` and `mir relations bundle`. Older versions continue with their existing adapter or
 ordinary search. Do not initialize a DB or populate a corpus solely to make retrieval available.
 
 ## Authorized ingestion
@@ -43,14 +43,14 @@ memory_relations:
 Triple declarations remain valid. A missing summary uses a deterministic predicate description;
 a missing reason is labeled as no authored rationale, never filled by an inferred causal claim.
 
-The referenced files must exist and satisfy the repository's protections. Use the selected provider for both
+The referenced files must exist and satisfy the repository's protections. Use the account console for both
 ingestion and retrieval; a repository-local `uv run mir` can be an older package that does not know these
-declarations. The provider check of the entrypoint covers this.
+declarations.
 
 ```bash
 (
-  cd -- "$MIR_SRR_ROOT" && \
-    "$MIR_SRR_PROVIDER" memory ingest-md docs/decisions/adr-checkout.md --db .mir/memory.db
+  cd -- "$PROJECT_ROOT" && \
+    mir memory ingest-md docs/decisions/adr-checkout.md --db .mir/memory.db
 )
 ```
 
@@ -64,8 +64,8 @@ relation first, embed later, and hold no write transaction open during a remote 
 ## Read-only retrieval
 
 ```bash
-"$MIR_SRR_PROVIDER" relations bundle REQ-CHECKOUT --memory --root "$MIR_SRR_ROOT" --purpose implementation --purpose verification
-"$MIR_SRR_PROVIDER" relations query MOD-CHECKOUT --memory --root "$MIR_SRR_ROOT" --purpose dependencies --depth 1
+mir relations bundle REQ-CHECKOUT --memory --root "$PROJECT_ROOT" --purpose implementation --purpose verification
+mir relations query MOD-CHECKOUT --memory --root "$PROJECT_ROOT" --purpose dependencies --depth 1
 ```
 
 - `--memory` reads only `.mir/memory.db` below the explicit root and cannot be combined with `--graph`. Purposes, default

@@ -22,14 +22,15 @@ is not declared.
 - Retrieval reads only. Never create a graph, extract links, index a store, migrate a database or install a runtime
   to make it available.
 
-## Provider
+## Command
 
-Delivery selects one executable and one target root, as absolute paths in `MIR_SRR_PROVIDER` and `MIR_SRR_ROOT`;
-quote both. A project with the account console may select its own `scripts/mir.sh`. Do not call bare `mir`,
-`uv run mir` or `.venv/bin/mir`.
+`mir relations query` and `mir relations bundle`, where `mir` is the account console on the PATH; a project of the
+Project Agent Kit starts the same console with `scripts/mir.sh`. Name the project with `--root` and quote the path. Do
+not take `uv run mir` or `.venv/bin/mir`: a program of the project with that name can be another or an older one.
 
-Once at setup or after the runtime changes, check that `"$MIR_SRR_PROVIDER" relations query --help` shows `--memory`.
-When the provider, that adapter or the relation source is missing, use ordinary search.
+For the YAML graph the tool `relations_query` of the server `mir-mcp` reads the same relations, but not
+the memory. When `mir relations query --help` shows no `--memory`, or the relation source is missing, use
+ordinary search.
 
 When identity, relation or status meaning affects the task, apply `mir-core:ontology` using the project-owned mapping.
 Prefer an adapter of the repository when it covers the relation. The portable reader knows `implementation`,

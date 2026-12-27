@@ -762,11 +762,10 @@ For example, a reviewed project test might use
 ]}
 ```
 
-From the project root, send one UTF-8 request to the verified account console.
-Set `MIR_CONSOLE` to its absolute path.
+From the project root, send one UTF-8 request to the account console `mir`.
 
 ```sh
-printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | "$MIR_CONSOLE" test inspect
+printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | mir test inspect
 ```
 
 Exit 0 returns a view of declarations and runs nothing. Each row shows the check, its
@@ -784,8 +783,8 @@ view proves no test outcome.
 ### Run one declared check
 
 ```sh
-printf '%s\n' '{"v":1,"kind":"run","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null}' | "$MIR_CONSOLE" test run
-printf '%s\n' '{"v":1,"kind":"show","run":null}' | "$MIR_CONSOLE" test show
+printf '%s\n' '{"v":1,"kind":"run","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null}' | mir test run
+printf '%s\n' '{"v":1,"kind":"show","run":null}' | mir test show
 ```
 
 `run` starts one check as an ordinary child process of this host in the project's own
@@ -843,7 +842,7 @@ anything. The record is a local note, not proof against someone who can edit it.
 ### Ask whether a check notices a defect
 
 ```sh
-printf '%s\n' '{"v":1,"kind":"prove","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null,"break":{"revert":["src/price.py"],"base":null}}' | "$MIR_CONSOLE" test prove
+printf '%s\n' '{"v":1,"kind":"prove","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null,"break":{"revert":["src/price.py"],"base":null}}' | mir test prove
 ```
 
 `prove` takes the request of `run` with exactly one ID and a `break`, one of

@@ -1,7 +1,7 @@
 # Consuming Memory Keeper context packs
 
-Start with local authoritative sources and `scripts/mir.sh ontology lookup`. In either CLI, use
-`scripts/mir.sh ontology mk`, or without the account console the installed
+Start with local authoritative sources and `mir ontology lookup`. In either CLI, use
+`mir ontology mk`, or without the account console the installed
 [consumer client](../scripts/mk_query.py) with Python 3.11+, only with an explicitly selected
 project, an approved nonpersonal question and permission for same-host Memory Keeper telemetry.
 Skip excluded, ambiguous or unauthorized cases. These instructions cannot enforce shell isolation.
@@ -96,6 +96,6 @@ Do not install services or broaden access to fill gaps. An unavailable result is
 session: do not unset, override or edit the supply configuration or environment to force a connection.
 Abandoning a call does not prove it stopped.
 The implementation releases the store connection and reader lease after each call, including
-failure; the consumer contract's older lifetime-reader statement does not describe current code.
+after a failure.
 
 A handoff to another agent follows the Handoff section of the entrypoint.

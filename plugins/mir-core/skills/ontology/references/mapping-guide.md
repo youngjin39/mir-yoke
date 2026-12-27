@@ -100,7 +100,7 @@ leaves work-management records unrepresented; those reasons must be reviewed aga
 ```json
 {
   "schema": "mir-semantic-mapping/v1",
-  "contract": {"id": "mir.common-semantics", "version": "1.0.0", "version_range": ">=1.0.0 <2.0.0"},
+  "contract": {"id": "mir.common-semantics", "version": "1.1.0", "version_range": ">=1.0.0 <2.0.0"},
   "namespace": "example-notes",
   "canonical_index": ["docs/model.md"],
   "concepts": {
@@ -121,7 +121,7 @@ leaves work-management records unrepresented; those reasons must be reviewed aga
     "approved": {"lifecycle": "accepted", "temporal": "current"},
     "pinned": {"local_only": "A presentation preference, not a fact status."}
   }}],
-  "relations": [{"local": "cites", "common": "mentions", "ref": "docs/model.md"}],
+  "relations": [{"local": "cites", "common": "mentions", "from": ["Artifact"], "to": ["Concept"], "ref": "docs/model.md"}],
   "domain": {
     "concepts": [{"name": "Note", "ref": "docs/model.md"}],
     "relations": [{"name": "cites", "ref": "docs/model.md"}],
@@ -152,11 +152,11 @@ only that source bytes are unchanged. Neither outcome establishes truth or autho
 
 ## Existing verification and retrieval paths
 
-The account console runs the checker, the lookup and the client: `scripts/mir.sh ontology mapping`,
+The account console runs the checker, the lookup and the client: `mir ontology mapping`,
 `impact`, `lookup` and `mk`, with the options, answers and exit codes below. It holds the contract
 of its release, so a project needs no copy, no Python and no choice between installed versions.
 
-To move, let every gate, instruction and program of the project call `scripts/mir.sh ontology`
+To move, let every gate, instruction and program of the project call `mir ontology`
 in place of `python3 scripts/mir_ontology.py`. Then delete that file and its tests. `--which` and
 `MIR_ONTOLOGY_CHECKER` have no counterpart; `--contract FILE` checks against another contract.
 The handoff hook starts no program of the project, whether the copy is still there or not; its
@@ -181,10 +181,10 @@ the version, checker path and selection reason without running the checker or MK
 Add selection to the repository's existing verify path:
 
 ```sh
-scripts/mir.sh ontology impact --git-diff --strict
-scripts/mir.sh ontology mapping
-scripts/mir.sh ontology lookup "artifact identity" --limit 3
-scripts/mir.sh ontology mk query "bounded external question" --soft
+mir ontology impact --git-diff --strict
+mir ontology mapping
+mir ontology lookup "artifact identity" --limit 3
+mir ontology mk query "bounded external question" --soft
 ```
 
 Run selected checks with the repository's runner and record their actual results. `impact`
