@@ -142,7 +142,8 @@ impl Question {
             let text: HashSet<_> = plain(passage).collect();
             let holds = |part: String| {
                 let start = |s: &String| text.iter().any(|word| word.starts_with(&**s));
-                text.contains(&part) || stems(&part).iter().any(start)
+                let other = other_number(&part).is_some_and(|other| text.contains(&other));
+                text.contains(&part) || other || stems(&part).iter().any(start)
             };
             let held = |word: &&Vec<String>| word.iter().all(|part| plain(part).all(holds));
             let words = self.asked.iter().filter(held).map(|word| word.join("-"));
@@ -183,7 +184,9 @@ pub(crate) fn is_common(token: &str) -> bool {
 fn expression(word: &[String]) -> (Vec<String>, Vec<String>) {
     let alone = |token: &String| {
         let stems = stems(token).into_iter().map(|start| quoted(&start) + "*");
+        let other = other_number(token).map(|other| quoted(&other));
         std::iter::once(quoted(token))
+            .chain(other)
             .chain(stems)
             .collect::<Vec<_>>()
     };
@@ -212,14 +215,20 @@ fn is_korean(c: char) -> bool {
     ('\u{ac00}'..='\u{d7a3}').contains(&c)
 }
 
-/// A Korean word carries its particle at the end, one or two syllables, and an English one its
-/// plural: ask for its start too.
+/// `backup` for `backups`, and the other way round. Only these two forms: a word that merely starts
+/// the same, such as `model` for `mode`, is another one.
+fn other_number(token: &str) -> Option<String> {
+    let word = token.len() > 3 && token.chars().all(|c| c.is_ascii_alphabetic());
+    (word && !is_common(token)).then(|| match token.strip_suffix(['s', 'S']) {
+        Some(one) => one.to_owned(),
+        None => format!("{token}s"),
+    })
+}
+
+/// A Korean word carries its particle at the end, one or two syllables: ask for its start too.
 fn stems(token: &str) -> Vec<String> {
     if is_common(token) {
         return Vec::new();
-    }
-    if token.len() > 3 && token.chars().all(|c| c.is_ascii_alphabetic()) {
-        return vec![token.strip_suffix('s').unwrap_or(token).to_owned()];
     }
     let characters: Vec<char> = token.chars().collect();
     let syllables = characters
@@ -251,7 +260,7 @@ mod tests {
         let question = ask("When does a release go out?");
         assert_eq!(
             question.any(),
-            r#""release" OR "release"* OR "go" OR "out""#
+            r#""release" OR "releases" OR "go" OR "out""#
         );
         let (every, most, words) = question.for_facts();
         assert_eq!(every, question.any());
@@ -259,10 +268,10 @@ mod tests {
         assert_eq!(words.len(), 3);
         let one = ask("release");
         assert_eq!(one.for_facts(), (one.any(), String::new(), &[][..]));
-        assert_eq!(ask("release").any(), r#""release" OR "release"*"#);
+        assert_eq!(ask("release").any(), r#""release" OR "releases""#);
         assert_eq!(
             ask("Backups backup Backups").any(),
-            r#""Backups" OR "Backup"* OR "backup" OR "backup"*"#
+            r#""Backups" OR "Backup" OR "backup" OR "backups""#
         );
     }
 
@@ -278,7 +287,7 @@ mod tests {
         assert_eq!(ask("D-112").for_facts().0, r#""D 112""#);
         assert_eq!(
             ask("docs/a.md").any(),
-            r#""docs a md" OR "docs" OR "doc"* OR "md""#
+            r#""docs a md" OR "docs" OR "doc" OR "md""#
         );
     }
 
@@ -287,7 +296,7 @@ mod tests {
         let question = ask(r#"who wrote "in the end" and "it" there"#);
         assert_eq!(
             question.any(),
-            r#"("in the end" AND "it") AND ("in the end" OR "it" OR "wrote" OR "wrote"*)"#
+            r#"("in the end" AND "it") AND ("in the end" OR "it" OR "wrote" OR "wrotes")"#
         );
         assert_eq!(
             ask(r#""in the end""#).any(),
@@ -295,9 +304,9 @@ mod tests {
         );
         assert_eq!(
             ask(r#"an open " quote"#).any(),
-            r#""open" OR "open"* OR "quote" OR "quote"*"#
+            r#""open" OR "opens" OR "quote" OR "quotes""#
         );
-        assert_eq!(ask(r#""" word"#).any(), r#""word" OR "word"*"#);
+        assert_eq!(ask(r#""" word"#).any(), r#""word" OR "words""#);
     }
 
     #[test]
@@ -313,6 +322,12 @@ mod tests {
             None
         );
         assert_eq!(question.weak([]), None);
+        assert!(
+            ask("mode switch")
+                .weak(["the model switch"])
+                .unwrap()
+                .contains("(switch)")
+        );
         assert_eq!(ask("vacation").weak(["other"]), None);
         assert_eq!(
             ask(r#""30 days" of vacation leave"#).weak(["30 days"]),
@@ -333,7 +348,7 @@ mod tests {
         assert_eq!(ask("D-112\u{c740}").any(), ask("D-112").any());
         assert_eq!(
             ask("GitHub\u{c5d0}\u{c11c}").any(),
-            r#""GitHub" OR "GitHub"*"#
+            r#""GitHub" OR "GitHubs""#
         );
         // "mueos-inga" (what is it) asks; "inga" alone is a word (approval).
         let what = "D-112\u{c740} \u{bb34}\u{c5c7}\u{c778}\u{ac00}";
