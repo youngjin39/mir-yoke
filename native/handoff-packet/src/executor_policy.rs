@@ -307,6 +307,10 @@ pub fn load(root: &Path, account_home: &Path, environment: &BTreeMap<String, Str
 pub(crate) const PROJECT: &str = "project";
 pub(crate) const ACCOUNT: &str = "account";
 pub(crate) const LOCK: &str = "lock";
+/// No layer has them: no valid account file, and a lock that says it holds no copy.
+pub(crate) const NOWHERE: &str = "none";
+/// The `form` of a lock with the project's own values alone.
+const OWN_FORM: &str = "own";
 
 /// The policy of one project, with what decided its mode and its routes.
 pub(crate) struct Resolved {
@@ -399,7 +403,8 @@ fn own_routes(lock: &Value) -> Result<Map<String, Value>, String> {
 /// One precedence/merge implementation for the routes; query admission supplies a stricter
 /// reader without changing mutation-library diagnostics. The project's own `routes` come first.
 /// A valid account file supplies every shared value, and the `policy` copy in the project's lock
-/// counts only without one. The project's local file lies below both. The mode in these files
+/// counts only without one; a lock of the own form has no copy. The project's local file lies below
+/// both. The mode in these files
 /// decides nothing. The second value names the layer of the shared routes, the third the
 /// project's own ones.
 pub(crate) fn load_data(
@@ -411,6 +416,7 @@ pub(crate) fn load_data(
     let lock_path = root.join("config").join("model-routing.lock.json");
     let local_path = root.join("config").join("sub-agent-policy.json");
     let mut own = Map::new();
+    let mut without = PROJECT;
     let shared = match account_values(account, warning) {
         Some(values) => {
             if lock_path.is_file() {
@@ -427,11 +433,20 @@ pub(crate) fn load_data(
         None if lock_path.is_file() => {
             let mut lock = read(&lock_path)?;
             own = own_routes(&lock)?;
-            let policy = lock["policy"].take();
-            if !policy.is_object() {
-                return Err("model-routing lock `policy` must be a JSON object".into());
+            if lock["form"] == OWN_FORM {
+                without = NOWHERE;
+                let file = account.display();
+                warning.push_str(&format!(
+                    "[mir policy] no shared values from {file}; the lock holds no copy of them\n"
+                ));
+                None
+            } else {
+                let policy = lock["policy"].take();
+                if !policy.is_object() {
+                    return Err("model-routing lock `policy` must be a JSON object".into());
+                }
+                Some((policy, LOCK))
             }
-            Some((policy, LOCK))
         }
         None => None,
     };
@@ -444,7 +459,8 @@ pub(crate) fn load_data(
         // `routing` comes whole from the uppermost layer that has it.
         Some((values, layer)) if values.get("routing").is_some() => (merge(&local, &values), layer),
         Some((values, _)) => (merge(&local, &values), PROJECT),
-        None => (local, PROJECT),
+        None if local.get("routing").is_some() => (local, PROJECT),
+        None => (local, without),
     };
     let names = own.keys().cloned().collect();
     if !own.is_empty() {

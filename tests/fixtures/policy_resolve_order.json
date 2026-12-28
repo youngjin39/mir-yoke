@@ -18,6 +18,12 @@
     {"name": "an unreadable account file is named and the copy in the lock answers", "category": "unit", "account": "{", "answer": ["copy-unit", "low"], "warns": true},
     {"name": "an unreadable lock is named and the account file answers", "category": "unit", "lock": "{", "answer": ["account-unit", "high"], "warns": true},
     {"name": "routes that are no object are named and the account file answers", "category": "unit", "lock": {"routes": []}, "answer": ["account-unit", "high"], "warns": true},
-    {"name": "settings without any category answer with their default route", "category": "unit", "account": {"routing": {"default": {"model": "only-default"}}}, "lock": null, "answer": ["only-default", ""]}
+    {"name": "settings without any category answer with their default route", "category": "unit", "account": {"routing": {"default": {"model": "only-default"}}}, "lock": null, "answer": ["only-default", ""]},
+    {"name": "a lock of the own form changes nothing for a valid account file", "category": "unit", "lock": {"form": "own", "routes": {}}, "answer": ["account-unit", "high"]},
+    {"name": "an own route of the own form needs no account file", "category": "mine", "account": null, "lock": {"form": "own", "routes": {"mine": {"model": "own-mine", "effort": "low"}}}, "answer": ["own-mine", "low"], "warns": true},
+    {"name": "a lock of the own form never answers for a missing account file", "category": "unit", "account": null, "lock": {"form": "own", "routes": {"mine": {"model": "own-mine", "effort": "low"}}}, "refused": true},
+    {"name": "nor for its default route", "category": "default", "account": null, "lock": {"form": "own", "routes": {"mine": {"model": "own-mine", "effort": "low"}}}, "refused": true},
+    {"name": "nor without any own route", "category": "unit", "account": null, "lock": {"form": "own", "routes": {}}, "refused": true},
+    {"name": "nor for a damaged account file", "category": "unit", "account": "{", "lock": {"form": "own", "routes": {}}, "refused": true}
   ]
 }

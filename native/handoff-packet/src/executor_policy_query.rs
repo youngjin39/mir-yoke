@@ -1,6 +1,6 @@
 //! Native-owned policy query. Unsupported inputs fail before routing output.
 use crate::delegation_policy::DEFAULT_MODE;
-use crate::executor_policy::{Policy, account_policy_file, load_data, named_policy};
+use crate::executor_policy::{NOWHERE, Policy, account_policy_file, load_data, named_policy};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -72,7 +72,8 @@ fn named_path(value: &str, account: &Path, _env: &BTreeMap<String, String>) -> O
     })
 }
 
-fn load(root: &Path, account: &Path, env: &BTreeMap<String, String>) -> Option<Policy> {
+/// The policy, and whether no layer at all holds the shared routes.
+fn load(root: &Path, account: &Path, env: &BTreeMap<String, String>) -> Option<(Policy, bool)> {
     let mut warning = String::new();
     let named = match named_policy(env) {
         Some(value) => {
@@ -84,7 +85,7 @@ fn load(root: &Path, account: &Path, env: &BTreeMap<String, String>) -> Option<P
     };
     let account = account_policy_file(account, named, &mut warning);
     let read = |path: &Path| read(path).ok_or_else(|| "cannot be read as one JSON object".into());
-    let (data, ..) = load_data(root, &account, read, &mut warning).ok()?;
+    let (data, layer, _) = load_data(root, &account, read, &mut warning).ok()?;
     let declared = data
         .get("delegation")
         .and_then(|d| d.get("mode"))
@@ -96,7 +97,7 @@ fn load(root: &Path, account: &Path, env: &BTreeMap<String, String>) -> Option<P
     // The query prints routes only, so the mode and its diagnostics stay out of it.
     let mut policy = Policy::with_mode(&data, DEFAULT_MODE);
     policy.warning = warning;
-    Some(policy)
+    Some((policy, layer == NOWHERE))
 }
 
 fn python_json(value: &Value) -> Option<String> {
@@ -178,11 +179,15 @@ fn admitted_query(
         Ok(root) => root,
         Err(output) => return Some(output),
     };
-    let policy = load(&root, account, env)?;
+    let (policy, unshared) = load(&root, account, env)?;
     if let Some(line) = policy.unknown_category(category) {
         return Some((String::new(), policy.warning + &line, 2));
     }
     let result = policy.category(category);
+    if unshared && result["model"].is_null() {
+        let line = format!("[mir policy] no route for {category}\n");
+        return Some((String::new(), policy.warning + &line, 2));
+    }
     let stdout = if format == "json" {
         format!(
             "{{\"model\": {}, \"reasoning_effort\": {}}}\n",

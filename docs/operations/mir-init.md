@@ -611,6 +611,9 @@ nothing: it is a copy for a machine without that file, and it fills no gap of th
 still decides what is the project's own: `routes`, `claude` and `agent_criteria`. A route in `routes`
 stands before a shared one of the same name.
 
+A lock with `"form": "own"` has no such copy. Without a valid account file it answers the project's own
+routes, and `policy-resolve` refuses every other category with exit 2.
+
 A release carries defaults for the whole file. The `SessionStart` job looks after the file, in each
 project whose declaration serves `session-start`. It prints one line at most, which starts with
 `[mir] global settings:`, and it never stops a session.
@@ -631,7 +634,8 @@ touches the file. To get the defaults back, delete the file; the next session wr
 
 `mir settings` shows, for the project around the current folder, the mode, the permission to start
 Codex through a Claude sub-agent, the default route and each category route, every one with the layer
-it comes from. The layer `lock` is the copy above; it shows up only without a valid account file. A
+it comes from. The layer `lock` is the copy above; it shows up only without a valid account file, and
+`none` stands in its place where the lock has no copy. A
 route from `project` stands in `routes` of the project's lock, or in its `config/sub-agent-policy.json`,
 which counts only where no shared layer has routes. The values that the project sets in its family
 `context_pull` follow at the end.

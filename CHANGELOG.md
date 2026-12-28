@@ -348,6 +348,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   its long form, and secret names, `.git` and `.mir/memory.db` are protected in any case of the letters.
 - A `harness/project-hooks.json` that cannot be used no longer switches the write guard off without a word. The guard keeps
   the refusals that need no declaration, and each session hears once that the hooks are off and how to repair the file.
+- `policy-resolve` and the executor read a model-routing lock with `"form": "own"`, which holds no copy of the shared values.
 - The write guard no longer refuses a download that goes to `shasum` or `python3 -m json.tool`, nor a rebase or push of a
   branch whose name only begins with `main`.
 - A deny-list rule without a valid severity counts as `block` and says so. It was switched off without a word before.

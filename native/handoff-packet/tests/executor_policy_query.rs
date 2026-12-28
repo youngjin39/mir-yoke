@@ -380,6 +380,14 @@ fn own_routes_then_the_account_file_then_the_copy_in_the_lock() {
         let args = ["policy-resolve", "--category", category, "--format", "text"];
         let (stdout, stderr, code) =
             query(&args.map(OsString::from), &root, &root, &BTreeMap::new()).unwrap();
+        if case["refused"] == true {
+            assert_eq!((code, stdout.as_str()), (2, ""), "{case}");
+            assert!(
+                stderr.contains("the lock holds no copy"),
+                "{case}: {stderr}"
+            );
+            continue;
+        }
         if let Some(line) = case["error"].as_str() {
             assert_eq!(
                 (code, stdout.as_str(), stderr.as_str()),
