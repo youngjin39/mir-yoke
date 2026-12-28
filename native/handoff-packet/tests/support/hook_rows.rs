@@ -177,7 +177,7 @@ impl Cases {
         Err(format!("{}\n{}", row.id, wrong.join("\n")))
     }
 
-    /// A captured stream as the programs write it today: the session line got one more sentence
+    /// A captured stream as the programs write it today: the session line got two more sentences
     /// and no longer asks for a check again whose evidence still holds.
     fn today(&self, stream: &Value, root: &str) -> Vec<u8> {
         const LAST: &[u8] = b" Handoffs: see ontology Handoff.\n";
@@ -189,6 +189,11 @@ impl Cases {
         let line = String::from_utf8_lossy(line).replacen(
             "evidence checked now",
             "evidence that still covers the final state",
+            1,
+        );
+        let line = line.replacen(
+            "and the open cells. Method",
+            "and the open cells. This is for work that changes files or state, not for a conversation. Method",
             1,
         );
         [line.as_bytes(), LAST.trim_ascii_end(), REPORT].concat()

@@ -8,7 +8,7 @@ fn main() -> io::Result<()> {
     let eol = if cfg!(windows) { "\r\n" } else { "\n" };
     write!(
         io::stdout(),
-        "Done only when every request-matrix cell has evidence that still covers the final state, otherwise report N/M and the open cells. Method, when it helps: runtime-continuity skill, references/default-work-method.md. Handoffs: see ontology Handoff. A Mir tool, hook or instruction that fails or misleads: mir problem --about <tool> \"<one sentence>\".{eol}"
+        "Done only when every request-matrix cell has evidence that still covers the final state, otherwise report N/M and the open cells. This is for work that changes files or state, not for a conversation. Method, when it helps: runtime-continuity skill, references/default-work-method.md. Handoffs: see ontology Handoff. A Mir tool, hook or instruction that fails or misleads: mir problem --about <tool> \"<one sentence>\".{eol}"
     )?;
     let project = plugin_project();
     let classes = project.map_or_else(Vec::new, |root| invocation_log::repeated_problems(&root));
