@@ -872,14 +872,26 @@ Read the failure before you rely on `caught`: a test that imports the product in
 also fails on a syntax error. For a `validator` a non-zero exit is all that can be seen, and
 `gaps` holds `exit-code-only`.
 
-The saved bytes and modes are in the record before the first write. After SIGINT and SIGTERM
-the files are put back before the exit. When the console is killed in another way, the next
-`mir test` call in the same checkout and with the same temporary directory puts them back,
-whatever it asks for except `--help`, and its answer lists them in `restored`. `mir` does not
-remove a record that still holds the only copy of a file, but the system may empty its
-temporary directory after a restart. Restored files are new files with the old bytes and mode
-and a later modification time, so build tools take them for changed. Extended attributes and
-access lists are not kept.
+The earlier bytes and modes are on the disk before the first write, in a directory that only
+its owner can open. It lies on the storage of the project, not in the temporary directory:
+
+| Project | Directory |
+| --- | --- |
+| Git ignores `.mir/runtime`, or there is no repository | `.mir/runtime/mir-test-prove/<run>/` |
+| Any other work tree, and a break that changes a `.gitignore` | `mir-test-prove/<run>/` in the Git folder of this work tree (`git rev-parse --absolute-git-dir`) |
+
+So Git never lists it as an untracked file. The directory goes away once every file is
+restored. It stays when it holds a copy that `saved` names; remove that one yourself. The logs
+and the result stay in the temporary directory as for `run`.
+
+After SIGINT and SIGTERM the files are put back before the exit. When the console is killed in
+another way, the next `mir test` call in the same checkout puts them back, also after the
+system emptied its temporary directory, whatever the call asks for except `--help`, and its
+answer lists them in `restored`. It also finds what an older version left in the temporary
+directory. Until that call, do not move the checkout and do not remove ignored files
+(`git clean -x`). Restored files are new files with the old bytes and mode and a later
+modification time, so build tools take them for changed. Extended attributes and access lists
+are not kept.
 
 A `prove` works alone in its checkout: it is refused with `check-running` while another check
 runs there, and `run` is refused with `prove-running` while it works. Other worktrees of the
@@ -892,7 +904,10 @@ project, a link, a directory, a file with a second hard link, a missing director
 `protected-path` (Git's own files, credentials by name or by the profile's
 `boundaries.secrets`, the declaration, the Kit record), `empty-break` (the bytes of a named
 file would not change), `repeated-path`, `too-large` (over 1 MiB), `too-many-files` (over
-20), `unknown-base`, `binary-patch`, `invalid-patch` and `patch-mismatch`.
+20), `unknown-base`, `binary-patch`, `invalid-patch` and `patch-mismatch`. `no-durable-record`
+says that there is no repository and that `.mir`, `.mir/runtime` or the directory in it is a link
+or a file. When the directory cannot be written after the first run, the answer is
+`record-unavailable` with exit 4 and nothing is broken.
 
 For all four verbs, exit 2 reports invalid input, 3 a refused request (including a
 missing declaration) and 4 an error. `show` ends with 0 for any record that it can read,

@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
     fs,
-    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
-    path::Path,
+    os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink},
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -87,11 +87,36 @@ fn whole(case: &Case, name: &str) {
     assert_eq!(mode(&file), 0o640, "{name}");
     let left = names(&case.root.join("src"));
     assert!(!left.iter().any(|n| n.starts_with('.')), "{name}: {left:?}");
-    for run in names(&case.runs()) {
-        let files = names(&case.runs().join(run));
+    let runs = case.runs();
+    // An emptied temporary folder has none.
+    let ids = if runs.exists() {
+        names(&runs)
+    } else {
+        BTreeSet::new()
+    };
+    for run in ids {
+        let files = names(&runs.join(run));
         let expected = ["result.json", "stderr.log", "stdout.log"].map(str::to_owned);
         assert_eq!(files, expected.into(), "{name}");
     }
+    assert_eq!(kept(case), None, "{name}");
+}
+
+/// The directory of a `prove` that holds saved bytes on the storage of the project.
+fn kept(case: &Case) -> Option<PathBuf> {
+    let folder = |dir: &Path| {
+        let link = fs::read_to_string(dir.join(".git")).ok();
+        let link = link.and_then(|text| Some(text.strip_prefix("gitdir: ")?.trim().into()));
+        link.unwrap_or_else(|| dir.join(".git"))
+    };
+    let above = case.root.parent().unwrap();
+    let places = [
+        case.root.join(".mir/runtime"),
+        folder(&case.root),
+        folder(above),
+    ];
+    let mut places = places.map(|place| place.join("mir-test-prove")).into_iter();
+    places.find(|place| place.symlink_metadata().is_ok_and(|m| m.is_dir()))
 }
 
 #[test]
@@ -421,22 +446,255 @@ fn a_signal_puts_the_files_back_before_the_exit() {
 }
 
 /// Kills the console while the product is broken.
-fn killed() -> (Case, String) {
-    let case = project("pytest");
-    broken(&case, RED, "", HANG);
-    let mut console = case.start("prove", &request(&case, &json!({"patch":PATCH})), &[]);
+fn kill(case: &Case, patch: &str) {
+    broken(case, RED, "", HANG);
+    let mut console = case.start("prove", &request(case, &json!({"patch":patch})), &[]);
     let tool = wait_for(&case.at("hangs"));
     console.kill().unwrap();
     console.wait().unwrap();
     signal("-KILL", &tool);
     assert_eq!(fs::read_to_string(case.root.join(PRICE)).unwrap(), BROKEN);
-    let ids: Vec<_> = names(&case.runs()).into_iter().collect();
-    assert_eq!(
-        names(&case.runs().join(&ids[0])),
-        ["pending.json".to_owned()].into()
+}
+
+/// The ID of the one record that a kill left. Only its owner can read it.
+fn record(case: &Case) -> String {
+    let base = kept(case).expect("no record on the storage of the project");
+    let ids: Vec<_> = names(&base).into_iter().collect();
+    let record = base.join(&ids[0]);
+    assert_eq!(names(&record), ["pending.json".to_owned()].into());
+    assert_eq!([mode(&base), mode(&record)], [0o700; 2]);
+    assert_eq!(mode(&record.join("pending.json")), 0o600);
+    ids[0].clone()
+}
+
+fn killed() -> (Case, String) {
+    let case = project("pytest");
+    kill(&case, PATCH);
+    let id = record(&case);
+    (case, id)
+}
+
+/// What a restart of the system does.
+fn empty_the_temporary_folder(case: &Case) {
+    fs::remove_dir_all(case.at("tmp")).unwrap();
+    fs::create_dir(case.at("tmp")).unwrap();
+}
+
+fn status(case: &Case) -> String {
+    let mut git = Command::new("/usr/bin/git");
+    git.current_dir(&case.root).env_clear().env("LC_ALL", "C");
+    git.env("GIT_CONFIG_NOSYSTEM", "1");
+    // The fake tools changed after the commit.
+    git.args(["status", "--porcelain", "-uall", "--", ".", ":!scripts"]);
+    let output = git.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// The project below `top` is committed, with these rules for what Git ignores.
+fn committed(top: &Path, ignored: &str) {
+    git(top, &["init", "-q", "-b", "fixture"]);
+    fs::write(top.join(".gitignore"), ignored).unwrap();
+    git(top, &["add", ".gitignore", "*/tool", "*/price.txt"]);
+    git(top, &["add", "."]);
+    git(top, &["commit", "-qm", "first"]);
+}
+
+const RUNTIME: &str = ".mir/runtime/\n";
+
+/// The central promise: a kill, then an emptied temporary folder, and the bytes come back.
+fn survives(case: &Case, patch: &str, place: &Path, changed: &str) {
+    kill(case, patch);
+    let shown = case.root.join(".git").exists() || !changed.is_empty();
+    let seen = (kept(case), shown.then(|| status(case)));
+    let id = seen.0.as_ref().map(|_| record(case));
+    empty_the_temporary_folder(case);
+    // The next caller may have no `git` in its PATH.
+    let source = json!({"working":true,"add":[]});
+    let asked = json!({"v":1,"kind":"inspect","source":source});
+    let r = reply(case.start("inspect", &asked, &[("PATH", "/absent")]), 0);
+    let text = fs::read_to_string(case.root.join(PRICE)).unwrap();
+    assert_eq!(text, TEXT, "the bytes of the user are lost: {r}");
+    assert_eq!(r["restored"][0]["run"], json!(id), "{r}");
+    let states = states(&r["restored"][0]["files"]);
+    assert!(states.iter().all(|state| *state == "restored"), "{r}");
+    whole(case, "an emptied temporary folder");
+    assert_eq!(seen.0, Some(place.join("mir-test-prove")));
+    if shown {
+        assert_eq!(seen.1.as_deref(), Some(changed), "Git shows the record");
+        assert_eq!(status(case), "");
+    }
+    assert_eq!(case.view().get("restored"), None);
+}
+
+#[test]
+fn a_kill_and_an_emptied_temporary_folder_lose_nothing_without_a_repository() {
+    let case = project("pytest");
+    survives(&case, PATCH, &case.root.join(".mir/runtime"), "");
+}
+
+#[test]
+fn a_kill_and_an_emptied_temporary_folder_lose_nothing_where_git_ignores_the_runtime() {
+    let case = project("pytest");
+    committed(&case.root, RUNTIME);
+    let place = case.root.join(".mir/runtime");
+    survives(&case, PATCH, &place, " M src/price.txt\n");
+}
+
+#[test]
+fn a_kill_and_an_emptied_temporary_folder_lose_nothing_where_git_shows_the_runtime() {
+    // The second rule hides only a part of the record.
+    for rules in ["", "*.json\n"] {
+        let case = project("pytest");
+        committed(&case.root, "");
+        fs::write(case.root.join(".git/info/exclude"), rules).unwrap();
+        survives(&case, PATCH, &case.root.join(".git"), " M src/price.txt\n");
+        assert!(!case.root.join(".mir").exists());
+    }
+}
+
+#[test]
+fn a_kill_and_an_emptied_temporary_folder_lose_nothing_below_the_top_of_a_repository() {
+    let case = project("pytest");
+    let top = case.root.parent().unwrap();
+    committed(top, "/tmp\n");
+    survives(&case, PATCH, &top.join(".git"), " M demo/src/price.txt\n");
+}
+
+#[test]
+fn a_break_of_the_ignore_rules_does_not_show_the_record() {
+    let case = project("pytest");
+    committed(&case.root, RUNTIME);
+    let rules = "--- a/.gitignore\n+++ b/.gitignore\n@@ -1 +1 @@\n-.mir/runtime/\n+other\n";
+    survives(
+        &case,
+        &format!("{rules}{PATCH}"),
+        &case.root.join(".git"),
+        " M .gitignore\n M src/price.txt\n",
     );
-    assert_eq!(mode(&case.runs().join(&ids[0]).join("pending.json")), 0o600);
-    (case, ids[0].clone())
+}
+
+#[test]
+fn checkouts_of_a_repository_keep_their_records_apart() {
+    let case = project("pytest");
+    committed(&case.root, "");
+    git(&case.root, &["worktree", "add", "-q", "../linked"]);
+    let linked = Case {
+        _tree: tempfile::tempdir().unwrap(),
+        root: case.at("linked"),
+    };
+    fs::set_permissions(linked.root.join(PRICE), fs::Permissions::from_mode(0o640)).unwrap();
+    kill(&linked, PATCH);
+    let id = record(&linked);
+    let place = case.root.join(".git/worktrees/linked/mir-test-prove");
+    assert_eq!(kept(&linked), Some(place));
+    empty_the_temporary_folder(&case);
+    assert_eq!(case.view().get("restored"), None);
+    let price = |case: &Case| fs::read_to_string(case.root.join(PRICE)).unwrap();
+    assert_eq!([price(&case), price(&linked)], [TEXT, BROKEN]);
+    assert_eq!(linked.view()["restored"][0]["run"], json!(id));
+    whole(&linked, "a linked work tree");
+    // Two projects of one work tree share its Git folder, and a copy has the record too.
+    let case = project("pytest");
+    let top = case.root.parent().unwrap().to_owned();
+    git(&top, &["init", "-q"]);
+    kill(&case, PATCH);
+    empty_the_temporary_folder(&case);
+    let copy = |from: &Case| {
+        let other = Case {
+            _tree: tempfile::tempdir().unwrap(),
+            root: from.at("other"),
+        };
+        let mut copy = Command::new("/bin/cp");
+        copy.arg("-Rp").args([&from.root, &other.root]);
+        assert!(copy.status().unwrap().success());
+        assert_eq!(other.view().get("restored"), None);
+        assert_eq!([price(from), price(&other)], [BROKEN; 2]);
+    };
+    copy(&case);
+    assert_eq!(states(&case.view()["restored"][0]["files"]), ["restored"]);
+    let (plain, _) = killed();
+    copy(&plain);
+    assert_eq!(states(&plain.view()["restored"][0]["files"]), ["restored"]);
+}
+
+#[test]
+fn a_linked_folder_takes_no_record() {
+    for link in [".mir", ".mir/runtime", ".mir/runtime/mir-test-prove"] {
+        let linked = || {
+            let case = project("pytest");
+            fs::create_dir(case.at("outside")).unwrap();
+            fs::create_dir_all(case.root.join(link).parent().unwrap()).unwrap();
+            symlink(case.at("outside"), case.root.join(link)).unwrap();
+            case
+        };
+        // Without a repository there is no other durable place.
+        let case = linked();
+        let r = prove(&case, 3);
+        assert_eq!(r["reason"], "no-durable-record", "{link}: {r}");
+        assert_eq!(starts(&case), 0, "{link}");
+        assert!(names(&case.at("outside")).is_empty(), "{link}");
+        whole(&case, link);
+        let case = linked();
+        git(&case.root, &["init", "-q"]);
+        fs::write(case.root.join(".git/info/exclude"), ".mir\n").unwrap();
+        kill(&case, PATCH);
+        assert_eq!(kept(&case), Some(case.root.join(".git/mir-test-prove")));
+        assert!(names(&case.at("outside")).is_empty(), "{link}");
+        assert_eq!(states(&case.view()["restored"][0]["files"]), ["restored"]);
+        whole(&case, link);
+    }
+}
+
+/// A record as a console writes it, for a file that has the broken bytes.
+fn journal(case: &Case, path: &str) -> String {
+    let content = |text: &str| json!([text.as_bytes(), 0o640]);
+    let change = json!({"path":path,"now":content(TEXT),"broken":content(BROKEN)});
+    fs::write(case.root.join(path), BROKEN).unwrap();
+    json!([case.root, [change]]).to_string()
+}
+
+fn private(dir: &Path) {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true).mode(0o700).create(dir).unwrap();
+}
+
+const ID: &str = "0123456789ab00000000000000000000";
+
+#[test]
+fn a_record_of_an_older_version_is_still_found() {
+    let case = project("pytest");
+    let record = case.runs().join(ID);
+    private(&record);
+    fs::write(record.join("pending.json"), journal(&case, PRICE)).unwrap();
+    let files = json!([{"path":PRICE,"state":"restored","saved":null}]);
+    assert_eq!(case.view()["restored"], json!([{"run":ID,"files":files}]));
+    assert!(names(&case.runs()).is_empty());
+    whole(&case, "an older version");
+}
+
+#[test]
+fn a_record_that_came_with_the_files_is_not_obeyed() {
+    let case = project("pytest");
+    let base = case.root.join(".mir/runtime/mir-test-prove");
+    private(&base.join(ID));
+    let pending = base.join(ID).join("pending.json");
+    // A checkout and most archives make directories that others can read.
+    fs::write(&pending, journal(&case, PRICE)).unwrap();
+    fs::set_permissions(&base, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(case.view().get("restored"), None);
+    fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+    // No `prove` breaks these files.
+    fs::create_dir_all(case.root.join(".git/hooks")).unwrap();
+    for path in [".git/hooks/pre-commit", "src/../src/price.txt"] {
+        fs::write(&pending, journal(&case, path)).unwrap();
+        assert_eq!(case.view().get("restored"), None, "{path}");
+        let text = fs::read_to_string(case.root.join(path)).unwrap();
+        assert_eq!(text, BROKEN, "{path}");
+    }
+    // The same record for a file of the product counts.
+    fs::write(&pending, journal(&case, PRICE)).unwrap();
+    assert_eq!(states(&case.view()["restored"][0]["files"]), ["restored"]);
 }
 
 #[test]
@@ -488,8 +746,9 @@ fn the_next_call_of_any_kind_repairs_a_killed_prove() {
 #[test]
 fn a_repair_leaves_newer_bytes_and_names_the_saved_ones() {
     let (case, id) = killed();
+    empty_the_temporary_folder(&case);
     fs::write(case.root.join(PRICE), "newer\n").unwrap();
-    let saved = case.runs().join(&id).join("saved-00");
+    let saved = kept(&case).unwrap().join(&id).join("saved-00");
     let files = json!([{"path":PRICE,"state":"changed","saved":saved}]);
     assert_eq!(case.view()["restored"], json!([{"run":id,"files":files}]));
     assert_eq!(
@@ -497,6 +756,7 @@ fn a_repair_leaves_newer_bytes_and_names_the_saved_ones() {
         "newer\n"
     );
     assert_eq!(fs::read_to_string(&saved).unwrap(), TEXT);
+    assert_eq!(mode(&saved), 0o600);
     assert_eq!(case.view().get("restored"), None);
 }
 
@@ -528,6 +788,8 @@ fn newer_bytes_stay_and_the_saved_ones_outlive_other_runs() {
     }
     fs::write(case.root.join(PRICE), TEXT).unwrap();
     case.run(0);
+    // Neither do they need the temporary folder.
+    empty_the_temporary_folder(&case);
     assert_eq!(fs::read_to_string(saved).unwrap(), TEXT);
 }
 
@@ -563,7 +825,7 @@ fn a_file_that_changed_during_the_first_run_is_not_broken() {
 #[test]
 fn nothing_is_broken_before_the_saved_bytes_are_on_the_disk() {
     let case = project("pytest");
-    let end = "/bin/chmod 500 \"$TMPDIR\"/mir-test-runs/demo/*";
+    let end = "/bin/mkdir .mir\n/bin/chmod 500 .mir";
     case.tool(GREEN, "", end);
     broken(&case, RED, "", "exit 1");
     let before = case.root.join(PRICE).metadata().unwrap();

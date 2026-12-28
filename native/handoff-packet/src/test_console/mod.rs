@@ -4,6 +4,8 @@
 pub(crate) mod contract;
 pub(crate) mod files;
 #[cfg(unix)]
+mod pending;
+#[cfg(unix)]
 mod prove;
 #[cfg(unix)]
 mod record;

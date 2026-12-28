@@ -84,7 +84,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir test prove` answers whether a declared check notices a defect. It reverts files or
   applies a patch in the working tree, runs the check again and puts the files back. A
   compile or collection error does not count as caught. The next `mir test` call repairs
-  what a killed `prove` left.
+  what a killed `prove` left, also after the system emptied its temporary folder: the earlier
+  bytes lie in `.mir/runtime` where Git ignores it, otherwise in the Git folder of the work tree.
 - An install brings the global settings. The first session of a project that serves
   `session-start` writes the defaults of the release to the account file
   `.mir/model-routing/sub-agent-policy.json` when there is none, and a later release renews
