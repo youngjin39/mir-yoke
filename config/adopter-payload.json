@@ -239,7 +239,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "8b4e094d5ea1355ba292592ad2ae479cd744aed410a5417b1a55d83e3575dd01"
+      "sha256": "cb75550548e5801614848ce1993e7a23cdc940e80e505be07d1fdfceae8be74f"
     },
     {
       "classification": "reference",
@@ -5063,7 +5063,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/pre_tool_use.rs",
-      "sha256": "d8ef796d03eb9b5b92f4e5f686db5d2eb483860b2c330383b0c42212a66628a4"
+      "sha256": "577e517bd292910664b8682baa1390725528174f5675e10145f786c797cc5380"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5201,7 +5201,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/shell_read.rs",
-      "sha256": "c74b663e906f531c273d854de457e2302dc8f5d7f0d69b38746dd4ea671df8db"
+      "sha256": "b6b7c983d010152d8c97ebb83018b37d253e0f284074494f07709bc65dcd4318"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9065,7 +9065,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/posix-ere/cases.json",
-      "sha256": "a1bb1587f8fbf5cdf4255eb1bc3746b4ae9edc79606f5ce6e2498ac955757724"
+      "sha256": "8e54a52191c8b8446dce0d92c22c0b0f89c4ec819b7c1192b5600a1f7fb6d270"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10985,7 +10985,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/invocation_log.rs",
-      "sha256": "1700948c32dc0fd1e90cb8d8820c27a1c46a4b0c1abac354dca9b1a748ce44a8"
+      "sha256": "b5c282f021e87a5634692bc481675ad55f80690bbdb6ef3026315a036c4060df"
     },
     {
       "classification": "template-maintainer-tool",

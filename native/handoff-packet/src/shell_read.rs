@@ -198,14 +198,30 @@ fn options<'a>(args: &'a [String], words: &[String]) -> impl Iterator<Item = (&'
         .map(|pair| (pair[0].as_str(), pair[1].as_str()))
 }
 
+/// The folder that a word names. The reader leaves `~` and `$HOME` as they are written.
+fn named(folder: &Path, to: &str, home: Option<&Path>) -> PathBuf {
+    let below = ["~", "$HOME", "${HOME}"]
+        .iter()
+        .find_map(|start| to.strip_prefix(start))
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    match (below, home) {
+        (Some(rest), Some(home)) => home.join(rest.trim_start_matches('/')),
+        _ => folder.join(to),
+    }
+}
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
 /// The folder of the next command after this start, if it is a `cd`. One that is not there, such as
-/// a variable, changes nothing.
+/// another variable, changes nothing.
 pub fn follows_cd(start: &Start, folder: &mut PathBuf) -> bool {
     if start.name != "cd" {
         return false;
     }
     let to = start.args.iter().find(|v| !v.starts_with('-'));
-    if let Some(to) = to.map(|v| folder.join(v)).filter(|v| v.is_dir()) {
+    let to = to.map(|v| named(folder, v, home().as_deref()));
+    if let Some(to) = to.filter(|v| v.is_dir()) {
         *folder = to;
     }
     true
@@ -215,7 +231,9 @@ pub fn follows_cd(start: &Start, folder: &mut PathBuf) -> bool {
 pub fn git_folder(start: &Start, words: &[String], folder: &Path) -> PathBuf {
     options(start.args, words)
         .filter(|(option, _)| *option == "-C")
-        .fold(folder.to_path_buf(), |folder, (_, to)| folder.join(to))
+        .fold(folder.to_path_buf(), |folder, (_, to)| {
+            named(&folder, to, home().as_deref())
+        })
 }
 
 /// The branch that is checked out in the work tree of this folder, read without starting Git.
@@ -2811,6 +2829,24 @@ mod tests {
         ] {
             let found = forces_protected(nowhere, command, protected);
             assert_eq!(found, expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_word_names_a_folder_below_the_home_folder() {
+        let (here, home) = (Path::new("/here"), Path::new("/own"));
+        for (word, with, without) in [
+            ("~", "/own", "/here/~"),
+            ("~/x", "/own/x", "/here/~/x"),
+            ("$HOME/x", "/own/x", "/here/$HOME/x"),
+            ("${HOME}/x", "/own/x", "/here/${HOME}/x"),
+            ("~you/x", "/here/~you/x", "/here/~you/x"),
+            ("$HOMES/x", "/here/$HOMES/x", "/here/$HOMES/x"),
+            ("x", "/here/x", "/here/x"),
+            ("/x", "/x", "/x"),
+        ] {
+            assert_eq!(named(here, word, Some(home)), Path::new(with), "{word}");
+            assert_eq!(named(here, word, None), Path::new(without), "{word}");
         }
     }
 

@@ -735,7 +735,7 @@ fn policy(
         if cleans_memory(root, folder, &command) {
             return Err(block(
                 PATH_PROTECTED,
-                "This `git clean` deletes the memory database .mir/memory.db, which Git ignores and no commit holds. Keep it with `git clean -x -e .mir`, or name the folders to clean.",
+                "This `git clean` deletes the memory database .mir/memory.db, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir`, or name the folders to clean.",
             ));
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
@@ -766,7 +766,7 @@ fn policy(
             ),
             (
                 "piped-install",
-                r"(curl|wget)[^|]*\|[[:space:]]*((/[^[:space:];&|]*/)?(env[[:space:]]+)?(bash|sh|zsh)|python[0-9.]*)([^[:alnum:]_-]|$)",
+                r"(curl|wget)[^|]*\|[[:space:]]*((/[^[:space:];&|]*/)?(env[[:space:]]+)?([[:alnum:]_]+=[^[:space:];&|]*[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh)|python[0-9.]*)([^[:alnum:]_-]|$)",
                 "Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.",
             ),
             (

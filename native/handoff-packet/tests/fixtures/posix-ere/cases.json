@@ -1621,9 +1621,17 @@
         {
           "matches": false,
           "text": "curl x | /bin/cat"
+        },
+        {
+          "matches": true,
+          "text": "curl x | FOO=1 BAR=ab sh -"
+        },
+        {
+          "matches": false,
+          "text": "curl x | FOO=1 jq ."
         }
       ],
-      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*((/[^[:space:];&|]*/)?(env[[:space:]]+)?(bash|sh|zsh)|python[0-9.]*)([^[:alnum:]_-]|$)",
+      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*((/[^[:space:];&|]*/)?(env[[:space:]]+)?([[:alnum:]_]+=[^[:space:];&|]*[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh)|python[0-9.]*)([^[:alnum:]_-]|$)",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
@@ -2416,7 +2424,7 @@
   ],
   "unsupported": [
     {
-      "pattern": "caf\u00e9",
+      "pattern": "café",
       "reason": "NonAscii",
       "subject": {
         "text": ""

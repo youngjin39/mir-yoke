@@ -345,11 +345,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 - The write guard judges a forced push by the branch of the folder in which the session works: another work tree, or a folder
   inside one. It looked at the root of the project only, so `git push -f` on `main` passed from any subfolder.
+  A folder written with `~` or `$HOME` counts, too.
 - The write guard refuses a `git clean -x` or `-X` that would delete `.mir/memory.db`. Git ignores that file and no commit holds
   it. A dry run, `-e .mir` and a clean of named folders without the database pass; `-e .mir/memory.db` does not, because it
   leaves the log of the database, which can hold the last facts, to the cleaning.
 - The write guard refuses a download that a shell runs without a pipe, such as `sh -c "$(curl …)"` and `bash <(curl …)`, and
-  one that goes to `/bin/bash` or `env bash`. Only a pipe to the bare name of the shell was refused.
+  one that goes to `/bin/bash`, `env bash` or `NAME=value bash`. Only a pipe to the bare name of the shell was refused.
 - The write guard no longer takes the option of `docker build --rm -f ./Dockerfile .` for a removal, and a delegated session may
   read `tasks/plan.md` with `2>/dev/null` in the command. A `cp`, `mv`, `tee`, `dd` or `truncate` that starts the command and
   writes this file is refused, too.
