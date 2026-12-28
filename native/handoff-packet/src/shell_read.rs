@@ -6,7 +6,7 @@
 //! ones of `shell_texts` are: not `tar --to-command` or `tmux new-session`.
 //!
 //! Two repositories hold this file with the same bytes; a change in one belongs in the other, too.
-use std::ops::Range;
+use std::{fs, ops::Range, path::Path};
 
 /// The longest spelling first.
 const OPERATORS: &[&str] = &[
@@ -47,13 +47,11 @@ pub enum Search {
     Merge,
     /// `git commit`
     Commit,
-    /// `git push` with force to `main`, `master` or a release
-    ForcePush,
     /// `git` that writes the history of a shared branch anew
     Rewrite,
     /// `rm` with force or recursion on a target that is not plainly inside the project
     Removal,
-    /// `git commit -n`, the short form of `--no-verify`
+    /// `git commit -n`, the short form of `--no-verify`, and Git with its hooks switched off
     NoVerify,
     /// One of these programs
     Program(&'static [&'static str]),
@@ -77,29 +75,6 @@ impl Search {
                         .all(|v| words.next().is_some_and(|w| w == v))
             }
             Self::Commit => git(name, args).first().is_some_and(|v| v == "commit"),
-            Self::ForcePush => {
-                let words = git(name, args);
-                let mut value = false;
-                words.first().is_some_and(|v| v == "push")
-                    && words.iter().any(|v| {
-                        let skip = value;
-                        // `-o` is the only short flag with a value: the rest of its word, or the
-                        // next word.
-                        let flags = v.strip_prefix('-').filter(|v| !v.starts_with('-'));
-                        let flags = flags.unwrap_or("");
-                        value = !skip && flags.split_once('o').is_some_and(|(_, v)| v.is_empty());
-                        let flags = flags.split('o').next().unwrap_or("");
-                        !skip
-                            && (flags.contains('f')
-                                || v.starts_with("--force")
-                                || v.starts_with('+'))
-                    })
-                    && words.iter().any(|v| {
-                        v.trim_start_matches('+')
-                            .split([':', '/'])
-                            .any(|v| ["main", "master"].contains(&v) || v.starts_with("release"))
-                    })
-            }
             Self::Rewrite => match git(name, args) {
                 [reset, hard, to, ..] if reset == "reset" && hard == "--hard" => {
                     to.starts_with("origin")
@@ -112,8 +87,20 @@ impl Search {
             },
             Self::Removal => name == "rm" && removes_outside(args),
             Self::NoVerify => match git(name, args) {
-                [commit, words @ ..] if commit == "commit" => skips_hooks(words),
-                _ => false,
+                [commit, words @ ..] if commit == "commit" && skips_hooks(words) => true,
+                [config, words @ ..] if config == "config" => words
+                    .windows(2)
+                    .any(|pair| without_hooks(&pair[0], &pair[1])),
+                words @ [verb, ..] => {
+                    HOOKED.contains(&verb.as_str())
+                        && options(args, words).any(|(option, value)| {
+                            option == "-c"
+                                && value
+                                    .split_once('=')
+                                    .is_some_and(|(key, value)| without_hooks(key, value))
+                        })
+                }
+                [] => false,
             },
             Self::Program(names) => names.contains(&name),
         }
@@ -180,6 +167,121 @@ fn skips_hooks(words: &[String]) -> bool {
         }
     }
     false
+}
+
+/// The subcommands of `git` that ask a hook before they write or send.
+const HOOKED: &[&str] = &[
+    "commit",
+    "push",
+    "merge",
+    "pull",
+    "rebase",
+    "am",
+    "cherry-pick",
+    "revert",
+];
+
+/// Whether this setting leaves Git without any hook.
+fn without_hooks(key: &str, value: &str) -> bool {
+    key.eq_ignore_ascii_case("core.hooksPath") && matches!(value, "" | "/dev/null")
+}
+
+/// The options of `git` before its subcommand, each with the word behind it. `words` is what `git`
+/// gives for the same words.
+fn options<'a>(args: &'a [String], words: &[String]) -> impl Iterator<Item = (&'a str, &'a str)> {
+    args[..args.len() - words.len()]
+        .windows(2)
+        .map(|pair| (pair[0].as_str(), pair[1].as_str()))
+}
+
+/// The branch that is checked out in this folder, read without starting Git.
+fn checked_out(folder: &Path) -> Option<String> {
+    let mut git = folder.join(".git");
+    if git.is_file() {
+        // A linked work tree names its folder in a file.
+        let line = fs::read_to_string(&git).ok()?;
+        git = folder.join(
+            line.trim_end_matches(['\r', '\n'])
+                .strip_prefix("gitdir: ")?,
+        );
+    }
+    let head = fs::read_to_string(git.join("HEAD")).ok()?;
+    Some(
+        head.trim_end_matches(['\r', '\n'])
+            .strip_prefix("ref: refs/heads/")?
+            .to_owned(),
+    )
+}
+
+/// Whether a push forces or deletes a branch that is `protected`. A push that names no branch, or
+/// `HEAD`, counts as the branch that is checked out: in `root`, or in the folder of a `cd` before it
+/// or of `git -C`.
+pub fn forces_protected(root: &Path, command: &str, protected: impl Fn(&str) -> bool) -> bool {
+    let found = starts(command, root.to_path_buf(), |start, folder| {
+        if start.name == "cd" {
+            // A folder that is not there, such as a variable, changes nothing.
+            let to = start.args.iter().find(|v| !v.starts_with('-'));
+            if let Some(to) = to.map(|v| folder.join(v)).filter(|v| v.is_dir()) {
+                *folder = to;
+            }
+            return false;
+        }
+        let words = git(start.name, start.args);
+        if words.first().is_none_or(|v| v != "push") {
+            return false;
+        }
+        let (mut force, mut delete, mut all) = (false, false, false);
+        let mut names = Vec::new();
+        let mut rest = words[1..].iter().map(String::as_str);
+        while let Some(word) = rest.next() {
+            match word {
+                // It forces and deletes every branch without a further word.
+                "--mirror" => return true,
+                "--delete" => delete = true,
+                "--all" | "--branches" => all = true,
+                "--push-option" | "--repo" | "--receive-pack" | "--exec" => {
+                    rest.next();
+                }
+                _ if word.starts_with("--force") => force = true,
+                _ if word.starts_with("--") => (),
+                _ => match word.strip_prefix('-') {
+                    Some(flags) => {
+                        // `-o` is the only short flag with a value: the rest of its word, or the
+                        // next word.
+                        let (flags, value) = flags.split_once('o').unwrap_or((flags, "-"));
+                        force |= flags.contains('f');
+                        delete |= flags.contains('d');
+                        if value.is_empty() {
+                            rest.next();
+                        }
+                    }
+                    None => names.push(word),
+                },
+            }
+        }
+        force |= names.iter().any(|v| v.starts_with('+'));
+        if force && all {
+            return true;
+        }
+        let known = |v: &&str| {
+            let name = v.trim_start_matches('+').rsplit(':').next();
+            (force || delete || v.starts_with(':')) && name.is_some_and(&protected)
+        };
+        if names.iter().any(known) {
+            return true;
+        }
+        // The first name is the remote, the ones after it are the branches.
+        let mut named = names.iter().skip(1);
+        let current = |v: &&str| matches!(v.trim_start_matches('+'), "HEAD" | "@");
+        if !force || names.len() > 1 && !named.any(current) {
+            return false;
+        }
+        let folder = options(start.args, words)
+            .filter(|(option, _)| *option == "-C")
+            .fold(folder.clone(), |folder, (_, to)| folder.join(to));
+        checked_out(&folder).is_some_and(|v| protected(&v))
+    });
+    found == Some(true)
 }
 
 /// The words of `git` from its subcommand on, without the options that stand before it.
@@ -2004,7 +2106,6 @@ mod tests {
             for (program, search) in [
                 ("codex exec x", Search::CodexExec),
                 ("gh pr merge 42", Search::Merge),
-                ("git push -f origin main", Search::ForcePush),
                 ("git reset --hard origin/main", Search::Rewrite),
                 ("rm x", Search::Program(&["shred", "rm"])),
             ] {
@@ -2458,34 +2559,6 @@ mod tests {
             ("gitk commit", Search::Commit, false),
             ("git -C", Search::Commit, false),
             ("git", Search::Commit, false),
-            ("git push origin main --force", Search::ForcePush, true),
-            (
-                "git push --force-with-lease origin 'master'",
-                Search::ForcePush,
-                true,
-            ),
-            ("git push origin +HEAD:release/1.0", Search::ForcePush, true),
-            ("git push +main", Search::ForcePush, true),
-            ("git -C x push -f origin main", Search::ForcePush, true),
-            ("git push -fu origin main", Search::ForcePush, true),
-            ("git push -4uf origin main", Search::ForcePush, true),
-            ("git push -fo x origin main", Search::ForcePush, true),
-            ("git push -o x -f origin main", Search::ForcePush, true),
-            // The value of `-o` holds no flags.
-            ("git push -of origin main", Search::ForcePush, false),
-            ("git push -uoff origin main", Search::ForcePush, false),
-            ("git push -uo -f origin main", Search::ForcePush, false),
-            (
-                "git push --follow-tags origin main",
-                Search::ForcePush,
-                false,
-            ),
-            ("git push origin main", Search::ForcePush, false),
-            ("git push -f origin dev", Search::ForcePush, false),
-            ("git push -f origin dev;echo main", Search::ForcePush, false),
-            ("git push origin main;echo -f", Search::ForcePush, false),
-            ("git stash push -f main", Search::ForcePush, false),
-            ("git -C main push -f origin dev", Search::ForcePush, false),
             ("git -C x reset --hard origin/main", Search::Rewrite, true),
             ("git -c a=b rebase --onto main x", Search::Rewrite, true),
             ("git -C x filter-branch --all", Search::Rewrite, true),
@@ -2652,24 +2725,135 @@ mod tests {
             ("git commit --message -n", false),
             ("git push -n", false),
             ("git log -n 3", false),
+            ("git -c core.hooksPath=/dev/null commit -m x", true),
+            ("git -C x -c core.hookspath= push origin dev", true),
+            ("git config core.hooksPath /dev/null", true),
+            ("git config --local core.hooksPath ''", true),
+            ("git -C x config set core.hooksPath /dev/null", true),
+            // Reading asks no hook, and another folder of hooks is no bypass.
+            ("git -c core.hooksPath=/dev/null status", false),
+            ("git -c core.hooksPath=.githooks commit -m x", false),
+            ("git config core.hooksPath .githooks", false),
+            ("git config --get core.hooksPath", false),
+            ("git commit -m 'core.hooksPath= /dev/null'", false),
         ] {
             assert_eq!(runs(command, Search::NoVerify), Some(expected), "{command}");
         }
     }
 
     #[test]
+    fn a_push_is_judged_by_its_words() {
+        // No branch is checked out there, so only a name counts.
+        let nowhere = Path::new("/nowhere");
+        let protected = |v: &str| {
+            v.split('/')
+                .any(|v| ["main", "master"].contains(&v) || v.starts_with("release"))
+        };
+        for (command, expected) in [
+            ("git push origin main --force", true),
+            ("git push --force-with-lease origin 'master'", true),
+            ("git push origin +HEAD:release/1.0", true),
+            ("git push +main", true),
+            ("git -C x push -f origin main", true),
+            ("git push -fu origin main", true),
+            ("git push -4uf origin main", true),
+            ("git push -fo x origin main", true),
+            ("git push -o x -f origin main", true),
+            ("git push origin +x:refs/heads/master", true),
+            ("git push -f origin release-1.2", true),
+            ("git push --mirror", true),
+            ("git push private --mirror", true),
+            ("git push -f --all", true),
+            // The value of an option holds no flags.
+            ("git push -of origin main", false),
+            ("git push -uoff origin main", false),
+            ("git push -uo -f origin main", false),
+            ("git push --push-option -f origin main", false),
+            ("git push --follow-tags origin main", false),
+            ("git push origin main", false),
+            ("git push --all", false),
+            ("git push -f origin dev", false),
+            ("git push -f origin dev;echo main", false),
+            ("git push origin main;echo -f", false),
+            ("git push -f origin maintenance", false),
+            ("git push -f origin fix/domain", false),
+            ("git push -f origin main:dev", false),
+            ("git stash push -f main", false),
+            ("git -C main push -f origin dev", false),
+            // To delete a branch needs no force.
+            ("git push --delete private main", true),
+            ("git push private --delete main", true),
+            ("git push -d origin release/1.2", true),
+            ("git push private :main", true),
+            ("git push private dev :refs/heads/main", true),
+            ("git push -d origin dev", false),
+            ("git push origin :dev", false),
+            ("git push origin main:dev", false),
+            ("git push -od origin main", false),
+        ] {
+            let found = forces_protected(nowhere, command, protected);
+            assert_eq!(found, expected, "{command}");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)] // A folder that cannot be made ends the test.
+    fn a_forced_push_without_a_branch_counts_as_the_branch_checked_out() {
+        let temp = std::env::temp_dir().join(format!("shell-read-{}", std::process::id()));
+        let on = |name: &str, branch: &str| {
+            let git = temp.join(name).join(".git");
+            fs::create_dir_all(&git).unwrap();
+            fs::write(git.join("HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
+            temp.join(name)
+        };
+        let (main, topic) = (on("main", "main"), on("topic", "fix/menu"));
+        let linked = temp.join("linked");
+        fs::create_dir(&linked).unwrap();
+        let line = format!("gitdir: {}\n", main.join(".git").display());
+        fs::write(linked.join(".git"), line).unwrap();
+        let bare = temp.join("bare");
+        fs::create_dir(&bare).unwrap();
+        let forces = |root: &Path, command: &str| forces_protected(root, command, |v| v == "main");
+        for command in [
+            "git push -f",
+            "git push --force-with-lease",
+            "git push -f origin",
+            "git push origin -f",
+            "git push -fu origin HEAD",
+            "git push origin +HEAD",
+            "git push -fo x origin",
+            "git fetch && git push --force",
+            "cd nowhere; git push -f",
+        ] {
+            assert!(forces(&main, command), "{command}");
+            assert!(forces(&linked, command), "{command}");
+            assert!(!forces(&topic, command), "{command}");
+            assert!(!forces(&bare, command), "{command}");
+        }
+        for command in [
+            "git -C ../main push -f",
+            "git -c a=b -C ../main push -f",
+            "cd ../main && git push -f",
+            "cd .. && git -C main push -f",
+        ] {
+            assert!(forces(&topic, command), "{command}");
+        }
+        for command in [
+            "git push",
+            "git push origin HEAD",
+            "git push -f origin topic",
+            "git push --follow-tags",
+            "git -C ../topic push -f",
+            "cd ../topic && git push -f",
+        ] {
+            assert!(!forces(&main, command), "{command}");
+        }
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
     fn a_branch_counts_by_its_whole_name() {
         for (command, search, expected) in [
-            ("git push -f origin main", Search::ForcePush, true),
-            (
-                "git push origin +x:refs/heads/master",
-                Search::ForcePush,
-                true,
-            ),
-            ("git push -f origin release/1.2", Search::ForcePush, true),
-            ("git push -f origin release-1.2", Search::ForcePush, true),
-            ("git push -f origin maintenance", Search::ForcePush, false),
-            ("git push -f origin fix/domain", Search::ForcePush, false),
             ("git rebase origin/main", Search::Rewrite, true),
             ("git rebase --onto x main~2", Search::Rewrite, true),
             ("git rebase maintenance", Search::Rewrite, false),

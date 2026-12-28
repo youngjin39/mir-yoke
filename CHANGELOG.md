@@ -53,7 +53,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `started_at`; what is lost is the comparison of that time with the time limit of the job. The `sweep` of
   a project's own copy stays, with `--apply`.
 - Only the `mir` of an account has the command `executor`. Every other console, and Windows, refuses it
-  with exit 127 and `mir: account executor unavailable; sync Mir capabilities for this account`. They
+  with exit 127 and names the one that has it, `bin/mir` of the installed plugin `mir-lifecycle-hooks`. They
   started the Python executor before. `mir policy resolve` starts the pinned program itself.
 - The Python executor `tools/mir_executor/` and the tool that copied it into projects,
   `tools/executor_sync.py`, left the package and the wheel. Nothing in Mir Yoke starts an executor in
@@ -375,6 +375,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - PreCompact replaces a file at the path of `recovery_file` only when that file is a snapshot, and never one in `.git` or
   the memory database. A refresh that failed prints one line, and the log of the hooks has exit code 1 for it.
 - `mir-mcp` answers `ping`, also before the session is open.
+- The write guard refuses a push that deletes a protected branch (`--delete`, `-d` or `:main`), and a Git command that
+  switches the hooks off with `core.hooksPath` (empty or `/dev/null`). A forced push without a branch counts for the
+  branch of the folder that a `cd` before it names.
 - The write guard refuses a forced push to a protected branch also as `git -C <folder> push --force`, as
   `HEAD:main` and in the quoted command of `ssh`. It let these through before.
 - Codex refuses a tool call when it cannot run the guard of `mir-lifecycle-hooks`

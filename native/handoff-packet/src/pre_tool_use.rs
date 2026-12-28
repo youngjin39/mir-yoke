@@ -9,7 +9,7 @@ use handoff_packet::{
     },
     posix_ere,
     project_path::{below, clean},
-    shell_read::{Search, git, runs, starts, without_carried, without_json_tool},
+    shell_read::{Search, forces_protected, runs, without_carried, without_json_tool},
 };
 use serde_json::Value;
 use std::{
@@ -79,62 +79,6 @@ fn safety(subject: &str, pattern: &str) -> Result<bool, Refusal> {
 /// command only carries. A project's own rule sees the raw text: it can be about a commit message.
 const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
 const PROTECTED: [&str; 3] = ["main", "master", "release"];
-/// The branch that is checked out in this folder, read without starting Git.
-fn checked_out(folder: &Path) -> Option<String> {
-    let mut git = folder.join(".git");
-    if git.is_file() {
-        // A linked work tree names its folder in a file.
-        let line = fs::read_to_string(&git).ok()?;
-        git = folder.join(line.trim().strip_prefix("gitdir: ")?);
-    }
-    let head = fs::read_to_string(git.join("HEAD")).ok()?;
-    Some(head.trim().strip_prefix("ref: refs/heads/")?.to_owned())
-}
-/// Whether a push forces a protected branch. The pattern over the raw text finds one in the text for
-/// another program (`ssh x '...'`); this finds the ones that it does not see: behind an option of
-/// `git` (`git -C x push`), `HEAD:main`, and a push that names no branch while a protected one is
-/// checked out.
-fn forces_protected(root: &Path, command: &str) -> bool {
-    let found = starts(command, (), |start, ()| {
-        let words = match git(start.name, start.args) {
-            [push, words @ ..] if push == "push" => words,
-            _ => return false,
-        };
-        let forces = |v: &String| {
-            v.starts_with("--force")
-                || v.starts_with('+')
-                || v.strip_prefix('-')
-                    .is_some_and(|v| !v.starts_with('-') && !v.contains('o') && v.contains('f'))
-        };
-        let protected = |v: &String| {
-            let name = v.trim_start_matches('+').rsplit([':', '/']).next();
-            name.is_some_and(|v| PROTECTED.contains(&v))
-        };
-        let has = |names: &[&str]| words.iter().any(|v| names.contains(&v.as_str()));
-        // `--mirror` forces every branch without a further word.
-        if has(&["--mirror"]) {
-            return true;
-        }
-        if !words.iter().any(forces) {
-            return false;
-        }
-        if words.iter().any(protected) || has(&["--all", "--branches"]) {
-            return true;
-        }
-        // The first word that is no option is the remote, the ones after it are the branches.
-        let mut named = words.iter().filter(|v| !v.starts_with('-')).skip(1);
-        let current = |v: &String| matches!(v.trim_start_matches('+'), "HEAD" | "@");
-        if named.clone().next().is_some() && !named.any(current) {
-            return false;
-        }
-        let folder = match start.args {
-            [option, folder, ..] if option == "-C" => root.join(folder),
-            _ => root.to_path_buf(),
-        };
-        checked_out(&folder).is_some_and(|v| PROTECTED.contains(&v.as_str()))
-    });
-    found == Some(true)
-}
 fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) -> Gate {
     let path = root.join(".ai-harness/deny-list.yaml");
     if raw.is_empty() || !path.is_file() {
@@ -714,8 +658,9 @@ fn policy(
         )? && safety(
             text,
             &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)"),
-        )? || forces_protected(root, &command)
-        {
+        )? || forces_protected(root, &command, |v| {
+            v.rsplit('/').next().is_some_and(|v| PROTECTED.contains(&v))
+        }) {
             return Err(block(
                 "force-push",
                 "Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.",
@@ -1154,62 +1099,13 @@ fn rules(
 // The surfaces are POSIX paths; a drive-letter host reads none of these as absolute.
 #[cfg(all(test, unix))]
 mod surface_tests {
-    use super::{forces_protected, resolve, sanctioned_surface, screen_path};
-    use std::{fs, path::Path};
+    use super::{resolve, sanctioned_surface, screen_path};
+    use std::path::Path;
 
     const CONFIG: &str = "/claude-fixture/.claude";
 
     fn same(path: &str) -> bool {
         sanctioned_surface(Path::new(path), Path::new(path), Some(Path::new(CONFIG)))
-    }
-
-    #[test]
-    fn a_forced_push_without_a_branch_counts_as_the_branch_checked_out() {
-        let temp = tempfile::tempdir().unwrap();
-        let on = |name: &str, branch: &str| {
-            let git = temp.path().join(name).join(".git");
-            fs::create_dir_all(&git).unwrap();
-            fs::write(git.join("HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
-            temp.path().join(name)
-        };
-        let (main, topic) = (on("main", "main"), on("topic", "fix/main-menu"));
-        let linked = temp.path().join("linked");
-        fs::create_dir(&linked).unwrap();
-        let line = format!("gitdir: {}\n", main.join(".git").display());
-        fs::write(linked.join(".git"), line).unwrap();
-        let bare = temp.path().join("bare");
-        fs::create_dir(&bare).unwrap();
-        for command in [
-            "git push -f",
-            "git push --force-with-lease",
-            "git push -f origin",
-            "git push -fu origin HEAD",
-            "git push origin +HEAD",
-            "git fetch && git push --force",
-        ] {
-            assert!(forces_protected(&main, command), "{command}");
-            assert!(forces_protected(&linked, command), "{command}");
-            assert!(!forces_protected(&topic, command), "{command}");
-            assert!(!forces_protected(&bare, command), "{command}");
-        }
-        for command in [
-            "git push --mirror",
-            "git push -f --all",
-            "git push -f origin main",
-            "git -C ../main push -f",
-        ] {
-            assert!(forces_protected(&topic, command), "{command}");
-        }
-        for command in [
-            "git push",
-            "git push origin main",
-            "git push --all",
-            "git push -f origin topic",
-            "git push --follow-tags",
-            "git -C ../topic push -f",
-        ] {
-            assert!(!forces_protected(&main, command), "{command}");
-        }
     }
 
     #[test]
