@@ -12,7 +12,8 @@ const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const SETTINGS: &str = ".claude/settings.json";
 const README: &str = "README.md";
 const STOP: &str = ".claude/hooks/mir-stop.sh";
-const STOP_BYTES: &[u8] = include_bytes!("../../../.claude/hooks/mir-stop.sh");
+const STOP_BYTES: &[u8] =
+    include_bytes!("../../../docs/_archive/before-mir-central/.claude/hooks/mir-stop.sh");
 const REVISION: &str = "1111111111111111111111111111111111111111";
 const MISSING: &str = "note: receipt-missing config/bootstrap-adoption.json";
 const NOT_READY: &str = "note: receipt-not-ready .mir/bootstrap-receipt.json";

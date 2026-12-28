@@ -74,7 +74,6 @@ def test_should_require_tdd_evidence_when_adopter_product_roots_change(
         json.dumps({"version": 1, "changes": []}), encoding="utf-8"
     )
     changed = tmp_path / "changed-files.txt"
-    shell_guard = (ROOT / ".claude/hooks/tdd-guard.sh").read_text(encoding="utf-8")
 
     for product_path in ("apps/web/main.ts", "packages/core/index.ts"):
         changed.write_text(product_path + "\n", encoding="utf-8")
@@ -90,5 +89,14 @@ def test_should_require_tdd_evidence_when_adopter_product_roots_change(
             f"tasks/tdd.json for {product_path}.\n"
         ).encode()
 
-    assert "apps/*" in shell_guard
-    assert "packages/*" in shell_guard
+        advice = subprocess.run(
+            [guard, "tdd-guard", product_path],
+            cwd=tmp_path,
+            env=dict(os.environ, HOME=str(tmp_path), CLAUDE_PROJECT_DIR=str(tmp_path)),
+            capture_output=True, timeout=15,
+        )
+        assert advice.returncode == 0
+        assert advice.stderr == (
+            "[TddGuard WARN] composite TDD evidence is incomplete for "
+            f"{product_path} (advisory only)\n"
+        ).encode()

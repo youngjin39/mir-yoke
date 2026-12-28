@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_capability_cli import CopyGit, make_project, runtime_runner
+from support_capability import CopyGit, make_project, runtime_runner
 
 from mir.core.capabilities import CapabilityError, CapabilityManager
 from mir.core.capabilities import manager as capability_manager

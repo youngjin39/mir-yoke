@@ -1,25 +1,16 @@
 """Owner-captured goal bounds and execution identity match through the CLI."""
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
-import re
-import runpy
 import shlex
-import sqlite3
-import sys
 from pathlib import Path
 
 import pytest
+from support_executor_policy import DISPATCH, GENERATOR, SUPPORT, invoke, jobs, snapshot
+from support_executor_policy import binary as binary
 
-P1 = runpy.run_path(str(Path(__file__).with_name('test_executor_target_policy_native_parity.py')))
-SUPPORT = P1['SUPPORT']
-DISPATCH = P1['PARITY']['DISPATCH']
-binary = P1['binary']
 GOLDEN = json.loads((Path(__file__).parent / 'fixtures/executor_hub_profile.json').read_text())
-GENERATOR = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-    'native/handoff-packet/tests/fixtures/generate_executor_hub_profile.py'))
 
 
 def configure(root, bridge, *, limit=4096, version='9.8.7+fixture', bound=True,
@@ -57,7 +48,7 @@ def configure(root, bridge, *, limit=4096, version='9.8.7+fixture', bound=True,
 
 def seed(root, bridge, *, dispatch=True, **config):
     if dispatch:
-        launcher, environment, args = DISPATCH['seed'](root, 'success', SUPPORT)
+        launcher, environment, args = DISPATCH['seed'](root, SUPPORT)
         payload = GENERATOR['brief_payload']()
         (root / 'brief.json').write_text(json.dumps(payload))
         definition = root / '.claude/agents/offline-agent.md'
@@ -75,83 +66,6 @@ def seed(root, bridge, *, dispatch=True, **config):
     return launcher, environment, args
 
 
-def snapshot(root, launcher, result, dispatch):
-    if dispatch:
-        value = DISPATCH['snapshot'](root, result)
-        value.pop('git_status')
-    else:
-        value = SUPPORT['snapshot'](root, launcher, result)
-    for stream in ('stdout', 'stderr'):
-        normalized = P1['stream_bytes'](getattr(result, stream), root, launcher)
-        if dispatch:
-            normalized = re.sub(rb"""mir-wt-[^/\\\s"']+""", b'mir-wt-<temp>', normalized)
-            normalized = re.sub(rb'\b[0-9a-f]{32}\b', b'<id>', normalized)
-        value[stream + '_bytes'] = normalized
-    return value
-
-
-def jobs(root):
-    if not (root / 'tasks/jobs.db').exists():
-        return []
-    with sqlite3.connect(root / 'tasks/jobs.db') as connection:
-        connection.row_factory = sqlite3.Row
-        return [dict(row) for row in connection.execute('SELECT * FROM jobs')]
-
-
-def owner_hooks(monkeypatch):
-    # Restore the caller's import table after the extracted loader is bound.
-    monkeypatch.setitem(sys.modules, 'mir.core.conductor.dispatch_brief', None)
-    namespace = {}
-    exec(GOLDEN['oracle_source'], namespace)
-    namespace['DispatchBrief'].model_rebuild(_types_namespace=namespace)
-    return namespace
-
-
-def test_oracle_pins():
-    assert GOLDEN['sha256'] == {
-        'local': 'c238c92a06b687ae38a740989af069d361807a7851f21363b4ab810881e0a93d',
-        'contracts': '4261212c8df5177646513775d92c286abb6dd1afb3000a1b1254cd1cac4e22fa',
-        'loader': '8171f3ea0f41a84adcde60858d80a1c156a1ecb23ac58602275e0eff7edc80af',
-    }
-
-
-@pytest.mark.parametrize('case', GOLDEN['brief_cases'], ids=lambda case: case['name'])
-def test_captured_owner_brief_oracle(tmp_path, monkeypatch, case):
-    root = tmp_path / 'oracle'
-    (root / 'config').mkdir(parents=True)
-    (root / 'config/mir-executor.local.json').write_text(
-        json.dumps({} if case['limit'] == 'missing' else {'input_limit_bytes': case['limit']}))
-    namespace = owner_hooks(monkeypatch)
-    argument = case['text']
-    if case['payload'] is not None:
-        argument = root / 'brief.json'
-        argument.write_text(json.dumps(case['payload'], ensure_ascii=True, indent=2))
-        if isinstance(case['limit'], (int, float)):
-            assert argument.stat().st_size > case['limit']
-    if 'kind' in case:
-        with pytest.raises(Exception) as caught:
-            namespace['validate_brief'](argument, root)
-        assert type(caught.value).__name__ == case['kind']
-        assert str(caught.value) == case['message']
-    else:
-        value = namespace['validate_brief'](argument, root)
-        assert (value.model_dump(mode='json') if value is not None else None) == case['value']
-
-
-@pytest.mark.parametrize('case', GOLDEN['identity_cases'])
-def test_captured_owner_identity_oracle(tmp_path, monkeypatch, case):
-    namespace = owner_hooks(monkeypatch)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    if case['version'] != 'unknown':
-        dist = tmp_path / 'mir_agent_hub-9.8.7.dist-info'
-        dist.mkdir()
-        (dist / 'METADATA').write_text(
-            f"Metadata-Version: 2.1\nName: mir-agent-hub\nVersion: {case['version']}\n")
-    value = namespace['job_identity'](argparse.Namespace(dispatch=case['dispatch']),
-                                       tmp_path, case['prompt'], case['model'])
-    assert value == case['value']
-
-
 @pytest.mark.parametrize('case', GOLDEN['brief_cases'], ids=lambda case: case['name'])
 def test_hub_brief_native_matches_owner(binary, tmp_path, case):
     values = []
@@ -165,7 +79,7 @@ def test_hub_brief_native_matches_owner(binary, tmp_path, case):
             index = args.index('--dispatch-brief')
             del args[index:index + 2]
             args += ['--codex-args', case['text']]
-        result = P1['invoke'](binary, root, environment, args)
+        result = invoke(binary, root, environment, args)
         values.append(snapshot(root, launcher, result, True))
         assert result.returncode == (1 if 'kind' in case else 0), values[-1]
         if 'kind' in case:
@@ -195,7 +109,7 @@ def test_hub_identity_native_matches_owner(binary, tmp_path, dispatch, model, ve
         args += ['--codex-args', shlex.join(['exec', prompt])]
         if model is not None:
             args += ['--model', model]
-        result = P1['invoke'](binary, root, environment, args)
+        result = invoke(binary, root, environment, args)
         values.append(snapshot(root, launcher, result, dispatch))
         assert result.returncode == (1 if dispatch and not model else 0), values[-1]
         identity = jobs(root)[0]['identity_json']
@@ -208,63 +122,4 @@ def test_hub_identity_native_matches_owner(binary, tmp_path, dispatch, model, ve
         }
         assert identity == json.dumps(expected, sort_keys=True)
         assert identity.isascii()
-    assert values[0] == values[1], values
-
-
-@pytest.mark.parametrize('hook', ['validate_brief', 'job_identity'])
-def test_hub_duplicate_owner_rejected_before_import(binary, tmp_path, hook):
-    root = tmp_path / 'native'
-    launcher, environment, args = seed(root, False)
-    (root / 'tools/mir_executor/local.py').write_text(
-        'from pathlib import Path\n'
-        '(Path(__file__).resolve().parents[2] / "unexpected-import").touch()\n'
-        f'def {hook}(*args): pass\n')
-    result = P1['invoke'](binary, root, environment, args)
-    assert result.returncode == 1
-    assert hook.encode() in result.stderr
-    assert b'native local policy configuration error' in result.stderr
-    for path in ('unexpected-import', 'provider-methods', 'tasks/jobs.db'):
-        assert not (root / path).exists()
-
-
-@pytest.mark.parametrize('declared', [False, True], ids=['undeclared', 'version_absent'])
-@pytest.mark.parametrize('dispatch', [True, False], ids=['dispatch', 'background'])
-def test_hub_identity_retains_python_without_explicit_version(binary, tmp_path, declared, dispatch):
-    root = tmp_path / 'python-owned'
-    launcher, environment, args = seed(root, False, dispatch=dispatch, version=None, bound=False,
-                                       identity=declared)
-    (root / 'tools/mir_executor/local.py').write_text(
-        'def job_identity(args, root, prompt, model):\n'
-        '    return "python-owned-version-evidence"\n')
-    result = P1['invoke'](binary, root, environment, args)
-    assert result.returncode == 0, (result.stdout, result.stderr)
-    assert jobs(root)[0]['identity_json'] == 'python-owned-version-evidence'
-
-
-def test_hub_background_does_not_run_brief_bound(binary, tmp_path):
-    values = []
-    for bridge in (True, False):
-        root = tmp_path / ('bridge' if bridge else 'native')
-        launcher, environment, args = seed(root, bridge, dispatch=False, limit=4.0)
-        result = P1['invoke'](binary, root, environment, args)
-        values.append(snapshot(root, launcher, result, False))
-        assert result.returncode == 0, values[-1]
-        assert (root / 'provider-started').exists()
-    assert values[0] == values[1], values
-
-
-@pytest.mark.parametrize('refused', [False, True], ids=['accepted', 'bound_refused'])
-def test_hub_resume_revalidates_bound_and_preserves_identity(binary, tmp_path, refused):
-    values = []
-    for bridge in (True, False):
-        root = tmp_path / ('bridge' if bridge else 'native')
-        launcher, environment, _ = seed(root, bridge, limit=4 if refused else 4096)
-        args = DISPATCH['resume'](root, 'current')
-        result = P1['invoke'](binary, root, environment, args)
-        values.append(snapshot(root, launcher, result, True))
-        assert result.returncode == (1 if refused else 0), values[-1]
-        assert jobs(root)[0]['identity_json'] is None
-        assert (root / 'provider-methods').exists() != refused
-        if refused:
-            assert b'delegated input exceeds 4 bytes (15)' in result.stderr
     assert values[0] == values[1], values

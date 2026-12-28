@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 
@@ -28,12 +29,27 @@ MANAGEMENT_ADR = (
     ROOT / "docs/decisions/adr-86-mir-harness-managed-repository-maintenance.md"
 )
 COMPOSITION_ADR = (
-    ROOT / "docs/decisions/adr-82-product-planes-capability-packs-and-composition.md"
+    ROOT
+    / "docs/_archive/decisions"
+    / "adr-82-product-planes-capability-packs-and-composition-historical.md"
+)
+PLATFORM_DELIVERY_ADR = (
+    ROOT / "docs/decisions/adr-92-central-platform-account-delivery.md"
 )
 
 
 def _frontmatter(path: Path) -> dict[str, object]:
     return yaml.safe_load(path.read_text(encoding="utf-8").split("---", 2)[1])
+
+
+def test_should_name_adr_92_first_as_the_governing_decision() -> None:
+    index = (ROOT / "docs/decisions/INDEX.md").read_text(encoding="utf-8")
+    current = index.split("## Current Authority", 1)[1].split("## Historical Decisions", 1)[0]
+    records = re.findall(r"^\| \[ADR-(\d+)\]", current, re.MULTILINE)
+
+    assert _frontmatter(PLATFORM_DELIVERY_ADR)["status"] == "accepted"
+    assert records[0] == "92"
+    assert {"73", "86", "90", "91"} <= set(records)
 
 
 # @spec CR-001 CR-003 FR-008 QR-004
@@ -65,9 +81,8 @@ def test_should_make_adr_83_the_current_supported_surface_decision() -> None:
     body = PROJECT_AGENT_KIT_ADR.read_text(encoding="utf-8")
 
     assert metadata["status"] == "accepted"
-    assert metadata["amended"] == __import__("datetime").date(2026, 8, 11)
     assert metadata["supersedes"] == ["adr-82"]
-    assert "2026-08-11 Owner Amendment" in body
+    assert "(ADR-92) | the ordinary way into Mir Central" in body
     assert "required SQLite+FTS5 memory" in body
     assert "must not copy the full Mir package or CLI source" in body
     assert "post-release owner acceptance" in body
@@ -109,7 +124,9 @@ def test_should_make_adr_85_the_current_runtime_policy_decision() -> None:
     amended = UPGRADE_ADR.read_text(encoding="utf-8")
 
     assert metadata["status"] == "accepted"
-    assert metadata["amends"] == ["adr-09", "adr-84"]
+    assert metadata["amends"] == ["adr-84"]
+    assert metadata["supersedes"] == ["adr-09", "adr-60", "adr-61", "adr-65"]
+    assert "No Claude sub-agent starts Codex" in body
     assert "operator-owned global policy" in body
     assert "Claude model frontmatter" in body
     assert "ADR-85 supersedes" in amended
@@ -126,11 +143,11 @@ def test_should_separate_primary_compatibility_and_windows_reference_lanes() -> 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
     assert metadata["status"] == "accepted"
-    assert metadata["amended"] == __import__("datetime").date(2026, 9, 4)
     assert metadata["primary_automation"] == "macos"
     assert metadata["compatibility_lanes"] == ["linux", "wsl"]
-    assert metadata["native_windows"] == "reference-adaptation-only"
+    assert metadata["native_windows"] == "no-ready-receipt"
     assert "failure does not invalidate a proven macOS" in body
+    assert "Native Windows gets no ready receipt" in body
     assert "A Git clone proves only that reference sources are available" in guide
     assert "Do not run Yoke" in guide
     assert "Cloning or pulling Yoke never installs" in readme
@@ -154,70 +171,64 @@ def test_should_make_adr_90_the_role_plugin_and_common_hook_authority() -> None:
     metadata = _frontmatter(ROLE_PLUGIN_ADR)
     index = (ROOT / "docs/decisions/INDEX.md").read_text(encoding="utf-8")
     body = ROLE_PLUGIN_ADR.read_text(encoding="utf-8")
-    issue_draft = (
-        ROOT / "docs/operations/codex-plugin-agents-commands-feature-request.md"
-    ).read_text(encoding="utf-8")
 
     assert metadata["status"] == "accepted"
     assert metadata["amends"] == ["adr-88", "adr-89"]
     assert "previously copied into each repository" in body
     assert "mir-lifecycle-hooks" in body
     assert "does not mean that plugin hooks were removed" in body
-    assert "Neither host currently has an MCP server registered" in body
-    assert "https://github.com/openai/codex/issues/18308" in issue_draft
-    assert "issuecomment-5527444139" in issue_draft
-    assert "namespaced command aliases" in issue_draft
+    assert "`mir-mcp` is the one MCP package, admitted by [ADR-91]" in body
+    assert "never registers a job locally that the plugin serves" in body
     assert index.index("ADR-90") < index.index("ADR-89")
 
 
 def test_should_preserve_adr_82_only_as_an_inert_reference() -> None:
     metadata = _frontmatter(COMPOSITION_ADR)
-    body = COMPOSITION_ADR.read_text(encoding="utf-8")
+    body = " ".join(PROJECT_AGENT_KIT_ADR.read_text(encoding="utf-8").split())
 
+    assert not list((ROOT / "docs/decisions").glob("adr-82-*"))
     assert metadata["status"] == "superseded"
     assert metadata["superseded_by"] == ["adr-83"]
-    assert "reference-templates/advanced-composition/" in body
-    assert "do not expose an active `yoke` command" in body
+    assert "docs/_archive/reference-templates/advanced-composition/" in body
+    assert "of ADR-82 are not part of the product" in body
 
 
 # @spec FR-008
 def test_should_route_centralization_decisions_to_history_when_reading_current_authority() -> None:
     index = (ROOT / "docs/decisions/INDEX.md").read_text(encoding="utf-8")
-    history = (ROOT / "docs/history/centralization/README.md").read_text(encoding="utf-8")
+    history = (ROOT / "docs/_archive/README.md").read_text(encoding="utf-8")
 
     assert "Current Authority" in index
     assert "Historical Decisions" in index
-    assert "docs/history/centralization" in index
+    assert "](../_archive/README.md)" in index
     for adr in ("ADR-26", "ADR-27", "ADR-48", "ADR-52", "ADR-54"):
         assert adr in history
 
 
 def test_operations_guides_route_project_jobs_to_account_delivery() -> None:
-    for filename in (
-        "global-plugin-migration.md",
-        "new-machine-setup.md",
-        "harness-engineering-upgrade.md",
-        "project-hooks-supply.md",
-        "mir-executor-sync.md",
-        "windows-wsl-reference-adaptation.md",
-    ):
-        guide = " ".join((ROOT / "docs/operations" / filename).read_text(encoding="utf-8").split())
-        assert "README.md#central-delivery-second-form" in guide, filename
+    guides = {
+        path.name: " ".join(path.read_text(encoding="utf-8").split())
+        for path in (ROOT / "docs/operations").glob("*.md")
+    }
+    for name in ("new-machine-setup.md", "harness-engineering-upgrade.md"):
+        assert "(mir-init.md" in guides[name], name
         assert (
-            "for account delivery of the nine project jobs through `harness/project-hooks.json` "
-            "on a host with `mir-project-hooks-plugin-v2`. Do not register the same job locally "
-            "and through the declaration."
-        ) in guide, filename
-        assert "Repository-coupled hooks remain local." not in guide, filename
-        if filename == "mir-executor-sync.md":
-            assert "reserved for later slices" not in guide
+            "Do not register the same job locally and through the declaration."
+        ) in guides[name], name
+    for name, guide in guides.items():
+        assert "predate plugin delivery" not in guide, name
+        assert "owns/registers **no MCP server**" not in guide, name
+        assert "owns and registers no MCP server" not in guide, name
+        assert "Repository-coupled hooks remain local." not in guide, name
 
 
 def test_proposed_compact_delivery_decisions_name_the_exact_matcher_and_opt_in() -> None:
-    adr_90_amendment = ROLE_PLUGIN_ADR.read_text(encoding="utf-8").rsplit("2026-12-01", 1)[1]
+    adr_90_jobs = ROLE_PLUGIN_ADR.read_text(encoding="utf-8").split(
+        "### 2.4 Project jobs for repositories that opt in", 1
+    )[1].split("### 2.5", 1)[0]
     adr_92 = (
         ROOT / "docs/decisions/adr-92-central-platform-account-delivery.md"
     ).read_text(encoding="utf-8")
-    assert "`^compact$`" in adr_90_amendment
+    assert "`^compact$`" in adr_90_jobs
     assert "`^compact$`" in adr_92
     assert "opts an empty or existing repository in by writing" in " ".join(adr_92.split())

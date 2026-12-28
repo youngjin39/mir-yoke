@@ -1,5 +1,5 @@
-use super::{bounded, candidate_homes, codex_session, compose, memory_block, plugin_block, slug};
-use std::ffi::{OsStr, OsString};
+use super::{bounded, candidate_homes, compose, memory_block, plugin_block, slug};
+use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -323,31 +323,6 @@ fn with_account_home<T>(home: &Path, run: impl FnOnce() -> T) -> T {
 
 fn no_lookup(_: &Path) -> Option<String> {
     panic!("the home lookup must not run")
-}
-
-#[test]
-fn codex_session_needs_nonempty_thread_id_or_exact_runtime() {
-    for (thread, runtime, expected) in [
-        (Some("thread-1"), None, true),
-        (Some("thread-1"), Some("claude"), true),
-        (None, Some("codex"), true),
-        (Some(""), Some("codex"), true),
-        (None, None, false),
-        (Some(""), None, false),
-        (Some(""), Some(""), false),
-        (None, Some("claude"), false),
-        (None, Some("Codex"), false),
-        (None, Some("CODEX"), false),
-        (None, Some("codex-x"), false),
-        (None, Some("codexx"), false),
-        (None, Some("xcodex"), false),
-    ] {
-        assert_eq!(
-            codex_session(thread.map(OsStr::new), runtime.map(OsStr::new)),
-            expected,
-            "{thread:?} {runtime:?}"
-        );
-    }
 }
 
 #[test]

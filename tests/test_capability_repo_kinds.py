@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from test_capability_cli import ROOT, CopyGit, make_project, runtime_runner
+from support_capability import ROOT, CopyGit, make_project, runtime_runner
 
 from mir.core.capabilities import (
     CapabilityConfigError,

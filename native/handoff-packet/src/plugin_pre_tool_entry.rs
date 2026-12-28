@@ -3,6 +3,7 @@
 
 use crate::delegation_policy::{Answer, MALFORMED, account_file, decide, is_delegation_tool};
 use crate::plugin_declaration::{MAX_DECLARATION_BYTES, PluginDeclaration, starts_with_object};
+use crate::project_path::clean;
 use serde_json::Value;
 use std::{
     env,
@@ -33,13 +34,20 @@ pub fn plugin_project() -> Option<PathBuf> {
     })
 }
 
+/// The project of a job that is called directly: `CLAUDE_PROJECT_DIR`, else the current directory.
+#[doc(hidden)]
+pub fn direct_project() -> PathBuf {
+    project_root(env::var_os("CLAUDE_PROJECT_DIR").as_deref(), || None)
+        .unwrap_or_else(|| ".".into())
+}
+
 fn project_root(
     override_dir: Option<&OsStr>,
     cwd: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
     override_dir
         .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
+        .map(clean)
         .or_else(|| find_git_root(&cwd()?))
 }
 
@@ -102,38 +110,71 @@ pub(crate) fn read_object_file(path: &Path) -> Result<Option<Vec<u8>>, &'static 
     Ok(Some(bytes))
 }
 
-fn plugin_declaration(project: &Path) -> Option<PluginDeclaration> {
-    read_harness_object(project, "project-hooks.json")
-        .ok()
-        .flatten()
-        .and_then(|bytes| PluginDeclaration::parse(&bytes))
+/// What a project says about the jobs of the plugin.
+#[doc(hidden)]
+pub enum Declared {
+    /// No declaration. A JSON object without `delivery` is a legacy hook definition, not one.
+    Nothing,
+    /// A declaration that cannot be read or does not hold.
+    Unusable,
+    Jobs(Box<PluginDeclaration>),
+}
+
+#[doc(hidden)]
+pub fn declared(project: &Path) -> Declared {
+    let bytes = match read_harness_object(project, "project-hooks.json") {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Declared::Nothing,
+        Err(_) => return Declared::Unusable,
+    };
+    if let Some(declaration) = PluginDeclaration::parse(&bytes) {
+        return Declared::Jobs(Box::new(declaration));
+    }
+    match serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes) {
+        Ok(object) if !object.contains_key("delivery") => Declared::Nothing,
+        _ => Declared::Unusable,
+    }
 }
 
 #[doc(hidden)]
 pub fn plugin_opted_in(project: &Path, job: &str) -> bool {
-    plugin_declaration(project).is_some_and(|declaration| declaration.serves(job))
+    matches!(declared(project), Declared::Jobs(declaration) if declaration.serves(job))
+}
+
+/// How the guard serves an admitted project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Service {
+    /// The declaration serves the guard: all of it runs.
+    Declared,
+    /// The declaration cannot be used: the rules that need none still hold, and the session hears
+    /// of it once.
+    Unusable,
 }
 
 /// Resolve the event's project override against its working directory, or infer the Git root.
 pub fn admit_project(override_dir: Option<&OsStr>, cwd: &Path) -> Option<PathBuf> {
     let root = project_root(override_dir, || Some(cwd.to_path_buf()))?;
-    admit_root(&cwd.join(root))
+    admit_root(&cwd.join(root)).map(|(project, _)| project)
 }
 
-fn admit_root(root: &Path) -> Option<PathBuf> {
+fn admit_root(root: &Path) -> Option<(PathBuf, Service)> {
     let project = root.canonicalize().ok()?;
-    if !project.is_dir()
-        || !plugin_declaration(&project)
-            .is_some_and(|declaration| declaration.serves_pre_tool_use())
-    {
+    if !project.is_dir() {
         return None;
     }
-    Some(project)
+    let service = match declared(&project) {
+        Declared::Jobs(declaration) if declaration.serves_pre_tool_use() => Service::Declared,
+        Declared::Unusable => Service::Unusable,
+        _ => return None,
+    };
+    Some((project, service))
 }
 
-pub(crate) fn admit_current_project() -> Option<(PathBuf, PathBuf)> {
+/// The admitted project, the root as the client named it, and how the guard serves it.
+pub(crate) fn admit_current_project() -> Option<(PathBuf, PathBuf, Service)> {
     let root = plugin_project()?;
-    Some((admit_root(&root)?, root))
+    let (project, service) = admit_root(&root)?;
+    Some((project, root, service))
 }
 
 pub(crate) const EVENT_READ_REFUSAL: (u8, &str) = (
@@ -152,9 +193,10 @@ pub fn read_event(reader: impl Read) -> Result<Vec<u8>, (u8, &'static str)> {
     Ok(input)
 }
 
-/// The name of a file that holds a credential.
+/// The name of a file that holds a credential. Many volumes ignore the case of a name.
 #[doc(hidden)]
 pub fn secret(name: &str) -> bool {
+    let name = &*name.to_ascii_lowercase();
     matches!(name, ".env" | "credentials" | "id_rsa" | "id_ed25519")
         || name.starts_with(".env.")
         || name.starts_with("credentials.")
@@ -255,11 +297,26 @@ pub fn delegation_decision(
     }
 }
 
-/// Run the plugin entry with the executable's guard and tool-name extractor.
+/// Add a text for the model to a hook answer, which is empty or one JSON object. A client reads one
+/// object per run, so a second one would lose both.
+#[doc(hidden)]
+pub fn with_context(answer: &str, event: &str, context: &str) -> String {
+    let context = Value::String(context.to_owned());
+    let output = format!(
+        "\"hookSpecificOutput\": {{\"hookEventName\": \"{event}\", \"additionalContext\": {context}}}}}\n"
+    );
+    match answer.trim_end().strip_suffix('}') {
+        Some(open) => format!("{open}, {output}"),
+        None => format!("{{{output}"),
+    }
+}
+
+/// Run the plugin entry with the executable's tool-name extractor and its guard, which returns the
+/// status and the notices of an allowed call.
 pub fn run(
     worker: bool,
     extract_tool_name: impl FnOnce(&[u8]) -> Option<String>,
-    guard: impl FnOnce(&Path, &Path, Vec<u8>) -> u8,
+    guard: impl FnOnce(&Path, &Path, Service, Vec<u8>) -> (u8, String),
 ) -> ExitCode {
     if worker {
         let mut stdout = io::stdout().lock();
@@ -267,7 +324,7 @@ pub fn run(
             .write_all(b"mir-project-hooks-plugin-pre-tool-use-v1\n")
             .and_then(|()| stdout.flush());
     }
-    let Some((project, root)) = admit_current_project() else {
+    let Some((project, root, service)) = admit_current_project() else {
         return ExitCode::SUCCESS;
     };
 
@@ -278,13 +335,20 @@ pub fn run(
             return ExitCode::from(code);
         }
     };
+    let mut stdout = String::new();
     if let Some(answer) = delegation_decision(&input, &project, extract_tool_name) {
-        let _ = io::stdout().write_all(answer.stdout.as_bytes());
+        stdout = answer.stdout;
         let _ = io::stderr().write_all(answer.stderr.as_bytes());
         if answer.status != 0 {
+            let _ = io::stdout().write_all(stdout.as_bytes());
             return ExitCode::from(answer.status);
         }
     }
     // A relative override still supplies the direct entry's default tool-path base.
-    ExitCode::from(guard(&project, &root, input))
+    let (status, notices) = guard(&project, &root, service, input);
+    if !notices.is_empty() {
+        stdout = with_context(&stdout, "PreToolUse", &notices);
+    }
+    let _ = io::stdout().write_all(stdout.as_bytes());
+    ExitCode::from(status)
 }

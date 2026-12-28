@@ -12,6 +12,8 @@ import pytest
 import yaml
 from e02a_binary import binary
 
+from mir.core.capabilities.native import host_target
+
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = (
     'aarch64-apple-darwin', 'x86_64-apple-darwin',
@@ -24,6 +26,7 @@ NAMES = (
 SOURCE = 'a' * 40
 TAG = 'native-' + SOURCE[:12]
 BASE = f'https://github.com/example/provider/releases/download/{TAG}'
+HOST = host_target()
 
 
 @pytest.fixture
@@ -79,7 +82,7 @@ def add_console(directory):
         digest.write_text(digest.read_text() + f"{pin['sha256']}  {name}\n")
         checksum['size'] = digest.stat().st_size
     manifest.write_text(json.dumps(release))
-    return {'source_commit': SOURCE, 'targets': pins}
+    return {'source_commit': SOURCE, 'installer': True, 'targets': pins}
 
 
 @pytest.mark.parametrize(('failure', 'message'), [
@@ -192,6 +195,49 @@ def test_console_without_host_pin_skips_placement(assets, monkeypatch, capsys, t
     assert capsys.readouterr().err == ''
     with native.source_tree(root, 'mir-lifecycle-hooks', records, target=target) as view:
         assert view == root
+
+
+@pytest.mark.parametrize(('damage', 'message'), [
+    (None, None), ('digest', b'SHA256 mismatch'), ('missing', b'incomplete release'),
+    ('stranger', b'unexpected or duplicate'), ('downloaded', b'not for a downloaded release'),
+])
+@pytest.mark.skipif(HOST not in TARGETS[:2], reason='the console is built on a Mac')
+def test_built_files_get_the_address_that_their_prerelease_would_have(assets, damage, message):
+    """ADR-80 rule 2: local delivery pins what this machine built, for its own target."""
+    directory, lock = assets
+    other = next(target for target in TARGETS[:2] if target != HOST)
+    console = add_console(directory)
+    del console['targets'][other]
+    kept = {'url': 'https://example.com/old', 'sha256': 'd' * 64, 'size': 1}
+    record = {'plugin': 'mir-lifecycle-hooks', 'install_path': 'bin/project-hooks',
+              'targets': {other: kept, HOST: kept}}
+    lock.write_text(json.dumps({
+        **json.loads(lock.read_text()), 'native_artifacts': {'project-hooks': record}}))
+    if damage != 'downloaded':
+        (directory / 'release.json').unlink()
+    for path in directory.iterdir():
+        if HOST not in path.name and path.name != 'release.json':
+            path.unlink()
+    if damage == 'digest':
+        (directory / f'mir-{HOST}').write_bytes(b'x' * len(f'mir-{HOST}'))
+    elif damage == 'missing':
+        (directory / f'project-hooks-{HOST}').unlink()
+    elif damage == 'stranger':
+        (directory / 'notes.txt').write_text('x')
+    before = lock.read_bytes()
+    pin = lock.with_name('cli.json')
+    result = run_tool(directory, lock, options=(
+        '--cli-pin', str(pin), '--built', 'example/provider'))
+    if message:
+        assert result.returncode == 1 and message in result.stderr
+        assert lock.read_bytes() == before and not pin.exists()
+        return
+    assert result.returncode == 0, result.stderr
+    assert json.loads(pin.read_text()) == console
+    hooks = json.loads(lock.read_text())['native_artifacts']['project-hooks']['targets']
+    assert hooks.pop(other) == kept
+    assert {target: record['url'] for target, record in hooks.items()} == {
+        HOST: f'{BASE}/project-hooks-{HOST}'}
 
 
 @pytest.mark.parametrize('alias', ['same-path', 'symlink', 'hardlink'])
@@ -534,30 +580,54 @@ def test_republish_requires_existing_assets_in_publish_list(staged_publish, unex
         assert calls.read_text().splitlines() == ['view', 'view', 'edit', 'upload']
 
 
-@pytest.mark.parametrize('index', range(len(TARGETS) * (len(NAMES) + 1)))
-def test_checks_every_asset_size(assets, index):
+RELEASE_BINARIES = [f'{name}-{target}' + ('.exe' if 'windows' in target else '')
+                    for target in TARGETS for name in NAMES]
+
+
+def refusals(assets, names, damage):
+    """What the pinning tool says about each named asset while only that one is damaged."""
+    from tools import native_release
+
     directory, lock = assets
     release_path = directory / 'release.json'
-    release = json.loads(release_path.read_text())
-    release['assets'][index]['size'] += 1
-    release_path.write_text(json.dumps(release))
-    before = lock.read_bytes()
-    result = run_tool(directory, lock)
-    assert result.returncode == 1 and b'size mismatch' in result.stderr
-    assert lock.read_bytes() == before
+    original, before = release_path.read_text(), lock.read_bytes()
+    said = {}
+    for name in names:
+        path = directory / name
+        data = path.read_bytes()
+        release = json.loads(original)
+        damage(path, next(a for a in release['assets'] if a['name'] == name))
+        release_path.write_text(json.dumps(release))
+        try:
+            native_release.pin_release(directory, lock, SOURCE)
+            said[name] = 'pinned'
+        except ValueError as error:
+            said[name] = str(error)
+        assert lock.read_bytes() == before, name
+        path.write_bytes(data)
+    release_path.write_text(original)
+    native_release.pin_release(directory, lock, SOURCE)
+    assert lock.read_bytes() != before
+    return said
 
 
-@pytest.mark.parametrize('name', NAMES)
-@pytest.mark.parametrize('target', TARGETS)
-def test_checks_every_binary_digest(assets, name, target):
-    directory, lock = assets
-    filename = f'{name}-{target}' + ('.exe' if 'windows' in target else '')
-    path = directory / filename
-    path.write_bytes(b'x' * path.stat().st_size)
-    before = lock.read_bytes()
-    result = run_tool(directory, lock)
-    assert result.returncode == 1 and b'SHA256 mismatch' in result.stderr
-    assert lock.read_bytes() == before
+def test_checks_every_asset_size(assets):
+    def damage(path, record):
+        record['size'] += 1
+
+    names = [*RELEASE_BINARIES, *(f'SHA256-{target}.txt' for target in TARGETS)]
+    assert refusals(assets, names, damage) == {
+        name: f'asset size mismatch: {name}' for name in names
+    }
+
+
+def test_checks_every_binary_digest(assets):
+    def damage(path, record):
+        path.write_bytes(b'x' * record['size'])
+
+    assert refusals(assets, RELEASE_BINARIES, damage) == {
+        name: f'SHA256 mismatch: {name}' for name in RELEASE_BINARIES
+    }
 
 
 def test_workflow_digest_step_agrees_with_release_tool(assets, tmp_path):
@@ -593,6 +663,14 @@ def test_workflow_digest_step_agrees_with_release_tool(assets, tmp_path):
         'install_path': 'bin/mir',
         'targets': expected['targets'],
     }
+
+
+def test_native_workflow_smokes_the_installer_of_the_console():
+    workflow = yaml.safe_load((ROOT / '.github/workflows/native-artifacts.yml').read_text())
+    steps = workflow['jobs']['build']['steps']
+    smoke = next(step['run'] for step in steps if step.get('name') == 'smoke run')
+    console = smoke[smoke.index("if [[ '${{ matrix.target }}' == *-apple-darwin ]]"):]
+    assert '"$mir" capability digest ../../plugins/mir-core' in console
 
 
 def test_source_argument_must_match_the_tag(assets):

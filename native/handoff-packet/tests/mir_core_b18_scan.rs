@@ -1,5 +1,5 @@
 use handoff_packet::mir_cli::context::do_sync;
-use handoff_packet::mir_core::memory::{external_store as es, store};
+use handoff_packet::mir_core::memory::{distill, external_store as es, store};
 use serde_json::{Value, json};
 use std::path::Path;
 #[path = "support/external_replay.rs"]
@@ -68,7 +68,13 @@ fn state(c: &store::Connection, tmp: &Path) -> Value {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        out[table] = json!(rows);
+        let mut rows = json!(rows);
+        if table == "external_store_meta" {
+            // After a failure the provider has no marker, and the console one that says so.
+            let markers = rows.as_array_mut().unwrap();
+            markers.retain(|row| row[1] != "5 incomplete");
+        }
+        out[table] = rows;
     }
     out["fts"] = json!(
         c.conn
@@ -330,10 +336,41 @@ fn replay(name: &str, tmp: &Path) -> Value {
     json!({"value":{"args":{"action":"sync","db":"synthetic.db", "project_root":".",
         "reindex_missing_vectors":false},"exits":exits,"stdout":stdout,"state":state(&c,tmp)}})
 }
+/// What the console does otherwise on purpose. For the provider a file without a text for the
+/// index is a failure, and after each failure the next scan writes every document again.
+fn as_the_console(name: &str, record: &Value) -> Value {
+    let mut expected = record.clone();
+    if name == "sync.failure" {
+        let value = &mut expected["value"];
+        value["exits"] = json!([0, 0]);
+        let mut stdout = value["stdout"].as_str().unwrap().to_owned();
+        for (from, to) in [
+            ("[failed] bad.md: insert: bad.md: ", "[skipped] bad.md: "),
+            (" failed=1", " skipped=1"),
+            ("reindexed=1 unchanged=0", "reindexed=0 unchanged=1"),
+        ] {
+            assert!(stdout.contains(from), "{from}");
+            stdout = stdout.replace(from, to);
+        }
+        value["stdout"] = json!(stdout);
+        let markers = &mut value["state"]["external_store_meta"];
+        assert_eq!(markers[0], json!(["schema_metadata_version", "1"]));
+        markers[0][1] = json!("5");
+        let last = json!(["schema_metadata_version:archive:3", "5"]);
+        markers.as_array_mut().unwrap().push(last);
+    }
+    // The scan after a failure: only the document that failed is new.
+    if name == "scan.failure" {
+        let replay = &mut expected["value"]["replay"];
+        replay["unchanged"] = replay["reindexed"].take();
+        replay["reindexed"] = json!(0);
+    }
+    expected
+}
 #[test]
 fn frozen_records() {
     let records: Value = serde_json::from_str(include_str!("fixtures/w2/b18-scan.json")).unwrap();
-    let (mut replayed, mut exempt) = (0, 0);
+    let (mut replayed, mut exempt, mut spared) = (0, 0, 0);
     for (name, expected) in records.as_object().unwrap() {
         if cfg!(windows) && name == "guard.symlink" {
             // Unprivileged Windows processes cannot create the reference's symbolic links.
@@ -341,11 +378,26 @@ fn frozen_records() {
             continue;
         }
         let tmp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
-        assert_eq!(&replay(name, tmp.path()), expected, "{name}");
+        // Exempt: the provider sends every text again, the console only the texts that are new
+        // to their document. The other chunk size cuts `hij` again, the other glob cuts nothing.
+        let mut expected = as_the_console(name, expected);
+        let calls = expected.pointer_mut("/value/replay_calls");
+        if let Some(calls) = calls.and_then(Value::as_array_mut) {
+            let all = calls.len();
+            calls.retain(|texts| match name.as_str() {
+                "scan.content" => *texts != json!(["hij"]),
+                "scan.exclude" => false,
+                _ => true,
+            });
+            spared += all - calls.len();
+        }
+        assert_eq!(replay(name, tmp.path()), expected, "{name}");
         replayed += 1;
     }
     let expected = if cfg!(windows) { (27, 1) } else { (28, 0) };
     assert_eq!((replayed, exempt), expected);
+    // The requests of the provider that the console does not send: 6 and 12.
+    assert_eq!(spared, 18);
 }
 
 #[test]
@@ -358,7 +410,7 @@ fn declared_family_changes_only_identity() {
             ".mir/repo-profile.toml",
             b"[repo]\nslug='cedar'",
         );
-        let mut expected = records[name].clone();
+        let mut expected = as_the_console(name, &records[name]);
         let state = &mut expected["value"]["state"];
         for row in state["external_archives"].as_array_mut().unwrap() {
             assert_eq!(row[8], "family:your-harness");
@@ -425,4 +477,178 @@ fn alias_above_direct_archive_matches_physical_registration_and_sync() {
     let plain = run(&root, "plain.db");
     assert_eq!(plain.0.0, 0);
     assert_eq!(run(&alias.join("project"), "via.db"), plain);
+}
+
+const RECORD: &str = "docs/decisions/adr-01-store.md";
+/// A migrated store with the project itself as its archive, as the starter kit sets it up.
+fn project_archive(root: &Path) -> store::Connection {
+    write(
+        root,
+        RECORD,
+        b"---\nid: ADR-01\nstatus: accepted\n---\n# Store\n\nText.\n",
+    );
+    write(root, "docs/other/b.md", b"# Other\n");
+    let c = connect(&root.join("synthetic.db"));
+    store::apply_migrations(&c.conn).unwrap();
+    let mut a = registration(root);
+    a.owner = "family:your-harness".into();
+    a.glob_include = vec!["PROJECT.md".into(), "docs/**/*.md".into()];
+    a.glob_exclude = vec!["docs/_archive/**".into()];
+    let db = es::ExternalStore::new(&c, &clock).unwrap();
+    db.register(&a).unwrap();
+    c
+}
+fn scan(c: &store::Connection) -> es::ScanResult {
+    let db = es::ExternalStore::new(c, &clock).unwrap();
+    db.scan(1, None).unwrap()
+}
+fn ingest(c: &store::Connection, root: &Path) -> distill::IngestResult {
+    let now = std::time::SystemTime::now;
+    let globs = distill::DEFAULT_WHITELIST;
+    distill::ingest_markdown_file(&root.join(RECORD), &c.conn, root, globs, now).unwrap()
+}
+/// The documents that the store names as the source of a fact.
+fn sources(c: &store::Connection) -> Value {
+    rows(
+        &c.conn,
+        "SELECT d.relative_path, count(*) FROM fact_documents l
+         JOIN external_documents d ON d.id=l.document_id GROUP BY 1",
+    )
+}
+
+/// A folder that is away for one sync, as on another branch, took the links of its facts along.
+#[test]
+fn a_document_that_comes_back_is_the_source_of_its_facts_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &tmp.path().canonicalize().unwrap();
+    let c = project_archive(root);
+    assert_eq!(scan(&c).inserted, 2);
+    assert_eq!(ingest(&c, root).facts_inserted, 2);
+    let linked = json!([[RECORD, 2]]);
+    assert_eq!(sources(&c), linked);
+    let (here, away) = (root.join("docs/decisions"), root.join("away"));
+    std::fs::rename(&here, &away).unwrap();
+    assert_eq!(scan(&c).deleted, 1);
+    assert_eq!(sources(&c), json!([]));
+    std::fs::rename(&away, &here).unwrap();
+    assert_eq!(scan(&c).inserted, 1);
+    assert_eq!(sources(&c), linked);
+    // An ingest without a change mends a store that lost the links before.
+    c.conn.execute("DELETE FROM fact_documents", []).unwrap();
+    assert!(ingest(&c, root).no_op);
+    assert_eq!(sources(&c), linked);
+    // The facts of a file that is not indexed stay without a document.
+    std::fs::rename(&here, &away).unwrap();
+    scan(&c);
+    assert_eq!(sources(&c), json!([]));
+}
+
+#[cfg(unix)]
+fn mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_is_a_failure_and_keeps_its_documents() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &tmp.path().canonicalize().unwrap();
+    let c = project_archive(root);
+    scan(&c);
+    ingest(&c, root);
+    let folder = root.join("docs/decisions");
+    // Without the right to list, and without the right to look at what the list names.
+    for bits in [0, 0o600] {
+        mode(&folder, bits);
+        let blocked = std::fs::read(root.join(RECORD)).is_err();
+        let result = scan(&c);
+        mode(&folder, 0o755);
+        if !blocked {
+            return; // The superuser reads everything.
+        }
+        assert_eq!((result.deleted, result.unchanged), (0, 1), "{bits:o}");
+        let [(name, reason)] = &result.failed[..] else {
+            panic!("{bits:o}: {:?}", result.failed);
+        };
+        assert_eq!(name, "docs/decisions");
+        assert!(reason.contains("not listed"), "{reason}");
+        assert_eq!(sources(&c), json!([[RECORD, 2]]));
+    }
+    // A folder that the globs of the archive leave out is nobody's failure.
+    let left_out = ["docs/_archive", "private"];
+    for name in left_out {
+        std::fs::create_dir(root.join(name)).unwrap();
+        mode(&root.join(name), 0);
+    }
+    let result = scan(&c);
+    for name in left_out {
+        mode(&root.join(name), 0o755);
+    }
+    assert_eq!((result.failed, result.unchanged), (vec![], 2));
+}
+
+/// A link and a file in another encoding never get into the index. They used to fail each sync
+/// and to make it write every other document again.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_indexed_is_named_and_costs_the_others_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &tmp.path().canonicalize().unwrap();
+    let c = project_archive(root);
+    write(root, "docs/latin.md", b"caf\xe9");
+    std::os::unix::fs::symlink("other/b.md", root.join("docs/link.md")).unwrap();
+    let db = es::ExternalStore::new(&c, &clock).unwrap();
+    let cfg = json!({"memory":{"external_archives":[{"slug":"sample","root":".",
+        "mode":"indexed","glob_include":["docs/**/*.md"]}],"embedding":{"enabled":false}}});
+    let run = || do_sync(&db, &cfg, root, root).unwrap();
+    let (code, text) = run();
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("  [skipped] docs/link.md: symbolic links are not indexed\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  [skipped] docs/latin.md: not utf-8 ("),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("sample: inserted=2 reindexed=0 unchanged=0 deleted=0 skipped=2\n"),
+        "{text}"
+    );
+    let (code, text) = run();
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.ends_with("sample: inserted=0 reindexed=0 unchanged=2 deleted=0 skipped=2\n"),
+        "{text}"
+    );
+    // A stored document that became such a file has no text any more.
+    write(root, "docs/other/b.md", b"caf\xe9");
+    let text = run().1;
+    assert!(
+        text.ends_with("sample: inserted=0 reindexed=0 unchanged=1 deleted=1 skipped=3\n"),
+        "{text}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_document_does_not_make_the_next_sync_write_the_others() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &tmp.path().canonicalize().unwrap();
+    let c = project_archive(root);
+    scan(&c);
+    let file = root.join("docs/other/b.md");
+    mode(&file, 0);
+    if std::fs::read(&file).is_ok() {
+        return; // The superuser reads everything.
+    }
+    for _ in 0..2 {
+        let result = scan(&c);
+        assert_eq!((result.failed.len(), result.reindexed), (1, 0));
+        assert_eq!(result.unchanged, 1);
+    }
+    mode(&file, 0o644);
+    let result = scan(&c);
+    assert_eq!((result.failed.len(), result.reindexed), (0, 0));
 }

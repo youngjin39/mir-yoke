@@ -136,3 +136,28 @@ fn y_e16c_nested_dict() {
 fn y_e16c_unicode_long_string() {
     frozen("payload", "unicode-long-string");
 }
+
+// Two rules of the slim port that no frozen record can carry: JSON holds no raw path.
+#[cfg(unix)]
+#[test]
+fn a_raw_cli_path_is_declined_before_recovery() {
+    use std::os::unix::ffi::OsStringExt;
+    let scratch = tempfile::tempdir().expect("synthetic root");
+    let root = scratch.path().canonicalize().expect("synthetic root");
+    fs::create_dir(root.join(".mir")).expect("state folder");
+    let lock = root.join(LOCK);
+    fs::write(&lock, "-1").expect("stale lock");
+    let external = PathBuf::from(std::ffi::OsString::from_vec(b"raw-\xff".to_vec()));
+    let error = apply_adopter_slim(&root, &external, false, &mut ProductionHost::default())
+        .expect_err("raw bytes cannot enter a String report");
+    assert_eq!(error.class, "NotImplementedError");
+    assert!(lock.is_file(), "recovery ran before admission");
+}
+
+#[test]
+fn lock_text_is_read_as_python_reads_it() {
+    // Python strips U+001C to U+001F; `str::trim` does not.
+    for (text, expected) in [("\u{1c}42\u{1f}\n", 42), ("\u{2003}4_2", 42), ("42 1", -1)] {
+        assert_eq!(lock_pid(text), Ok(expected), "{text:?}");
+    }
+}

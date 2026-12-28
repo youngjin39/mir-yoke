@@ -9,6 +9,10 @@ from pathlib import Path
 
 import pytest
 from mir_mcp_interpreters import INTERPRETERS
+from support_mcp_server import interpreter as interpreter
+from support_mcp_server import (  # noqa: F401
+    test_output_cap_and_stateless_cursor_bindings,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "plugins/mir-mcp/mir_mcp.py"
@@ -17,7 +21,7 @@ SERVER = ROOT / "plugins/mir-mcp/mir_mcp.py"
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGALRM interruption")
 @pytest.mark.parametrize("interpreter", INTERPRETERS)
 def test_global_deadline_interrupts_tool_without_guard_reentry(interpreter, tmp_path):
-    from test_mir_mcp_protocol import _request, _success, _tool_result
+    from support_mcp_protocol import _request, _success, _tool_result
 
     wrapper = tmp_path / "blocking_tool.py"
     wrapper.write_text("""import importlib.util, signal, sys
@@ -51,6 +55,8 @@ m.main()
     replies = [json.loads(line) for line in completed.stdout.splitlines()]
     assert len(replies) == 2
     assert _tool_result(replies[0])["error"] == {"code": "E_TIMEOUT"}
+    [reason] = _tool_result(replies[0])["data"]["unknowns"]
+    assert "Ask for less in one call" in reason
     assert replies[1]["id"] == 2
     assert _success(replies[1])["tools"]
 
@@ -109,69 +115,6 @@ print(json.dumps(codes))
     assert result.stderr == ""
 
 
-@pytest.mark.parametrize("interpreter", INTERPRETERS)
-def test_output_cap_and_stateless_cursor_bindings(interpreter, tmp_path):
-    target = tmp_path / "target"
-    (target / ".mir").mkdir(parents=True)
-    (target / "source.py").write_text("def sample(): pass\n")
-    mapping = target / ".mir/ontology-map.json"
-    data = {
-        "contract": {"id": "mir.common-semantics", "version": "1.1.0"},
-        "domain": {
-            "concepts": [
-                {
-                    "name": "sample",
-                    "ref": "source.py",
-                    "evidence": ["source.py#" + "x" * 200 + str(index) for index in range(100)],
-                },
-            ]
-        },
-    }
-    mapping.write_text(json.dumps(data))
-    meta = {
-        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-        "io.modelcontextprotocol/clientCapabilities": {},
-    }
-
-    def call(**extra):
-        request = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "_meta": meta,
-                "name": "ontology_lookup",
-                "arguments": {
-                    "target_root": str(target),
-                    "query": "sample",
-                    "page_size": 1,
-                    **extra,
-                },
-            },
-        }
-        result = subprocess.run(
-            [interpreter, "-I", "-B", "-u", str(SERVER)],
-            input=json.dumps(request) + "\n",
-            capture_output=True,
-            text=True,
-            timeout=15,
-            env={},
-        )
-        assert result.returncode == 0 and result.stderr == ""
-        assert len(result.stdout.encode()) <= 16384
-        return json.loads(result.stdout)["result"]["structuredContent"]
-
-    assert call()["error"] == {"code": "E_LIMIT"}
-    data["domain"]["concepts"] = [{"name": "sample", "ref": "source.py"}] * 3
-    mapping.write_text(json.dumps(data))
-    first = call()
-    second = call(cursor=first["next_cursor"])
-    assert first["ok"] and second["ok"]
-    assert second["data"]["matches"][0]["pointer"] != first["data"]["matches"][0]["pointer"]
-    assert call(cursor=first["next_cursor"], page_size=2)["error"] == {"code": "E_CURSOR"}
-    assert call(cursor="DO_NOT_DISCLOSE_SENTINEL")["error"] == {"code": "E_CURSOR"}
-
-
 # Each interpreter as found, plus one with tomllib blocked so the unavailable branch
 # stays covered on hosts whose system Python is 3.11 or newer.
 @pytest.mark.parametrize(
@@ -217,7 +160,7 @@ print(json.dumps(m["execute"]("ontology_validate", {
 def test_windows_backstop_flushes_timeout_and_exits(interpreter, tmp_path, modern):
     import time
 
-    from test_mir_mcp_protocol import _request
+    from support_mcp_protocol import _request
 
     wrapper = tmp_path / "windows_block.py"
     wrapper.write_text("""import importlib.util, sys, time
@@ -245,8 +188,13 @@ sys.exit(m.main(windows=True))
     assert child.returncode == 0 and child.stderr == b""
     assert child.stdout.endswith(b"\n") and b"\r\n" not in child.stdout
     response = json.loads(child.stdout.splitlines()[-1])
-    expected = {"content": [{"type": "text", "text": '{"code":"E_TIMEOUT"}'}],
-                "structuredContent": {"ok": False, "data": None,
+    result = response["result"]
+    [reason] = result["structuredContent"]["data"]["unknowns"]
+    assert "Ask for less in one call" in reason
+    said = {"code": "E_TIMEOUT", "unknowns": [reason]}
+    assert json.loads(result["content"][0]["text"]) == said
+    expected = {"content": result["content"],
+                "structuredContent": {"ok": False, "data": {"unknowns": [reason]},
                     "error": {"code": "E_TIMEOUT"}, "next_cursor": None,
                     "profile_protections": "available"}, "isError": True}
     if modern:
@@ -258,7 +206,7 @@ def test_windows_normal_call_joins_worker(monkeypatch):
     import importlib.util
     import threading
 
-    from test_mir_mcp_protocol import _request
+    from support_mcp_protocol import _request
 
     spec = importlib.util.spec_from_file_location("windows_normal_mcp", SERVER)
     module = importlib.util.module_from_spec(spec)

@@ -5,21 +5,21 @@ import json
 import shutil
 
 import pytest
-from test_capability_generation import legacy_apply as legacy_apply
-from test_capability_reader_attest import neutral as preview_neutral
-from test_capability_reader_consistency import (
+from support_capability_generation import legacy_apply as legacy_apply
+from support_capability_reader import (
     GUARD,
     REAL_MKDIR,
     REAL_REPLACE,
+    SOURCE,
     assert_spy_live,
     busy,
     mark,
     stamp,
 )
-from test_capability_reader_consistency import forbid as forbid
-from test_capability_reader_consistency import reader as reader
-from test_capability_reader_locator import SOURCE
-from test_capability_reader_locator import locator as locator
+from support_capability_reader import forbid as forbid
+from support_capability_reader import locator as locator
+from support_capability_reader import neutral as preview_neutral
+from support_capability_reader import reader as reader
 
 from mir.cli import capability as capability_cli
 from mir.core.capabilities import manager

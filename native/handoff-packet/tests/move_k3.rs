@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use handoff_packet::{mir_cli::changes::snapshot_project, mir_core::memory::store};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -18,9 +21,7 @@ fn fixture() -> Value {
 fn seed(db: &Path, head: &Value) {
     let conn = Connection::open(db).unwrap();
     let mut entries = store::migrations();
-    if head == "017" {
-        assert_eq!(entries.pop().unwrap().version, "018");
-    }
+    entries.retain(|m| m.version.as_str() <= head.as_str().unwrap_or("019"));
     store::apply_entries(&conn, &entries).unwrap();
     conn.execute_batch("UPDATE schema_migrations SET applied_at='fixed'")
         .unwrap();
@@ -80,7 +81,7 @@ fn run(data: &Value, case: &Value, id: &str) -> Value {
             }
             if wal {
                 assert!(root.join("memory.db-wal").metadata().unwrap().len() > 32);
-                if id == "018-wal-writer" {
+                if id.ends_with("wal-writer") {
                     conn.execute_batch("BEGIN IMMEDIATE").unwrap();
                 }
                 holder = Some(conn);
@@ -119,7 +120,18 @@ fn run(data: &Value, case: &Value, id: &str) -> Value {
     let elapsed = start.elapsed();
 
     let mut actual = outcome(out);
-    let after = files(&root, &mut held);
+    let mut after = files(&root, &mut held);
+    if case["want"] == "sync" {
+        // The writer switches the file to WAL: format, change counter and its copy.
+        for files in [&mut before, &mut after] {
+            let header = files.get_mut("memory.db").unwrap();
+            for field in [18..20, 24..28, 92..96] {
+                header[field].fill(0);
+            }
+        }
+        // Its lock removes a journal that holds nothing to recover.
+        before.remove("memory.db-journal");
+    }
     let changed: Vec<_> = after
         .keys()
         .filter(|k| before.get(*k) != after.get(*k))
@@ -146,23 +158,11 @@ fn run(data: &Value, case: &Value, id: &str) -> Value {
         before.get_mut("memory.db-shm").unwrap()[104..120]
             .copy_from_slice(&after["memory.db-shm"][104..120]);
     }
-    if effect == "vector-ddl" {
-        if wal {
-            for name in ["memory.db-wal", "memory.db-shm"] {
-                before.insert(name.into(), after[name].clone());
-            }
-        } else {
-            before.insert("memory.db".into(), after["memory.db"].clone());
-            if id.ends_with("journal") {
-                before.remove("memory.db-journal");
-            }
-        }
-    }
     assert!(
         before == after,
         "{id}: unexpected database or sidecar changes"
     );
-    if id == "018-wal-writer" {
+    if id.ends_with("wal-writer") {
         assert!(elapsed.as_secs_f64() >= 4.9, "{id}: {elapsed:?}");
     }
     actual
@@ -230,9 +230,9 @@ fn writer_rechecks_schema_before_configuration() {
     for change in ["remove", "replace", "rename"] {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("memory.db");
-        seed(&db, &json!("018"));
-        let Schema::Current018(verified) = inspect(&db).unwrap() else {
-            panic!("expected 018");
+        seed(&db, &Value::Null);
+        let Schema::Current(verified) = inspect(&db).unwrap() else {
+            panic!("expected 019");
         };
         match change {
             "remove" => fs::remove_file(&db).unwrap(),
@@ -277,7 +277,7 @@ fn daily_sync_runs_on_a_deployed_database() {
         for path in [&home, &root.join("docs"), console.parent().unwrap()] {
             fs::create_dir_all(path).unwrap();
         }
-        fs::copy(env!("CARGO_BIN_EXE_mir"), &console).unwrap();
+        shared_program::link(env!("CARGO_BIN_EXE_mir"), &console);
         fs::write(
             root.join("harness_a.toml"),
             expected["config"].as_str().unwrap(),
@@ -300,7 +300,7 @@ fn daily_sync_runs_on_a_deployed_database() {
         let reader = Connection::open(&db).unwrap();
         assert_eq!(
             store::schema_version(&reader).unwrap().as_deref(),
-            Some("018")
+            Some("019")
         );
         let initial = outcome(run(["context", "sync"]));
         eprintln!("deployed-shape initial {initial}");
@@ -379,7 +379,7 @@ fn alias_above_database_parent_is_pinned_between_ledger_opens() {
     let root = base.join("project");
     fs::create_dir(&root).unwrap();
     let db = root.join("memory.db");
-    seed(&db, &json!("018"));
+    seed(&db, &Value::Null);
     let alias = base.join("alias");
     std::os::unix::fs::symlink(&base, &alias).unwrap();
     let read = |conn: store::Connection| {
@@ -389,13 +389,13 @@ fn alias_above_database_parent_is_pinned_between_ledger_opens() {
             })
             .unwrap()
     };
-    let Schema::Current018(plain) = inspect(&db).unwrap() else {
-        panic!("expected 018")
+    let Schema::Current(plain) = inspect(&db).unwrap() else {
+        panic!("expected 019")
     };
     let physical = read(plain.connect_sync(&store::lock_root()).unwrap());
     let via = alias.join("project/memory.db");
-    let Schema::Current018(verified) = inspect(&via).unwrap() else {
-        panic!("expected 018")
+    let Schema::Current(verified) = inspect(&via).unwrap() else {
+        panic!("expected 019")
     };
     fs::remove_file(alias).unwrap();
     assert_eq!(

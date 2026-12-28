@@ -8,8 +8,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_capability_cli import CopyGit, attest_both_runtimes, make_project, runtime_runner
-from test_capability_native_artifacts import DATA, api, manifest
+from support_capability import (
+    DATA,
+    CopyGit,
+    api,
+    attest_both_runtimes,
+    make_project,
+    manifest,
+    runtime_runner,
+)
 
 from mir.core.capabilities import CapabilityError, CapabilityManager
 from mir.core.capabilities import manager as capability_manager

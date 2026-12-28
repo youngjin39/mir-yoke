@@ -1,4 +1,4 @@
-# Native MCP core (M1a + M1b)
+# Native MCP core
 
 This independent crate avoids the lifecycle crate's unrelated SQLite and executor
 dependencies. Its dependency tree builds offline without derive macros.
@@ -23,11 +23,9 @@ limits, protocol state, discovery, listing and RPC errors. The embedded tool
 inventory is a frozen copy of the Python inventory. Byte transcript tests detect
 inventory and version drift.
 
-The Darwin artifacts in v0.14.2 run `handoff_pins`, `relations_query` and
-ontology checks natively. Ontology and handoff text whose classification depends
+The five tools run natively. Ontology and handoff text whose classification depends
 on the reference interpreter's Unicode version may forward to an isolated Python
-child with `--internal-reference`. Linux/Windows pins remain on the older build:
-`handoff_pins` is native and the other four tools forward. Internal reference mode
+child with `--internal-reference`. Internal reference mode
 enters Python directly, treats legacy negotiation as complete, refuses any other
 argument and never selects a native backend, so forwarding cannot recurse.
 The native parent forwards the

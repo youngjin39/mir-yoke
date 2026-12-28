@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
-#[path = "support/executable.rs"]
-mod executable;
+#[path = "support/console_captures.rs"]
+mod console_captures;
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use handoff_packet::mir_core::memory::store;
 use rusqlite::{Connection, types::ValueRef};
@@ -84,12 +87,16 @@ fn platform_text(s: &str) -> String {
 #[test]
 fn frozen_memory_console() {
     let data: Value = serde_json::from_str(include_str!("fixtures/memory-console.json")).unwrap();
+    let data = console_captures::current(data);
     let temp = tempfile::tempdir().unwrap();
     let base = handoff_packet::supply::plain(temp.path().canonicalize().unwrap());
     let bin = base.join("bin");
     fs::create_dir(&bin).unwrap();
     let mir = bin.join(format!("mir{}", std::env::consts::EXE_SUFFIX));
-    executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+    #[cfg(unix)]
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
+    #[cfg(windows)]
+    fs::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
     let mut failures = vec![];
     for (name, case) in data["cases"].as_object().unwrap() {
         let root = base.join(name);
@@ -142,9 +149,6 @@ fn frozen_memory_console() {
         // D-013: preserve the error without Python stack frames.
         let stderr = match name.as_str() {
             "query.no-schema" => "OperationalError: no such table: facts_fts\n",
-            "query.overflow" => {
-                "OverflowError: Python int too large to convert to SQLite INTEGER\n"
-            }
             _ if name.ends_with(".invalid") => "DatabaseError: file is not a database\n",
             _ => case["stderr"].as_str().unwrap(),
         };

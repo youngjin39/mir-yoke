@@ -56,9 +56,29 @@ fn case(state: &Value, service: &Service) -> Case {
     t
 }
 
+/// Named exemption: the captures took every limit, and one outside 1 to 1000 is refused now.
+/// `-1` was no limit, so its captures are asked with the highest one.
+const REFUSED: &str = "usage: mir memory query [-h] [--limit LIMIT] [--history] [--db DB]
+                        [--semantic | --hybrid]
+                        keyword
+mir memory query: error: argument --limit: must be from 1 to 1000\n";
+
+/// The captures of `--limit 0` and of a limit that SQLite cannot hold.
+fn refused(args: &Value) -> bool {
+    let args = args.as_array().unwrap();
+    args.contains(&json!("0")) || args.contains(&json!("9223372036854775808"))
+}
+
 fn argv(args: &Value, flag: &str) -> Value {
     let mut argv = vec![json!("memory"), json!("query")];
-    argv.extend(args.as_array().unwrap().iter().cloned());
+    let highest = |arg: &Value| {
+        if arg == "-1" {
+            json!("1000")
+        } else {
+            arg.clone()
+        }
+    };
+    argv.extend(args.as_array().unwrap().iter().map(highest));
     argv.push(json!(format!("--{flag}")));
     json!(argv)
 }
@@ -87,8 +107,13 @@ fn every_query_has_its_answer_and_changes_nothing() {
             for flag in FLAGS {
                 let id = format!("{}: {flag} {}", state["id"], row["argv"]);
                 let out = t.run(&argv(&row["argv"], flag));
-                assert_eq!(out, json!([0, row[flag], ""]), "{id}");
-                assert_eq!(service.requests(), json!([[row["argv"][0]]]), "{id}");
+                let (want, asked) = if refused(&row["argv"]) {
+                    (json!([2, "", REFUSED]), json!([]))
+                } else {
+                    (json!([0, row[flag], ""]), json!([[row["argv"][0]]]))
+                };
+                assert_eq!(out, want, "{id}");
+                assert_eq!(service.requests(), asked, "{id}");
             }
         }
         assert!(t.files() == before, "{}: a query wrote", state["id"]);
@@ -131,7 +156,12 @@ fn the_text_without_vectors_is_the_plain_query() {
         let mut plain = argv(args, "hybrid");
         plain.as_array_mut().unwrap().pop();
         let (plain, hybrid) = (t.run(&plain), t.run(&argv(args, "hybrid")));
-        assert_eq!([&plain[0], &plain[2]], [&json!(0), &json!("")], "{args}");
+        let want = if refused(args) {
+            json!([2, REFUSED])
+        } else {
+            json!([0, ""])
+        };
+        assert_eq!(json!([plain[0], plain[2]]), want, "{args}");
         assert_eq!([&hybrid[0], &hybrid[1]], [&plain[0], &plain[1]], "{args}");
     }
 }
@@ -189,6 +219,7 @@ fn every_refusal_comes_before_the_service() {
         let out = t.run(&row["argv"]);
         // The loader words these; the sync of the same project gives the same answer.
         let sync = (row["out"] == "context sync").then(|| t.run(&json!(["context", "sync"])));
+        let sync = sync.or(refused(&row["argv"]).then(|| json!([2, "", REFUSED])));
         assert_eq!(
             out,
             *sync.as_ref().unwrap_or(&row["out"]),

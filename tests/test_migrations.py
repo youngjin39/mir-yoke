@@ -1,6 +1,7 @@
 """Schema migration runner — idempotent + FTS5 trigger + predicate backfill."""
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -28,9 +29,10 @@ def test_apply_migrations_is_idempotent(tmp_path: Path):
             "016",
             "017",
             "018",
+            "019",
         ]
         assert second == []
-        assert store.schema_version(c.conn) == "018"
+        assert store.schema_version(c.conn) == "019"
     finally:
         c.conn.close()
 
@@ -152,3 +154,41 @@ def test_migration_014_backfills_predicates(tmp_path: Path):
         assert row[0] == "use"
     finally:
         c.conn.close()
+
+
+def test_a_store_with_another_018_is_refused_and_not_written(tmp_path: Path, capsys):
+    """Only the native command brings such a store to the common row of migrations."""
+    from mir.cli import migrate
+
+    path = tmp_path / "memory.db"
+    raw = sqlite3.connect(path)
+    raw.executescript(store._SCHEMA_MIGRATIONS_DDL)
+    for migration in store._iter_migrations():
+        if migration.version < "018":
+            raw.executescript(migration.body)
+            row = (migration.version, migration.name, "fixed")
+            raw.execute("INSERT INTO schema_migrations VALUES (?, ?, ?)", row)
+    raw.executescript(
+        "CREATE TABLE vec_index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+        "INSERT INTO schema_migrations VALUES ('018', '018_vec_index_meta.sql', 'fixed');"
+    )
+    raw.close()
+    before = path.read_bytes()
+
+    assert migrate.main(["up", "--db", str(path)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(
+        "migration refused, nothing applied: migration 018 of this memory DB is "
+        "018_vec_index_meta.sql, of this program 018_external_archive_history_globs.sql; "
+    )
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["memory.db"]
+
+    connection = store.connect(path, load_vec=False)
+    try:
+        with pytest.raises(store.MigrationRefused, match="nothing applied"):
+            store.apply_migrations(connection.conn)
+        assert store.schema_version(connection.conn) == "018"
+    finally:
+        connection.conn.close()

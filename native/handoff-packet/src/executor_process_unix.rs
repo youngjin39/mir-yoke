@@ -75,11 +75,30 @@ pub fn install_interrupts() {
         libc::signal(libc::SIGINT, interrupted as *const () as libc::sighandler_t);
     }
 }
-pub fn interruption() -> i32 {
-    #[cfg(test)]
-    if let Some(number) = TEST_INTERRUPTION.get() {
-        return number;
+/// Notes an interrupt instead of ending, until `release_interrupt`. A program that was started with
+/// interrupts ignored keeps ignoring them.
+pub fn hold_interrupt() -> libc::sighandler_t {
+    // SAFETY: the handler only writes a lock-free atomic and has C ABI.
+    unsafe {
+        let before = libc::signal(libc::SIGINT, interrupted as *const () as libc::sighandler_t);
+        if before == libc::SIG_IGN {
+            libc::signal(libc::SIGINT, libc::SIG_IGN);
+        }
+        before
     }
+}
+/// Gives the interrupt its action back. One that came meanwhile acts now, unless the program has
+/// more to tell than that it was interrupted.
+pub fn release_interrupt(before: libc::sighandler_t, act: bool) {
+    // SAFETY: `before` is what `signal` returned for this signal; `raise` has no memory effect.
+    unsafe {
+        libc::signal(libc::SIGINT, before);
+        if act && interruption() != 0 {
+            libc::raise(libc::SIGINT);
+        }
+    }
+}
+pub fn interruption() -> i32 {
     // Select outside signal context; later teardown signals cannot replace it.
     let number = INTERRUPTED.load(Ordering::SeqCst);
     let _ = SELECTED_INTERRUPTION.compare_exchange(0, number, Ordering::SeqCst, Ordering::SeqCst);
@@ -103,23 +122,6 @@ fn observe_child(child: &Child) -> io::Result<libc::siginfo_t> {
     Ok(unsafe { info.assume_init() })
 }
 
-pub(crate) fn observed_exit_code(child: &Child) -> io::Result<Option<i32>> {
-    let info = match observe_child(child) {
-        Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(None),
-        result => result?,
-    };
-    if info.si_signo != libc::SIGCHLD {
-        return Ok(None);
-    }
-    // SAFETY: waitid returned SIGCHLD for this child, so si_status is valid.
-    let status = unsafe { info.si_status() };
-    Ok(Some(if info.si_code == libc::CLD_EXITED {
-        status
-    } else {
-        -status
-    }))
-}
-
 pub(crate) fn child_exited(child: &Child) -> io::Result<bool> {
     Ok(observe_child(child)?.si_signo == libc::SIGCHLD)
 }
@@ -129,14 +131,6 @@ pub(crate) fn signal_group(child: &Child, number: i32) {
 }
 
 pub(crate) fn signal_owned_group(child: &Child, number: i32) -> io::Result<()> {
-    signal_owned_group_inner(child, number, true)
-}
-
-pub(crate) fn signal_owned_verifier_group(child: &Child, number: i32) -> io::Result<()> {
-    signal_owned_group_inner(child, number, false)
-}
-
-fn signal_owned_group_inner(child: &Child, number: i32, check_delivery: bool) -> io::Result<()> {
     // A prior EOF path may already have reaped the provider. Never signal a
     // numeric group ID whose ownership can no longer be established. An
     // interrupted observation is retried a bounded number of times.
@@ -149,33 +143,15 @@ fn signal_owned_group_inner(child: &Child, number: i32, check_delivery: bool) ->
     }
     // SAFETY: spawn created this child's own process group. Called before its
     // owner finishes cleanup; never signals the caller's or an ambient group.
-    let deliver = || {
-        if unsafe { libc::kill(-(child.id() as libc::pid_t), number) } == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        }
+    let result = if unsafe { libc::kill(-(child.id() as libc::pid_t), number) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     };
-    // The fault seam belongs to the strict provider path only.
-    #[cfg(test)]
-    let result = match check_delivery
-        .then(|| TEST_GROUP_SIGNAL_ERROR.take())
-        .flatten()
-    {
-        Some(errno) => Err(io::Error::from_raw_os_error(errno)),
-        None => deliver(),
-    };
-    #[cfg(not(test))]
-    let result = deliver();
     match result {
         // ESRCH and EPERM (macOS answers EPERM when only the exited, unreaped
         // leader remains) are inconclusive; the post-reap absence probe decides.
-        Err(error)
-            if !check_delivery
-                || matches!(error.raw_os_error(), Some(libc::ESRCH | libc::EPERM)) =>
-        {
-            Ok(())
-        }
+        Err(error) if matches!(error.raw_os_error(), Some(libc::ESRCH | libc::EPERM)) => Ok(()),
         result => result,
     }
 }
@@ -183,12 +159,6 @@ fn signal_owned_group_inner(child: &Child, number: i32, check_delivery: bool) ->
 #[cfg(test)]
 thread_local! {
     pub(crate) static FAIL_PIPE_SETUP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    pub(crate) static TEST_INTERRUPTION: std::cell::Cell<Option<i32>> = const {
-        std::cell::Cell::new(None)
-    };
-    pub(crate) static TEST_GROUP_SIGNAL_ERROR: std::cell::Cell<Option<i32>> = const {
-        std::cell::Cell::new(None)
-    };
 }
 
 pub(crate) fn nonblocking(fd: std::os::fd::RawFd) -> io::Result<()> {

@@ -469,8 +469,32 @@ def write_agent(output, source, metadata):
     )
     if tools:
         text += f"Do not use these tools in this generated Codex mirror: {tools}.\n"
-    text += "\n" + instructions(source, name).replace('"""', '\\"""').rstrip("\n") + '\n"""\n'
+    behavior = instructions(source, name).replace("\\", "\\\\").replace('"""', '\\"""')
+    text += "\n" + behavior.rstrip("\n") + '\n"""\n'
     write_text(output / ".codex/agents" / (name + ".toml"), text)
+
+
+def server_env(name, env):
+    """The environment of a server as the source states it; no value enters a message."""
+    def quoted(text, problem):
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError:
+            raise OwnershipError(f"{server}: {problem} must be valid Unicode") from None
+        return toml_basic_string(text)
+
+    if env is None:
+        return ""
+    server = f".mcp.json: server {toml_basic_string(name)}"
+    if not isinstance(env, dict):
+        raise OwnershipError(f"{server}: env must be an object")
+    entries = []
+    for key, value in env.items():
+        key = quoted(key, "an env name")
+        if not isinstance(value, str):
+            raise OwnershipError(f"{server}: env {key} must be a string")
+        entries.append(f"{key} = {quoted(value, f'env {key}')}")
+    return f"env = {{ {', '.join(entries)} }}\n" if entries else ""
 
 
 def write_config(output):
@@ -486,6 +510,7 @@ def write_config(output):
             args = ", ".join(toml_basic_string("" + arg) for arg in (server.get("args") or []))
             text += (f"\n[mcp_servers.{toml_basic_string(name)}]\n"
                      f'command = {toml_basic_string(str(server["command"]))}\nargs = [{args}]\n')
+            text += server_env(name, server.get("env"))
     write_text(output / ".codex/config.toml", text.rstrip("\n") + "\n")
 
 
@@ -614,12 +639,13 @@ def render_output(output, agents, nested, args, profile):
 
 
 class OwnershipError(ValueError):
-    """A refused role ownership or output-root admission."""
+    """A refused role ownership, output-root admission or server environment."""
 
 
 MANIFEST = ".codex-sync/manifest.json"
 RECEIPTS = ".codex-sync/agent-receipts.json"
 GRANTS = ".codex-sync/role-ownership.json"
+DEFINITION = "config/project-hooks.json"
 
 
 def unique_pairs(pairs):
@@ -759,6 +785,12 @@ def role_plan(output, stage):
             print(f"kept {display_path(target)}", file=sys.stderr)
             retained.add(target)
             kept_unproved = True
+    # Hook registrations that stay when their definition is gone are named, never removed.
+    if not os.path.lexists(DEFINITION):
+        for row in old_doc["mappings"]:
+            for target in row["targets"] if row.get("source") == DEFINITION else []:
+                if os.path.lexists(output / target):
+                    print(f"kept {display_path(target)} ({DEFINITION} is gone)", file=sys.stderr)
     extra = [row for row in old_doc["mappings"]
              if any(t in retained and t not in new for t in row["targets"])]
     if extra:
@@ -951,8 +983,9 @@ CODEX_README = (
     '`PostCompact`, `Stop`, `SessionEnd`, and `UserPromptSubmit` are generated for Codex.\n'
     "Maintainer `SessionEnd` uses Codex's three-second limit. `UserPromptSubmit` emits the same\n"
     'advisory search-candidate hint as Claude; it never runs retrieval or blocks a prompt.\n'
-    "`StopFailure` remains Claude-only because Codex has no such event. ADR-84's 2026-09-24\n"
-    'amendment preserves the superseded exclusion policy. The compact-only Project Agent Kit\n'
+    '`StopFailure` remains Claude-only because Codex has no such event. '
+    'ADR-84 section 2.5 holds the\n'
+    'rule that `UserPromptSubmit` runs in both CLIs. The compact-only Project Agent Kit\n'
     'template intentionally ships only its compact lifecycle.\n'
     '\n'
     '## Wire format\n'

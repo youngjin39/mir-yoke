@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, ops::Range, path::Path};
 pub const PLAN_PATH: &str = "tasks/plan.md";
 pub const MARK_STATUSES: [&str; 5] = STEP_STATUS_VOCAB;
-pub const DONE_STATUSES: [&str; 2] = ["DONE", "CLOSED"];
+/// The words with which projects close a step. `mark` writes only the first.
+pub const DONE_STATUSES: [&str; 5] = ["DONE", "CLOSED", "COMPLETED", "COMPLETE", "SUPERSEDED"];
 #[derive(Clone, Debug)]
 pub struct PlanStep {
     pub step_id: u64,
@@ -86,15 +87,17 @@ pub enum Choice {
     First,
     FirstOpen,
     Active,
+    Marked,
 }
 /// The section that the cursor reads, with its place among the task sections: the first one. With
-/// `FirstOpen` the first one that has an open step, else the first one that has a step.
+/// `FirstOpen` the first one that has an open step, else the first one that has a step. `Marked` is
+/// `FirstOpen` that takes an open section with `ACTIVE` or `IN_PROGRESS` in its heading before others.
 pub fn active_task_section(text: &str, choice: Choice) -> Result<Option<(usize, Section)>, Error> {
-    let mut finished = None;
+    let (mut open, mut finished) = (None, None);
     let sections = archiver::parse_sections(text).into_iter();
     let sections = sections.filter(|s| is_task_heading(&s.heading, choice));
     for active in sections.enumerate() {
-        if choice != Choice::FirstOpen {
+        if matches!(choice, Choice::First | Choice::Active) {
             return Ok(Some(active));
         }
         let steps = section_steps(&active.1)?;
@@ -102,13 +105,16 @@ pub fn active_task_section(text: &str, choice: Choice) -> Result<Option<(usize, 
             .iter()
             .any(|step| !DONE_STATUSES.contains(&step.status.as_str()))
         {
-            return Ok(Some(active));
-        }
-        if finished.is_none() && !steps.is_empty() {
-            finished = Some(active);
+            let marked = r"\b(?:ACTIVE|IN_PROGRESS)\b";
+            if choice == Choice::FirstOpen || crate::has(marked, &active.1.heading, false)? {
+                return Ok(Some(active));
+            }
+            open.get_or_insert(active);
+        } else if !steps.is_empty() {
+            finished.get_or_insert(active);
         }
     }
-    Ok(finished)
+    Ok(open.or(finished))
 }
 /// What the project in `root` chose. A policy that cannot be read refuses the command: the other
 /// section would be the wrong work.
@@ -123,6 +129,7 @@ fn section_choice(root: &Path) -> Result<Choice, Error> {
                 None | Some(Some("first")) => Ok(Choice::First),
                 Some(Some("first_open")) => Ok(Choice::FirstOpen),
                 Some(Some("active")) => Ok(Choice::Active),
+                Some(Some("marked")) => Ok(Choice::Marked),
                 _ => Err("invalid section"),
             },
         )
@@ -293,6 +300,12 @@ pub fn rewrite_step_line(
         updated = set_field(&updated, "attempts", &(step.attempts() + 1).to_string());
     }
     if let Some(reason) = reason.filter(|s| !s.is_empty()) {
+        // A line end in it would begin another line of the plan, a separator another field.
+        if crate::lines(&format!("{reason}.")).count() != 1 || format!("{reason} ").contains(" | ")
+        {
+            let message = "a reason is one line without ` | `";
+            return Err(Error::named("LoopError", message));
+        }
         updated = set_field(&updated, "reason", reason);
     }
     let changed = updated != line;
@@ -352,6 +365,27 @@ pub fn mark_step(
         atomic_write(path, text, |_, _| Ok(()))
     })
 }
+/// Holds off every other `mark` of this plan from the read to the rename. The lock is on the
+/// folder, because each write puts a new file in the place of the plan.
+#[cfg(unix)]
+fn alone(path: &Path) -> Result<Option<fs::File>, Error> {
+    // Without a folder there is no plan, and the reader says so.
+    let Some(folder) = path.parent().and_then(|p| fs::File::open(p).ok()) else {
+        return Ok(None);
+    };
+    for _ in 0..200 {
+        match folder.try_lock() {
+            Ok(()) => return Ok(Some(folder)),
+            Err(fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            // A volume without locks.
+            Err(fs::TryLockError::Error(_)) => return Ok(None),
+        }
+    }
+    let message = "another session is writing the plan; nothing was changed";
+    Err(Error::named("LoopError", message))
+}
 fn mark_step_with(
     id: u64,
     status: &str,
@@ -366,6 +400,8 @@ fn mark_step_with(
             format!("unsupported status: {status}"),
         ));
     }
+    #[cfg(unix)]
+    let _alone = alone(path)?;
     let text = read_raw(path)?;
     let Some(place) = step_place(&text, id, choice)? else {
         return Err(Error::named("LoopError", format!("step not found: {id}")));

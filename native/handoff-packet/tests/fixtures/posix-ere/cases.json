@@ -1467,9 +1467,21 @@
         {
           "hex": "6769740970757368096f726967696e096d61696e092d2d666f72636566756c",
           "matches": false
+        },
+        {
+          "hex": "737368206820276769742070757368206f726967696e206d61696e202d2d666f72636527",
+          "matches": true
+        },
+        {
+          "hex": "226769742070757368206f726967696e206d61696e202d2d666f72636522",
+          "matches": true
+        },
+        {
+          "hex": "6769742070757368206f726967696e206d61696e202d2d666f7263657827",
+          "matches": false
         }
       ],
-      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+((-f|--force|--force-with-lease)([[:space:]]|[;&|]|$)|[+])",
+      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+((-f|--force|--force-with-lease)([[:space:]]|[;&|\"']|$)|[+])",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
@@ -1481,9 +1493,21 @@
         {
           "hex": "6769740970757368096f726967696e096d61696e74656e616e6365",
           "matches": false
+        },
+        {
+          "hex": "737368206820276769742070757368202d2d666f726365206f726967696e206d61696e27",
+          "matches": true
+        },
+        {
+          "hex": "226769742070757368202d2d666f726365206f726967696e206d61696e22",
+          "matches": true
+        },
+        {
+          "hex": "276769742070757368206f726967696e206d61696e74656e616e636527",
+          "matches": false
         }
       ],
-      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|]|$)",
+      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
@@ -1523,9 +1547,25 @@
         {
           "hex": "67697409726562617365096f726967696e2f746f706963",
           "matches": false
+        },
+        {
+          "matches": true,
+          "text": "git rebase --onto x origin/main"
+        },
+        {
+          "matches": true,
+          "text": "git rebase main~2"
+        },
+        {
+          "matches": false,
+          "text": "git rebase maintenance"
+        },
+        {
+          "matches": false,
+          "text": "git rebase topic && git switch main"
         }
       ],
-      "pattern": "git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+.*main|filter-branch|filter-repo)",
+      "pattern": "git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+([^;&|]*[[:space:]/])?main([^[:alnum:]_-]|$)|filter-branch|filter-repo)",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
@@ -1537,9 +1577,25 @@
         {
           "hex": "6375726c206578616d706c652e696e76616c6964097c09636174",
           "matches": false
+        },
+        {
+          "matches": true,
+          "text": "curl x | python3.12 -"
+        },
+        {
+          "matches": true,
+          "text": "curl x |sh; ls"
+        },
+        {
+          "matches": false,
+          "text": "curl x | shasum -a 256"
+        },
+        {
+          "matches": false,
+          "text": "curl x | sh-lint"
         }
       ],
-      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*(bash|sh|zsh|python)",
+      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*(bash|sh|zsh|python[0-9.]*)([^[:alnum:]_-]|$)",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {

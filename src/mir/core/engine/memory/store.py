@@ -66,6 +66,7 @@ def current_fact_filter_sql(alias: str = "f") -> str:
 # developers can drop README.md / notes into the package without breaking
 # discovery.
 _MIGRATION_RE = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
+OLDEST_SUPPORTED_SCHEMA = "018"
 
 
 # --- Connection management ---
@@ -282,6 +283,35 @@ def _iter_complete_statements(body: str) -> Iterator[str]:
         yield tail
 
 
+class MigrationRefused(RuntimeError):
+    """The ledger names a migration that this program does not have. Nothing was applied."""
+
+
+def migration_refusal(conn: sqlite3.Connection) -> str | None:
+    """The line of a refusal when row 018 or 019 has another name than the file here.
+
+    Another program once had a migration 018 of its own. Only the native ``mir migrate up``
+    brings such a store to the common row of migrations. Reads only.
+    """
+    names = {migration.version: migration.name for migration in _iter_migrations()}
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+    ).fetchone():
+        return None
+    rows = conn.execute(
+        "SELECT version, name FROM schema_migrations WHERE version IN ('018', '019') "
+        "ORDER BY version"
+    ).fetchall()
+    for version, name in rows:
+        if name != names.get(version):
+            return (
+                f"migration refused, nothing applied: migration {version} of this memory DB is "
+                f"{name}, of this program {names.get(version)}; the native 'mir migrate up' "
+                "says whether it can convert the store"
+            )
+    return None
+
+
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
     """Apply any pending migrations in version order. Returns the versions
     that were newly applied this call (empty = already up to date).
@@ -292,6 +322,8 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
     ``executescript()`` (which auto-commits), so statements are split via
     ``_iter_complete_statements`` and fed through ``execute()``.
     """
+    if refusal := migration_refusal(conn):
+        raise MigrationRefused(refusal)
     # schema_migrations table is created up front (idempotent). Safe to
     # ``executescript`` here because there is nothing to roll back.
     conn.executescript(_SCHEMA_MIGRATIONS_DDL)
@@ -322,6 +354,14 @@ def schema_version(conn: sqlite3.Connection) -> str | None:
     """Return the highest applied migration version, or None if none."""
     row = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
     return row[0] if row else None
+
+
+def is_supported_schema(version: str | None) -> bool:
+    """Whether this program reads and writes a store at ``version``.
+
+    018 stays supported until every store has 019, which only adds a table that no reader needs.
+    """
+    return version is not None and version in (OLDEST_SUPPORTED_SCHEMA, latest_schema_version())
 
 
 def latest_schema_version() -> str | None:
@@ -430,7 +470,7 @@ def gc_scan(
 ) -> dict[str, int]:
     """Scan for expired facts and update their status.
 
-    Lifetime rules (design §5.1 + memory_entry.schema.json valid_until field):
+    Lifetime rules:
     - active + valid_to < TODAY  ->  status = 'expired'
     - dry_run=True               ->  SELECT only, no UPDATE
 
@@ -477,7 +517,7 @@ def recall_recent(
     Pass include_history=True to include expired and superseded facts.
 
     Sliding window consumer for sliding_window_n schema field
-    (docs/templates/_schema/task_state.schema.json §sliding_window_n).
+    (docs/_archive/templates/_schema/task_state.schema-historical.json).
     Phase-3 §8-1: sliding_window_n range 5-100 drives context window scoping.
 
     Args:

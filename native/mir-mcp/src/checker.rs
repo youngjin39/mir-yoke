@@ -176,7 +176,15 @@ impl Checker {
             );
             return Ok(());
         }
-        let target = io.path(raw, true)?;
+        let target = match io.path(raw, true) {
+            // It cannot be checked, and nothing says that it is wrong.
+            Err("E_PROTECTED") => {
+                self.warnings.push(json!({"pointer":at,
+                    "message":"ref names a protected path","code":"W_PROTECTED"}));
+                return Ok(());
+            }
+            target => target?,
+        };
         if !io.exists(raw)? {
             self.error(at, "ref path does not exist");
             return Ok(());

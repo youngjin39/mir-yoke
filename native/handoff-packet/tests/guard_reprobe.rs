@@ -216,13 +216,11 @@ fn scope<'a>(snapshot: &'a Snapshot, account: &str, key: &ScopeKey) -> &'a Scope
 fn chmod(path: &Path, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
+/// Waits for the lock: a child that another test starts holds it until its program runs.
 fn hold(path: &Path) -> File {
     let lock = File::open(path).unwrap();
     // SAFETY: lock owns a live descriptor; closing it releases the lock.
-    assert_eq!(
-        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
     lock
 }
 const PASS: Recheck = Recheck {

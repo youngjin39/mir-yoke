@@ -34,22 +34,19 @@ def check_checkout() -> None:
         raise ValueError("shallow Git checkout (use fetch-depth: 0)")
 
     print(f"  HEAD {git('rev-parse', 'HEAD')}", flush=True)
-    # These tests read Git objects. Frozen fixture provenance and content hashes
-    # that tests compare as strings do not require a Git object.
+    # The Python tests read Git objects; the Rust tests replay what the pinned provider wrote.
+    # Other fixture provenance and content hashes that tests compare as strings need no Git object.
+    pattern = r'^\s*(?:const )?(?:PIN|SOURCE_REVISION)(?:: &str)? = "([0-9a-f]{40})"'
     pins = {
-        source: revision(source, r'^\s*(?:PIN|SOURCE_REVISION) = "([0-9a-f]{40})"')
+        source: revision(source, pattern)
         for source in (
-            "tests/test_retained_package_contract.py",
+            "native/handoff-packet/tests/reference_records.rs",
+            "native/handoff-packet/tests/stage_e01_core_adoption.rs",
             "tests/test_run_python_native_parity.py",
-            "tests/test_runtime_manifest_args_e02a.py",
-            "tests/test_stage_e01_core_adoption.py",
-            "tests/test_stage_e02b_native_install.py",
         )
     }
     legacy = "tests/test_capability_legacy_080.py"
     pins[legacy] = revision(legacy, r'"git", "archive", "([0-9a-f]{7,40})"')
-    fixture = "native/handoff-packet/tests/fixtures/executor_hook_numeric_responses_reference.json"
-    pins[fixture] = json.loads((ROOT / fixture).read_text(encoding="utf-8"))["reference"]
     lock = ".mir/capability-lock.json"
     pins[lock] = json.loads((ROOT / lock).read_text(encoding="utf-8"))["source"]["commit"]
 

@@ -21,7 +21,12 @@
     {"name": "unittest error inside a test", "adapter": "unittest", "stdout": [], "stderr": ["@unittest-mixed"], "end": "exit 1", "status": "caught", "broken": "failed", "code": 0, "failures": [], "more": true},
     {"name": "unittest import error", "adapter": "unittest", "stdout": [], "stderr": ["@unittest-import"], "end": "exit 1", "status": "not-a-test-failure", "broken": "failed", "code": 4, "failures": [["test_nope", "collect", "No module named"]]},
     {"name": "validator exit 3", "adapter": "validator", "stdout": ["schema.json: missing key\n"], "stderr": [], "end": "exit 3", "status": "caught", "broken": "failed", "code": 0, "failures": [[null, "command", "missing key"]]},
-    {"name": "validator exit 0", "adapter": "validator", "stdout": [], "stderr": [], "end": "exit 0", "status": "not-caught", "broken": "passed", "code": 1, "failures": []}
+    {"name": "validator exit 0", "adapter": "validator", "stdout": [], "stderr": [], "end": "exit 0", "status": "not-caught", "broken": "passed", "code": 1, "failures": []},
+    {"name": "flutter widget failure", "adapter": "flutter", "stdout": ["@flutter-widget"], "stderr": [], "end": "exit 1", "status": "caught", "broken": "failed", "code": 0, "failures": [["test/red_test.dart::cart shows", "call", "Found 0 widgets with text \"5\""]]},
+    {"name": "flutter error after the end of its test", "adapter": "flutter", "stdout": ["@flutter-late"], "stderr": [], "end": "exit 1", "status": "caught", "broken": "failed", "code": 0, "failures": [["cases/late_test.dart::price", "call", "Bad state: late"]]},
+    {"name": "flutter still green", "adapter": "flutter", "stdout": ["@flutter-good"], "stderr": [], "end": "exit 0", "status": "not-caught", "broken": "passed", "code": 1, "failures": []},
+    {"name": "flutter load error", "adapter": "flutter", "stdout": ["@flutter-load"], "stderr": [], "end": "exit 1", "status": "not-a-test-failure", "broken": "failed", "code": 4, "failures": [["cases/broken_test.dart", "collect", "Error: Undefined name 'total'."]]},
+    {"name": "flutter setUpAll failure", "adapter": "flutter", "stdout": ["@flutter-setup"], "stderr": [], "end": "exit 1", "status": "not-a-test-failure", "broken": "failed", "code": 4, "failures": [["cases/setup_test.dart::cart (setUpAll)", "setup", "Bad state: no database"]]}
   ],
   "patches": [
     ["a hunk", "--- a/src/price.txt\n+++ b/src/price.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+owt\n three\n", "one\nowt\nthree\n"],

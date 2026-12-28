@@ -2,123 +2,88 @@
 title: Preservation-First Existing-Repository Bootstrap Adoption
 status: accepted
 date: 2026-08-07
+updated: 2026-12-25
+amended_by: [adr-92]
 ---
 
 # ADR-77 — Preservation-First Existing-Repository Bootstrap Adoption
 
 ## Context
 
-ADR-74 defines a greenfield coordinator that may create missing profiles, memory configuration,
-content onboarding, and specification files. Applying those creation semantics to a mature
-repository can overwrite local policy, rename established archive slugs, or force an existing
-specification system into Mir Yoke's starter file shapes. Mature repositories still need honest
-evidence for the same seven bootstrap and Phase 2 controls.
+A mature repository has its own policy, archives and specification. A tool that creates files as for a
+new project can overwrite them. The repository still needs honest evidence that its controls work.
 
 ## Decision
 
-mir bootstrap-adoption is the existing-repository path. It reads the tracked
-config/bootstrap-adoption.json manifest and checks without writing by default. The --apply form
-originally wrote only the ignored, machine-local .mir/bootstrap-receipt.json, atomically and only after every
-check passes. It never installs or patches hooks, profiles, archives, memory, or specifications.
-The greenfield mir bootstrap contract is unchanged.
+An existing repository joins Mir Central with `mir-init`
+([ADR-92](adr-92-central-platform-account-delivery.md)), and the receipt that `mir-init apply` issues
+needs no manifest. This record governs `mir bootstrap-adoption`, the command for a repository that keeps
+its own manifest `config/bootstrap-adoption.json`.
 
-The manifest binds the repository slug and overlay archetype to .mir/repo-profile.toml, maps
-[repo].repository_type and [repo].overlay_archetype to an adoption profile, and records the exact
-40-hex Mir Yoke source commit. [execution].non_code_profile is not repository identity and is
-intentionally ignored. The repository type governs when type and overlay describe different
-dimensions; for example, content_workspace with a hybrid_pipeline overlay remains a content
-workspace.
+### 1. Preservation
 
-All seven surfaces are explicit. applied means the Mir control is present, repository_owned means
-native repository machinery satisfies it, not_applicable is limited to content onboarding for
-non-content repositories, and exception is a visible, evidence-backed deviation. An exception
-requires a concrete reason, blockers, and existing evidence. It may still produce a ready receipt
-so a mature repository is not frozen by the startup gate; the exception is copied into the receipt
-and is never silently treated as implementation.
+- The command reads the manifest and checks. It writes only with `--apply`, and then only the local
+  receipt `.mir/bootstrap-receipt.json` and the optional program of section 5, after every check passed.
+- It installs or changes no hook, profile, archive, memory or specification. Memory is opened read-only.
+- A failed run leaves the receipt before it byte for byte.
 
-For applied or repository-owned controls, the command proves the startup gate and runtime wiring,
-the managed venv/uv Python launcher, live content classifications, and read-only SQLite FTS hits
-against existing archive slugs and relative paths. It does not rebuild or modify the database.
-Phase 2 accepts native spec evidence: every one of four layers has a positive total, nonnegative
-counts sum to that total, and has no TBD items; AI-ready has at least one ready item and no
-incomplete or blocked items; open gaps are zero; and all five full-review dimensions pass.
-AI-ready counts are deliberately not equated to Layer 1 totals. Applied and repository-owned Phase
-2 entries must map their native YAML metadata, gaps, and review files through `native_evidence`.
-The command parses those files and requires the manifest coverage, AI-ready, gap count, and review
-claims to match them exactly. Each native review dimension must carry a passing status, tracked
-evidence paths included in the Phase 2 evidence set, and a non-placeholder verification
-observation, preventing an unsubstantiated five-word pass file from satisfying the gate.
+### 2. Manifest
 
-The receipt records a SHA-256 digest for the manifest and for the complete set of evidence paths
-declared by all surfaces. For `.claude/settings.json`, new receipts hash only a nonempty hooks
-object wrapped as `{"hooks": ...}`, sorted recursively and compactly serialized by jq with
-exactly one trailing LF. The gate accepts either that hook digest or the historical whole-file
-digest; preferences and key order can change without masking hook edits. All other evidence
-remains whole-file. The native evaluator reproduces jq string serialization and accepts only
-exactly representable signed integers within the safe IEEE-754 range; unsupported numbers,
-duplicate keys, invalid UTF-8 and lone surrogates defer to shell with exit 64.
-At every SessionStart or mutation check, the gate compares the source
-commit, manifest digest, exact evidence path set, and live evidence digests. A missing, added,
-changed, duplicated, absolute, or parent-traversing evidence entry invalidates readiness. The
-blocked shell path recognizes complete command forms rather than substring matches and rejects
-compound commands, redirection, command substitution, mutating inspection flags, and commands
-wrapped around an allowed token. It also rejects arbitrary test and lint runners while bootstrap
-is incomplete because an allowed spec file can contain executable test code and runner output or
-cache options can write outside the evidence boundary. It never permits deletion of the adoption
-manifest as a scoped evidence edit.
+The manifest names the repository and the exact Mir Yoke commit and is tracked. It lists seven surfaces:
+`bootstrap_start_gate`, `project_profile`, `identity_finalize`, `managed_python_launcher`,
+`content_onboarding`, `memory_acceptance` and `phase2_spec`. Each has one disposition:
 
-An invalid receipt must not deadlock its own repair. The active agent may prepare a clean provider
-source with one exact `git worktree add --detach` form. The gate derives the only accepted commit
-from the tracked adoption manifest, requires that object to exist in a repository whose `origin`
-is the exact official Mir Yoke URL, confines the absent target to the resolved owner temporary
-directory, and derives its basename from the first twelve commit characters. The resulting clean
-detached checkout is accepted by official-origin identity even though the maintainer-only
-`.mir/repo-profile.toml` is intentionally ignored and therefore absent. This recovery does not
-permit fetch, force, branch mutation, arbitrary target selection, dirty adoption execution, or
-compound shell commands. Checkout hooks, fsmonitor, and global attributes are disabled on the
-exact worktree command; effective filter drivers, hook/fsmonitor/attributes configuration, and
-Git common-directory attributes fail closed before checkout. Replacement objects and lazy fetches
-are disabled for object validation, checkout, HEAD validation, and clean-source inspection. The
-agent—not the operator—executes the recovery.
+| Disposition | Meaning |
+|---|---|
+| `applied` | the Mir control is present |
+| `repository_owned` | the repository's own machinery does the work |
+| `not_applicable` | only for content onboarding in a repository without content work |
+| `exception` | a deviation with reason, blockers and evidence |
+
+An exception can lead to a ready receipt, so that a mature repository is not frozen. The receipt repeats
+it, and nobody may present it as a control that works.
+
+The repository type decides when the type and the overlay differ. `[execution].non_code_profile` is no
+identity.
+
+### 3. Evidence
+
+- For `applied` and `repository_owned` the command checks the start gate, the runtime wiring, the Python
+  launcher, the content classes and real FTS hits in the existing archives.
+- For the specification it parses the repository's own files. Coverage, ready items, open gaps and the
+  five review dimensions have to equal the claims of the manifest: four layers with a positive total, no
+  open item, no open gap, and evidence for each review dimension.
+- The receipt holds the SHA-256 of the manifest and of every evidence path. Of `.claude/settings.json`
+  only the `hooks` object counts, so a changed preference ends nothing. The older digest of the whole
+  file stays valid.
+
+### 4. The gate and its repair
+
+At each session start and before each change the gate compares the commit, the manifest, the list of
+evidence and the live digests. A missing, added, changed, doubled, absolute or climbing path ends the
+readiness.
+
+While the gate is closed it allows edits of the manifest, the content onboarding, the specification and
+the declared evidence. It recognizes whole command forms. Compound commands, redirections, substitutions,
+test and lint runners and the deletion of the manifest stay refused.
+
+An invalid receipt must not prevent its own repair. The agent may create one detached worktree with
+`git worktree add --detach`. The gate takes the commit from the manifest and requires the official `origin`
+of Mir Yoke, a target that does not exist yet in the owner's temporary folder, and a name made of the first
+twelve characters of the commit. Checkout hooks, fsmonitor, filter drivers, external attributes,
+replacement objects and lazy fetches are off or end the command. The adoption then runs only from a source
+checkout without changes. Fetch, force, branch changes and compound commands stay refused. The agent does this, not the operator.
+
+### 5. Native evaluator
+
+A passing `--apply` may install `.mir/bin/bootstrap-gate` after it checked source, size and SHA-256. The
+receipt records path and digest. `--native-evaluator PATH` takes a local build, and its digest is local
+evidence only. The program answers only for a ready adoption and only while its digest matches. Without a
+pin, and with `MIR_NATIVE_HOOKS=0`, the shell answers. Dry runs and failed runs install nothing.
 
 ## Consequences
 
-### Amendment: optional native evaluator (2026-11-01)
+The manifest and its evidence belong to the repository and are committed. The receipt stays local.
+Exceptions are visible debt in every new receipt.
 
-The owner-approved B1b design extends a passing --apply to optionally install
-the ignored `.mir/bin/bootstrap-gate` executable. The command verifies the host
-artifact's pinned source URL, size and SHA-256, installs via a same-directory
-temporary file and rename with mode 0755, then records `native_evaluator.path`
-and `native_evaluator.sha256` in the receipt. `--native-evaluator PATH` explicitly
-selects local build bytes instead; their receipt digest is local evidence,
-not published artifact provenance. Missing or unverified host artifacts, unsafe
-paths and native Windows preserve shell adoption without a pin. Dry runs and
-failed validation never install a binary.
-
-Only adoption-ready state evaluation may use the binary after checking its
-receipt pin and integrity (the pinned bytes fix the version) and an exact
-verdict. `MIR_NATIVE_HOOKS=0` forces
-shell evaluation. Greenfield and enforcement logic remain shell. Existing
-consumers retain their byte-pinned helper until an authorized upgrade. This
-amendment grants no consumer authority and does not authorize a release.
-
-The portable manifest and evidence remain repository-owned and should be committed. The receipt
-remains local and ignored. Repositories must install or repair their own hooks before declaring
-them applied or repository-owned. Exceptions preserve operational continuity but remain auditable
-technical debt in every regenerated receipt.
-
-## Acceptance criteria
-
-1. A dry run never creates or replaces the receipt and opens memory in SQLite read-only mode.
-2. A failed apply preserves any prior receipt byte-for-byte.
-3. A passing apply writes a schema-versioned ready receipt bound to the source commit, manifest
-   hash, exact declared evidence path set, and live evidence hashes, including query results, all
-   dispositions, and Phase 2 exceptions.
-4. Existing archive slugs, relative paths, profile policy, and native spec shapes are not mutated.
-5. The startup gate routes repositories with the adoption manifest to this command and permits
-   only the tracked manifest, content onboarding, spec, and declared evidence edits while blocked;
-   its shell allowlist accepts only complete single-command grammar.
-6. Applied or repository-owned Phase 2 claims equal the parsed native coverage, AI-ready, gaps,
-   and review evidence rather than trusting duplicated manifest counts.
-7. An invalid receipt permits an agent-run, official-origin, manifest-pinned detached recovery
-   worktree while rejecting every unpinned, unconstrained, existing, symlinked, or compound form.
+Earlier wording: [the text before 2026-12-25](../_archive/decisions/adr-77-existing-repository-bootstrap-adoption-2026-12-25-historical.md).

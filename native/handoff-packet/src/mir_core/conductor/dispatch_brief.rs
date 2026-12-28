@@ -372,6 +372,10 @@ pub fn atomic_write(
     temporary.write_all(content.as_bytes())?;
     temporary.flush()?;
     let temporary = temporary.into_temp_path();
+    // A temporary file is closed to others; the file whose place it takes may be open to them.
+    if let Ok(before) = fs::metadata(path) {
+        fs::set_permissions(&temporary, before.permissions())?;
+    }
     before_replace(&temporary, path)?;
     temporary.persist(path).map_err(|e| Error::from(e.error))?;
     Ok(())

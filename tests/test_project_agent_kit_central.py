@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator, ValidationError
 
-from tests.test_handoff_packet_native_parity import binary as binary
+from tests.e02a_binary import link_program
+from tests.support_handoff import binary as binary
 
 RECIPE = Path(__file__).resolve().parents[1] / "recipes/project-agent-kit"
 DECLARATION_PATH = Path("harness/project-hooks.json")
@@ -258,17 +259,17 @@ def test_recipe_describes_central_delivery() -> None:
     recipe = (RECIPE / "README.md").read_text(encoding="utf-8")
     before, separator, after = recipe.partition(CENTRAL_HEADING + "\n")
     assert separator
-    assert "## Phase 4" in before
+    assert "## Phase 1" not in before
     central = " ".join(after.split("\n## ", 1)[0].split())
-    assert "registers nine project jobs" in central
+    assert "registers twelve project jobs" in central
     assert "mir-project-hooks-plugin-v2" in central
     assert "`mir-init apply` converts a stock project" in central
     assert "The release observer and verifier accept a target created in this form" in central
 
 
 def test_existing_stock_project_routes_to_central_conversion() -> None:
-    opening = (RECIPE / "README.md").read_text(encoding="utf-8").split("\n## ", 1)[0]
-    assert "`mir-init apply <target>`" in opening
+    opening = (RECIPE / "README.md").read_text(encoding="utf-8").split("\n## Required input", 1)[0]
+    assert "`mir-init apply` converts it later" in opening
     assert "(#central-delivery-second-form" in opening
 
 
@@ -304,8 +305,9 @@ def test_schema_rejects_reviewer_inventory_drift(validator, central_form, mutati
 
 @pytest.mark.parametrize("root", [False, True])
 def test_central_reviewer_observer_probes_execute_native_parity(tmp_path, binary, root):
+    from support_agent_kit import _central_reviewer_fixture
+
     from scripts.observe_project_agent_kit import _mutation_probe, _reviewer_probes, _run_observed
-    from tests.test_project_agent_kit_release_evidence import _central_reviewer_fixture
 
     target = tmp_path / "target"
     target.mkdir()
@@ -313,10 +315,7 @@ def test_central_reviewer_observer_probes_execute_native_parity(tmp_path, binary
     capability = tmp_path / "capability"
     console = capability / "active/plugins/mir-lifecycle-hooks/bin/mir"
     console.parent.mkdir(parents=True)
-    import shutil
-
-    shutil.copyfile(binary.with_name("mir"), console)
-    console.chmod(0o755)
+    link_program(binary.with_name("mir"), console)
     environment = dict(os.environ, MIR_CAPABILITY_HOME=str(capability))
     argv = kit["commands"]["generated_parity"]
     assert _run_observed(target, argv, {}, environment)["exit_code"] == 0

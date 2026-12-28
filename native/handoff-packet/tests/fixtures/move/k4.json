@@ -4,7 +4,7 @@
     "Y@b0f22ac7e81b95ff04466fdbd7c7b8504399a170 native/handoff-packet/src/mir_cli/context_sync.rs:286-372 and native/handoff-packet/tests/fixtures/w2/b18-scan.json sync.multiple, sync.failure"
   ],
   "replay": "cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_k4 -- --nocapture",
-  "recipe": "Fresh synthetic 018 per row. Seed last at id 1 unless empty or daily, add fresh first in config. Expand absolute paths under canonical scratch. Run mir context sync in project cwd with env_clear. Fleet twins use --scan-approval review.json. Parent comparator omits the new option. Clock columns applied_at and created_at fixed for seeds, observe presence only for new scan times. No stream substitutions.",
+  "recipe": "Fresh synthetic store at the last migration per row. Seed last at id 1 unless empty or daily, add fresh first in config. Expand absolute paths under canonical scratch. Run mir context sync in project cwd with env_clear. Fleet twins use --scan-approval review.json. Parent comparator omits the new option. Clock columns applied_at and created_at fixed for seeds, observe presence only for new scan times. No stream substitutions.",
   "delta": "The parent committed fresh then scanned an undeclared absolute path, overwrote conflicting registrations, retained foreign sources or deleted a missing tree. Daily sync applies declared changes, leaves unlisted project rows untouched and refuses unsafe identity or deletion. Fleet sync requires an exact match. Compare all file names and bytes on refusal.",
   "archive": {"mode":"indexed","glob_include":["**/*.md"],"glob_exclude":[],"historical_glob":[],"chunk_size":800,"chunk_overlap":100},
   "hash": "841aa0c66e3c8ace31c6c3a39bd2f5f88794bf386aced718f2a771b216988e8c",

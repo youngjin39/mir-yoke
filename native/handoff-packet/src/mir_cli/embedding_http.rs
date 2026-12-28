@@ -353,17 +353,17 @@ fn wire_url_guard(authority: &str, target: &str) -> Result<(), HttpError> {
     }
     Ok(())
 }
-fn outgoing_value(value: &str) -> Result<(), HttpError> {
+/// The refusal names no value, for the value can be the key of the service.
+fn outgoing_value(name: &str, value: &str) -> Result<(), HttpError> {
     let space = |b: u8| matches!(b, b' ' | 9..=13);
     if !value.is_ascii()
         || value.bytes().any(|b| matches!(b, 0 | 10..=13))
         || value.as_bytes().first().is_some_and(|b| space(*b))
         || value.as_bytes().last().is_some_and(|b| space(*b))
     {
-        let repr = bytearray(value.as_bytes());
         return Err(HttpError::new(
             "LocalProtocolError",
-            format!("Illegal header value {}", &repr[10..repr.len() - 1]),
+            format!("Illegal value of the header {name}"),
         ));
     }
     Ok(())
@@ -478,7 +478,7 @@ impl Transport for HttpTransport {
             head.push_str(&format!("Content-Length: {}\r\n", body.len()));
         }
         for (name, value) in request.headers {
-            outgoing_value(&value)?;
+            outgoing_value(&name, &value)?;
             head.push_str(&format!("{name}: {value}\r\n"));
         }
         stream
@@ -666,13 +666,17 @@ mod tests {
         let records: Vec<serde_json::Value> =
             serde_json::from_str(include_str!("../../tests/fixtures/y-e12b-auth.json")).unwrap();
         for r in records {
-            let result = outgoing_value(r["value"].as_str().unwrap());
+            let result = outgoing_value("authorization", r["value"].as_str().unwrap());
             if r["ok"] == true {
                 assert!(result.is_ok());
             } else {
                 let e = result.expect_err("h11 refuses before writing headers");
                 assert_eq!(e.class, r["error"].as_str().unwrap());
-                assert_eq!(e.message, r["message"].as_str().unwrap());
+                // Exempt since 2026-12-24: the record holds the value, and that is the key.
+                let recorded = r["message"].as_str().unwrap();
+                let value = recorded.strip_prefix("Illegal header value b'Bearer x");
+                assert!(value.is_some(), "the exemption has no use: {recorded}");
+                assert_eq!(e.message, "Illegal value of the header authorization");
             }
         }
         for (authority, target) in [

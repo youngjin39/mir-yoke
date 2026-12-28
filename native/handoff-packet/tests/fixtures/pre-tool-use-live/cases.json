@@ -556,6 +556,90 @@
     {
       "cwd": "@TMP@/project",
       "env": {},
+      "family": "bootstrap",
+      "id": "bootstrap-project-path-slashes",
+      "omit": [],
+      "root": "@TMP@/project//",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"status\":\"pending\"}"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"@TMP@/project/spec/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "bootstrap",
+      "id": "bootstrap-project-path-dot",
+      "omit": [],
+      "root": "@TMP@/project/./",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"status\":\"pending\"}"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"@TMP@/project//spec/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "bootstrap",
+      "id": "bootstrap-project-path-sibling",
+      "omit": [],
+      "root": "@TMP@/project/",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"status\":\"pending\"}"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {},
+        "exit": 2,
+        "stderr": "[BootstrapGate BLOCK] bootstrap is pending; normal work must wait for Phase 2 ready receipt\n[BootstrapGate BLOCK] only setup/adoption, memory/spec verification, and declared evidence edits are allowed\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"@TMP@/projects/spec/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
       "family": "invocation log",
       "id": "log-allow",
       "omit": [],
@@ -597,6 +681,10 @@
       "env": {},
       "family": "invocation log",
       "id": "log-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -653,6 +741,10 @@
       "env": {},
       "family": "invocation log",
       "id": "log-unwritable-directory",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -1686,6 +1778,10 @@
       "env": {},
       "family": "destructive removal",
       "id": "removal-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -1764,6 +1860,10 @@
       "env": {},
       "family": "protected force push",
       "id": "force-push-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -1842,6 +1942,10 @@
       "env": {},
       "family": "hook and signing flags",
       "id": "hook-flag-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Hook or signing bypass flag. Commit without it; if a hook fails, fix the cause or report it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -1920,6 +2024,10 @@
       "env": {},
       "family": "shared history rewrite",
       "id": "history-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -1998,6 +2106,10 @@
       "env": {},
       "family": "piped remote install",
       "id": "remote-pipe-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2076,6 +2188,10 @@
       "env": {},
       "family": "sudo",
       "id": "sudo-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2154,6 +2270,10 @@
       "env": {},
       "family": "Bash token screening",
       "id": "token-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] raw codex exec/e is banned: start Codex from the Main's own shell with the companion script of the Codex plugin (codex-companion.mjs task)\n"
+      },
+      "native_differs": "The native refusal names the route that exists; the general dispatch of the executor is gone.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2193,6 +2313,10 @@
       "env": {},
       "family": "destructive removal",
       "id": "removal-before-sudo",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2232,6 +2356,10 @@
       "env": {},
       "family": "protected force push",
       "id": "force-push-plus",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2271,6 +2399,10 @@
       "env": {},
       "family": "protected force push",
       "id": "force-push-topic-warn",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] deny-list[git-push-force] bash: force push rewrites remote history \u2014 confirm the target branch is yours\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2314,6 +2446,10 @@
       "env": {},
       "family": "hook and signing flags",
       "id": "signing-flag-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Hook or signing bypass flag. Commit without it; if a hook fails, fix the cause or report it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2353,6 +2489,10 @@
       "env": {},
       "family": "sudo",
       "id": "sudo-large-late-block",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2430,6 +2570,114 @@
         "stdout": ""
       },
       "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf 'unclosed\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "Bash token screening",
+      "id": "token-shell-text",
+      "native": {
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] raw codex exec/e is banned: start Codex from the Main's own shell with the companion script of the Codex plugin (codex-companion.mjs task)\n"
+      },
+      "native_differs": "Native reads the text that a shell runs, as Bash does; the shell splits the words of the command only. It names the route that exists.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash -c 'codex exec x'\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "Bash token screening",
+      "id": "token-ansi-quote",
+      "native": {
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": ""
+      },
+      "native_differs": "Native reads a $'...' quote as Bash does; the shell's word splitter takes its escaped quote for an open one.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Bash command screening failed\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf '%s' $'don\\\\'t'\"}}"
     },
     {
       "cwd": "@TMP@/project",
@@ -2647,6 +2895,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-lint-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] lint: printf 'lint stderr\\n' >&2; exit 1\nlint stderr\n[PreCommitVerification BLOCK] lint failed\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2700,6 +2952,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-typecheck-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] lint: printf 'lint\\n'\n[PreCommitVerification] typecheck: printf 'typecheck stderr\\n' >&2; exit 1\ntypecheck stderr\n[PreCommitVerification BLOCK] typecheck failed\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2753,6 +3009,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-test-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] lint: printf 'lint\\n'\n[PreCommitVerification] typecheck: printf 'typecheck\\n'\n[PreCommitVerification] test: printf 'test stderr\\n' >&2; exit 1\ntest stderr\n[PreCommitVerification BLOCK] test failed\n[hook SUGGEST block] pre-commit/test: test failed (set MIR_SUGGEST_TIER_CONFIRM=1 to bypass)\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2806,6 +3066,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-build-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] lint: printf 'lint\\n'\n[PreCommitVerification] typecheck: printf 'typecheck\\n'\n[PreCommitVerification] test: printf 'test\\n'\n[PreCommitVerification] build: printf 'build stderr\\n' >&2; exit 1\nbuild stderr\n[PreCommitVerification BLOCK] build failed\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2925,6 +3189,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-tdd-missing",
+      "native": {
+        "stderr": "[TddGuard BLOCK] Missing tasks/tdd.json. Create the composite TDD ledger before editing code.\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -2983,9 +3251,9 @@
       "family": "pre-commit worker",
       "id": "commit-native-tdd-unavailable",
       "native": {
-        "stderr": "[TddGuard BLOCK] Missing tasks/tdd.json. Create the composite TDD ledger before editing code.\n[PreToolUse BLOCK] pre-commit verification failed for code changes\n"
+        "stderr": "[TddGuard BLOCK] Missing tasks/tdd.json. Create the composite TDD ledger before editing code.\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
       },
-      "native_differs": "The shell needs an installed TDD leaf. Native reaches the missing ledger diagnostic in process.",
+      "native_differs": "The shell needs an installed TDD leaf. Native reaches the missing ledger diagnostic in process. The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -3100,6 +3368,10 @@
       },
       "family": "pre-commit worker",
       "id": "commit-tdd-failure",
+      "native": {
+        "stderr": "[PreCommitVerification] tdd[1]: exit 1\n[PreCommitVerification BLOCK] tdd[1] failed\n[PreToolUse BLOCK] pre-commit verification failed for code changes. Fix the failing check, then commit again.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -5995,6 +6267,10 @@
       "env": {},
       "family": "deny list",
       "id": "deny-suggest",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[hook SUGGEST] pre-tool-use/deny-list[sample]: deny-list[sample] bash: fixture rule\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6050,9 +6326,10 @@
           }
         },
         "exit": 0,
-        "stderr": "[hook SUGGEST] pre-tool-use/deny-list[sample]: deny-list[sample] bash: fixture rule\n"
+        "stderr": "[hook SUGGEST] pre-tool-use/deny-list[sample]: deny-list[sample] bash: fixture rule\n",
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[hook SUGGEST] pre-tool-use/deny-list[sample]: deny-list[sample] bash: fixture rule\"}}\n"
       },
-      "native_differs": "Native emits the suggestion and continues without the shell tier dispatcher.",
+      "native_differs": "Native emits the suggestion and continues without the shell tier dispatcher. The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [
         ".claude/hooks/_lib/tier_dispatch.sh"
       ],
@@ -6177,7 +6454,22 @@
         "stderr": "",
         "stdout": ""
       },
-      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}",
+      "native": {
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[sample] bash: fixture rule (severity \"custom\" is none of block, warn, suggest and counts as block; fix .ai-harness/deny-list.yaml)\n",
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        }
+      },
+      "native_differs": "A slip in the severity switched the rule off without a word; the native guard counts it as block."
     },
     {
       "cwd": "@TMP@/project",
@@ -6220,7 +6512,22 @@
         "stderr": "",
         "stdout": ""
       },
-      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}",
+      "native": {
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[sample] bash: fixture rule (severity \"missing\" is none of block, warn, suggest and counts as block; fix .ai-harness/deny-list.yaml)\n",
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        }
+      },
+      "native_differs": "A slip in the severity switched the rule off without a word; the native guard counts it as block."
     },
     {
       "cwd": "@TMP@/project",
@@ -6399,6 +6706,10 @@
       "env": {},
       "family": "bluebrick advisory",
       "id": "bluebrick-first-prefix",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing docs/nested/note.txt\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6442,6 +6753,10 @@
       "env": {},
       "family": "bluebrick advisory",
       "id": "bluebrick-pwd-match",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing @TMP@/project/docs/note.txt\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6528,6 +6843,10 @@
       "env": {},
       "family": "bluebrick advisory",
       "id": "bluebrick-invalid",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] bluebrick advisory inspection failed\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6608,6 +6927,56 @@
         "stdout": ""
       },
       "stdin": "{\"tool_name\":\"NotebookEdit\",\"tool_input\":{\"file_path\":\"docs/note.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "PWD": "@TMP@/project//"
+      },
+      "family": "bluebrick advisory",
+      "id": "bluebrick-pwd-slash",
+      "native": {
+        "stderr": "[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing @TMP@/project/docs/note.txt\n",
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing @TMP@/project/docs/note.txt\"}}\n"
+      },
+      "native_differs": "The shell compares PWD as written. Native finds the file below a folder written with slashes at its end. The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bluebrick-paths.json": {
+          "mode": 420,
+          "text": "{\"docs/\":\"guide\"}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"@TMP@/project/docs/note.txt\"}}"
     },
     {
       "cwd": "@TMP@/project",
@@ -6712,6 +7081,10 @@
       },
       "family": "enabled phases",
       "id": "phase-disabled",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] phase 2 is not in enabled_phases for family sample (advisory only)\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6849,6 +7222,10 @@
       },
       "family": "enabled phases",
       "id": "phase-invalid",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] enabled-phases advisory inspection failed\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6896,6 +7273,10 @@
       },
       "family": "enabled phases",
       "id": "phase-default-family",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] phase 2 is not in enabled_phases for family your-harness (advisory only)\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -7442,6 +7823,10 @@
       },
       "family": "tool contract",
       "id": "contract-advisory-error",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] tool-contract advisory inspection failed\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -8156,6 +8541,1393 @@
         "stdout": ""
       },
       "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "payload extraction",
+      "id": "parse-null-document",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n",
+        "stdout": ""
+      },
+      "stdin": "null"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "payload extraction",
+      "id": "parse-array-document",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n",
+        "stdout": ""
+      },
+      "stdin": "[]"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "payload extraction",
+      "id": "parse-false-tool",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":false}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "payload extraction",
+      "id": "parse-empty-tool",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"\"}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "payload extraction",
+      "id": "parse-stream-last-missing",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Read\", \"tool_input\": {}}\n{}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "Bash input and matcher failure",
+      "id": "bash-false-command",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_input.command\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": false}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "MIR_TOOL_CONTRACT_LOG": "1"
+      },
+      "family": "tool contract",
+      "id": "contract-advisory-stream",
+      "native": {
+        "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\": \"[PreToolUse WARN] tool-contract advisory inspection failed\"}}\n"
+      },
+      "native_differs": "The native guard also hands the notice of an allowed call to the model on stdout; the shell writes stderr only.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "[PreToolUse WARN] tool-contract advisory inspection failed\n",
+        "stdout": ""
+      },
+      "stdin": "{}\n{\"tool_name\": \"Read\", \"tool_input\": {}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "destructive removal",
+      "id": "removal-home",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Destructive rm pattern\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rm -Rf $HOME/cache\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "protected force push",
+      "id": "force-push-lease",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Force push to protected branch\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git push --force-with-lease origin release\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "protected force push",
+      "id": "force-push-refspec",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Force push to protected branch\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git push origin +refs/heads/master\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "protected force push",
+      "id": "force-push-compound-allow",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git push origin dev --force && echo main\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "protected force push",
+      "id": "force-push-separated-allow",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git push --force origin dev; echo main\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "protected force push",
+      "id": "force-push-flag-elsewhere-allow",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"rm -f x && git push origin main\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "protected force push",
+      "id": "force-push-branch-prefix-allow",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git push --force origin maintenance\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "shared history rewrite",
+      "id": "history-reset-shared",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git reset --hard origin/main\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "shared history rewrite",
+      "id": "history-reset-local-allow",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git reset --soft HEAD~1\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "shared history rewrite",
+      "id": "history-rebase-shared",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git rebase origin/main\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "shared history rewrite",
+      "id": "history-filter-repo",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git filter-repo --help\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "piped remote install",
+      "id": "remote-file-allow",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"curl https://example.invalid/install > install.sh\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "sudo",
+      "id": "sudo-after-separator",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] This command needs administrator rights: ask the user to run it.\n"
+      },
+      "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] sudo requires user confirmation, not this hook\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"echo x;sudo true\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escaped-backslash",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "  - id: regex\n    pattern: \"forbidden\\\\.txt\"\n    severity: block\n    reason: regex policy\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[regex] path: regex policy\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"forbidden.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-path-dot",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "  - id: root\n    pattern: ^[.]$\n    severity: block\n    reason: project root\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[root] path: project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \".\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-path-absolute-root",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "  - id: root\n    pattern: ^[.]$\n    severity: block\n    reason: project root\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[root] path: project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"@TMP@/project\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-secret-env-suffix",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write to secret/credential file: .env.local\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \".env.local\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-secret-credentials",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write to secret/credential file: credentials.json\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"credentials.json\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-traversal-allow",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"src/../normal.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-traversal-git",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch targets git internal state\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"src/../.git/HEAD\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-link-outside",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        },
+        "project/link": {
+          "link": "@TMP@/outside"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"link/file.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-link-git",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        },
+        "project/link": {
+          "link": "@TMP@/project/.git"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch targets git internal state\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"link/HEAD\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "HOME": "@TMP@/outside"
+      },
+      "family": "file path screening",
+      "id": "file-home-repeated-slash",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"~/@TMP@/project/file.py\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "HOME": ""
+      },
+      "family": "file path screening",
+      "id": "file-home-empty",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"~/file.py\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "patch screening",
+      "id": "patch-traversal-outside",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"apply_patch\", \"tool_input\": {\"patch\": \"*** Begin Patch\\n*** Update File: src/../../outside\\n*** End Patch\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "MIR_PRE_COMMIT_BUILD": "printf 'build\\n'",
+        "MIR_PRE_COMMIT_LINT": "printf 'lint stderr\\n' >&2; exit 1",
+        "MIR_PRE_COMMIT_TEST": "printf 'test\\n'",
+        "MIR_PRE_COMMIT_TYPECHECK": "printf 'typecheck\\n'",
+        "MIR_PRE_COMMIT_VERIFY": "1"
+      },
+      "family": "pre-commit worker",
+      "id": "commit-no-git",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        },
+        "tools/git": {
+          "mode": 493,
+          "text": "#!/bin/sh\nexit 1\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git commit -m fixture\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "invocation log",
+      "id": "log-unwritable-allow",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/.mir/runtime": {
+          "mode": 420,
+          "text": "occupied"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {},
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Read\",\"tool_input\":{}}"
     }
   ],
   "sources": {

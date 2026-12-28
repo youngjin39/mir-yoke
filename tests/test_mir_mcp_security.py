@@ -13,6 +13,10 @@ from types import SimpleNamespace
 
 import pytest
 from mir_mcp_interpreters import INTERPRETERS
+from support_mcp_native import REFERENCE, ask, structured
+from support_mcp_server import META, PROTECTED_NAMES, call
+from support_mcp_server import interpreter as interpreter
+from support_mcp_server import target as target
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "plugins/mir-mcp/mir_mcp.py"
@@ -21,15 +25,6 @@ SERVER = ROOT / "plugins/mir-mcp/mir_mcp.py"
 PROFILE_RUNTIMES = [(interpreter, False) for interpreter in INTERPRETERS] + [
     (INTERPRETERS[-1], True)
 ]
-NO_TOMLLIB = (
-    "import runpy, sys; sys.modules['tomllib'] = None; "
-    "runpy.run_path(sys.argv[1], run_name='__main__')"
-)
-META = {
-    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-    "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
-    "io.modelcontextprotocol/clientCapabilities": {},
-}
 
 
 def load_server():
@@ -40,78 +35,43 @@ def load_server():
     return module
 
 
-@pytest.fixture(params=INTERPRETERS)
-def interpreter(request):
-    return request.param
-
-
 def profile_available(interpreter, block_tomllib):
     probe = subprocess.run([interpreter, "-I", "-c", "import tomllib"], capture_output=True)
     return not block_tomllib and probe.returncode == 0
 
 
-def call(interpreter, root, tool="handoff_pins", block_tomllib=False, **arguments):
-    request = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {
-            "_meta": META,
-            "name": tool,
-            "arguments": {"target_root": str(root), **arguments},
-        },
-    }
-    blocker = ["-c", NO_TOMLLIB] if block_tomllib else []
-    result = subprocess.run(
-        [interpreter, "-I", "-B", "-u", *blocker, str(SERVER)],
-        input=json.dumps(request) + "\n",
-        text=True,
-        capture_output=True,
-        timeout=15,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stderr == ""
-    assert len(result.stdout.encode()) <= 16384
-    assert "DO_NOT_DISCLOSE_SENTINEL" not in result.stdout + result.stderr
-    return json.loads(result.stdout)["result"]["structuredContent"]
+def refusals(rows):
+    """The error code of every (name, tool, arguments) row, out of one server run."""
+    raw = ask(REFERENCE, rows)
+    assert "DO_NOT_DISCLOSE_SENTINEL" not in repr(raw)
+    assert max(map(len, raw.values())) < 16384
+    return {name: (structured(line)["error"] or {}).get("code") for name, line in raw.items()}
 
 
-@pytest.fixture
-def target(tmp_path):
-    root = tmp_path / "target"
-    (root / ".mir").mkdir(parents=True)
-    (root / ".mir/repo-profile.toml").write_text('[project]\nslug = "test"\n')
-    (root / ".mir/ontology-map.json").write_text(
-        json.dumps(
-            {
-                "schema": "mir-semantic-mapping/v1",
-                "namespace": "test",
-                "contract": {
-                    "id": "mir.common-semantics",
-                    "version": "1.1.0",
-                    "version_range": ">=1.0.0 <2.0.0",
-                },
-                "domain": {"concepts": [{"name": "sample", "ref": "source.py"}]},
-            }
-        )
-    )
-    (root / "source.py").write_text("def sample(): pass\n")
-    return root
+def test_input_paths_refuse_escape(target):
+    paths = ["/etc/passwd", "sub/../source.py", "-option", "a\\b"]
+    assert refusals([(path, "handoff_pins", {"target_root": str(target), "paths": [path]})
+                     for path in paths]) == dict.fromkeys(paths, "E_PATH")
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "../outside",
-        "/etc/passwd",
-        "sub/../../source.py",
-        "-option",
-        "a\\b",
-    ],
-)
-def test_input_paths_refuse_escape(interpreter, target, path):
-    result = call(interpreter, target, paths=[path])
-    assert result["error"] == {"code": "E_PATH"}
+def test_protected_direct_and_indirect(target):
+    for name in PROTECTED_NAMES:
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        (target / name).write_text("DO_NOT_DISCLOSE_SENTINEL")
+    indirect = target / "nested"
+    (indirect / ".mir").mkdir()
+    (indirect / "source.py").touch()
+    (indirect / ".mir/ontology-map.json").write_text(json.dumps(
+        {"domain": {"concepts": [{"name": "sample", "ref": "secrets/value"}]}}))
+    rows = [(name, "handoff_pins", {"target_root": str(target), "paths": [name]})
+            for name in PROTECTED_NAMES]
+    rows += [(tool, tool, {"target_root": str(indirect), **arguments}) for tool, arguments in {
+        "ontology_lookup": {"query": "sample"}, "ontology_impact": {"paths": ["source.py"]},
+        "ontology_validate": {}, "handoff_pins": {"paths": ["source.py"]}}.items()]
+    # A protected reference inside a map is hidden, and the rest of the map answers.
+    assert refusals(rows) == {**dict.fromkeys(PROTECTED_NAMES, "E_PROTECTED"),
+                              **dict.fromkeys(("ontology_lookup", "ontology_impact",
+                                               "ontology_validate")), "handoff_pins": "E_GIT"}
 
 
 def test_explicit_root_alias_is_normalized_and_served(interpreter, target, tmp_path):
@@ -142,22 +102,18 @@ def test_cloud_sync_reason_path_shape(monkeypatch, path, reason):
         assert check(PurePosixPath(path)) == reason
 
 
-@pytest.mark.parametrize("attribute", [0x80000, 0x100000, 0x40000, 0x400000, 0x1000])
-@pytest.mark.parametrize("marked", [Path("/local/repo"), Path("/local"), Path("/")])
-def test_cloud_sync_reason_windows_attributes(monkeypatch, attribute, marked):
+def test_cloud_sync_reason_windows_attributes(monkeypatch):
     module = load_server()
-    check = module.cloud_sync_reason
-    seen = []
+    rows = [(attribute, Path("/")) for attribute in (0x80000, 0x100000, 0x40000, 0x400000, 0x1000)]
+    for attribute, marked in [*rows, (0x1000, Path("/local")), (0x1000, Path("/local/repo"))]:
 
-    def fake_stat(path, *, follow_symlinks):
-        assert follow_symlinks is False
-        seen.append(path)
-        return SimpleNamespace(st_file_attributes=attribute if path == marked else 0)
+        def fake_stat(path, *, follow_symlinks, attribute=attribute, marked=marked):
+            assert follow_symlinks is False
+            return SimpleNamespace(st_file_attributes=attribute if path == marked else 0)
 
-    with monkeypatch.context() as patch:
-        patch.setattr(module.os, "stat", fake_stat)
-        assert check(Path("/local/repo")) == "Windows cloud files"
-    assert marked in seen
+        with monkeypatch.context() as patch:
+            patch.setattr(module.os, "stat", fake_stat)
+            assert module.cloud_sync_reason(Path("/local/repo")) == "Windows cloud files"
 
 
 def test_cloud_sync_local_root_is_accepted(target):
@@ -223,49 +179,6 @@ print(json.dumps({"code": code, "opened": opened}))
     assert json.loads(completed.stdout) == {"code": "E_PATH", "opened": []}
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        ".ENV.local",
-        "nested/secrets/value",
-        "data.DB-wal",
-        "a.sqlite3",
-        ".ssh/config",
-        ".aws/config",
-        ".gnupg/key",
-        ".netrc",
-        ".npmrc",
-        ".pypirc",
-        ".git-credentials",
-        "Credentials.ini",
-        "token.json",
-        "tokens.json",
-        "id_rsa.pub",
-        "id_ed25519.pub",
-        "cert.pem",
-        "cert.key",
-        "cert.p12",
-        "cert.pfx",
-        "cert.keystore",
-    ],
-)
-def test_protected_direct_and_indirect(interpreter, target, path):
-    candidate = target / path
-    candidate.parent.mkdir(parents=True, exist_ok=True)
-    candidate.write_text("DO_NOT_DISCLOSE_SENTINEL")
-    assert call(interpreter, target, paths=[path])["error"] == {"code": "E_PROTECTED"}
-    mapping = target / ".mir/ontology-map.json"
-    data = json.loads(mapping.read_text())
-    data["domain"]["concepts"][0]["ref"] = path
-    mapping.write_text(json.dumps(data))
-    for tool, kwargs in [
-        ("ontology_lookup", {"query": "sample"}),
-        ("ontology_impact", {"paths": ["source.py"]}),
-        ("ontology_validate", {}),
-    ]:
-        assert call(interpreter, target, tool, **kwargs)["error"] == {"code": "E_PROTECTED"}
-
-
 @pytest.mark.parametrize("interpreter,block_tomllib", PROFILE_RUNTIMES)
 def test_symlink_special_and_profile(interpreter, block_tomllib, target, tmp_path):
     outside = tmp_path / "outside"
@@ -283,10 +196,12 @@ def test_symlink_special_and_profile(interpreter, block_tomllib, target, tmp_pat
     result = call(
         interpreter, target, "ontology_lookup", query="sample", block_tomllib=block_tomllib
     )
-    if profile_available(interpreter, block_tomllib):
-        assert result["error"] == {"code": "E_PROTECTED"}
-    else:
-        assert result["ok"] and result["profile_protections"] == "unavailable"
+    available = profile_available(interpreter, block_tomllib)
+    assert result["ok"]
+    assert result["profile_protections"] == ("available" if available else "unavailable")
+    [match] = result["data"]["matches"][:1]
+    assert ("source.py" in match["refs"]) is not available
+    assert ("[protected1]" in match["refs"]) is available
 
 
 def test_size_depth_and_stale_cursor(interpreter, target):
@@ -365,28 +280,17 @@ def test_profile_change_is_refused_before_read(target):
     guard.close()
 
 
-@pytest.mark.parametrize(
-    "section,key",
-    [
-        ("paths", "protected_paths"),
-        ("paths", "secret_paths"),
-        ("boundaries", "secrets"),
-    ],
-)
-@pytest.mark.parametrize("interpreter,block_tomllib", PROFILE_RUNTIMES)
-def test_profile_repository_schema_protections(
-    interpreter, block_tomllib, target, section, key
-):
-    (target / ".mir/repo-profile.toml").write_text(
-        f'[repo]\nslug="test"\n[{section}]\n{key}=["source.py"]\n'
-    )
-    result = call(
-        interpreter, target, "ontology_lookup", query="sample", block_tomllib=block_tomllib
-    )
-    if profile_available(interpreter, block_tomllib):
-        assert result["error"] == {"code": "E_PROTECTED"}
-    else:
-        assert result["ok"] and result["profile_protections"] == "unavailable"
+def test_profile_repository_schema_protections(target):
+    rows = []
+    for section, key in [("paths", "protected_paths"), ("paths", "secret_paths"),
+                         ("boundaries", "secrets")]:
+        root = target / f"{section} {key}"
+        (root / ".mir").mkdir(parents=True)
+        (root / ".mir/repo-profile.toml").write_text(
+            f'[repo]\nslug="test"\n[{section}]\n{key}=["source.py"]\n')
+        rows.append((root.name, "handoff_pins", {"target_root": str(root),
+                                                 "paths": ["source.py"]}))
+    assert refusals(rows) == dict.fromkeys((name for name, *_ in rows), "E_PROTECTED")
 
 
 def test_indivisible_output_and_graph_endpoint(interpreter, target):
@@ -608,7 +512,7 @@ def test_runtime_audit_no_write_no_network(interpreter, target, tmp_path):
     '[remote "origin"]\npromisor = true\n',
 ], ids=["partial-clone", "promisor"])
 def test_runtime_audit_refuses_network_git_before_spawn(interpreter, target, tmp_path, config):
-    from test_mir_mcp_git import git_directory
+    from support_mcp_server import git_directory
 
     metadata = git_directory(target)
     with (metadata / "config").open("a") as stream:

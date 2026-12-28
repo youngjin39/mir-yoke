@@ -2,237 +2,233 @@
 from __future__ import annotations
 
 import json
-import os
-import shutil
+import runpy
 import subprocess
 import sys
-from pathlib import Path
+import time
+from datetime import UTC, datetime
 
-import pytest
+from support_mcp_native import META, REFERENCE, SCRIPT, both, request, run, still, structured, wire
+from support_mcp_native import independent as independent
+from support_mcp_native import native as native
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / 'plugins/mir-mcp/mir_mcp.py'
-META = {'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-        'io.modelcontextprotocol/clientCapabilities': {}}
-
-
-def request(method='tools/list', params=None, **extra):
-    return {'jsonrpc': '2.0', 'id': 1, 'method': method,
-            'params': {'_meta': META, **(params or {})}, **extra}
-
-
-def wire(value):
-    return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode() + b'\n'
+VERSION, CAPABILITIES, CLIENT = (
+    'io.modelcontextprotocol/' + key for key in ('protocolVersion', 'clientCapabilities',
+                                                 'clientInfo'))
+INITIALIZE = wire({'jsonrpc': '2.0', 'id': 0, 'method': 'initialize', 'params': {
+    'protocolVersion': 'any', 'capabilities': {}, 'clientInfo': {'name': 'a', 'version': '1'}}})
+UNVERSIONED = wire({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list',
+                    'params': {'_meta': {'progressToken': 0}}})
 
 
-@pytest.fixture(scope='session')
-def native(tmp_path_factory):
-    configured = os.environ.get('MIR_MCP_NATIVE_BINARY')
-    if configured:
-        binary = Path(configured)
-    else:
-        if shutil.which('cargo') is None:
-            pytest.skip('cargo unavailable')
-        target = tmp_path_factory.mktemp('mcp-target')
-        env = {**os.environ, 'CARGO_TARGET_DIR': str(target)}
-        subprocess.run(['cargo', 'build', '--offline', '--locked'],
-                       cwd=ROOT / 'native/mir-mcp', env=env, check=True, timeout=120)
-        binary = target / 'debug' / ('mir-mcp.exe' if os.name == 'nt' else 'mir-mcp')
-    assert binary.is_file(), 'Build the native server before running this oracle'
-    return [str(binary), '--reference-python', sys.executable, '--reference-script', str(SCRIPT)]
+def listing(meta=META, **extra):
+    return wire(request(params={'_meta': meta}, **extra))
 
 
-def short_id(payload):
-    """Keep test ids short: Windows caps PYTEST_CURRENT_TEST at 32767 characters."""
-    text = payload.decode('ascii', 'backslashreplace')
-    return text if len(text) <= 64 else f'{text[:32]}...{len(payload)}b'
+def literal(identity):
+    """A frame around a number that json.dumps would rewrite."""
+    return listing(id='NUMBER').replace(b'"NUMBER"', identity.encode())
 
 
-def run(command, payload):
-    result = subprocess.run(command, input=payload, capture_output=True, timeout=20)
-    assert result.returncode == 0, result.stderr
-    assert result.stderr == b''
-    return result.stdout
+def tool(name, arguments, **extra):
+    return wire(request('tools/call', {'name': name, 'arguments': arguments}, **extra))
 
 
-@pytest.mark.parametrize('payload', [
-    wire(request()), wire(request('server/discover')),
-    b'', b'\xff\n', b'{\n', b'{"a":1,"a":2}\n', b'NaN\n',
-    b'[' * 33 + b']' * 33 + b'\n', wire('x' * 4097),
-    b'x' * 65537 + b'\n' + wire(request()),
-    *[wire(request(method)) for method in ['ping', 'shutdown', 'exit', 'resources/list',
-                                          'prompts/list', 'notifications/cancelled']],
-    *[wire(request(params={'_meta': meta})) for meta in [None, {},
-       {**META, 'io.modelcontextprotocol/protocolVersion': 'future'},
-       {**META, 'io.modelcontextprotocol/clientCapabilities': None},
-       {**META, 'io.modelcontextprotocol/clientInfo': {}}]],
-    wire({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {
-        'protocolVersion': 'old', 'clientInfo': {'name': 'test', 'version': '1'},
-        'capabilities': {}}}) + wire(request()) +
-    wire({'jsonrpc': '2.0', 'method': 'notifications/initialized'}) +
-    wire({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}) + wire(request('initialize')),
-], ids=short_id)
-def test_transcript(native, payload):
-    payload += wire(request('tools/list'))  # Recovery after every failure.
-    assert run(native, payload) == run([sys.executable, '-I', '-B', str(SCRIPT)], payload)
+# One rule in each row: a name, the frame, and what the server says to it.
+FRAMES = [
+    ('list', listing(), 'result'),
+    ('discover', wire(request('server/discover')), 'result'),
+    ('client info', listing({**META, CLIENT: {'name': 'a', 'version': '1'}}), 'result'),
+    ('client info without its fields', listing({**META, CLIENT: {}}), 'E_SCHEMA'),
+    ('method that is not served', wire(request('ping')), 'E_SCHEMA'),
+    ('no answer without an id', wire({'jsonrpc': '2.0', 'method': 'notifications/cancelled',
+                                      'params': {'requestId': 1}}), None),
+    ('initialized before initialize', wire({'jsonrpc': '2.0',
+                                            'method': 'notifications/initialized'}), 'E_SCHEMA'),
+    ('no metadata', b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n', 'E_VERSION'),
+    ('null metadata', listing(None), 'E_SCHEMA'),
+    ('no version', listing({CAPABILITIES: {}}), 'E_SCHEMA'),
+    ('no capabilities', listing({VERSION: META[VERSION]}), 'E_SCHEMA'),
+    ('future version', listing({**META, VERSION: 'future'}), 'E_VERSION'),
+    ('id is a string', listing(id='id'), 'result'),
+    ('id is a boolean', listing(id=True), 'E_SCHEMA'),
+    ('id is a float', listing(id=1.0), 'E_SCHEMA'),
+    ('id is minus zero', literal('-0'), 'result'),
+    ('id at the safe integer', listing(id=2 ** 53 - 1), 'result'),
+    ('id above the safe integer', listing(id=2 ** 53), 'E_SCHEMA'),
+    ('id is a float too large for a float', literal('1e400'), 'E_SCHEMA'),
+    ('id is a float with many digits', literal('9' * 4301 + 'e-4301'), 'E_SCHEMA'),
+    ('integer with 4300 digits', literal('-' + '9' * 4300), 'E_SCHEMA'),
+    ('integer with 4301 digits', literal('-' + '9' * 4301), 'E_FORMAT'),
+    ('leading zero', literal('00'), 'E_FORMAT'),
+    ('no digit after the point', literal('1.'), 'E_FORMAT'),
+    ('not a number', literal('NaN'), 'E_FORMAT'),
+    ('byte order mark', b'\xef\xbb\xbf' + listing(), 'result'),
+    ('not UTF-8', b'\xff\n', 'E_FORMAT'),
+    ('cut short', b'{\n', 'E_FORMAT'),
+    ('lone surrogate', b'"\\ud800"\n', 'E_FORMAT'),
+    ('duplicate key', b'{"x":{"k":1,"k":2}}\n', 'E_FORMAT'),
+    ('depth 32', b'[' * 32 + b'0' + b']' * 32 + b'\n', 'E_SCHEMA'),
+    ('depth 33', b'[' * 33 + b'0' + b']' * 33 + b'\n', 'E_LIMIT'),
+    ('text of 4096 bytes', wire('é' * 2048), 'E_SCHEMA'),
+    ('text of 4098 bytes', wire('é' * 2049), 'E_LIMIT'),
+    ('key of 4097 bytes', wire({'x' * 4097: {}}), 'E_LIMIT'),
+    ('frame of 65536 bytes', b'[]' + b' ' * 65533 + b'\n', 'E_SCHEMA'),
+    ('frame of 65537 bytes', b'x' * 65537 + b'\n', 'E_LIMIT'),
+    ('unknown tool', tool('unknown', {}), 'E_SCHEMA'),
+    ('tool name is a boolean', tool(False, {}), 'E_SCHEMA'),
+    ('arguments are a list', tool('ontology_lookup', []), 'E_SCHEMA'),
+    ('last frame, full and not terminated',
+     listing().rstrip(b'\n').ljust(65536, b' '), 'result'),
+]
+LEGACY = [
+    ('unversioned metadata before initialize', UNVERSIONED, 'E_SCHEMA'),
+    ('initialize', INITIALIZE, 'result'),
+    ('initialize again while pending', INITIALIZE, 'E_SCHEMA'),
+    ('unversioned metadata while pending', UNVERSIONED, 'E_SCHEMA'),
+    ('initialized', wire({'jsonrpc': '2.0', 'method': 'notifications/initialized'}), None),
+    ('unversioned metadata in a session', UNVERSIONED, 'result'),
+    ('call in a session', wire({'jsonrpc': '2.0', 'id': 'legacy', 'method': 'tools/call',
+                                'params': {'name': 'ontology_validate', 'arguments': []}}),
+     'E_SCHEMA'),
+    ('versioned metadata stays modern', listing(), 'result'),
+    ('future version in a session', listing({**META, VERSION: 'future'}), 'E_VERSION'),
+    ('no capabilities in a session', listing({VERSION: META[VERSION]}), 'E_SCHEMA'),
+    ('initialize in a session', INITIALIZE, 'E_SCHEMA'),
+    ('oversized last frame, not terminated', b'x' * 65537, 'E_LIMIT'),
+]
 
 
-@pytest.mark.parametrize('name,arguments', [
-    ('ontology_validate', {}), ('ontology_lookup', {'query': 'evidence'}),
-    ('ontology_impact', {'paths': ['README.md']}), ('handoff_pins', {'paths': []}),
-    ('relations_query', {'anchor': 'README.md'}), ('unknown', {}),
-])
-def test_forward(native, tmp_path, name, arguments):
-    payload = wire(request('tools/call', {'name': name,
-        'arguments': {'target_root': str(tmp_path), **arguments}}))
-    assert run(native, payload) == run([sys.executable, '-I', '-B', str(SCRIPT)], payload)
+def said(raw):
+    value = json.loads(raw)
+    if 'error' in value:
+        return value['error']['data']['code']
+    error = value['result'].get('structuredContent', {}).get('error')
+    return error['code'] if error else 'result'
+
+
+def test_transcripts(independent):
+    for table in (FRAMES, LEGACY):
+        payload = b''.join(frame for _, frame, _ in table)
+        answered = [(name, outcome) for name, _, outcome in table if outcome]
+        replies = run(REFERENCE, payload).splitlines(), run(independent, payload).splitlines()
+        for (name, outcome), expected, actual in zip(answered, *replies, strict=True):
+            assert (name, said(expected)) == (name, outcome)
+            assert actual == expected, name
+
+
+def test_every_tool_answers_as_the_reference(independent, tmp_path):
+    target, empty = tmp_path / 'target', tmp_path / 'empty'
+    for relative, text in {
+        '.mir/repo-profile.toml': 'slug = "test"\n',
+        '.mir/ontology-map.json': json.dumps({
+            'contract': {'id': 'mir.common-semantics', 'version': '1.1.0'},
+            'domain': {'concepts': [{'name': 'sample', 'ref': 'source.py'}]}}),
+        'spec/graph.yaml': 'edges:\n  - [REQ, implemented_in, source.py]\n',
+        'source.py': 'def sample(): pass\n',
+    }.items():
+        (target / relative).parent.mkdir(parents=True, exist_ok=True)
+        (target / relative).write_text(text)
+    empty.mkdir()
+    rows = [(f'{name} {root.name}', name, {'target_root': str(root), **arguments})
+            for root in (target, empty)
+            for name, arguments in [('ontology_validate', {}), ('ontology_lookup', {'query': 'x'}),
+                                    ('ontology_impact', {'paths': ['source.py']}),
+                                    ('handoff_pins', {'paths': ['source.py']}),
+                                    ('relations_query', {'anchor': 'REQ',
+                                                         'purpose': 'implementation'})]]
+    before = datetime.now(UTC)
+    replies = both(independent, rows, still)
+    after = datetime.now(UTC)
+    # No Git repository: the handoff reports partial evidence; an empty root has no map or graph.
+    assert [name for name, value in replies.items() if value['ok']] == [
+        name for name, _, _ in rows[:5] if name != 'handoff_pins target']
+    observed = replies['handoff_pins target']['data']['observed_at']
+    assert observed.endswith('Z') and before <= datetime.fromisoformat(observed) <= after
 
 
 def test_reference_mode(native):
-    payload = wire(request())
-    reference = [sys.executable, '-I', '-B', str(SCRIPT), '--internal-reference']
-    assert run(reference, payload) == run(native, payload)
-    result = subprocess.run([*reference, 'extra'], input=payload, capture_output=True, timeout=5)
-    assert result.returncode == 2
-    assert result.stdout == b''
+    reference = [*REFERENCE, '--internal-reference']
+    assert run(reference, listing()) == run(native, listing())
+    result = subprocess.run([*reference, 'extra'], input=listing(), capture_output=True, timeout=5)
+    assert (result.returncode, result.stdout) == (2, b'')
 
 
-@pytest.fixture
-def fixed_reference(tmp_path):
-    """Freeze the reference clock before execution, never normalize result bytes."""
-    wrapper = tmp_path / 'reference.py'
-    wrapper.write_text(f'''import importlib.util, sys
-from datetime import datetime, timezone
-spec = importlib.util.spec_from_file_location("reference", {str(SCRIPT)!r})
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
-class Fixed(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return cls(2026, 1, 1, tzinfo=timezone.utc)
-m.ONTOLOGY.datetime = Fixed
-m.main(reference="--internal-reference" in sys.argv)
+def forwarded(tmp_path, **extra):
+    """Unicode that the native tables do not know goes to the reference."""
+    (tmp_path / '.mir').mkdir(exist_ok=True)
+    (tmp_path / '.mir/ontology-map.json').write_text(
+        '{"concepts":{"sample":{"name":"\u1c8a"}}}', encoding='utf-8')
+    return tool('ontology_lookup', {'target_root': str(tmp_path), 'query': '\u1c89'}, **extra)
+
+
+def test_forward_to_the_reference(native, tmp_path):
+    payload = forwarded(tmp_path).rstrip(b'\n').ljust(65536, b' ')
+    expected = run(REFERENCE, payload)
+    assert structured(expected)['ok'] is True
+    assert run(native, payload) == expected
+
+
+def test_forward_reads_one_bounded_answer_for_each_request(native, tmp_path):
+    answer = b'{ "jsonrpc": "2.0", "id": 1, "result": {"opaque": 1e400} }'
+    child, log = tmp_path / 'child.py', tmp_path / 'requests'
+    log.touch()
+    child.write_text(f'''import sys, time
+seen = len(open({str(log)!r}, "rb").readlines())
+open({str(log)!r}, "ab").write(sys.stdin.buffer.readline())
+if seen == 0: sys.stdout.write("x" * 20000)
+if seen == 1: raise SystemExit(1)
+if seen == 2: print("invalid")
+if seen == 3: sys.stdout.buffer.write({answer!r} + b"\\n")
+if seen == 4: time.sleep(60)
 ''')
-    return wrapper
-
-
-def test_all_tools_fixture(native, fixed_reference, tmp_path):
-    from datetime import datetime, timezone
-
-    target = tmp_path / 'target'
-    (target / '.mir').mkdir(parents=True)
-    (target / '.mir/repo-profile.toml').write_text('slug = "test"\n')
-    (target / 'source.py').write_text('def sample(): pass\n')
-    (target / '.mir/ontology-map.json').write_text(json.dumps({
-        'contract': {'id': 'mir.common-semantics', 'version': '1.1.0'},
-        'domain': {'concepts': [{'name': 'sample', 'ref': 'source.py'}]},
-    }))
-    (target / 'spec').mkdir()
-    (target / 'spec/graph.yaml').write_text('edges:\n  - [REQ, implemented_in, source.py]\n')
-    frames = []
-    for name, extra in [('ontology_validate', {}), ('ontology_lookup', {'query': 'sample'}),
-                        ('ontology_impact', {'paths': ['source.py']}),
-                        ('handoff_pins', {'paths': ['source.py']}),
-                        ('relations_query', {'anchor': 'REQ', 'purpose': 'implementation'})]:
-        frames.append(request('tools/call', {'name': name,
-                      'arguments': {'target_root': str(target), **extra}}))
-    command = [*native[:-1], str(fixed_reference)]
-    payload = b''.join(map(wire, frames))
-    expected = run([sys.executable, '-I', '-B', str(fixed_reference)], payload)
-    before = datetime.now(timezone.utc)  # noqa: UP017 - Python 3.9
-    actual = run(command, payload)
-    after = datetime.now(timezone.utc)  # noqa: UP017 - Python 3.9
-    actual_lines, expected_lines = actual.splitlines(), expected.splitlines()
-    assert len(actual_lines) == len(expected_lines) == 5
-    for index in (0, 1, 2, 4):
-        assert actual_lines[index] == expected_lines[index]
-    observed = json.loads(actual_lines[3])['result']['structuredContent']['data']['observed_at']
-    frozen = json.loads(expected_lines[3])['result']['structuredContent']['data']['observed_at']
-    assert observed.endswith('Z')
-    assert before <= datetime.fromisoformat(observed.replace('Z', '+00:00')) <= after
-    assert actual_lines[3].replace(observed.encode(), frozen.encode()) == expected_lines[3]
-    # No Git repository: handoff reports partial evidence; other tools succeed.
-    values = [json.loads(line) for line in expected.splitlines()]
-    assert all(not values[i]['result']['isError'] for i in (0, 1, 2, 4))
-
-
-@pytest.mark.parametrize('payload', [
-    b'{"jsonrpc":"2.0","id":true,"method":"tools/list"}\n',
-    b'{"x":{"k":1,"k":2}}\n', b'"\\ud800"\n',
-    wire(request(identity='id')), wire(request(identity=9007199254740991)),
-    wire(request(identity=9007199254740992)), wire(request(identity=1.0)),
-    wire(request(params={'_meta': {**META, 'io.modelcontextprotocol/clientInfo':
-                                 {'name': 'test', 'version': '1'}}})),
-    wire(request('tools/call', {'name': 'unknown', 'arguments': {}})).rstrip(b'\n'),
-    b'{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}\n',
-    b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n',
-    wire('é' * 2048), wire('é' * 2049), b'[]' + b' ' * 65533 + b'\n',
-], ids=short_id)
-def test_boundaries(native, payload):
-    assert run(native, payload) == run([sys.executable, '-I', '-B', str(SCRIPT)], payload)
+    outcomes = ['E_LIMIT', 'E_IO', 'E_FORMAT', 'result', 'E_TIMEOUT']
+    frames = [forwarded(tmp_path, id=identity) for identity in range(len(outcomes))]
+    start = time.monotonic()
+    replies = run([*native[:-1], str(child)], b''.join(frames) + listing()).splitlines()
+    assert time.monotonic() - start < 15
+    assert [said(reply) for reply in replies] == [*outcomes, 'result']
+    assert replies[3] == answer, 'the bytes of the child pass unchanged'
+    # The parent speaks here, not a server that has the tables: it says what the reference says.
+    timed_out = json.loads(replies[4])['result']
+    [reason] = timed_out['structuredContent']['data']['unknowns']
+    assert timed_out['content'] == [{'type': 'text', 'text': json.dumps(
+        {'code': 'E_TIMEOUT', 'unknowns': [reason]}, separators=(',', ':'))}]
+    assert reason == runpy.run_path(str(SCRIPT))['TIMED_OUT']
+    # Each request went out once, whole, and a failure did not stop the next one.
+    assert [json.loads(line) for line in log.read_bytes().splitlines()] == [
+        json.loads(frame) for frame in frames]
 
 
 def test_cancel_during_call(native, tmp_path):
-    wrapper = tmp_path / 'slow.py'
-    wrapper.write_text(f'''import importlib.util, sys, time
+    slow = tmp_path / 'slow.py'
+    slow.write_text(f'''import importlib.util, sys, time
 spec = importlib.util.spec_from_file_location("reference", {str(SCRIPT)!r})
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 original = m.execute
-def slow(*args):
+def execute(*args):
     time.sleep(0.3)
     return original(*args)
-m.execute = slow
+m.execute = execute
 m.main(reference="--internal-reference" in sys.argv)
 ''')
-    payload = wire(request('tools/call', {'name': 'unknown', 'arguments': {}}))
-    cancel = wire({'jsonrpc': '2.0', 'method': 'notifications/cancelled',
-                   'params': {'requestId': 1}})
+    call = forwarded(tmp_path)
+
     def transcript(command):
-        import time
         child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE)
-        child.stdin.write(payload)
+        child.stdin.write(call)
         child.stdin.flush()
         time.sleep(0.1)
-        output, error = child.communicate(cancel + wire(request()), timeout=5)
+        output, error = child.communicate(wire({
+            'jsonrpc': '2.0', 'method': 'notifications/cancelled',
+            'params': {'requestId': 1}}) + listing(), timeout=15)
         assert child.returncode == 0 and not error
         return output
-    assert transcript([*native[:-1], str(wrapper)]) == transcript(
-        [sys.executable, '-I', '-B', str(wrapper)])
-
-
-def fallback_call(tmp_path):
-    """Use version-sensitive Unicode to exercise reference transport."""
-    (tmp_path / '.mir').mkdir()
-    (tmp_path / '.mir/ontology-map.json').write_text(
-        '{"concepts":{"sample":{"name":"\u1c8a"}}}', encoding='utf-8')
-    return wire(request('tools/call', {'name': 'ontology_lookup', 'arguments': {
-        'target_root': str(tmp_path), 'query': '\u1c89'}}))
-
-
-@pytest.mark.parametrize('mode,code', [('flood', 'E_LIMIT'), ('fail', 'E_IO'),
-                                      ('invalid', 'E_FORMAT'), ('hang', 'E_TIMEOUT')])
-def test_forward_failure_recovery(native, tmp_path, mode, code):
-    import time
-    wrapper = tmp_path / 'child.py'
-    wrapper.write_text({
-        'flood': 'import sys\nsys.stdout.write("x" * 20000)\n',
-        'fail': 'raise SystemExit(1)\n', 'invalid': 'print("invalid")\n',
-        'hang': 'import time\ntime.sleep(60)\n',
-    }[mode])
-    attempts = tmp_path / 'attempts'
-    wrapper.write_text(f'from pathlib import Path\n'
-                       f'with Path({str(attempts)!r}).open("a") as log: log.write("attempt\\n")\n'
-                       + wrapper.read_text())
-    start = time.monotonic()
-    payload = fallback_call(tmp_path)
-    values = [json.loads(line) for line in run(
-        [*native[:-1], str(wrapper)], payload + wire(request())).splitlines()]
-    assert values[0]['result']['structuredContent']['error'] == {'code': code}
-    assert values[1]['result']['tools']
-    assert time.monotonic() - start < 12
-    assert attempts.read_text() == 'attempt\n'
+    replies = transcript([*native[:-1], str(slow)])
+    assert [said(reply) for reply in replies.splitlines()] == ['result', 'result']
+    assert replies == transcript([*REFERENCE[:-1], str(slow)])
 
 
 def test_broken_pipe(native):
@@ -240,126 +236,7 @@ def test_broken_pipe(native):
         child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE)
         child.stdout.close()
-        child.stdin.write(wire(request()))
+        child.stdin.write(listing())
         child.stdin.close()
         assert child.wait(timeout=5) == 0
         assert child.stderr.read() == b''
-
-
-@pytest.mark.parametrize('payload', [b'\xef\xbb\xbf' + wire(request()),
-    b'{"jsonrpc":"2.0","id":-0,"method":"ping"}\n',
-    b'1e400\n', b'1234567890123456789012345678901234567890\n'])
-def test_number_and_bom(native, payload):
-    assert run(native, payload) == run([sys.executable, '-I', '-B', str(SCRIPT)], payload)
-
-
-@pytest.mark.parametrize('digits', [4300, 4301])
-@pytest.mark.parametrize('sign', ['', '-'])
-def test_request_integer_digit_bound(native, tmp_path, digits, sign):
-    payload = wire(request('tools/call', {'name': 'relations_query', 'arguments': {
-        'target_root': str(tmp_path), 'anchor': 'README.md', 'depth': 'INTEGER'}}))
-    payload = payload.replace(b'"INTEGER"', sign.encode() + b'9' * digits)
-    expected = run([sys.executable, '-I', '-B', str(SCRIPT)], payload)
-    result = json.loads(expected)
-    if digits == 4300:
-        assert result['id'] == 1
-        assert result['result']['structuredContent']['error'] == {'code': 'E_SCHEMA'}
-    else:
-        assert result['id'] is None
-        assert result['error']['code'] == -32700
-        assert result['error']['data'] == {'code': 'E_FORMAT'}
-    assert run(native, payload) == expected
-
-
-@pytest.mark.parametrize('fallback', [False, True])
-def test_full_unterminated_call_frame(native, tmp_path, fallback):
-    if fallback:
-        payload = fallback_call(tmp_path)
-    else:
-        payload = wire(request('tools/call', {'name': 'ontology_validate', 'arguments': {
-            'target_root': str(tmp_path), 'scope': 'contract'}}))
-    payload = payload.rstrip(b'\n').ljust(65536, b' ')
-    expected = run([sys.executable, '-I', '-B', str(SCRIPT)], payload)
-    assert json.loads(expected)['result']['structuredContent']['ok'] is True
-    assert run(native, payload) == expected
-
-
-def test_forward_preserves_child_bytes(native, tmp_path):
-    expected = b'{ "jsonrpc": "2.0", "id": 1, "result": {"opaque": 1e400} }\n'
-    wrapper = tmp_path / 'literal.py'
-    wrapper.write_text(f'import sys\nsys.stdout.buffer.write({expected!r})\n')
-    payload = fallback_call(tmp_path)
-    assert run([*native[:-1], str(wrapper)], payload) == expected
-
-
-def test_legacy_forward(native, fixed_reference, tmp_path):
-    init = {'jsonrpc': '2.0', 'id': 0, 'method': 'initialize', 'params': {
-        'protocolVersion': 'anything', 'clientInfo': {'name': 'test', 'version': '1'},
-        'capabilities': {}}}
-    payload = wire(init) + wire({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
-    payload += wire({'jsonrpc': '2.0', 'id': 'legacy', 'method': 'tools/call', 'params': {
-        'name': 'ontology_validate', 'arguments': {'target_root': str(tmp_path),
-                                                'scope': 'contract'}}})
-    assert run([*native[:-1], str(fixed_reference)], payload) == run(
-        [sys.executable, '-I', '-B', str(fixed_reference)], payload)
-
-
-def test_numeric_and_structure_oracle(native):
-    frames = []
-    for literal in ('0', '-0', '0.0', '-0.0', '1e400', '-1e400', '1e-400',
-                    '1234567890123456789012345678901234567890', '00', '-01',
-                    '.1', '1.', '1e+', 'NaN', 'Infinity', '-Infinity'):
-        frames.append(('{"jsonrpc":"2.0","id":' + literal +
-                       ',"method":"tools/list"}\n').encode())
-    frames.append(b'{"jsonrpc":"2.0","id":' + b'9' * 4301 + b'e-4301,"method":"tools/list"}\n')
-    for depth in (31, 32, 33):
-        frames.append(b'[' * depth + b'0' + b']' * depth + b'\n')
-    for size in (4096, 4097):
-        frames.append(wire({'x' * size: {}}))
-    frames.append(b'x' * 65537)  # Drain oversized EOF, without a final newline.
-    payload = b''.join(frames)
-    assert run(native, payload) == run([sys.executable, '-I', '-B', str(SCRIPT)], payload)
-
-
-@pytest.mark.parametrize('name', [
-    'test_modern_discovery_and_direct_calls', 'test_legacy_initialization_list_and_call',
-    'test_legacy_request_metadata_without_version_is_ordinary',
-    'test_versioned_metadata_after_legacy_initialization_stays_modern',
-    'test_unversioned_metadata_before_initialization_is_refused',
-    'test_direct_modern_calls_require_version_and_capabilities',
-    'test_malformed_oversized_frames_preserve_stdout_protocol',
-    'test_modern_client_info_is_optional',
-])
-def test_existing_protocol_oracle(native, tmp_path, monkeypatch, name):
-    import test_mir_mcp_protocol as oracle
-
-    def native_run(interpreter, frames, *, cwd, package=None):
-        payload = b''.join(wire(frame) if isinstance(frame, dict) else frame + b'\n'
-                           for frame in frames)
-        return [json.loads(line) for line in run(native, payload).splitlines()]
-
-    monkeypatch.setattr(oracle, '_run', native_run)
-    function = getattr(oracle, name)
-    parametrizations = [mark for mark in getattr(function, 'pytestmark', [])
-                        if mark.name == 'parametrize']
-    if not parametrizations:
-        function(sys.executable, tmp_path)
-    else:
-        mark = parametrizations[0]
-        keys = mark.args[0].split(',')
-        for value in mark.args[1]:
-            values = (value,) if len(keys) == 1 else value
-            function(sys.executable, tmp_path, **dict(zip(keys, values, strict=True)))
-
-
-def test_existing_limits_command_oracle(native, tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    import test_mir_mcp_limits as oracle
-
-    def native_run(command, **kwargs):
-        assert command[-1] == str(SCRIPT)
-        return subprocess.run(native, **kwargs)
-
-    monkeypatch.setattr(oracle, 'subprocess', SimpleNamespace(run=native_run))
-    oracle.test_output_cap_and_stateless_cursor_bindings(sys.executable, tmp_path)

@@ -1,4 +1,5 @@
 //! Classifier table of the merge gate (rows c01 to c26) plus the cases the table leaves open.
+//! Since the gate reads a command as Bash does, c08, c09, c20 and c25 are hits.
 #![forbid(unsafe_code)]
 
 #[path = "../src/pre_merge_classify.rs"]
@@ -39,7 +40,15 @@ fn bare_and_separator_hits() {
 fn argument_triples() {
     hit("echo gh pr merge"); // c04
     miss("gh pr create --title \"merge\""); // c06
-    miss("bash -c \"gh pr merge\""); // c09
+    hit("bash -c \"gh pr merge\""); // c09
+}
+
+#[test]
+fn the_text_in_an_option() {
+    hit("flock x -c \"gh pr merge 1\"");
+    hit("script -qec 'gh pr merge 1' /dev/null");
+    miss("flock x grep -c 'gh pr merge' f");
+    miss("script -q /dev/null grep -c 'gh pr merge' f");
 }
 
 #[test]
@@ -81,7 +90,7 @@ fn comments() {
 #[test]
 fn angle_brackets() {
     miss("gh pr<merge"); // c19
-    miss("gh pr >out merge"); // c20
+    hit("gh pr >out merge"); // c20
     hit("gh pr merge>out");
     hit("gh pr merge<in");
 }
@@ -91,7 +100,7 @@ fn exactness() {
     miss("gh ; pr merge"); // c21
     miss("gh pr mergex"); // c22
     miss("xgh pr merge"); // c22
-    miss("/usr/bin/gh pr merge"); // c08
+    hit("/usr/bin/gh pr merge"); // c08
     hit("gh  pr\tmerge"); // c23
     hit("gh\npr merge");
     hit("gh pr merge\r\n"); // CR is whitespace (CRLF command text)
@@ -100,10 +109,25 @@ fn exactness() {
     miss("   "); // c26
 }
 
+// The shell reader (`shell_read`, with its own table) looks first. The words of the second look
+// count anywhere, but it does not read every quote, and then the reader decides alone.
+#[test]
+fn the_shell_reader_and_the_word_look_complete_each_other() {
+    hit("echo \"$(gh pr merge 42)\"");
+    hit("echo `gh pr merge 42`");
+    hit("gh pr \\\nmerge 42");
+    hit("gh pr -R o/r merge 42");
+    hit("gh pr merge \\"); // c25: Bash drops the backslash
+    hit("bash 2>x -c 'gh pr merge 42'");
+    hit("printf '%s' $'don\\'t';gh pr merge 42");
+    miss("printf '%s' $'don\\'t'");
+    miss("git commit -m \"$(echo \"it's\")\"");
+    miss("git commit -m \"$(cat <<'EOF'\ndon't `gh pr merge 42`\nEOF\n)\"");
+}
+
 #[test]
 fn lexical_errors() {
     err("echo \"unterminated gh pr merge"); // c24
-    err("gh pr merge \\"); // c25
     err("gh pr merge 'x");
     err("gh pr merge \"x\\");
 }

@@ -100,7 +100,7 @@ leaves work-management records unrepresented; those reasons must be reviewed aga
 ```json
 {
   "schema": "mir-semantic-mapping/v1",
-  "contract": {"id": "mir.common-semantics", "version": "1.0.0", "version_range": ">=1.0.0 <2.0.0"},
+  "contract": {"id": "mir.common-semantics", "version": "1.1.0", "version_range": ">=1.0.0 <2.0.0"},
   "namespace": "example-notes",
   "canonical_index": ["docs/model.md"],
   "concepts": {
@@ -121,7 +121,7 @@ leaves work-management records unrepresented; those reasons must be reviewed aga
     "approved": {"lifecycle": "accepted", "temporal": "current"},
     "pinned": {"local_only": "A presentation preference, not a fact status."}
   }}],
-  "relations": [{"local": "cites", "common": "mentions", "ref": "docs/model.md"}],
+  "relations": [{"local": "cites", "common": "mentions", "from": ["Artifact"], "to": ["Concept"], "ref": "docs/model.md"}],
   "domain": {
     "concepts": [{"name": "Note", "ref": "docs/model.md"}],
     "relations": [{"name": "cites", "ref": "docs/model.md"}],
@@ -152,8 +152,18 @@ only that source bytes are unchanged. Neither outcome establishes truth or autho
 
 ## Existing verification and retrieval paths
 
-Consumers copy `scripts/mir_ontology_runner.py` from this skill directory to their own
-`scripts/mir_ontology.py` **byte-identically**. To update, replace the whole consumer file from
+The account console runs the checker, the lookup and the client: `mir ontology mapping`,
+`impact`, `lookup` and `mk`, with the options, answers and exit codes below. It holds the contract
+of its release, so a project needs no copy, no Python and no choice between installed versions.
+
+To move, let every gate, instruction and program of the project call `mir ontology`
+in place of `python3 scripts/mir_ontology.py`. Then delete that file and its tests. `--which` and
+`MIR_ONTOLOGY_CHECKER` have no counterpart; `--contract FILE` checks against another contract.
+The handoff hook starts no program of the project, whether the copy is still there or not; its
+text names the copy until it is deleted.
+
+Until then, or without the account console, consumers copy `scripts/mir_ontology_runner.py` from
+this skill directory to their own `scripts/mir_ontology.py` **byte-identically**. To update, replace the whole consumer file from
 the approved plugin distribution and verify byte equality; keep local behavior outside the copy.
 The supply repository may keep its own checkout runner, explicitly selecting its checkout checker.
 It does not use consumer runtime selection.
@@ -168,13 +178,13 @@ an active missing path also exits 2. Only when no active record exists does newe
 apply, with a stderr warning naming the version. `python3 scripts/mir_ontology.py --which` prints
 the version, checker path and selection reason without running the checker or MK.
 
-From the installed skill directory, add selection to the repository's existing verify path:
+Add selection to the repository's existing verify path:
 
 ```sh
-python3 scripts/ontology_check.py impact --repo "$PROJECT_ROOT" --git-diff HEAD --strict
-python3 scripts/ontology_check.py mapping --repo "$PROJECT_ROOT"
-python3 scripts/ontology_check.py lookup --repo "$PROJECT_ROOT" "artifact identity" --limit 3
-python3 scripts/mk_query.py --repo "$PROJECT_ROOT" --soft query "bounded external question"
+mir ontology impact --git-diff --strict
+mir ontology mapping
+mir ontology lookup "artifact identity" --limit 3
+mir ontology mk query "bounded external question" --soft
 ```
 
 Run selected checks with the repository's runner and record their actual results. `impact`

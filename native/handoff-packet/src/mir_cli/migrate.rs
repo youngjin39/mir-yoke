@@ -1,6 +1,9 @@
 //! Argparse-compatible migrate CLI, library only; no live dispatch.
 use super::memory::Output;
-use crate::{executor_execute::repr, mir_core::memory::store};
+use crate::{
+    executor_execute::repr,
+    mir_core::memory::{migration_head, store},
+};
 use std::path::{Path, PathBuf};
 
 const TOP: &str = "usage: mir migrate [-h] {up,status} ...\n";
@@ -42,7 +45,7 @@ fn help(action: &str) -> Output {
     } else if action == EXISTING_ONLY {
         concat!(
             "\noptions:\n  -h, --help       show this help message and exit\n  --db DB\n",
-            "  --existing-only  upgrade an existing database at exactly 017, or confirm 018\n",
+            "  --existing-only  upgrade an existing database at 017 or 018, or confirm 019\n",
             "  --lock-root DIR  absolute lock directory that every reader and writer shares\n",
         )
     } else {
@@ -134,27 +137,25 @@ type Admit<'a> = &'a dyn Fn(&Path, &Path) -> Result<store::ExistingDatabase, sto
 /// Standard error and the answer of one connection.
 type Answer = (Vec<u8>, Result<String, store::Error>);
 type Report<'a> = &'a dyn Fn(&store::Connection) -> Answer;
-type Read<'a> = &'a dyn Fn(&Path, Report<'_>) -> Result<Answer, store::Error>;
-/// The read behind an installed `status`. The released command first created a missing
-/// database and then failed on its empty schema: the error stays, the file does not.
-pub fn read_status(path: &Path, report: Report<'_>) -> Result<Answer, store::Error> {
-    use rusqlite::ffi::{Error, SQLITE_CANTOPEN, SQLITE_ERROR};
-    let refuse = |code, text: &str| {
-        let error = rusqlite::Error::SqliteFailure(Error::new(code), Some(text.into()));
-        Err(error.into())
-    };
+type Read<'a> = &'a dyn Fn(&Path, Report<'_>) -> Result<Option<Answer>, store::Error>;
+/// The read behind an installed `status`. Without a database it creates none and gives no
+/// answer.
+pub fn read_status(path: &Path, report: Report<'_>) -> Result<Option<Answer>, store::Error> {
+    use rusqlite::ffi::{Error, SQLITE_CANTOPEN};
     match path.metadata() {
         Ok(file) if file.is_file() => (),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return refuse(SQLITE_ERROR, "no such table: schema_migrations");
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        _ => {
+            let text = Some("unable to open database file".into());
+            let error = rusqlite::Error::SqliteFailure(Error::new(SQLITE_CANTOPEN), text);
+            return Err(error.into());
         }
-        _ => return refuse(SQLITE_CANTOPEN, "unable to open database file"),
     }
     let options = store::ConnectOptions {
         timeout: None,
         vec_loading: store::VecLoading::Bundled,
     };
-    store::read(path, &store::lock_root(), options, |c| Ok(report(c)))
+    store::read(path, &store::lock_root(), options, |c| Ok(Some(report(c))))
 }
 /// The installed console. It adds `up --existing-only --lock-root DIR`, which gets its
 /// database from `admit(db, lock_root)`, and gives `status` to `read`. Neither uses
@@ -202,8 +203,8 @@ fn run(
             ),
         );
     }
-    let read = installed.map(|(_, read)| read);
-    let read = read.filter(|_| action == "status");
+    let look = installed.map(|(_, read)| read);
+    let read = look.filter(|_| action == "status");
     let admit = installed.map(|(admit, _)| admit).filter(|_| {
         let mut options = argv.iter().take_while(|a| **a != "--");
         action == "up" && options.any(|a| *a == "--existing-only")
@@ -307,6 +308,7 @@ fn run(
         (stderr, versions(c, action != "status"))
     };
     let mut admitting = false;
+    let mut refusal = None;
     let result = (|| -> Result<Answer, store::Error> {
         let default;
         let path = if let Some(s) = db {
@@ -316,7 +318,27 @@ fn run(
             &default
         };
         if let Some(read) = read {
-            return read(path, &report);
+            let answer = read(path, &report)?;
+            return Ok(answer.unwrap_or_else(|| {
+                refusal = Some(super::memory::missing(path));
+                (vec![], Ok(String::new()))
+            }));
+        }
+        // `connect` changes the journal mode of the file, so a refusal comes before it. A store
+        // that cannot be read now gets the same look inside the transaction.
+        if admit.is_none()
+            && let Some(look) = look
+        {
+            let ask = |c: &store::Connection| -> Answer {
+                let kind = migration_head::look(&c.conn).map_err(store::Error::Sql);
+                let line = kind.map(|kind| kind.err().unwrap_or_default());
+                (vec![], line)
+            };
+            if let Ok(Some((_, Ok(line)))) = look(path, &ask)
+                && !line.is_empty()
+            {
+                return Err(store::Error::Migration(line));
+            }
         }
         // Declared first: the connection closes, and removes its sidecars, under the lease.
         let admitted;
@@ -331,8 +353,14 @@ fn run(
         };
         Ok(report(&c))
     })();
+    if let Some(refusal) = refusal {
+        return refusal;
+    }
     let (stderr, error) = match result {
         Ok((stderr, Ok(stdout))) => return (0, stdout.into_bytes(), stderr),
+        Ok((_, Err(store::Error::Migration(line)))) | Err(store::Error::Migration(line)) => {
+            return (2, vec![], line.into_bytes());
+        }
         Ok((stderr, Err(e))) => (stderr, e),
         Err(e) if admitting => return refused(e),
         Err(e) => (vec![], e),

@@ -128,6 +128,50 @@ fn five_kits_seed_only_references_and_repeat_preserves_bytes() {
     }
 }
 
+// The whole way of a new project: the draft, the view of its checks, and one run of each.
+#[cfg(unix)]
+#[test]
+fn every_check_of_a_draft_runs_without_an_edit() {
+    use std::os::unix::fs::PermissionsExt;
+    let tree = fixture("demo");
+    let root = tree.path().join("demo");
+    kit(&root, "demo");
+    let applied = init(&root, &["apply", "--tests"]);
+    assert!(applied.status.success(), "{applied:?}");
+    let draft = fs::read(root.join(CONTRACT)).unwrap();
+    // What the two scripts of the Kit do is not the subject. `build` fails.
+    for script in ["verify.sh", "mir.sh"] {
+        let path = root.join("scripts").join(script);
+        fs::write(&path, "#!/bin/sh\necho \"$1\" >>ran\n[ \"$1\" != build ]\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let v = view(&root);
+    let mut seen = Vec::new();
+    for row in v["checks"].as_array().unwrap() {
+        assert_eq!(row["runnable"], true, "{row}");
+        let id = row["check"]["id"].as_str().unwrap();
+        let request = json!({"v":1,"kind":"run","project":v["project"],"contract":v["contract"],
+            "input":null,"policy":null,"source":v["source"],"level":row["check"]["level"],
+            "ids":[id],"test":null});
+        let (code, status) = if id == "kit.build" {
+            (1, "failed")
+        } else {
+            (0, "passed")
+        };
+        let result = call(&root, &["run"], request.to_string().as_bytes(), code);
+        assert_eq!(result["status"], status, "{result}");
+        assert_eq!(result["observed"], "exit-code");
+        seen.push(id);
+    }
+    assert_eq!(
+        seen,
+        ["kit.test", "kit.build", "kit.lint", "kit.generated_parity"]
+    );
+    let ran = fs::read_to_string(root.join("ran")).unwrap();
+    assert_eq!(ran, "test\nbuild\nlint\ngenerate-derivatives\n");
+    assert_eq!(fs::read(root.join(CONTRACT)).unwrap(), draft);
+}
+
 #[test]
 fn changed_kit_is_stale_even_if_the_sidecar_did_not_change() {
     let tree = fixture("demo");
@@ -160,6 +204,58 @@ fn five_kinds_without_commands_create_an_empty_draft_only_on_request() {
         let v = view(&root);
         assert_eq!(v["checks"], json!([]));
         assert!(v["gaps"].as_array().unwrap().contains(&json!("no-checks")));
+    }
+}
+
+#[test]
+fn a_draft_takes_its_project_from_the_kit_then_the_profile_then_the_folder() {
+    for (folder, profile, kitted, project) in [
+        (
+            "01.demo",
+            Some("[repo]\nslug = \"demo\"\n"),
+            false,
+            Some("demo"),
+        ),
+        (
+            "folder",
+            Some("[repo]\nslug = \"demo\"\n"),
+            true,
+            Some("from-kit"),
+        ),
+        (
+            "folder",
+            Some("[repo]\nslug = \"Not An Id\"\n"),
+            false,
+            Some("folder"),
+        ),
+        ("folder", Some("[repo\n"), false, Some("folder")),
+        ("folder", None, false, Some("folder")),
+        ("01.demo", Some("[repo]\nname = \"demo\"\n"), false, None),
+        ("01.demo", None, false, None),
+    ] {
+        let tree = fixture(folder);
+        let root = tree.path().join(folder);
+        if kitted {
+            kit(&root, "from-kit");
+        }
+        if let Some(profile) = profile {
+            fs::create_dir_all(root.join(".mir")).unwrap();
+            fs::write(root.join(".mir/repo-profile.toml"), profile).unwrap();
+        }
+        let plan: Value =
+            serde_json::from_slice(&init(&root, &["plan", "--tests", "--json"]).stdout).unwrap();
+        let tests = &plan["tests"];
+        assert_eq!(
+            tests["contract"]["project"],
+            json!(project),
+            "{folder} {profile:?}"
+        );
+        let reason = if project.is_none() {
+            json!("invalid-project")
+        } else {
+            Value::Null
+        };
+        assert_eq!(tests["reason"], reason, "{folder} {profile:?}");
     }
 }
 

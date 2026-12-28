@@ -3,6 +3,7 @@
 mod checkpoint;
 mod compact_snapshot;
 mod digest;
+mod mir_use;
 mod post_edit_check;
 mod pre_commit_verification;
 mod pre_merge_checks;
@@ -16,9 +17,11 @@ mod stop_audit;
 mod tdd_ledger;
 mod tool_contract_hook;
 
+use handoff_packet::invocation_log;
 use handoff_packet::plugin_declaration::{PLUGIN_JOBS, PluginDeclaration};
 use handoff_packet::plugin_pre_tool_entry::{
-    self, plugin_opted_in, plugin_project, read_harness_object,
+    self, Declared, Service, declared, direct_project, plugin_opted_in, plugin_project,
+    read_harness_object,
 };
 use std::{
     env,
@@ -65,47 +68,17 @@ fn plugin_pre_commit_verification(project: &Path) -> u8 {
 
 fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str)> {
     // This check runs before use. Paths can still be replaced while a handler runs.
-    for paths in [
-        [
-            ("tasks", true),
-            ("tasks/handoffs", true),
-            ("tasks/handoffs/session-handoff-LATEST.md", false),
-        ],
-        [
-            (".mir", true),
-            (".mir/runtime", true),
-            (".mir/runtime/hook-invocations.jsonl", false),
-        ],
-    ] {
-        for (path, directory) in paths {
-            let kind = if directory { "directory" } else { "file" };
-            let meta = match fs::symlink_metadata(project.join(path)) {
-                Ok(meta) => meta,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => break,
-                Err(_) => return Some((path, kind)),
-            };
-            let expected_type = if directory {
-                meta.is_dir()
-            } else {
-                meta.is_file()
-            };
-            if meta.is_symlink() || !expected_type {
-                return Some((path, kind));
-            }
-        }
-    }
-    None
+    let handoff = [
+        ("tasks", true),
+        ("tasks/handoffs", true),
+        (checkpoint::HANDOFF, false),
+    ];
+    invocation_log::unplain(project, &handoff).or_else(|| invocation_log::path_error(project))
 }
 
 fn run_compact_job(job: &str, plugin_project: Option<PathBuf>) -> ExitCode {
     let plugin_delivery = plugin_project.is_some();
-    let project = plugin_project.unwrap_or_else(|| {
-        PathBuf::from(
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|path| !path.is_empty())
-                .unwrap_or_else(|| ".".into()),
-        )
-    });
+    let project = plugin_project.unwrap_or_else(direct_project);
     let session_end = job == "session-end";
     let started = std::time::Instant::now();
     let policy = if job == "compact-resume" {
@@ -179,6 +152,11 @@ fn compact_hook_json(message: &str) -> String {
     )
 }
 
+/// The answer of a check after an edit: `systemMessage` shows it to the person, the context to the model.
+fn post_edit_hook_json(message: &str) -> String {
+    plugin_pre_tool_entry::with_context(&compact_hook_json(message), "PostToolUse", message)
+}
+
 fn write_compact_output(stdout: &str) -> ExitCode {
     match io::stdout().write_all(stdout.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
@@ -198,8 +176,12 @@ fn main() -> ExitCode {
         return plugin_pre_tool_entry::run(
             job == "pre-tool-use-worker-v1",
             plugin_pre_tool_entry::extract_tool_name,
-            |project, root, input| {
-                pre_tool_use::run_for_project(project, root, input, || {
+            |project, root, service, input| {
+                let guard = match service {
+                    Service::Declared => pre_tool_use::run_for_project,
+                    Service::Unusable => pre_tool_use::run_undeclared,
+                };
+                guard(project, root, input, || {
                     plugin_pre_commit_verification(project)
                 })
             },
@@ -210,11 +192,12 @@ fn main() -> ExitCode {
         && mode == "plugin"
         && job == "session-start"
     {
-        use handoff_packet::session_start_memory::{codex_session, plugin_block};
-        let codex = codex_session(
-            env::var_os("CODEX_THREAD_ID").as_deref(),
-            env::var_os("MIR_RUNTIME").as_deref(),
-        );
+        use handoff_packet::{guard_supply_state::Cli, session_start_memory::plugin_block};
+        #[cfg(unix)]
+        let client = handoff_packet::guard_record_facts::own_cli();
+        #[cfg(not(unix))]
+        let client: Option<Cli> = None;
+        let codex = client == Some(Cli::Codex);
         let root = plugin_project();
         let block = root.as_deref().and_then(|root| plugin_block(root, codex));
         let status = match io::stdout().write_all(block.unwrap_or_default().as_bytes()) {
@@ -243,7 +226,7 @@ fn main() -> ExitCode {
         // this job; a refusal is one stderr line and never changes the status.
         if served && parsed.serves_session_start() {
             use handoff_packet::central_receipt::{Issue, issue};
-            let reason = match issue(&root, Some(if codex { "codex" } else { "claude" }), false) {
+            let reason = match issue(&root, client.map(Cli::name), false) {
                 Ok(Issue::Issued | Issue::Unchanged) => return status,
                 Ok(Issue::NotIssued(reason)) => reason.to_owned(),
                 Err(error) => error.to_string(),
@@ -264,28 +247,12 @@ fn main() -> ExitCode {
         let Some(root) = plugin_project() else {
             return ExitCode::SUCCESS;
         };
-        let declaration = read_harness_object(&root, "project-hooks.json").and_then(|bytes| {
-            let Some(bytes) = bytes else {
-                return Ok(None);
-            };
-            match PluginDeclaration::parse(&bytes) {
-                Some(declaration) => Ok(Some(declaration)),
-                None if serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(
-                    &bytes,
-                )
-                .is_ok_and(|object| !object.contains_key("delivery")) =>
-                {
-                    Ok(None)
-                }
-                None => Err("not a plugin declaration"),
-            }
-        });
-        return match declaration {
-            Ok(Some(declaration)) if declaration.serves_pre_merge_gate() => {
+        return match declared(&root) {
+            Declared::Jobs(declaration) if declaration.serves_pre_merge_gate() => {
                 ExitCode::from(pre_merge_gate::run_for(&root))
             }
-            Ok(_) => ExitCode::SUCCESS,
-            Err(_) => {
+            Declared::Jobs(_) | Declared::Nothing => ExitCode::SUCCESS,
+            Declared::Unusable => {
                 let line = format!(
                     "[merge-gate] the gate did not run: {} cannot be used\n",
                     root.join("harness").join("project-hooks.json").display()
@@ -308,12 +275,7 @@ fn main() -> ExitCode {
     };
     if args.len() == 1 && args[0] == "post-edit-memory-sync" {
         let plugin_delivery = plugin_project.is_some();
-        let project = plugin_project.unwrap_or_else(|| {
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| ".".into())
-                .into()
-        });
+        let project = plugin_project.unwrap_or_else(direct_project);
         // A declared project without a harness configuration has no memory to index.
         if plugin_delivery
             && fs::symlink_metadata(project.join("harness_a.toml"))
@@ -347,7 +309,7 @@ fn main() -> ExitCode {
             root.and_then(|root| handoff_packet::post_edit_memory_sync::run(&root, &input, scope));
         return match result {
             Ok(bare) if bare.is_empty() => ExitCode::SUCCESS,
-            Ok(bare) => write_compact_output(&compact_hook_json(bare.trim_end())),
+            Ok(bare) => write_compact_output(&post_edit_hook_json(bare.trim_end())),
             Err(error) => {
                 let _ = io::stderr().write_all(error.as_bytes());
                 ExitCode::FAILURE
@@ -367,11 +329,7 @@ fn main() -> ExitCode {
         return ExitCode::from(pre_merge_gate::run());
     }
     if args.len() == 1 && args[0] == "session-start" {
-        let project = std::path::PathBuf::from(
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|path| !path.is_empty())
-                .unwrap_or_else(|| ".".into()),
-        );
+        let project = direct_project();
         return match io::stdout().write_all(handoff_packet::session_start::run(&project).as_bytes())
         {
             Ok(()) => ExitCode::SUCCESS,
@@ -388,14 +346,12 @@ fn main() -> ExitCode {
     }
     if args.len() == 1 && args[0] == "prompt-submit" {
         let plugin_root = plugin_project.as_deref();
-        let direct_project;
+        let direct;
         let project = match plugin_root {
             Some(project) => project,
             None => {
-                direct_project = env::var_os("CLAUDE_PROJECT_DIR")
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| ".".into());
-                Path::new(&direct_project)
+                direct = direct_project();
+                &direct
             }
         };
         let policy = read_harness_object(project, stop_audit::POLICY_FILE);
@@ -411,12 +367,7 @@ fn main() -> ExitCode {
     }
     if args.len() == 1 && args[0] == "post-edit-check" {
         let plugin_delivery = plugin_project.is_some();
-        let project = plugin_project.unwrap_or_else(|| {
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| ".".into())
-                .into()
-        });
+        let project = plugin_project.unwrap_or_else(direct_project);
         let policy = read_harness_object(&project, stop_audit::POLICY_FILE);
         let detail = match post_edit_check::policy(policy) {
             Ok(detail) => detail,
@@ -430,7 +381,7 @@ fn main() -> ExitCode {
         let _ = io::stdin().read_to_end(&mut input);
         let stdout = post_edit_check::scan(&project, &input, detail);
         let stdout = if plugin_delivery && !stdout.is_empty() {
-            compact_hook_json(stdout.strip_suffix('\n').unwrap_or(&stdout))
+            post_edit_hook_json(stdout.strip_suffix('\n').unwrap_or(&stdout))
         } else {
             stdout
         };
@@ -452,12 +403,10 @@ fn main() -> ExitCode {
         let (code, stdout, stderr) = if args[0] == "tdd-matrix" {
             tdd_ledger::matrix(&strings)
         } else {
-            let project = std::path::PathBuf::from(
-                env::var_os("CLAUDE_PROJECT_DIR")
-                    .filter(|p| !p.is_empty())
-                    .unwrap_or_else(|| ".".into()),
-            );
-            tdd_ledger::guard(&project, strings.first().map(String::as_str).unwrap_or(""))
+            tdd_ledger::guard(
+                &direct_project(),
+                strings.first().map(String::as_str).unwrap_or(""),
+            )
         };
         // tdd-matrix: match Python text streams, including the final exception
         // line. tdd-guard replaces a Bash `echo`, which writes LF.
@@ -483,11 +432,7 @@ fn main() -> ExitCode {
         return run_compact_job(job, plugin_project);
     }
     if args.len() == 3 && args[0] == "invocation-log" {
-        let project = PathBuf::from(
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| ".".into()),
-        );
+        let project = direct_project();
         let Some(name) = args[1].to_str() else {
             return ExitCode::from(64);
         };

@@ -190,7 +190,8 @@ fn replay(f: &Value, case: &Value, fleet: bool) {
         let untouched = id == "empty-stale";
         let output = if untouched { "untouched" } else { want };
         assert_eq!(actual, f["outputs"][output], "{id} fleet={fleet}");
-        assert_eq!(ddl, !untouched);
+        // No archive, no table for chunk vectors.
+        assert_eq!(ddl, !untouched && !rows.is_empty());
         if untouched {
             assert_eq!(before, after);
         }

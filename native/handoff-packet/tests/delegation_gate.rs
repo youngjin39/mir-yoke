@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     fs,
     io::Write,
     path::Path,
@@ -14,6 +15,11 @@ mod process_job;
 #[path = "support/account_home.rs"]
 mod account_home;
 use account_home::{AccountHome, STALE_LOCK};
+#[cfg(unix)]
+#[path = "support/executable.rs"]
+mod executable;
+#[path = "support/refusal_text.rs"]
+mod refusal_text;
 
 struct CaseProcess {
     child: Option<std::process::Child>,
@@ -579,7 +585,109 @@ fn decision_fixtures() {
     let cases: Vec<Value> =
         serde_json::from_str(include_str!("fixtures/delegation-gate.json")).unwrap();
     assert_eq!(cases.len(), 66);
+    let mut replayed: BTreeSet<_> = cases.iter().map(|case| case["name"].as_str()).collect();
+    replayed.insert(Some("without_jq")); // The gate no longer starts jq.
+    let captured = captured_streams();
+    assert_eq!(
+        replayed,
+        captured.keys().map(|name| Some(&**name)).collect()
+    );
     check_decision_fixtures(&cases);
+}
+
+/// The exact input and streams of every decision, recorded by `tests/fixtures/g6`.
+fn captured_streams() -> serde_json::Map<String, Value> {
+    let mut fixture: Value = serde_json::from_str(&refusal_text::current(include_str!(
+        "fixtures/g6/delegation.json"
+    )))
+    .unwrap();
+    serde_json::from_value(fixture["cases"].take()).unwrap()
+}
+
+#[cfg(unix)]
+fn launcher(project: &Path, path: &Path, payload: &[u8]) -> std::process::Output {
+    let input = project.join("stdin");
+    fs::write(&input, payload).unwrap();
+    Command::new("/bin/bash")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../.claude/hooks/sub-agent-policy-gate.sh"
+        ))
+        .env_clear()
+        .env("HOME", project)
+        .env("PATH", path)
+        .env("CLAUDE_PROJECT_DIR", project)
+        .stdin(fs::File::open(input).unwrap())
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn launcher_starts_only_a_regular_executable_gate() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let payload = b" \x00{\"tool_name\":\"Read\"}\r\n\n";
+    for kind in [
+        "executable",
+        "exe",
+        "real gate",
+        "missing",
+        "symlink",
+        "nonexecutable",
+        "directory",
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        // Neither jq nor Python nor any other program is on the launcher's path.
+        let path = temp.path().join("path");
+        fs::create_dir(&path).unwrap();
+        let gate = temp.path().join(".mir/bin").join(if kind == "exe" {
+            "delegation-gate.exe"
+        } else {
+            "delegation-gate"
+        });
+        fs::create_dir_all(gate.parent().unwrap()).unwrap();
+        let place = |path: &Path, body: &str, mode: u32| {
+            executable::write(path, body).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let echo = "#!/bin/sh\nexec /bin/cat >&2\n";
+        match kind {
+            "missing" => {}
+            "directory" => fs::create_dir(&gate).unwrap(),
+            "symlink" => {
+                let target = temp.path().join("marker");
+                place(&target, echo, 0o755);
+                symlink(target, &gate).unwrap();
+            }
+            "real gate" => {
+                let gate_binary = env!("CARGO_BIN_EXE_delegation-gate");
+                place(&gate, &format!("#!/bin/sh\nexec '{gate_binary}'\n"), 0o755);
+            }
+            "nonexecutable" => place(&gate, echo, 0o644),
+            _ => place(&gate, echo, 0o755),
+        }
+        if kind == "real gate" {
+            let output = launcher(temp.path(), &path, br#"{"tool_name":"Read"}"#);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            assert!(output.stderr.is_empty(), "{output:?}");
+            continue;
+        }
+        let output = launcher(temp.path(), &path, payload);
+        assert!(output.stdout.is_empty(), "{kind}: {output:?}");
+        if matches!(kind, "executable" | "exe") {
+            assert_eq!(output.status.code(), Some(0), "{kind}: {output:?}");
+            assert_eq!(output.stderr, payload, "{kind}");
+        } else {
+            assert_eq!(output.status.code(), Some(2), "{kind}: {output:?}");
+            let refusal = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                refusal.contains("native delegation-gate"),
+                "{kind}: {refusal}"
+            );
+            assert!(refusal.len() < 512, "{kind}: {refusal}");
+        }
+    }
 }
 
 const ADR_85_DENIAL: &str = "[mir BLOCKED] delegation.claude_sub_agent_codex_launch=forbidden: Codex work is never started through a Claude sub-agent (agent codex:codex-rescue, command /codex:rescue). Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...\n";
@@ -746,7 +854,9 @@ fn adr_85_other_agent_and_tool_behavior() {
 }
 
 fn check_decision_fixtures(cases: &[Value]) {
+    let streams = captured_streams();
     for case in cases {
+        let captured = case["name"].as_str().and_then(|name| streams.get(name));
         let base = std::env::var_os("MIR_NATIVE_TEST_SCRATCH")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
@@ -837,8 +947,9 @@ fn check_decision_fixtures(cases: &[Value]) {
         let child = process.child.as_mut().unwrap();
         let gate_pid = child.id();
         diag("spawn_done", &format!("gate_pid={gate_pid}"));
-        let input = case["raw"]
-            .as_str()
+        let input = captured
+            .and_then(|record| record["stdin"].as_str())
+            .or(case["raw"].as_str())
             .map(str::to_owned)
             .unwrap_or_else(|| case["payload"].to_string());
         child
@@ -867,6 +978,23 @@ fn check_decision_fixtures(cases: &[Value]) {
         } else {
             account.file()
         };
+        if let Some(record) = captured {
+            let named = file.to_str().unwrap();
+            let quoted = json!(named).to_string();
+            let expected = &record["expected"];
+            let stream = |name: &str, file: &str| {
+                let text = expected[name].as_str().unwrap();
+                text.replace("${POLICY_FILE}", file)
+            };
+            assert_eq!(expected["exit"], case["code"], "{}", case["name"]);
+            assert_eq!(error, stream("stderr", named), "{}", case["name"]);
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                stream("stdout", quoted.trim_matches('"')),
+                "{}",
+                case["name"]
+            );
+        }
         let warning = case["warning"]
             .as_str()
             .map(|reason| format!("{} (delegation): {reason}", file.display()));
@@ -886,7 +1014,10 @@ fn check_decision_fixtures(cases: &[Value]) {
             }
             None => assert!(output.stdout.is_empty(), "{}", case["name"]),
         }
-        if let Some(hint) = case["expected_hint"].as_str() {
+        if let Some(hint) = case["expected_hint"]
+            .as_str()
+            .filter(|hint| !refusal_text::left(hint))
+        {
             assert!(error.contains(hint), "{error}");
         }
         if error.starts_with("[mir BLOCKED] sub-agent-policy mode=force_codex:") {
@@ -955,13 +1086,14 @@ fn check_decision_fixtures(cases: &[Value]) {
 }
 
 // Captured from the standalone binary at 813d653c, with each document moved from the lock to the
-// account file: `{ACCOUNT}` stands for its path. The plugin integration tests read the same JSON
+// account file: `{ACCOUNT}` stands for its path. The refusal names only the direct start of
+// Codex: the command of that day has left. The plugin integration tests read the same JSON
 // table so both entrypoints use this frozen oracle.
 const SHARED_VECTORS: &str = r###"
 {
   "stderr": [
     "[mir BLOCKED] delegation.claude_sub_agent_codex_launch=forbidden: Codex work is never started through a Claude sub-agent (agent codex:codex-rescue, command /codex:rescue). Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...\n",
-    "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in {ACCOUNT} (delegation.mode); change it there.\n",
+    "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. Only the user can allow a Claude sub-agent for a session. The mode is set in {ACCOUNT} (delegation.mode); change it there.\n",
     "[mir ADVISORY] force_codex Agent/Task escape via MIR_R3_FALLBACK=1\n",
     "",
     "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n",

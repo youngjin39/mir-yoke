@@ -19,12 +19,15 @@ const UNVERIFIED: &str = "archive sync refused: unverified memory.db schema\n";
 /// Every command with its line in the help. The console refuses all others before it
 /// dispatches one, so a command that is missing here cannot run.
 const COMMANDS: &[(&str, &str)] = &[
-    ("pull", "ADR-53 D2: hybrid context retrieval"),
-    ("sync", "ADR-53 D2: scan all configured archives"),
     (
-        chunks::COMMAND,
-        "embed every document again that has a chunk without a\nvector",
+        "pull",
+        "find passages of the documents and facts of the project",
     ),
+    (
+        "sync",
+        "renew the search index after documents were added or changed",
+    ),
+    (chunks::COMMAND, "embed the chunks that have no vector"),
 ];
 pub(super) fn usage() -> String {
     format!("usage: mir context [-h] {{{}}} ...\n", names(COMMANDS, ","))
@@ -567,7 +570,7 @@ fn console_parent(
             })
             .and_then(|_| closed_database(&db));
         let verified = match ledger::inspect(&db) {
-            Ok(ledger::Schema::Current018(verified)) => verified,
+            Ok(ledger::Schema::Current(verified)) => verified,
             Ok(ledger::Schema::Legacy017) => return Ok(older_schema_outcome(&root, "017")),
             Err(store::Error::Snapshot(_)) => {
                 return Ok((2, UNVERIFIED.into(), String::new()));
@@ -667,14 +670,28 @@ pub(super) fn short_help_error(token: &str) -> Option<&str> {
         .or_else(|| tail.starts_with('-').then_some(tail))
 }
 
-pub(super) fn backend(
-    emb: &serde_json::Value,
-) -> Result<
-    omlx_http::OmlxHttpBackend<super::embedding_http::HttpTransport>,
-    external_store::HelperError,
-> {
+type Client = omlx_http::OmlxHttpBackend<super::embedding_http::HttpTransport>;
+
+/// The client of the embedding service, or why there is none, without a secret of an address.
+pub(super) fn backend(emb: &serde_json::Value) -> Result<Client, external_store::HelperError> {
+    client(emb).map_err(|mut e| {
+        e.message = omlx_http::without_secrets(&e.message);
+        e
+    })
+}
+
+fn client(emb: &serde_json::Value) -> Result<Client, external_store::HelperError> {
     let error = |kind, message| external_store::HelperError { kind, message };
     let url = emb["base_url"].as_str().unwrap_or_default();
+    // A `/` in a password puts a piece of it where the host and the port are read.
+    let invalid = |address: &str, name: &str, part: &str| {
+        let part = if address.contains('@') {
+            String::new()
+        } else {
+            format!(": {}", repr(part))
+        };
+        error("InvalidURL", format!("Invalid {name}{part}"))
+    };
     if url.chars().count() > 65536 {
         return Err(error("InvalidURL", "URL too long".into()));
     }
@@ -700,10 +717,7 @@ pub(super) fn backend(
                 .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
             && hostname.parse::<std::net::Ipv4Addr>().is_err()
         {
-            return Err(error(
-                "InvalidURL",
-                format!("Invalid IPv4 address: {}", repr(hostname)),
-            ));
+            return Err(invalid(url, "IPv4 address", hostname));
         }
         if host.starts_with('[')
             && let Some((address, _)) = host.split_once(']')
@@ -712,17 +726,14 @@ pub(super) fn backend(
             if ip.parse::<std::net::Ipv6Addr>().is_err()
                 || (address.contains('%') && (scope.is_empty() || scope.contains('%')))
             {
-                return Err(error(
-                    "InvalidURL",
-                    format!("Invalid IPv6 address: {}", repr(&format!("{address}]"))),
-                ));
+                return Err(invalid(url, "IPv6 address", &format!("{address}]")));
             }
         }
         if let Some((_, port)) = host.rsplit_once(':').filter(|_| !host.ends_with(']'))
             && !port.is_empty()
             && super::context::python_k(port).is_none()
         {
-            return Err(error("InvalidURL", format!("Invalid port: {}", repr(port))));
+            return Err(invalid(url, "port", port));
         }
     }
     let key = std::env::var_os(emb["api_key_env"].as_str().unwrap_or_default()).unwrap_or_default();
@@ -735,15 +746,8 @@ pub(super) fn backend(
     header.push(32);
     header.extend(crate::executor_text::os_points(&key));
     if !key.is_empty()
-        && let Some((position, c)) = header.iter().copied().enumerate().find(|(_, c)| *c > 127)
+        && let Some(position) = header.iter().position(|c| *c > 127)
     {
-        let escaped = if c < 256 {
-            format!("\\x{:02x}", c)
-        } else if c < 65536 {
-            format!("\\u{:04x}", c)
-        } else {
-            format!("\\U{:08x}", c)
-        };
         let end = position
             + header
                 .iter()
@@ -751,7 +755,8 @@ pub(super) fn backend(
                 .take_while(|c| **c > 127)
                 .count();
         let detail = if end == position + 1 {
-            format!("character '{escaped}' in position {position}")
+            // Without the character, for it belongs to the key.
+            format!("character in position {position}")
         } else {
             format!("characters in position {position}-{}", end - 1)
         };
@@ -800,6 +805,7 @@ pub(super) fn backend(
             .unwrap_or(&proxy)
             .split('/')
             .next()
+            .and_then(|authority| authority.rsplit('@').next())
             .unwrap_or("");
         if let Some((_, port)) = authority.rsplit_once(':')
             && name != "ALL_PROXY"
@@ -807,7 +813,7 @@ pub(super) fn backend(
             && !port.is_empty()
             && super::context::python_k(port).is_none()
         {
-            return Err(error("InvalidURL", format!("Invalid port: {}", repr(port))));
+            return Err(invalid(&proxy, "port", port));
         }
     }
     // Last, so that the file is read only for a connection that nothing else refuses.

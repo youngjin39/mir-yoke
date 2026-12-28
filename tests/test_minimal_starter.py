@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,10 +53,12 @@ def test_public_contract_names_the_minimal_support_boundary() -> None:
     ).lower()
 
     assert "starter/" in root_docs
-    assert "four-file compatibility" in root_docs
-    assert "does not require" in root_docs
-    for optional in ("memory database", "plugin", "hook", "sub-agent"):
-        assert optional in root_docs
+    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    boundary = readme.split("### Without an install", 1)[1].split("## ", 1)[0]
+    assert "four Markdown files" in boundary
+    assert "does not require" in boundary
+    for optional in ("CLI", "memory database", "plugin", "hook", "sub-agent"):
+        assert optional in boundary
 
 
 def test_asset_manifest_classifies_the_minimal_starter() -> None:
@@ -74,15 +77,15 @@ def test_asset_manifest_classifies_the_minimal_starter() -> None:
     }
 
 
-def test_advanced_automation_spec_is_a_superseded_reference() -> None:
-    index = __import__("yaml").safe_load((ROOT / "spec/index.yaml").read_text())
-    state = (ROOT / "spec/STATE.md").read_text(encoding="utf-8")
-    features = (ROOT / "spec/views/features.md").read_text(encoding="utf-8")
+def test_superseded_specification_stands_only_in_the_archive() -> None:
+    tracked = subprocess.run(
+        ["git", "ls-files", "--", "spec"], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout
+    archive = " ".join((ROOT / "docs/_archive/README.md").read_text(encoding="utf-8").split())
 
-    assert index["status"] == "superseded-reference"
-    assert index["superseded_by"] == "ADR-83"
-    assert "current three-layer contract" in state
-    assert "Superseded reference snapshot" in features
+    assert tracked == ""
+    assert "`before-mir-central/spec/` holds the specification of August 2026" in archive
+    assert "ADR-83 replaced it" in archive
 
 
 def test_starter_points_sub_agent_routing_at_the_deployed_lock() -> None:

@@ -383,8 +383,10 @@ pub(super) fn install_evaluator<H: Host + ?Sized>(
     struct ArtifactHost<'a, H: Host + ?Sized>(&'a mut H);
     impl<H: Host + ?Sized> adoption_native::InstallHost for ArtifactHost<'_, H> {
         fn read(&mut self, url: &str, size: u64) -> io::Result<Vec<u8>> {
-            if !url.starts_with("http://") && !url.starts_with("https://") {
-                return crate::mir_core::capabilities::native::read(url, size);
+            // Files and the machine's own copies first; only a network address goes on.
+            match crate::mir_core::capabilities::native::read(url, size) {
+                Err(error) if error.kind() == io::ErrorKind::Unsupported => (),
+                result => return result,
             }
             let result =
                 crate::mir_cli::embedding_http::HttpTransport::default().artifact(url, size);

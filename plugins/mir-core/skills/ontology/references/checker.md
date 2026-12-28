@@ -1,15 +1,28 @@
 # Ontology checker and external context
 
-Run commands from the installed skill directory.
-
 ## Commands
 
+With the account console `mir`:
+
 ```sh
-python3 scripts/ontology_check.py contract
-python3 scripts/ontology_check.py mapping --repo "$PROJECT_ROOT"
-python3 scripts/ontology_check.py mapping --repo "$PROJECT_ROOT" --json
-python3 scripts/ontology_check.py impact --repo "$PROJECT_ROOT" --git-diff HEAD --strict
-python3 scripts/ontology_check.py lookup --repo "$PROJECT_ROOT" "current artifact identity" --limit 3
+mir ontology mapping
+mir ontology mapping --json
+mir ontology impact --git-diff HEAD --strict
+mir ontology lookup "current artifact identity" --limit 3
+```
+
+The console takes the project around the current folder and the contract of its release;
+`--repo` and `--contract` name others. The repository that supplies the contract is checked
+against its own file. Without the console, run the installed checker from the project root; put the folder of
+this skill into the first line:
+
+```sh
+skill="/absolute/path/of/the/ontology/skill"
+python3 "$skill"/scripts/ontology_check.py contract
+python3 "$skill"/scripts/ontology_check.py mapping --repo .
+python3 "$skill"/scripts/ontology_check.py mapping --repo . --json
+python3 "$skill"/scripts/ontology_check.py impact --repo . --git-diff HEAD --strict
+python3 "$skill"/scripts/ontology_check.py lookup --repo . "current artifact identity" --limit 3
 ```
 
 The default contract is the sibling `references/common-contract.json`; `--contract PATH`
@@ -49,8 +62,10 @@ scripts. It reads the map without dumping it and requires no Harness CLI.
 ## External context
 
 ```sh
-python3 scripts/mk_query.py --repo "$PROJECT_ROOT" --soft query "bounded question" --k 3
+mir ontology mk query "bounded question" --k 3 --soft
 ```
+
+Without the console, from the project root: `python3 <folder of this skill>/scripts/mk_query.py --repo . --soft query "bounded question" --k 3`.
 
 It reads host-local configuration, initializes an on-demand MCP stdio child, calls
 `federation_serve`, prints the ContextPack JSON, then terminates and reaps the child. No resident

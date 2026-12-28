@@ -7,6 +7,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from e02a_binary import binary
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -14,9 +16,10 @@ def _run_session_end(project_dir: Path) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["CLAUDE_PROJECT_DIR"] = str(project_dir)
     return subprocess.run(
-        ["/bin/bash", str(ROOT / ".claude" / "hooks" / "session-end.sh")],
+        [binary("project-hooks", "W5_PROJECT_HOOKS_BINARY"), "session-end"],
         cwd=ROOT,
         env=env,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         check=False,

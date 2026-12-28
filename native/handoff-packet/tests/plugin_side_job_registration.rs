@@ -5,6 +5,10 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/guard_answer.rs"]
+mod guard_answer;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use serde_json::{Value, json};
 use std::{
@@ -348,7 +352,7 @@ fn run_built(
         .to_string(),
     )
     .unwrap();
-    executable::copy(LAUNCHER, plugin.join("bin/guard-launcher")).unwrap();
+    shared_program::link(LAUNCHER, plugin.join("bin/guard-launcher"));
     let account = account_home::AccountHome::new();
     account.set(Some("{}"));
     let mut worker = Command::new(WORKER);
@@ -468,7 +472,8 @@ fn registered_commands_run_the_built_binaries() {
         verdict["stdout"].as_str().unwrap()
     );
     assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
+        // The frozen verdict is older than the last line of a refusal.
+        guard_answer::without_hint(&String::from_utf8_lossy(&output.stderr)),
         verdict["stderr"].as_str().unwrap()
     );
 

@@ -32,7 +32,7 @@ fn status_source_has_no_decline_or_python_command_forwarding() {
     let entry = include_str!("../src/executor_query.rs");
     assert!(
         entry.find("executor_status::owns").unwrap()
-            < entry.find("parse(std::env::args_os()").unwrap()
+            < entry.find("query/cancel admission").unwrap()
     );
 }
 
@@ -193,7 +193,8 @@ fn status_abbreviated_repeated_options_and_missing_parent_are_owned() {
             .replace('\n', if cfg!(windows) { "\r\n" } else { "\n" })
             .as_bytes()
     );
-    assert!(root.join("jobs.db").is_file());
+    // A question creates no registry.
+    assert!(!root.join("jobs.db").exists());
     assert!(!root.join("missing").exists());
     fs::remove_dir_all(root).unwrap();
 }

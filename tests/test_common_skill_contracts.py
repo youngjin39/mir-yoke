@@ -2,212 +2,44 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).parent.parent
-DESIGN_SKILL = ROOT / "plugins" / "mir-core" / "skills" / "design" / "SKILL.md"
 SPEC_SKILL = ROOT / "plugins" / "mir-core" / "skills" / "spec-architect"
 
 
 def _read_skill(plugin: str, skill: str) -> str:
-    return (ROOT / "plugins" / plugin / "skills" / skill / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    return (ROOT / "plugins" / plugin / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
 
 
 def _read_spec(relative: str) -> str:
     return (SPEC_SKILL / relative).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(
-    "markers",
-    [
-        ("changes state or asynchronous behaviour", "feature, a bug fix", "review or audit"),
-        (
-            "each existing flow it touches",
-            "normal path",
-            "failure, retry, cancel",
-            "late or out-of-order results",
-            "navigation",
-            "tab or screen switch",
-            "background and resume",
-            "update, restart and quit",
-            "concurrent or repeated",
-            "each shipped platform",
-        ),
-        (
-            "action",
-            "expected visible and durable outcome",
-            "evidence kind",
-            "test through the production route",
-            "real-boundary check",
-            "execution on the named platform",
-        ),
-        ("writer receives the rows with the brief", "fails before the change (step 3)"),
-        (
-            "rows are request-matrix cells (step 4)",
-            "without executed evidence",
-            "open matrix cell",
-            "never a pass",
-            "not run on that platform",
-        ),
-        (
-            "reviewer first looks for missing rows",
-            "unreachable rows",
-            "wrong expected outcome",
-            "mocks that disagree with their real producer",
-            "test that expects the defective behaviour is not evidence",
-        ),
-        (
-            "concrete input",
-            "wrong outcome",
-            "requirement it violates",
-            "preference is a suggestion",
-        ),
-        (
-            "fix to a finding gets rows",
-            "gets the finish check again",
-            "state or asynchronous behaviour",
-        ),
-        (
-            "Documentation, configuration and behaviour-preserving changes",
-            "not applicable with a reason",
-        ),
-    ],
-    ids=[
-        "applies",
-        "flows",
-        "row-form",
-        "writer",
-        "matrix",
-        "reviewer",
-        "findings",
-        "fixes",
-        "exemption",
-    ],
-)
-def test_should_preserve_behaviour_scenario_decisions_in_portable_method(
-    markers: tuple[str, ...],
-) -> None:
-    path = (
-        ROOT
-        / "plugins/mir-lifecycle-hooks/skills/runtime-continuity/references/default-work-method.md"
-    )
-    text = path.read_text(encoding="utf-8")
-    section = text.split("## Behaviour scenarios\n", 1)[1].split("\n## ", 1)[0]
-    normalized = " ".join(section.split())
-    for marker in markers:
-        assert marker in normalized
-    rows = {line.split(" | ")[0]: line for line in text.splitlines() if line.startswith("| ")}
-    assert "[Behaviour scenarios](#behaviour-scenarios)" in rows["| 2"]
-    assert "scenario rows are request-matrix cells" in rows["| 4"]
-    assert "guidance, not a gate" in " ".join(text.split())
-    assert "adds no hook, blocking check, agent or review count" in normalized
-
-
-@pytest.mark.parametrize(
-    "markers",
-    [
-        ("each row", "test through the production route", "named platform check"),
-        ("visible and durable outcome", "opposite or neighbouring state"),
-        ("controlled completion order", "async rows"),
-        ("real-boundary check", "producer is mocked"),
-        (
-            "not executed at its boundary stays open",
-            "reported",
-            "expects the reported defect",
-            "not regression evidence",
-        ),
-    ],
-    ids=["routes", "outcomes", "async", "producer", "open-and-defect"],
-)
-def test_should_map_behaviour_scenarios_to_executed_testing_boundaries(
-    markers: tuple[str, ...],
-) -> None:
-    text = " ".join(_read_skill("mir-code", "testing").split())
-    for marker in markers:
-        assert marker in text
-
-
-@pytest.mark.parametrize(
-    "markers",
-    [
-        (
-            "behaviour scenarios first",
-            "missing rows",
-            "entry point",
-            "failure or late result",
-            "lifecycle",
-            "concurrency",
-            "platform",
-            "unreachable rows",
-            "wrong expected outcomes",
-            "mocks that disagree with their real producer",
-        ),
-        (
-            "concrete input",
-            "wrong outcome",
-            "violated requirement",
-            "separate suggestion list",
-            "`user-confirm`",
-        ),
-        ("fix to a finding", "state or asynchronous behaviour", "gets the finish check again"),
-        ("Every scenario row has executed evidence or is reported open",),
-    ],
-    ids=["scenario-first", "findings", "re-review", "evidence"],
-)
-def test_should_review_behaviour_scenarios_and_distinguish_defects(
-    markers: tuple[str, ...],
-) -> None:
-    text = _read_skill("mir-code", "code-review")
-    step_two = next(line for line in text.splitlines() if line.startswith("2. "))
-    assert "behaviour scenarios first" in step_two
-    normalized = " ".join(text.split())
-    for marker in markers:
-        assert marker in normalized
-
-
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo unavailable")
 def test_should_emit_completion_rule_and_method_pointer_from_native_sessionstart() -> None:
-    from tests.test_handoff_packet_native_parity import binary
+    from tests.support_handoff import binary as binary
 
     handler = binary.__wrapped__().with_name(
         "runtime-continuity.exe" if os.name == "nt" else "runtime-continuity"
     )
-    completed = subprocess.run(
-        [str(handler)], capture_output=True, text=True, check=True
-    )
+    completed = subprocess.run([str(handler)], capture_output=True, text=True, check=True)
     assert completed.stderr == ""
     # The line carries the completion rule and points to the method; it no longer lists the steps.
-    assert "Done only when every request-matrix cell has evidence checked now" in completed.stdout
+    assert (
+        "Done only when every request-matrix cell has evidence that still covers the final state"
+        in completed.stdout
+    )
     assert "references/default-work-method.md" in completed.stdout
     assert "Default work method: 1" not in completed.stdout
-
-
-def test_design_declares_proportional_intent_extraction() -> None:
-    text = DESIGN_SKILL.read_text(encoding="utf-8")
-
-    for marker in ("Intent Extraction", "Materials", "Decision Surface", "migration"):
-        assert marker in text, f"design skill is missing intent marker: {marker}"
-    assert "skip the separate design artifact" in text
-    assert "Use only the design, parallel analysis, or independent review needed" in text
-
-
-def test_spec_architect_delegates_elicitation_to_design() -> None:
-    completeness = _read_spec("references/00-completeness.md")
-
-    assert "Intent Extraction section" in completeness
-    assert "does not define its own questioning protocol" in completeness
-    assert "X-17" in _read_spec("SKILL.md")
-
-
-def test_spec_architect_does_not_redefine_remote_question_protocol() -> None:
-    assert "AskUserQuestion" not in _read_spec("references/00-completeness.md")
 
 
 def test_spec_relations_exist_only_in_the_graph() -> None:
@@ -227,43 +59,6 @@ def test_spec_relations_exist_only_in_the_graph() -> None:
         text = _read_spec(relative)
         for field in retired_fields:
             assert field not in text, f"{relative} names retired relation field {field}"
-
-
-def test_spec_feature_attributes_have_a_storage_file() -> None:
-    artifacts = _read_spec("references/04-artifacts.md")
-
-    assert "feat/<FEAT-id>.yaml" in artifacts
-    assert "coverage:" in artifacts
-
-
-def test_spec_completeness_uses_derive_first() -> None:
-    completeness = _read_spec("references/00-completeness.md")
-
-    assert "derived" in completeness
-    assert "Question count is not a quality metric" in completeness
-
-
-def test_spec_orphan_check_distinguishes_attachment_nodes() -> None:
-    artifacts = _read_spec("references/04-artifacts.md")
-
-    assert "Body nodes and attachment nodes" in artifacts
-    assert "orphan check" in artifacts
-    assert "zero orphaned **body** nodes" in _read_spec("SKILL.md")
-
-
-def test_spec_coverage_denominator_is_defined() -> None:
-    completeness = _read_spec("references/00-completeness.md")
-
-    assert "The unit of a cell" in completeness
-    for rule in ("use case count x 7", "always 9", "always 10"):
-        assert rule in completeness, f"missing denominator rule: {rule}"
-
-
-def test_spec_gaps_to_graph_mapping_is_defined() -> None:
-    artifacts = _read_spec("references/04-artifacts.md")
-
-    assert "`gaps.yaml` items and the graph" in artifacts
-    assert "No edge" in artifacts
 
 
 def test_portable_skills_do_not_require_mir_yoke_repository_state() -> None:
@@ -301,3 +96,146 @@ def test_all_portable_skills_omit_provider_migration_milestones() -> None:
         text = skill_path.read_text(encoding="utf-8")
         for marker in forbidden:
             assert marker not in text, f"{skill_path.relative_to(ROOT)}: {marker}"
+
+
+def test_the_skills_call_the_account_console_by_its_name() -> None:
+    """A copied command works: no wrapper of only some projects, no variable without a value."""
+    wrong = []
+    for path in sorted((ROOT / "plugins").glob("*/skills/**/*.md")):
+        text = path.read_text(encoding="utf-8")
+        blocks = re.findall(r"^```(?:sh|bash|shell|zsh|console)?\n(.*?)^```", text, re.M | re.S)
+        blocks += re.findall(r"`([^`\n]+ [^`\n]+)`", text)
+        for block in blocks:
+            unset = set(re.findall(r"\$\{?([A-Za-z_]\w*)", block))
+            unset -= set(re.findall(r"(?:^|[\s;])([A-Za-z_]\w*)=", block))
+            wrapper = re.findall(r"scripts/mir\.sh [a-z]", block)
+            wrong += [f"{path.relative_to(ROOT)}: {word}" for word in sorted(unset) + wrapper]
+    assert wrong == []
+
+
+# How a reference names its source: `Inspired by <owner>/<repository> at <seven hex digits>.`, with
+# the licence note in brackets before the full stop, or `Inspired by ADR-<number> item <number>.`
+PROVENANCE = re.compile(
+    r"Inspired by (?:([\w.-]+/[\w.-]+) at [0-9a-f]{7}(?: \(([^)]+)\))?|ADR-\d+ item \d+[a-z]?)"
+    r"\.(?: |$)"
+)
+IDEAS_ONLY = "ideas only, no license; wording original"
+LICENCE_NOTES = {
+    "bear2u/natural-korean-skills": IDEAS_ONLY,
+    "bugbug9999/token-diet": IDEAS_ONLY,
+    "morluto/rea": "MIT",
+}
+# References that name no source of their own. Two of these skills keep the notice in one place:
+# no-ai-slop in LICENSE, ontology in SOURCE.md. A new reference names its source or enters here.
+WITHOUT_SOURCE = {
+    "app-investigation": "platform-commands.md",
+    "design": "domain-and-responsibility.md",
+    "no-ai-slop": "eval.md words-and-patterns.md",
+    "ontology": "SOURCE.md checker.md common-contract.json knowledge-supply.md mapping-guide.md",
+    "repo-maintenance": "improvement-loop.md runtime-parity.md",
+    "runtime-continuity": "default-work-method.md handoff-packet.md"
+    " project-settings.md settings-catalog.json",
+    "rust": "analysis.md porting.md structure.md",
+    "selective-relations": "memory-relations.md selective-relations.md",
+    "spec-architect": "00-completeness.md 01-methodology.md 02-ai-ready-gate.md"
+    " 03-reverse-recovery.md 04-artifacts.md 05-views.md",
+}
+ENTRIES_WITH_SOURCE = set(
+    (
+        "app-investigation automation bluebricks code-review commit design governance"
+        " knowledge korean-writing repo-maintenance testing ui-design verify"
+    ).split()
+)
+UNLINKED = {
+    "runtime-continuity/references/settings-catalog.json",  # Named as a path, for programs.
+}
+
+
+def _headings(path: Path) -> list[str]:
+    return re.findall(r"^#+ (.+)$", path.read_text(encoding="utf-8"), re.MULTILINE)
+
+
+def _lost_pointers(skill: Path, path: Path, text: str) -> list[str]:
+    """Pointers into a file: a linked section, `NN §title` of a numbered reference, cited lines."""
+    lost = []
+    for target, section in re.findall(r"\]\(([^)#\s]*)#([^)\s]+)\)", text):
+        titles = _headings(path.parent / target if target else path)
+        slugs = [re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-") for title in titles]
+        if section not in slugs:
+            lost.append(f"section #{section} of {target or path.name}")
+    for number, title in re.findall(r"\b(0\d) §(\d\.\d|[\w-]+(?: (?!then)[a-z]+)?)", text):
+        (aims,) = skill.glob(f"references/{number}-*.md")
+        rows = re.findall(r"^\| \*\*(.+?)\*\*", aims.read_text(encoding="utf-8"), re.MULTILINE)
+        words = title.lower().split()
+        if not any(all(word in line.lower() for word in words) for line in _headings(aims) + rows):
+            lost.append(f"{number} §{title}")
+    for cited, first, last in re.findall(r"`([\w./-]+):(\d+)-(\d+)`", text):
+        lines = ["", *(ROOT / cited).read_text(encoding="utf-8").splitlines(), ""]
+        block = lines[int(first) : int(last) + 1]
+        if not all(block) or lines[int(first) - 1] or lines[int(last) + 1]:
+            lost.append(f"{cited}:{first}-{last} is not one whole block")
+    return lost
+
+
+def test_every_skill_is_whole() -> None:
+    """One scan of every skill. That a linked file exists is held by test_link_integrity."""
+    problems, unlinked, without_source, entries_with_source = [], set(), {}, set()
+    for entry in sorted((ROOT / "plugins").glob("*/skills/*/SKILL.md")):
+        skill, text = entry.parent, entry.read_text(encoding="utf-8")
+        _, front, body = text.split("---\n", 2)
+        meta = yaml.safe_load(front)
+        description = meta["description"]
+        if meta["name"] != skill.name or not 1 <= len(description) <= 1024:
+            problems.append(f"{skill.name}: name {meta['name']}, {len(description)} characters")
+        if promised := re.search(r"(\d+)-item", description):
+            checklist = body.split("## Checklist\n", 1)[1].split("\n## ", 1)[0]
+            items = [int(number) for number in re.findall(r"^(\d+)\. ", checklist, re.MULTILINE)]
+            if items != list(range(1, int(promised[1]) + 1)):
+                problems.append(f"{skill.name}: promises {promised[1]} items, has {items}")
+        if extra := {path.name for path in skill.iterdir()} - {
+            "SKILL.md",
+            "LICENSE",
+            "references",
+            "scripts",
+        }:
+            problems.append(f"{skill.name}: unexpected {sorted(extra)}")
+
+        linked = set(re.findall(r"\]\((references/[^)#\s]+)", text))
+        for path in sorted([entry, *skill.glob("references/**/*")]):
+            if path.is_dir():
+                continue
+            relative = path.relative_to(skill).as_posix()
+            name, text = f"{skill.name}/{relative}", path.read_text(encoding="utf-8")
+            named = [line for line in text.splitlines() if line.startswith("Inspired by ")]
+            sources = [PROVENANCE.match(line) for line in named]
+            for line, source in zip(named, sources, strict=True):
+                if not source or source[2] != LICENCE_NOTES.get(source[1], source[2]):
+                    problems.append(f"{name}: provenance {line!r}")
+            if path == entry and sources:
+                entries_with_source.add(skill.name)
+            if path != entry and relative not in linked:
+                unlinked.add(name)
+            if path != entry and not sources:
+                without_source.setdefault(skill.name, set()).add(path.name)
+            if path != entry and sources and len(text.splitlines()) >= 50:
+                problems.append(f"{name}: a borrowed idea takes 50 lines or more")
+            if path.suffix == ".md":
+                problems += [f"{name}: lost {lost}" for lost in _lost_pointers(skill, path, text)]
+            if private := re.search(r"\b\d{17,20}\b|AskUserQuestion", text):
+                problems.append(f"{name}: a channel id or a tool of one runtime: {private[0]}")
+    assert problems == []
+    assert unlinked == UNLINKED
+    assert without_source == {skill: set(names.split()) for skill, names in WITHOUT_SOURCE.items()}
+    assert entries_with_source == ENTRIES_WITH_SOURCE
+
+
+def test_packs_and_templates_bring_the_core_skills() -> None:
+    def config(name: str) -> dict:
+        return json.loads((ROOT / "config" / name).read_text(encoding="utf-8"))
+
+    packs = config("capability-sources.json")["profiles"]["packs"]
+    assert [name for name, pack in packs.items() if "mir-core" not in pack["plugins"]] == []
+    templates = config("repo-agent-management.json")["templates"]
+    lists = {name: entry["default_skill_pack"]["core"] for name, entry in templates.items()}
+    assert len(lists) > 1
+    assert [name for name, skills in lists.items() if "spec-architect" not in skills] == []

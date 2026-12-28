@@ -149,7 +149,7 @@ no step in that repository.
 | Record | Stays | Replaced or narrowed on acceptance |
 |---|---|---|
 | [ADR-74](adr-74-portable-bootstrap-capability-sources-and-memory.md) | Provider and consumer roles, including account-delivered common skills. | The per-consumer project lock and explicit update for account-delivered capabilities in a restructured repository. |
-| [ADR-75](adr-75-global-plugin-migration-gate.md), [ADR-76](adr-76-codex-required-plugin-activation.md) | Host collision inventory, a first-activation canary, and new-session readiness evidence. ADR-76 distinguishes required Codex evidence from advisory Claude evidence in that policy. | ADR-75's per-repository registration and promotion for the legacy migration path give way to one restructuring and subsequent host updates. |
+| [ADR-75](adr-75-global-plugin-migration-gate.md) | Host collision inventory, a first-activation canary, and new-session readiness evidence. [ADR-89](adr-89-dual-runtime-capability-management.md) requires evidence from both runtimes. | ADR-75's per-repository registration and promotion for the legacy migration path give way to one restructuring and subsequent host updates. |
 | [ADR-77](adr-77-existing-repository-bootstrap-adoption.md) | The planner continues to read adoption receipts as evidence of earlier adoption. | The existing-repository entry moves from `mir bootstrap-adoption` to `mir-init` for the platform form. ADR-77's native evaluator is an optional addition to the legacy apply path. |
 | [ADR-78](adr-78-public-template-identity-and-non-authority.md), [ADR-86](adr-86-mir-harness-managed-repository-maintenance.md) | Independent ownership and explicit authority for a write in a named repository. Mir Harness coordinates authorized delivery. | ADR-78's assessment and receipt path for an existing repository gains a platform restructuring route with explicit authority. Use without reconstruction stays available. ADR-86's existing-interface boundary expands to account delivery for shared capabilities. |
 | [ADR-79](adr-79-agent-guided-platform-scope.md) | Separate WSL and native Windows runtime homes and evidence. | The guidance-only native Windows boundary for platform automation. Native Windows becomes a target, with readiness subject to verification. |
@@ -211,8 +211,8 @@ returned responses from all five MCP tools with the native backend. The four req
 observations do not establish live execution of every optional job [E2, E6].
 
 - **E1.** The [Kit recipe](../../recipes/project-agent-kit/README.md) specifies the earlier pinned wrapper,
-  renderer, hook scripts, and output registrations. [Project hook supply](../operations/project-hooks-supply.md)
-  describes optional project-local native placement. [The capability manager](../../src/mir/core/capabilities/manager.py)
+  renderer, hook scripts, and output registrations. [Project hook supply](../_archive/operations/project-hooks-supply-historical.md)
+  described optional project-local native placement. [The capability manager](../../src/mir/core/capabilities/manager.py)
   records enrolled consumer revisions and distinguishes pending local updates.
   [The init guide](../operations/mir-init.md) describes the planner's checkout-local view.
 - **E2.** [The capability source](../../config/capability-sources.json) lists the role plugins,
@@ -227,7 +227,8 @@ observations do not establish live execution of every optional job [E2, E6].
   [the Windows launcher](../../plugins/mir-lifecycle-hooks/hooks/windows_hook.py) define the
   launch paths. [The native source](../../native/handoff-packet/src/project_hooks.rs) includes
   `mir-project-hooks-plugin-v2` in `capabilities`. [The native pins](../../.mir/capability-lock.json)
-  bind a plugin-capable macOS build. The older Linux and Windows pins predate the plugin form.
+  name a `project-hooks` binary for macOS and Linux on two processor families each and for
+  Windows x64.
   For an older binary's unknown-subcommand error, the POSIX registration normalizes the exit
   status to 0 and can forward stderr. The Windows launcher replaces that diagnostic
   with an unavailable message for PreToolUse and Stop and stays silent for other events.
@@ -273,5 +274,5 @@ observations do not establish live execution of every optional job [E2, E6].
 ## 10. References
 
 - The relation table links the earlier decision records.
-- [ADR-90's companion amendment](adr-90-role-plugins-and-common-hooks.md#amendment-2026-12-01--project-events-for-repositories-that-opt-in-accepted-with-adr-92)
+- [ADR-90](adr-90-role-plugins-and-common-hooks.md#24-project-jobs-for-repositories-that-opt-in)
   records the opt-in boundary for project state.

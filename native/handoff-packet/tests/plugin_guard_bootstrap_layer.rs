@@ -4,6 +4,8 @@
 
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/guard_answer.rs"]
+mod guard_answer;
 
 use std::{
     fs,
@@ -43,7 +45,7 @@ const READ: &[u8] = br#"{"tool_name":"Read","tool_input":{"file_path":"a.md"}}"#
 const WRITE: &[u8] = br#"{"tool_name":"Write","tool_input":{"file_path":"notes.md"}}"#;
 const BASH: &[u8] = br#"{"tool_name":"Bash","tool_input":{"command":"cargo test"}}"#;
 const SECRET: &[u8] = br#"{"tool_name":"Write","tool_input":{"file_path":"sample.key"}}"#;
-const POLICY_BLOCK: &[u8] = b"[PreToolUse BLOCK] Write to secret/credential file: sample.key\n";
+const POLICY_BLOCK: &str = "[PreToolUse BLOCK] Write to secret/credential file: sample.key\n";
 const MARKER: &str = "provider-started";
 const INVALID: &[u8] =
     b"[BootstrapGate BLOCK] bootstrap is invalid; repair the receipt-bound runtime with setup.sh\n";
@@ -363,7 +365,11 @@ fn layerless_project_keeps_policy_block() {
         let output = project.run(plugin, SECRET);
         assert_eq!(output.status.code(), Some(2), "plugin={plugin}: {output:?}");
         assert!(output.stdout.is_empty(), "plugin={plugin}: {output:?}");
-        assert_eq!(output.stderr, POLICY_BLOCK, "plugin={plugin}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            [POLICY_BLOCK, guard_answer::HINT].concat(),
+            "plugin={plugin}: {output:?}"
+        );
     }
 }
 

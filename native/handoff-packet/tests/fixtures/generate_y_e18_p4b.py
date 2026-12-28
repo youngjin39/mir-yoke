@@ -1,6 +1,5 @@
 """Pinned commit/refusal bytes, with test-only receipt/cleanup filesystem seams."""
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -69,9 +68,7 @@ for case in cases:
         if case == 'parent-swap':
             (project/'.mir').unlink()
         prepare()
-        shutil.copy2(binary, install/'bin/mir')
-        actual = subprocess.run([str(install/'bin/mir'), 'bootstrap', *argv], cwd=project,
-            env=env, capture_output=True, check=False, timeout=30)
+        actual = scope['native'](install, argv, project, env)
         replay = dict(case=case, exit=actual.returncode, stdout=list(actual.stdout),
                       stderr=list(actual.stderr), **snapshot_all())
         (work/'actual.json').write_text(json.dumps(replay)+'\n')

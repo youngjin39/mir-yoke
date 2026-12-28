@@ -244,7 +244,7 @@ fn parse(raw: &[OsString], cwd: &Path, default_root: &Path) -> Parse {
         } else if !command && (global_ended || is_value(&arg) || arg.contains(' ')) {
             // argparse treats unknown options containing ASCII spaces as positionals.
             return Parse::RootError(format!(
-                "argument subcommand: invalid choice: {} (choose from execute, status, result, cancel, resume, list-jobs, sweep)",
+                "argument subcommand: invalid choice: {}",
                 repr(&arg)
             ));
         } else {
@@ -623,7 +623,12 @@ fn blocked(value: &Value) -> Result<Option<String>> {
     Ok(Some(word.to_owned()))
 }
 fn status(args: &Args, db: &Path) -> Result<(Vec<String>, String, i32)> {
-    let registry = JobRegistry::open(db).map_err(|e| registry_error(e, db))?;
+    let registry = if args.cancel {
+        JobRegistry::open(db)
+    } else {
+        JobRegistry::read(db)
+    };
+    let registry = registry.map_err(|e| registry_error(e, db))?;
     let connection = registry.connection();
     if args.list {
         let sql = if args.filter.is_some() {
@@ -993,24 +998,39 @@ fn run_inner(
     #[cfg(unix)] scope: Option<&handoff_packet::account_executor::Scope>,
 ) -> i32 {
     let command = requested(raw).unwrap_or("status");
+    #[cfg(unix)]
+    let account = scope.is_some();
+    #[cfg(not(unix))]
+    let account = false;
+    // `mir executor` names itself. A project's own copy of the launcher is the Python module.
+    #[cfg(unix)]
+    let (name, global_help) = if account {
+        use handoff_packet::account_executor::{PROG, ROOT_HELP};
+        (PROG, ROOT_HELP)
+    } else {
+        (PROG, GLOBAL_HELP)
+    };
+    #[cfg(not(unix))]
+    let (name, global_help) = (PROG, GLOBAL_HELP);
+    let commands = handoff_packet::executor_protocol::subcommands(global_help);
     let usage = if command == "list-jobs" {
         format!(
-            "usage: {PROG} list-jobs [--status STATUS]\n                                              [--repo-root PATH]\n"
+            "usage: {name} list-jobs [--status STATUS]\n                                              [--repo-root PATH]\n"
         )
     } else {
-        USAGE.replace(" status", &format!(" {command}"))
+        USAGE
+            .replace(" status", &format!(" {command}"))
+            .replace(PROG, name)
     };
     let help = if command == "list-jobs" {
         format!(
-            "usage: {PROG} list-jobs [-h] [--status STATUS]\n                                              [--repo-root PATH]\n\noptions:\n  -h, --help        show this help message and exit\n  --status STATUS   Filter by status: running / completed / cancelled /\n                    failed.\n  --repo-root PATH  Repository root path (for default jobs.db location).\n"
+            "usage: {name} list-jobs [-h] [--status STATUS]\n                                              [--repo-root PATH]\n\noptions:\n  -h, --help        show this help message and exit\n  --status STATUS   Filter by status: running / completed / cancelled /\n                    failed.\n  --repo-root PATH  Repository root path (for default jobs.db location).\n"
         )
     } else {
         HELP.replace(" status", &format!(" {command}"))
+            .replace(PROG, name)
     };
-    #[cfg(unix)]
-    let account_cancel = scope.is_some() && command == "cancel";
-    #[cfg(not(unix))]
-    let account_cancel = false;
+    let account_cancel = account && command == "cancel";
     if !account_cancel {
         // The facade owns the approved legacy compatibility decline. Direct native
         // callers cannot import hooks or start a bridge as a second execution route.
@@ -1048,7 +1068,7 @@ fn run_inner(
         Parse::Error(error) => {
             return emit(
                 String::new(),
-                format!("{usage}{PROG} {command}: error: {error}\n"),
+                format!("{usage}{name} {command}: error: {error}\n"),
                 2,
             );
         }
@@ -1056,7 +1076,8 @@ fn run_inner(
             return emit(
                 String::new(),
                 format!(
-                    "usage: {PROG} [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{PROG}: error: {error}\n"
+                    "usage: {name} [--jobs-db PATH]\n                                    {{{commands}}}\n                                    ...\n{name}: error: {error} (choose from {})\n",
+                    commands.replace(',', ", ")
                 ),
                 2,
             );
@@ -1068,11 +1089,11 @@ fn run_inner(
                 String::new(),
                 if args.global_final_error {
                     format!(
-                        "usage: {PROG} [-h] [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{PROG}: error: {error}\n"
+                        "usage: {name} [-h] [--jobs-db PATH]\n                                    {{{commands}}}\n                                    ...\n{name}: error: {error}\n"
                     )
                 } else {
                     format!(
-                        "{help_usage}{PROG} {command}: error: {error}\n",
+                        "{help_usage}{name} {command}: error: {error}\n",
                         help_usage = help.split("\n\n").next().unwrap_or("").to_owned() + "\n"
                     )
                 },
@@ -1080,7 +1101,7 @@ fn run_inner(
             ));
         }
         if args.global_help {
-            return Some((GLOBAL_HELP.into(), String::new(), 0));
+            return Some((global_help.into(), String::new(), 0));
         }
         if args.help {
             return Some((help, String::new(), 0));
@@ -1089,7 +1110,7 @@ fn run_inner(
             return Some((
                 String::new(),
                 format!(
-                    "usage: {PROG} [-h] [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{PROG}: error: unrecognized arguments: {}\n",
+                    "usage: {name} [-h] [--jobs-db PATH]\n                                    {{{commands}}}\n                                    ...\n{name}: error: unrecognized arguments: {}\n",
                     args.unknown.join(" ")
                 ),
                 2,

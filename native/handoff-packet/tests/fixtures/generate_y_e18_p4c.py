@@ -1,7 +1,6 @@
 """Interrupted recovery: isolated pinned capture before literal public replay."""
 import json
 import os
-import shutil
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
@@ -201,10 +200,8 @@ if case == 'receipt-immutable':
         prepare()
         state['observe'].touch()
         moves.unlink(missing_ok=True)
-        shutil.copy2(binary, install/'bin/mir')
         with receipt_flags_guard(project):
-            actual = subprocess.run([str(install/'bin/mir'), 'bootstrap', *argv], cwd=project,
-                env=env, capture_output=True, check=False, timeout=30)
+            actual = scope['native'](install, argv, project, env)
         replay = dict(case=case, exit=actual.returncode, stdout=list(actual.stdout),
                       stderr=list(actual.stderr), **snapshot_all())
         (work/'actual.json').write_text(json.dumps(replay)+'\n')

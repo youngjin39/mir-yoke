@@ -9,24 +9,18 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_hook_executability import _isolated_guard, _run_pre_tool_use
+from e02a_binary import build_binary, link_program
+from support_hooks import _isolated_guard, _run_pre_tool_use
 
-ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX hook cutover")
 
 
 @pytest.fixture(scope="module")
-def native(tmp_path_factory):
+def native():
     supplied = os.environ.get("W1_PROJECT_HOOKS_NATIVE")
     if supplied:
         return Path(supplied)
-    target = Path(os.environ.get("CARGO_TARGET_DIR") or tmp_path_factory.mktemp("contract-target"))
-    subprocess.run([
-        "cargo", "build", "--offline", "--locked", "-j", "2", "--manifest-path",
-        str(ROOT / "native/handoff-packet/Cargo.toml"), "--bin", "project-hooks",
-    ], check=True, timeout=180, capture_output=True,
-        env={**os.environ, "CARGO_TARGET_DIR": str(target)})
-    return target / "debug/project-hooks"
+    return build_binary("project-hooks")
 
 
 @pytest.mark.parametrize("route", ["shell", "native"])
@@ -36,7 +30,7 @@ def test_live_contract_gate(native, tmp_path, route, mode, contract):
     script = _isolated_guard(tmp_path)
     installed = tmp_path / ".mir/bin/project-hooks"
     installed.parent.mkdir(parents=True)
-    shutil.copy2(native, installed)
+    link_program(native, installed)
     marker = "PRIVATE_CONTRACT_INPUT_FIXTURE"
     payload = {"tool_name": "Edit", "tool_input": {"file_path": "file.txt", "new_string": marker}}
     if contract != "missing":

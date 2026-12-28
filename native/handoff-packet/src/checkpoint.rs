@@ -1,20 +1,24 @@
-//! Portable checkpoint capture; registrations still use the shell reference.
+//! The snapshot of a session in the handoff: the PreCompact, PostCompact and SessionEnd jobs of
+//! `project-hooks`.
 use crate::compact_snapshot::{self, BEGIN, END, read_handoff};
-use handoff_packet::project_policy::{Family, read_family};
+use handoff_packet::{
+    invocation_log,
+    project_policy::{Family, read_family, recovery_conflict},
+};
 use regex::Regex;
 use std::{
     fs,
     io::{self, Read, Seek, Write},
     path::{Component, Path, PathBuf},
     process::{Command, Output, Stdio},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
-const SCAFFOLD: &str = "# Session Handoff \u{2014} Current\n\n## Completed Work\n- Add only completed outcomes useful to the next session.\n\n## Decisions\n- Add only durable decisions needed by the next session.\n\n## Unresolved Issues\n- Add only unresolved work or blockers.\n\n## Next Actions\n- Add only the next actions needed to resume.\n\n## Modified Files\n- Add only files or groups needed to understand the handoff.\n\n## Verification Results\n- Add the checks run and their observed results.\n\n## Key Risks\n- Add only risks that remain relevant to the next session.\n";
+/// Replaces a lost handoff. It says so, because an empty form looks like a session without a request.
+const SCAFFOLD: &str = "# Session Handoff \u{2014} Current\n\nThis file was missing when the context was compacted. If Git has an earlier version, restore that one (`git log -- tasks/handoffs/session-handoff-LATEST.md`); otherwise fill this form in and delete this line.\n\n## User Intent\n- (nothing recorded)\n\n## Completed Work\n- (nothing recorded)\n\n## Decisions\n- (nothing recorded)\n\n## Unresolved Issues\n- (nothing recorded)\n\n## Next Actions\n- (nothing recorded)\n\n## Modified Files\n- (nothing recorded)\n\n## Verification Results\n- (nothing recorded)\n\n## Key Risks\n- (nothing recorded)\n";
 
 pub const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
 pub const POLICY_FILE: &str = "project-policy.json";
-const TELEMETRY: &str = ".mir/runtime/hook-invocations.jsonl";
 const PRE_COMPACT_KEYS: &[&str] = &["handoff", "recovery_file"];
 const SESSION_END_KEYS: &[&str] = &["handoff"];
 
@@ -124,17 +128,21 @@ fn recovery_path(project: &Path, relative: &str, create_parents: bool) -> io::Re
 }
 
 fn write_recovery(project: &Path, relative: &str, snapshot: &str) -> io::Result<()> {
-    // A recovery block and invocation records cannot share a file. Protect the
-    // log and its directory, including alternate case on case-insensitive volumes.
-    let folded = relative.to_ascii_lowercase();
-    let requested = Path::new(&folded);
-    let log = Path::new(TELEMETRY);
-    if requested.starts_with(log) || log.starts_with(requested) {
-        return Err(io::Error::other(
-            "recovery path conflicts with invocation log",
-        ));
+    if let Some(conflict) = recovery_conflict(relative) {
+        return Err(io::Error::other(conflict));
     }
     let path = recovery_path(project, relative, true)?;
+    let written = |body: &str| {
+        let body = body.trim();
+        body.starts_with(BEGIN) && body.ends_with(END)
+    };
+    match fs::read_to_string(&path) {
+        Ok(body) if !written(&body) => {
+            return Err(io::Error::other("another file is in the recovery path"));
+        }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     atomic_write(&path, snapshot.as_bytes(), || {
         let path = recovery_path(project, relative, false)?;
         // Case-insensitive filesystems can give the canonical handoff another spelling.
@@ -190,10 +198,10 @@ macro_rules! checkpoint_io {
     }};
 }
 
-pub fn replace_section(body: &str, snapshot: &str) -> Result<String, (usize, &'static str)> {
+pub fn replace_section(body: &str, snapshot: &str) -> Result<String, &'static str> {
     let count = body.matches(BEGIN).count();
     if count != body.matches(END).count() {
-        return Err((15, "runtime snapshot markers are unbalanced"));
+        return Err("runtime snapshot markers are unbalanced");
     }
     if count == 0 {
         let separator = if body.ends_with("\n\n") {
@@ -215,7 +223,7 @@ pub fn replace_section(body: &str, snapshot: &str) -> Result<String, (usize, &'s
                 .map(|offset| begin + BEGIN.len() + offset)
         });
         let (Some(begin), Some(end)) = (begin, end) else {
-            return Err((25, "runtime snapshot markers are malformed"));
+            return Err("runtime snapshot markers are malformed");
         };
         rendered.push_str(&body[cursor..begin]);
         if index == 0 {
@@ -377,7 +385,7 @@ fn snapshot(project: &Path, deadline: Instant) -> (String, String) {
             })
             .collect();
         body.push_str(&if items.is_empty() {
-            "- No open plan items.".into()
+            "- No open item was read from `tasks/plan.md`; read the plan itself.".into()
         } else {
             items.join("\n")
         });
@@ -491,7 +499,12 @@ fn python_value(value: &serde_json::Value) -> String {
 pub fn pre_compact(project: &Path, policy: HandoffPolicy, budget: Duration) -> (String, String) {
     let start = Instant::now();
     let result = checkpoint(project, start + budget, policy);
-    telemetry(project, "pre-compact", 0, start);
+    // The hook ends with 0 so that the compaction goes on. The log keeps the failure.
+    let failed = result
+        .0
+        .lines()
+        .any(|line| line.starts_with("[PreCompact] ERROR"));
+    telemetry(project, "pre-compact", i32::from(failed), start);
     result
 }
 
@@ -543,7 +556,7 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
     }
     let (snapshot, mut stderr) = snapshot(project, deadline);
     let rendered = read_handoff(&path)
-        .map_err(|_| (0, "canonical handoff is unreadable"))
+        .map_err(|_| "canonical handoff is unreadable")
         .and_then(|body| replace_section(&body, &snapshot));
     match rendered {
         Ok(body) if atomic_write(&path, body.as_bytes(), || Ok(())).is_ok() => (
@@ -553,8 +566,8 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
             ),
             stderr,
         ),
-        Err((line, message)) => {
-            stderr.push_str(&format!("Traceback (most recent call last):\n  File \"<stdin>\", line {line}, in <module>\nValueError: {message}\n"));
+        Err(message) => {
+            stderr.push_str(&format!("[PreCompact] {message}\n"));
             (
                 "[PreCompact] ERROR: Failed to refresh canonical handoff.\n".into(),
                 stderr,
@@ -568,41 +581,7 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
 }
 
 pub fn telemetry(project: &Path, name: &str, exit: i32, started: Instant) {
-    let dir = project.join(".mir/runtime");
-    if fs::create_dir_all(&dir).is_err() {
-        return;
-    }
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let z = (seconds / 86400) as i64 + 719468;
-    let era = z / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    let ts = format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        seconds / 3600 % 24,
-        seconds / 60 % 60,
-        seconds % 60
-    );
-    let row = format!(
-        "{{\"ts\":\"{ts}\",\"kind\":\"hook\",\"name\":{},\"exit_code\":{exit},\"duration_ms\":{}}}\n",
-        serde_json::Value::String(name.into()),
-        started.elapsed().as_millis()
-    );
-    if let Ok(mut file) = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(project.join(TELEMETRY))
-    {
-        let _ = file.write_all(row.as_bytes());
-    }
+    invocation_log::hook(project, name, exit, started, &[], None);
 }
 
 #[cfg(test)]
@@ -621,7 +600,7 @@ mod tests {
             stdout,
             "[PreCompact] ERROR: Failed to refresh canonical handoff.\n"
         );
-        assert!(stderr.contains("ValueError: canonical handoff is unreadable\n"));
+        assert!(stderr.contains("[PreCompact] canonical handoff is unreadable\n"));
         crate::compact_snapshot::IO_DIAGNOSTICS.with(|log| {
             let log = log.borrow();
             assert!(

@@ -8,9 +8,8 @@ from importlib import import_module
 _SUBCOMMAND_MODULES = {
     "bootstrap": "mir.cli.bootstrap",
     "bootstrap-adoption": "mir.cli.bootstrap_adoption",
-    "capability": "mir.cli.capability",
+    "capability": "mir.cli._console",
     "context": "mir.cli.context",
-    "executor": "tools.mir_executor.entrypoint",
     "loop": "mir.cli.loop",
     "memory": "mir.cli.memory",
     "migrate": "mir.cli.migrate",

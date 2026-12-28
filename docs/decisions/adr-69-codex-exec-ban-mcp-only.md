@@ -2,31 +2,31 @@
 adr: 69
 status: accepted
 date: 2026-07-05
-amended: 2026-07-15
+amended: 2026-12-25
 source: sanitized-template-summary
-amended_by: [adr-73]
+amended_by: [adr-73, adr-85]
 ---
 
 # ADR-69 — Raw Codex Exec Ban
 
-## Current Decision
+## Decision
 
-- Raw `codex exec` is prohibited in every delegated route because of its demonstrated hang class.
-- Claude-to-Codex delegation uses MCP.
-- Codex-to-Codex breadth uses the native sub-agent lane.
-- Isolated in-repository mutation may use MCP-backed `mir_executor --dispatch`.
-- Missing MCP or native routing never permits a raw-exec fallback.
+- Raw `codex exec` is prohibited in every delegated route, because it hangs.
+- A Claude Main starts Codex from its shell tool with the companion script of the official Codex
+  plugin. The command and the refusal of a launch through a Claude sub-agent are in
+  [ADR-85](adr-85-global-policy-inheritance-and-agent-contracts.md).
+- A Codex Main uses its native sub-agents.
+- `mir executor execute` runs Codex once for a ledger entry, through `codex app-server`. It has no
+  dispatch since 2026-12-26.
+- A missing route never permits raw `codex exec`.
 
-## ADR-73 Precedence
+## Limits of the check
 
-The ban applies when delegation is selected; delegation itself is proportional. A missing preferred
-lane degrades that route rather than blocking the entire task when safe direct, native, MCP, or
-manual work remains available under the repository contract.
+The ban applies when work is delegated. Whether to delegate is the Main's choice
+([ADR-73](adr-73-proportional-guidance-first-harness.md)). A route that is not available makes that
+route unavailable, not the task.
 
-The shell hook is a narrow recognizer for obvious direct command forms. It is not a general shell
-parser and must not expand into one.
+The shell check recognizes the plain command forms. It is not a shell parser and must not grow into
+one.
 
-
-## Amendment 2026-09-23 — Codex transport (owner decision A1)
-
-Codex CLI 0.154.0 removed `codex mcp-server`. By owner decision A1 on 2026-09-23 (Discord, recorded in the Mir Harness run `claude-orchestration-codex-execution-restore-2026-09-23`; applied here by owner instruction of the same day), Claude-main delegates to Codex through the user-scope official Codex plugin (`codex@openai-codex`: `codex:codex-rescue` or `/codex:rescue`, passing `--model`/`--effort` from the central routing policy), and `tools/mir_executor` dispatches through `codex app-server`. Where this record names MCP as the Claude-to-Codex or `mir_executor` transport, read that transport. The raw `codex exec` ban and every other decision in this record are unchanged.
+Earlier wording: [the text before 2026-12-25](../_archive/decisions/adr-69-codex-exec-ban-mcp-only-2026-12-25-historical.md).

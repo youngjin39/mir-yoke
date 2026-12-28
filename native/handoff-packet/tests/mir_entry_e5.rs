@@ -1,6 +1,8 @@
 use serde_json::Value;
 use std::{fs, process::Command};
 
+#[path = "support/parent_help.rs"]
+mod parent_help;
 #[path = "support/unify2_s6.rs"]
 mod platform;
 
@@ -55,7 +57,10 @@ fn check_record(i: usize, r: &Value) {
     };
     assert_eq!(
         normalize(out.stdout),
-        platform::expected_text(r["stdout"].as_str().unwrap(), cfg!(windows)),
+        platform::expected_text(
+            &parent_help::stdout(r["stdout"].as_str().unwrap()),
+            cfg!(windows)
+        ),
         "stdout {i}"
     );
     assert_eq!(

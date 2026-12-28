@@ -88,23 +88,6 @@ fn the_route_names_model_and_effort_of_the_review() {
         };
         let (route, _) = agent_route(&case.root, target, &policy).unwrap();
         compare(&mut wrong, &case, "route", named(route));
-        #[cfg(unix)]
-        {
-            use handoff_packet::executor_dispatch_provider::account_agent_route;
-            use handoff_packet::executor_local::LocalConfig;
-            let local = LocalConfig::load(&case.root).unwrap();
-            let native = local.native_policy().unwrap();
-            let route = account_agent_route(
-                &case.root,
-                target,
-                &policy,
-                native.as_ref(),
-                None,
-                None,
-                None,
-            );
-            compare(&mut wrong, &case, "route", named(route.unwrap().0));
-        }
     }
     report(wrong);
 }

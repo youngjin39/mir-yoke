@@ -24,7 +24,12 @@ use std::{
 };
 
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("fixtures/move/b4.json")).unwrap()
+    let mut data: Value = serde_json::from_str(include_str!("fixtures/move/b4.json")).unwrap();
+    // The record of `status` without a database is an error of SQLite. Since 2026-12-24 the
+    // answer is the line of `memory query`; the record stays.
+    let line = "no memory.db at @PROJECT@/.mir/memory.db \u{2014} run `mir migrate up` first\n";
+    data["refusals"]["absent"]["status"] = json!([2, line, ""]);
+    data
 }
 
 fn clock() -> String {

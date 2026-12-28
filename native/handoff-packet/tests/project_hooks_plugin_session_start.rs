@@ -1,12 +1,14 @@
-//! Process-level `project-hooks plugin session-start` paths that never reach the
-//! memory-index home lookup (each Codex run on a served declaration uses a root
-//! with no slug). The Codex output itself is covered in process by
-//! `session_start_memory` tests with the account-home fixture. Every child resolves
-//! the account console from a scratch capability home, never from the account, and
-//! gets a fixture account whose settings file no release wrote, so it stays as it is.
+//! `project-hooks plugin session-start` as a process. A client runs the program from the plugin
+//! cache in its home, so a case for one client installs the program there; the program that Cargo
+//! built lies in no cache and serves a client that nobody knows. What the index block holds is
+//! covered in process by the `session_start_memory` tests. Every child resolves the account
+//! console from a scratch capability home, never from the account, and gets a fixture account
+//! whose settings file no release wrote, so it stays as it is.
 #![cfg(unix)]
 #[path = "support/account_home.rs"]
 mod account_home;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use account_home::AccountHome;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -25,6 +27,7 @@ struct Tree {
     _dir: tempfile::TempDir,
     root: PathBuf,
     account: AccountHome,
+    program: PathBuf,
 }
 
 impl Tree {
@@ -66,6 +69,7 @@ impl Tree {
             _dir: dir,
             root,
             account,
+            program: env!("CARGO_BIN_EXE_project-hooks").into(),
         };
         fs::create_dir_all(tree.project()).unwrap();
         fs::create_dir_all(tree.root.join("stubs")).unwrap();
@@ -125,8 +129,28 @@ impl Tree {
         tree
     }
 
+    /// From here on the case runs the program that lies in the plugin cache of this home.
+    fn install(&mut self, home: &Path) {
+        let bin = home.join("plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/bin");
+        fs::create_dir_all(&bin).unwrap();
+        for program in [
+            env!("CARGO_BIN_EXE_guard-launcher"),
+            env!("CARGO_BIN_EXE_project-hooks"),
+        ] {
+            self.program = bin.join(Path::new(program).file_name().unwrap());
+            shared_program::link(program, &self.program);
+        }
+    }
+
+    /// The same tree for a Codex session.
+    fn codex(mut self) -> Self {
+        let home = self.account.path().join(".codex");
+        self.install(&home);
+        self
+    }
+
     fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
-        self.run_binary(Path::new(env!("CARGO_BIN_EXE_project-hooks")), args, env)
+        self.run_binary(&self.program, args, env)
     }
 
     fn run_binary(&self, binary: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
@@ -215,17 +239,9 @@ impl Tree {
     }
 }
 
-const CODEX_MARKERS: [&[(&str, &str)]; 2] = [
-    &[("CODEX_THREAD_ID", "thread-1")],
-    &[("MIR_RUNTIME", "codex")],
-];
-
 #[test]
 fn undeclared_project_silent_exit0() {
-    let tree = Tree::new(None);
-    for env in CODEX_MARKERS {
-        tree.assert_silent(env, "undeclared");
-    }
+    Tree::new(None).codex().assert_silent(&[], "undeclared");
 }
 
 #[test]
@@ -235,10 +251,8 @@ fn invalid_declaration_silent_exit0() {
         r#"{"schema_version":4,"delivery":"plugin","jobs":"other","except":[]}"#,
         "{",
     ] {
-        let tree = Tree::new(Some(declaration));
-        for env in CODEX_MARKERS {
-            tree.assert_silent(env, declaration);
-        }
+        let tree = Tree::new(Some(declaration)).codex();
+        tree.assert_silent(&[], declaration);
     }
 }
 
@@ -248,35 +262,24 @@ fn excepted_job_silent() {
         r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["session-start"]}"#,
         r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact"],"except":[]}"#,
     ] {
-        let tree = Tree::new(Some(declaration));
-        for env in CODEX_MARKERS {
-            tree.assert_silent(env, declaration);
-        }
+        let tree = Tree::new(Some(declaration)).codex();
+        tree.assert_silent(&[], declaration);
     }
 }
 
+// The process inherits its variables, so none of them says which client runs it.
 #[test]
-fn admitted_project_without_codex_marker_silent() {
+fn a_variable_does_not_make_a_codex_session() {
     let tree = Tree::new(Some(ALL));
     for env in [
         &[][..],
+        &[("CODEX_THREAD_ID", "thread-1")],
+        &[("CODEX_THREAD_ID", "")],
+        &[("MIR_RUNTIME", "codex")],
         &[("MIR_RUNTIME", "claude")],
-        &[("MIR_RUNTIME", "Codex")],
-        &[("MIR_RUNTIME", "codex-x")],
         &[("CLAUDE_SESSION_ID", "session-1")],
     ] {
         // The fixture is not converted, so the receipt refresh adds its one line.
-        tree.assert_quiet(env, &format!("{env:?}"), NOT_CONVERTED);
-    }
-}
-
-#[test]
-fn empty_thread_id_no_block() {
-    let tree = Tree::new(Some(ALL));
-    for env in [
-        &[("CODEX_THREAD_ID", "")][..],
-        &[("CODEX_THREAD_ID", ""), ("MIR_RUNTIME", "")],
-    ] {
         tree.assert_quiet(env, &format!("{env:?}"), NOT_CONVERTED);
     }
 }
@@ -384,8 +387,8 @@ fn session_start_refreshes_after_declaration_edit() {
 #[test]
 fn session_start_records_runtime() {
     // A converted project whose root has a non-ASCII character has no memory slug, so
-    // the Codex run returns before any home (and the account) is consulted.
-    let tree = Tree::new(None);
+    // the Codex run prints no index block either.
+    let mut tree = Tree::new(None);
     let project = tree.root.join("proj\u{e9}ct");
     fs::create_dir_all(project.join("harness")).unwrap();
     fs::write(project.join("harness/project-hooks.json"), ALL).unwrap();
@@ -395,12 +398,15 @@ fn session_start_records_runtime() {
         let bytes = fs::read(project.join(".mir/bootstrap-receipt.json")).unwrap();
         serde_json::from_slice::<Value>(&bytes).unwrap()["observed"].clone()
     };
-    tree.session_start_clean(&[("CLAUDE_PROJECT_DIR", dir)], "claude");
+    let env = [("CLAUDE_PROJECT_DIR", dir)];
+    tree.session_start_clean(&env, "unknown client");
+    assert_eq!(observed(), json!({}));
+    let account = tree.account.path().to_owned();
+    tree.install(&account.join(".claude"));
+    tree.session_start_clean(&env, "claude");
     assert_eq!(observed(), json!({"claude": COMMIT}));
-    tree.session_start_clean(
-        &[("CLAUDE_PROJECT_DIR", dir), ("CODEX_THREAD_ID", "thread-1")],
-        "codex",
-    );
+    tree.install(&account.join(".codex"));
+    tree.session_start_clean(&env, "codex");
     assert_eq!(observed(), json!({"claude": COMMIT, "codex": COMMIT}));
 }
 
@@ -468,6 +474,82 @@ fn session_start_keeps_orphaned_adoption_receipt() {
     );
 }
 
+/// Each client keeps the plugin in the cache of its own home and starts the program there. That
+/// place names the client: a hook gets no variable that does, and it inherits the ones of a session
+/// that started this one.
+#[test]
+fn the_place_of_the_program_names_the_client() {
+    let mut cases = Vec::new();
+    let mut add = |name, home: &'static str, env: &[(&'static str, &'static str)], expected| {
+        cases.push((name, home, env.to_vec(), expected));
+    };
+    add("Codex, no variable at all", "account/.codex", &[], "codex");
+    add("Claude, no variable", "account/.claude", &[], "claude");
+    let own = [("CODEX_HOME", "own-codex")];
+    add("Codex with a home of its own", "own-codex", &own, "codex");
+    let own = [("CLAUDE_CONFIG_DIR", "own-claude")];
+    add("Claude with its own folder", "own-claude", &own, "claude");
+    let profile = [("CLAUDE_CONFIG_DIR", "profile")];
+    add(
+        "Claude, linked plugins",
+        "account/.claude",
+        &profile,
+        "claude",
+    );
+    let inherited = [("CODEX_THREAD_ID", "thread-1"), ("MIR_RUNTIME", "codex")];
+    let from_codex = "Claude, started from a Codex shell";
+    add(from_codex, "account/.claude", &inherited, "claude");
+    let inherited = [("CLAUDE_CONFIG_DIR", "profile"), ("MIR_RUNTIME", "claude")];
+    let from_claude = "Codex, started from a Claude session";
+    add(from_claude, "account/.codex", &inherited, "codex");
+    add("a program in no client's cache", "elsewhere", &[], "");
+    let thread = [("CODEX_THREAD_ID", "thread-1")];
+    add("elsewhere below a Codex shell", "elsewhere", &thread, "");
+    for (name, home, env, expected) in cases {
+        let mut tree = Tree::converted(ALL);
+        let (account, root) = (tree.account.path().to_owned(), tree.root.clone());
+        let place = |path: &str| match path.strip_prefix("account/") {
+            Some(path) => account.join(path),
+            None => root.join(path),
+        };
+        for home in [
+            "account/.claude",
+            "account/.codex",
+            "own-codex",
+            "own-claude",
+        ] {
+            fs::create_dir_all(place(home).join("plugins")).unwrap();
+        }
+        fs::create_dir(place("profile")).unwrap();
+        let plugins = place("account/.claude").join("plugins");
+        std::os::unix::fs::symlink(plugins, place("profile").join("plugins")).unwrap();
+        let home = place(home);
+        tree.install(&home);
+        let env: Vec<_> = env
+            .into_iter()
+            .map(|(key, value)| match key {
+                "CODEX_HOME" | "CLAUDE_CONFIG_DIR" => (key, place(value).display().to_string()),
+                _ => (key, value.to_owned()),
+            })
+            .collect();
+        let env: Vec<_> = env.iter().map(|(key, v)| (*key, v.as_str())).collect();
+        let output = tree.session_start(&env, name);
+        assert!(output.stderr.is_empty(), "{name} {output:?}");
+        // Claude Code gives its sessions the index itself.
+        let block = "## Project memory index (read-only copy)\n- synthetic note\n";
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            if expected == "codex" { block } else { "" },
+            "{name}"
+        );
+        let observed = match expected {
+            "" => json!({}),
+            client => json!({ client: COMMIT }),
+        };
+        assert_eq!(tree.receipt()["observed"], observed, "{name}");
+    }
+}
+
 #[test]
 fn guard_notice_only_in_serving_plugin_cache() {
     let tree = Tree::new(None);
@@ -478,19 +560,16 @@ fn guard_notice_only_in_serving_plugin_cache() {
     let claude = tree.root.join("claude");
     let codex = tree.root.join("codex");
     let mut outputs = Vec::new();
-    for (cli, home) in [("claude", &claude), ("codex", &codex)] {
+    for home in [&claude, &codex] {
         let bin = home.join("plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/bin");
         fs::create_dir_all(&bin).unwrap();
         let cached = bin.join("project-hooks");
-        fs::copy(built, &cached).unwrap();
-        let mut env = vec![
+        shared_program::link(built, &cached);
+        let env = [
             ("CLAUDE_PROJECT_DIR", project.to_str().unwrap()),
             ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
             ("CODEX_HOME", codex.to_str().unwrap()),
         ];
-        if cli == "codex" {
-            env.push(("CODEX_THREAD_ID", "thread-1"));
-        }
         let run = |path: &Path, stderr: &str| {
             let out = tree.run_binary(path, &["plugin", "session-start"], &env);
             assert!(out.status.success());

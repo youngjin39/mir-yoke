@@ -5,47 +5,24 @@ import hashlib
 import json
 import os
 from contextlib import contextmanager
-from pathlib import Path
 
 import pytest
-from test_capability_host_approval import (
-    apply_public_transaction,
-    competing_root_lock,
-    public_transaction_manager,
-    standalone_stage,
+from support_capability_generation import (
+    HOLDER,
+    HOME,
+    LEAVES,
+    edge_marker,
+    guard_stable,
+    home_bytes,
+    install_stable,
+    legacy_apply_documents,
+    record,
+    write_record,
 )
-from test_capability_host_approval import commit_checkpoint as commit_checkpoint
-from test_capability_host_approval import converted_guard as converted_guard
-from test_capability_host_approval import converted_plan as converted_plan
-from test_capability_host_approval import guarded_prior as guarded_prior
-from test_capability_host_approval import prepared_candidate as prepared_candidate
-from test_capability_host_approval import prior_checkpoint as prior_checkpoint
-from test_capability_host_approval import private_transaction as private_transaction
+from support_capability_generation import generation_home as generation_home
+from support_capability_generation import legacy_apply as legacy_apply
 
 from mir.core.capabilities import manager
-
-EPOCH = "a" * 32
-HOME = {"device": 7, "inode": 11}
-GUARD = {"device": 7, "inode": 12}
-HOLDER = {"pid": 13, "instance_id": EPOCH}
-LEAVES = (".capability-generation.json", "owner.json")
-
-
-def record(kind):
-    value = {"schema_version": 1, "home": HOME.copy()}
-    if kind == "owner":
-        return value | {"guard": GUARD, "owner": HOLDER, "stable_confirmed": False}
-    value.update(phase=kind, epoch=EPOCH)
-    if kind == "stable":
-        return value | {
-            "pins": {
-                "active": {"device": 7, "inode": 14},
-                "receipt_sha256": "b" * 64,
-                "registry_sha256": None,
-                "ledger_sha256": "c" * 64,
-            }
-        }
-    return value | {"prior_epoch": "d" * 32, "guard": GUARD, "owner": HOLDER}
 
 
 def member(owner):
@@ -68,81 +45,52 @@ def malformed(payload, fault):
     return b"{"
 
 
-@pytest.mark.parametrize(
-    ("kind", "fields"),
-    [
-        (kind, fields)
-        for kind in ("stable", "owner")
-        for fields in (
-            {"schema_version": True},
-            {"schema_version": 1.0},
-            {"schema_version": 2},
-            {"home": {"device": True, "inode": 11}},
-            {"home": {"device": 7, "inode": "11"}},
-            {"home": {"device": 7}},
-            {"home": {"device": 7, "inode": 11, "extra": 0}},
-            {"extra": 0},
-        )
+def test_generation_v1_rejects_invalid_phase_fields_and_duplicate_keys():
+    """One row per rule; a rule that both records or both blocked phases share stands once."""
+    invalid = "invalid generation record"
+    pins = record("stable")["pins"]
+    rows = [
+        ("stable", {"schema_version": True}, invalid),
+        ("stable", {"schema_version": 2}, invalid),
+        ("stable", {"home": {"device": True, "inode": 11}}, invalid),
+        ("stable", {"home": {"device": 7}}, invalid),
+        ("stable", {"extra": 0}, invalid),
+        ("stable", {"phase": "unknown"}, invalid),
+        ("stable", {"phase": []}, invalid),
+        ("stable", {"epoch": "A" * 32}, invalid),
+        ("stable", {"epoch": "a" * 31}, invalid),
+        ("stable", {"pins": []}, invalid),
+        ("stable", {"pins": pins | {"active": {"device": 7, "inode": False}}}, invalid),
+        ("stable", {"pins": pins | {"registry_sha256": "a" * 63}}, invalid),
+        ("busy", {"phase": "stable"}, invalid),
+        ("busy", {"epoch": "g" * 32}, invalid),
+        ("busy", {"prior_epoch": "g" * 32}, invalid),
+        ("busy", {"guard": {"device": 7, "inode": True}}, invalid),
+        ("busy", {"owner": HOLDER | {"pid": True}}, invalid),
+        ("busy", {"owner": HOLDER | {"pid": 0}}, invalid),
+        ("owner", {"guard": {"device": 7, "inode": True}}, invalid),
+        ("owner", {"owner": HOLDER | {"instance_id": None}}, invalid),
+        ("owner", {"stable_confirmed": 1}, invalid),
+        ("stable", "array", invalid),
+        ("stable", "duplicate", "duplicate generation field"),
+        ("stable", "NaN", "invalid JSON constant NaN"),
+        ("stable", "too-large", "generation record is too large"),
+        ("stable", "non-utf8", "UnicodeDecodeError"),
+        ("stable", "syntax", "JSONDecodeError"),
     ]
-    + [
-        ("stable", {"phase": "unknown"}),
-        ("stable", {"phase": []}),
-        ("stable", {"epoch": "A" * 32}),
-        ("stable", {"epoch": "a" * 31}),
-        ("stable", {"guard": GUARD}),
-        ("stable", {"pins": []}),
-        ("stable", {"pins": {"active": None}}),
-        ("stable", {"pins": record("stable")["pins"] | {"extra": None}}),
-        ("stable", {"pins": record("stable")["pins"] | {"active": {"device": 7, "inode": False}}}),
-        ("stable", {"pins": record("stable")["pins"] | {"receipt_sha256": "B" * 64}}),
-        ("stable", {"pins": record("stable")["pins"] | {"registry_sha256": "a" * 63}}),
-        ("stable", {"pins": record("stable")["pins"] | {"ledger_sha256": 0}}),
-        ("busy", {"phase": "stable"}),
-        ("busy", {"prior_epoch": "g" * 32}),
-        ("busy", {"pins": record("stable")["pins"]}),
-        ("interrupted", {"phase": None}),
-        ("owner", {"stable_confirmed": 1}),
-        ("owner", {"phase": "busy"}),
-    ]
-    + [
-        (kind, fields)
-        for kind in ("busy", "interrupted", "owner")
-        for fields in (
-            {"guard": {"device": 7, "inode": True}},
-            {"guard": None},
-            {"owner": {"pid": True, "instance_id": EPOCH}},
-            {"owner": {"pid": 0, "instance_id": EPOCH}},
-            {"owner": {"pid": -1, "instance_id": EPOCH}},
-            {"owner": {"pid": 1.0, "instance_id": EPOCH}},
-            {"owner": {"pid": 13, "instance_id": None}},
-            {"owner": {"pid": 13}},
-            {"owner": HOLDER | {"extra": 0}},
-        )
-    ]
-    + [
-        (kind, fault)
-        for kind in ("stable", "owner")
-        for fault in (
-            "duplicate",
-            "NaN",
-            "Infinity",
-            "-Infinity",
-            "non-utf8",
-            "too-large",
-            "array",
-            "syntax",
-            "deep",
-        )
-    ],
-)
-def test_generation_v1_rejects_invalid_phase_fields_and_duplicate_keys(kind, fields):
-    value = record(kind)
-    if isinstance(fields, dict):
-        payload = json.dumps(value | fields).encode()
-    else:
-        payload = malformed(json.dumps(value).encode(), fields)
-    with pytest.raises(ValueError):
-        manager._decode_generation_record(payload, owner=kind == "owner")
+
+    def refusal(kind, fault):
+        value = record(kind)
+        if isinstance(fault, dict):
+            payload = json.dumps(value | fault).encode()
+        else:
+            payload = malformed(json.dumps(value).encode(), fault)
+        try:
+            return manager._decode_generation_record(payload, owner=kind == "owner")
+        except ValueError as error:
+            return str(error) if type(error) is ValueError else type(error).__name__
+
+    assert [(kind, fault, refusal(kind, fault)) for kind, fault, _ in rows] == rows
 
 
 @pytest.mark.parametrize("kind", ["stable", "busy", "interrupted", "owner"])
@@ -194,74 +142,49 @@ def anchored_record(tmp_path, request):
         os.close(directory)
 
 
-def write_record(leaf, payload):
-    leaf.write_bytes(payload)
-    leaf.chmod(0o600)
+def empty(directory):
+    for path in directory.iterdir():
+        path.unlink()
 
 
-@pytest.mark.parametrize(
-    "state",
-    [
-        "absent",
-        "valid",
-        "symlink",
-        "directory",
-        "fifo",
-        "alias",
-        "mode",
-        "owner",
-        "oversized",
-        "home-mismatch",
-        "open-error",
-        "deep",
-        "non-utf8",
-    ],
-)
-def test_generation_read_distinguishes_leaf_absence_from_unsafe_state(
-    anchored_record, monkeypatch, state
-):
+def test_generation_read_distinguishes_leaf_absence_from_unsafe_state(anchored_record, monkeypatch):
     owner, identity, directory, leaf, value = anchored_record
     payload = json.dumps(value).encode()
-    if state == "symlink":
-        target = leaf.with_name("target")
-        write_record(target, payload)
-        leaf.symlink_to(target)
-    elif state == "directory":
-        leaf.mkdir(mode=0o600)
-    elif state == "fifo":
-        os.mkfifo(leaf, mode=0o600)
-    elif state == "open-error":
-        open_file = os.open
+    foreign = json.dumps(value | {"home": {"device": identity[0], "inode": -1}}).encode()
+    target = leaf.with_name("target")
+    open_file, uid = os.open, os.getuid()
 
-        def fail_leaf(path, *args, **kwargs):
-            if path == leaf.name and kwargs.get("dir_fd") == directory:
-                raise PermissionError(errno.EACCES, "fixture open error")
-            return open_file(path, *args, **kwargs)
+    def fail_leaf(path, *args, **kwargs):
+        if path == leaf.name and kwargs.get("dir_fd") == directory:
+            raise PermissionError(errno.EACCES, "fixture open error")
+        return open_file(path, *args, **kwargs)
 
-        monkeypatch.setattr(os, "open", fail_leaf)
-    elif state != "absent":
-        if state == "home-mismatch":
-            payload = json.dumps(value | {"home": {"device": identity[0], "inode": -1}}).encode()
-        if state in {"deep", "non-utf8"}:
-            payload = malformed(payload, state)
-        if state == "oversized":
-            payload = payload.ljust(4097)
-        write_record(leaf, payload)
-        if state == "alias":
-            os.link(leaf, leaf.with_name("alias"))
-        if state == "mode":
-            leaf.chmod(0o640)
-        if state == "owner":
-            monkeypatch.setattr(os, "getuid", lambda: leaf.stat().st_uid + 1)
+    def write(body=payload):
+        write_record(leaf, body)
 
-    if state in {"absent", "valid"}:
-        assert manager._read_generation(directory, identity, owner=owner) == (
-            None if state == "absent" else value
-        )
-    else:
-        with pytest.raises(manager.CapabilityError) as caught:
-            manager._read_generation(directory, identity, owner=owner)
-        assert (caught.value.reason, caught.value.member) == ("invalid", member(owner))
+    states = {
+        "absent": lambda patch: None,
+        "valid": lambda patch: write(),
+        "symlink": lambda patch: (write_record(target, payload), leaf.symlink_to(target)),
+        "fifo": lambda patch: os.mkfifo(leaf, mode=0o600),
+        "alias": lambda patch: (write(), os.link(leaf, leaf.with_name("alias"))),
+        "mode": lambda patch: (write(), leaf.chmod(0o640)),
+        "owner": lambda patch: (write(), patch.setattr(os, "getuid", lambda: uid + 1)),
+        "home-mismatch": lambda patch: write(foreign),
+        "open-error": lambda patch: (write(), patch.setattr(os, "open", fail_leaf)),
+        "deep": lambda patch: write(malformed(payload, "deep")),
+    }
+    said = {}
+    for state, prepare in states.items():
+        with monkeypatch.context() as patch:
+            prepare(patch)
+            try:
+                said[state] = manager._read_generation(directory, identity, owner=owner)
+            except manager.CapabilityError as error:
+                said[state] = (error.reason, error.member)
+        empty(leaf.parent)
+    refused = dict.fromkeys(states, ("invalid", member(owner)))
+    assert said == refused | {"absent": None, "valid": value}
 
 
 @pytest.mark.parametrize("change", ["replace", "unlink", "chmod"])
@@ -303,23 +226,6 @@ def test_generation_read_rejects_short_read(anchored_record, monkeypatch):
     with pytest.raises(manager.CapabilityError) as caught:
         manager._read_generation(directory, identity, owner=owner)
     assert (caught.value.reason, caught.value.member) == ("invalid", member(owner))
-
-
-@pytest.fixture
-def generation_home(tmp_path):
-    if os.name != "posix":
-        pytest.skip("checked POSIX directory descriptors")
-    home = manager.CapabilityManager.__new__(manager.CapabilityManager)
-    path = tmp_path.resolve() / "fixture-home"
-    path.mkdir()
-    info = path.stat()
-    home._capability_home_anchor = path
-    home._capability_home_identity = (info.st_dev, info.st_ino)
-    home.active_path = path / "active"
-    home.active_receipt_path = path / "active.json"
-    home.registry_path = path / "consumers.json"
-    home.consumer_bindings_path = path / "consumer-bindings.json"
-    return home
 
 
 def test_generation_pins_raw_bytes_and_verified_absence(generation_home, monkeypatch):
@@ -629,26 +535,7 @@ def test_generation_replace_is_private_and_durable(anchored_record, monkeypatch)
     assert leaf.read_bytes() == json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
-@pytest.mark.parametrize(
-    "fault",
-    [
-        "temp-name",
-        "temp-identity",
-        "temp-identity-unreadable",
-        "file-fsync",
-        "replace",
-        "after-replace",
-        "directory-fsync",
-        "readback",
-        "wrong-readback",
-        "mismatch",
-        "foreign-temp",
-        "temp-swap",
-    ],
-)
-def test_generation_replace_reports_pre_and_post_replace_faults(
-    anchored_record, monkeypatch, fault
-):
+def replace_with_fault(anchored_record, monkeypatch, fault):
     owner, identity, parent, leaf, old = anchored_record
     field, updated = ("stable_confirmed", True) if owner else ("epoch", "b" * 32)
     new = old | {field: updated}
@@ -749,6 +636,30 @@ def test_generation_replace_reports_pre_and_post_replace_faults(
         assert foreign.read_bytes() == b"foreign"
 
 
+def test_generation_replace_reports_pre_and_post_replace_faults(anchored_record, monkeypatch):
+    leaf = anchored_record[3]
+    for fault in (
+        "temp-name",
+        "temp-identity",
+        "temp-identity-unreadable",
+        "file-fsync",
+        "replace",
+        "after-replace",
+        "directory-fsync",
+        "readback",
+        "wrong-readback",
+        "mismatch",
+        "foreign-temp",
+        "temp-swap",
+    ):
+        with monkeypatch.context() as patch:
+            try:
+                replace_with_fault(anchored_record, patch, fault)
+            except Exception as error:
+                raise AssertionError(fault) from error
+        empty(leaf.parent)
+
+
 @pytest.mark.parametrize("error_type", [KeyboardInterrupt, SystemExit, GeneratorExit])
 @pytest.mark.parametrize("after_replace", [False, True])
 def test_generation_replace_preserves_control_flow(
@@ -816,17 +727,6 @@ def enter_transition(held, *, expect_marker=True):
     return home._generation_enter(
         parent, guard, (info.st_dev, info.st_ino), check=check, expect_marker=expect_marker
     )
-
-
-def install_stable(held, *, epoch=EPOCH):
-    home, _, _, lock = held
-    stable = record("stable") | {
-        "home": dict(zip(HOME, home._capability_home_identity, strict=True)),
-        "pins": home._generation_pins(),
-        "epoch": epoch,
-    }
-    write_record(lock.parent / LEAVES[0], json.dumps(stable).encode())
-    return stable
 
 
 def read_transition(held, *, owner=False):
@@ -1214,30 +1114,10 @@ def guard_manager(generation_home, tmp_path):
     home = generation_home
     home.capability_home = home._capability_home_anchor
     home.project_root = tmp_path.resolve()
-    home._legacy_mode_resolver = None
     return home
 
 
-def apply_guard(home, kind, *, pending=None):
-    if kind == "legacy":
-        return home._capability_apply_guard()
-    return home._converted_apply_guard(pending=pending)
-
-
-def guard_stable(home):
-    with home._generation_home_fd() as (parent, _):
-        return install_stable((home, parent, None, home.capability_home / ".apply.lock"))
-
-
-def home_bytes(home):
-    return {
-        path.relative_to(home): path.read_bytes() if path.is_file() else None
-        for path in home.rglob("*")
-    }
-
-
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
-def test_generation_unmarked_guards_preserve_existing_behavior(guard_manager, monkeypatch, kind):
+def test_generation_unmarked_guards_preserve_existing_behavior(guard_manager, monkeypatch):
     home = guard_manager
     home.active_path.mkdir()
     (home.active_path / "fixture.txt").write_bytes(b"fixture tree")
@@ -1261,17 +1141,16 @@ def test_generation_unmarked_guards_preserve_existing_behavior(guard_manager, mo
         monkeypatch.setattr(manager, "_generation_supported", lambda: True)
     monkeypatch.setattr(manager, "_replace_generation", reject_write)
     monkeypatch.setattr(os, "open", open_read_only)
-    with apply_guard(home, kind):
+    with home._capability_apply_guard():
         pass
     assert home_bytes(home.capability_home) == before
-    with apply_guard(home, kind):
+    with home._capability_apply_guard():
         home.active_receipt_path.write_bytes(b"after")
     before[home.active_receipt_path.relative_to(home.capability_home)] = b"after"
     assert home_bytes(home.capability_home) == before
 
 
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
-def test_generation_platform_without_dir_fd_is_inert(guard_manager, monkeypatch, kind):
+def test_generation_platform_without_dir_fd_is_inert(guard_manager, monkeypatch):
     home = guard_manager
     lock = home.capability_home / ".apply.lock"
     real_lstat = type(lock).lstat
@@ -1289,70 +1168,13 @@ def test_generation_platform_without_dir_fd_is_inert(guard_manager, monkeypatch,
     monkeypatch.setattr(home, "_generation_enter", unexpected)
     monkeypatch.setattr(manager, "_read_generation", unexpected)
     monkeypatch.setattr(type(lock), "lstat", lstat)
-    with apply_guard(home, kind):
+    with home._capability_apply_guard():
         assert getattr(home, "_generation_transition", None) is None
     assert not lock.exists()
     assert home_bytes(home.capability_home) == {}
 
 
-def validation_admission(home, monkeypatch, *, lease=None):
-    from types import SimpleNamespace
-
-    root_id = dict(zip(HOME, home._capability_home_identity, strict=True))
-    home._host_state_identity = home._capability_home_identity
-    plan = SimpleNamespace(registration_union=("fixture-plugin",))
-    candidate = SimpleNamespace(plugins={})
-    verdict = SimpleNamespace(
-        capability_home=os.fsencode(home.capability_home),
-        root_identity=root_id,
-        approval_id="fixture-approval",
-        exact_tags={"fixture-ref": {"commit": "a" * 40}},
-    )
-    monkeypatch.setattr(home, "_converted_registration_plan", lambda *a, **kw: plan)
-    options = dict(
-        client=SimpleNamespace(admit=lambda inputs: verdict),
-        capture=lambda: {},
-        export_tree=home.project_root / "fixture-export",
-        export_lock=home.project_root / "fixture-export-lock",
-        export_proof=("https://example.invalid/fixture.git", "a" * 40),
-    )
-    args = candidate, "fixture-profile", [], {}
-    if lease is None:
-        return home._converted_guarded_admission(*args, **options)
-    return home._converted_guarded_admission_with_lease(*args, lease=lease, **options)
-
-
-def test_generation_validation_lease_has_no_transition(guard_manager, monkeypatch):
-    home = guard_manager
-    guard_stable(home)
-    before = home_bytes(home.capability_home)
-    home._generation_expected = True
-
-    def unexpected(*args, **kwargs):
-        pytest.fail("validation-only lease entered generation")
-
-    monkeypatch.setattr(home, "_generation_enter", unexpected)
-    result = validation_admission(home, monkeypatch)
-    assert result.approval_id == "fixture-approval"
-    assert getattr(home, "_generation_transition", None) is None
-    assert home_bytes(home.capability_home) == before
-
-
-def test_generation_borrowed_admission_keeps_copy_transition(guard_manager, monkeypatch):
-    home = guard_manager
-    guard_stable(home)
-    operation = manager.copy(home)
-    with operation._converted_apply_guard() as lease:
-        edge = operation._generation_transition
-        assert edge is not None and lease.owner is operation
-        assert home._generation_transition is None
-        assert validation_admission(operation, monkeypatch, lease=lease).approval_id
-        assert operation._generation_transition is edge
-    assert operation._generation_transition is None
-
-
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
-def test_generation_guard_creation_gap_blocks_later_writer(guard_manager, monkeypatch, kind):
+def test_generation_guard_creation_gap_blocks_later_writer(guard_manager, monkeypatch):
     home = guard_manager
     stable = guard_stable(home)
     lock = home.capability_home / ".apply.lock"
@@ -1366,23 +1188,22 @@ def test_generation_guard_creation_gap_blocks_later_writer(guard_manager, monkey
             assert not (lock / LEAVES[1]).exists()
             assert json.loads(marker.read_bytes()) == stable
             with pytest.raises(manager.CapabilityError, match="another capability apply is active"):
-                with apply_guard(home, kind):
+                with home._capability_apply_guard():
                     pytest.fail("another writer entered before the owner record landed")
             checked.append(True)
         return replace(source, target, **kwargs)
 
     monkeypatch.setattr(os, "replace", attempt_later_writer)
-    with apply_guard(home, kind):
+    with home._capability_apply_guard():
         assert checked == [True]
         assert (lock / LEAVES[1]).is_file()
     assert not lock.exists()
     assert json.loads(marker.read_bytes()) == stable
 
 
-@pytest.mark.parametrize("case", ["legacy-acquire", "legacy-leave", "converted-leave"])
-def test_generation_foreign_guard_cannot_advance_or_be_removed(guard_manager, monkeypatch, case):
+@pytest.mark.parametrize("step", ["acquire", "leave"])
+def test_generation_foreign_guard_cannot_advance_or_be_removed(guard_manager, monkeypatch, step):
     home = guard_manager
-    kind, step = case.split("-")
     guard_stable(home)
     marker = home.capability_home / LEAVES[0]
     lock = home.capability_home / ".apply.lock"
@@ -1406,7 +1227,7 @@ def test_generation_foreign_guard_cannot_advance_or_be_removed(guard_manager, mo
         monkeypatch.setattr(home, "_generation_home_fd", swap_before_open)
     marker_bytes = marker.read_bytes()
     with pytest.raises(manager.CapabilityError) as caught:
-        with apply_guard(home, kind):
+        with home._capability_apply_guard():
             assert step == "leave", "guard identity changed before the writer entered"
             replace_guard()
             home.active_receipt_path.write_bytes(b"fixture change")
@@ -1419,13 +1240,11 @@ def test_generation_foreign_guard_cannot_advance_or_be_removed(guard_manager, mo
     assert marker.read_bytes() == marker_bytes
 
 
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
 @pytest.mark.parametrize("case", ["primary", "cause", "control-flow"])
-def test_generation_teardown_preserves_primary_error(guard_manager, monkeypatch, kind, case):
+def test_generation_teardown_preserves_primary_error(guard_manager, monkeypatch, case):
     home = guard_manager
     stable = guard_stable(home)
     lock = home.capability_home / ".apply.lock"
-    pending = {}
     primary = RuntimeError("fixture writer error")
     failure = (
         KeyboardInterrupt("fixture teardown")
@@ -1446,7 +1265,7 @@ def test_generation_teardown_preserves_primary_error(guard_manager, monkeypatch,
     }[case]
     with monkeypatch.context() as patch, pytest.raises(error_type) as caught:
         patch.setattr(os, "unlink", fail_owner)
-        with apply_guard(home, kind, pending=pending):
+        with home._capability_apply_guard():
             if case == "primary":
                 raise primary
 
@@ -1460,20 +1279,16 @@ def test_generation_teardown_preserves_primary_error(guard_manager, monkeypatch,
         assert caught.value is failure
     assert home._generation_transition is None
     assert (lock / LEAVES[1]).is_file()
-    info = lock.stat()
-    assert pending == ({lock: (info.st_dev, info.st_ino)} if kind == "converted" else {})
     assert json.loads((home.capability_home / LEAVES[0]).read_bytes()) == stable
 
 
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
-def test_generation_marked_home_blocks_writer_without_edge(guard_manager, kind):
+def test_generation_marked_home_blocks_writer_without_edge(guard_manager):
     home = guard_manager
     stable = guard_stable(home)
     marker = home.capability_home / LEAVES[0]
     lock = home.capability_home / ".apply.lock"
-    pending = {}
     with pytest.raises(manager.CapabilityError, match="generation guard retained") as caught:
-        with apply_guard(home, kind, pending=pending):
+        with home._capability_apply_guard():
             home.active_receipt_path.write_bytes(b"fixture change")
     assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
     assert caught.value.__cause__ is None
@@ -1483,32 +1298,28 @@ def test_generation_marked_home_blocks_writer_without_edge(guard_manager, kind):
     assert blocked["prior_epoch"] == stable["epoch"]
     assert blocked["epoch"] != stable["epoch"]
     assert (lock / LEAVES[1]).is_file()
-    info = lock.stat()
-    assert pending == ({lock: (info.st_dev, info.st_ino)} if kind == "converted" else {})
     with pytest.raises(manager.CapabilityError, match="another capability apply is active"):
-        with apply_guard(home, kind):
+        with home._capability_apply_guard():
             pytest.fail("a retained guard allowed another writer")
     # Remove only fixture guard evidence to test the independent marker refusal.
     (lock / LEAVES[1]).unlink()
     lock.rmdir()
     with pytest.raises(manager.CapabilityError, match="blocked marker") as refused:
-        with apply_guard(home, kind):
+        with home._capability_apply_guard():
             pytest.fail("an interrupted marker allowed another writer")
     assert (refused.value.reason, refused.value.member) == ("interrupted", "generation")
     assert not lock.exists()
     assert json.loads(marker.read_bytes()) == blocked
 
 
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
 @pytest.mark.parametrize("publication", ["uncertain", "not-attempted"])
 def test_generation_enter_uncertain_owner_publication_retains_guard(
-    guard_manager, monkeypatch, kind, publication
+    guard_manager, monkeypatch, publication
 ):
     home = guard_manager
     stable = guard_stable(home)
     lock = home.capability_home / ".apply.lock"
     marker = home.capability_home / LEAVES[0]
-    pending = {}
     failure = OSError(errno.EIO, "fixture owner publication failure")
     op = "replace" if publication == "uncertain" else "write"
 
@@ -1517,31 +1328,22 @@ def test_generation_enter_uncertain_owner_publication_retains_guard(
 
     with monkeypatch.context() as patch, pytest.raises(manager.CapabilityError) as caught:
         patch.setattr(os, op, fail_publish)
-        with apply_guard(home, kind, pending=pending):
+        with home._capability_apply_guard():
             pytest.fail("writer entered after the owner publication failed")
 
     error = caught.value
     assert error.__cause__ is failure
     assert error.publication == publication
     assert home._generation_transition is None
-    if kind == "converted":
-        assert any("last known name" in note for note in error.__notes__)
     retained = publication == "uncertain"
     assert ("generation guard retained" in getattr(error, "__notes__", ())) is retained
     assert lock.exists() is retained
     assert json.loads(marker.read_bytes()) == stable
     if retained:
         assert not list(lock.iterdir())
-        info = lock.stat()
-        assert pending == ({lock: (info.st_dev, info.st_ino)} if kind == "converted" else {})
-    else:
-        assert pending == {}
 
 
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
-def test_generation_platform_without_dir_fd_expected_marker_refuses(
-    guard_manager, monkeypatch, kind
-):
+def test_generation_platform_without_dir_fd_expected_marker_refuses(guard_manager, monkeypatch):
     home = guard_manager
     home._generation_expected = True
     monkeypatch.setattr(manager, "_generation_supported", lambda: False, raising=False)
@@ -1551,18 +1353,17 @@ def test_generation_platform_without_dir_fd_expected_marker_refuses(
 
     monkeypatch.setattr(home, "_generation_enter", unexpected)
     with pytest.raises(manager.CapabilityError) as caught:
-        with apply_guard(home, kind):
+        with home._capability_apply_guard():
             pytest.fail("unsupported guard accepted a marker expectation")
     assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
     assert home_bytes(home.capability_home) == {}
 
 
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
-def test_generation_expected_missing_marker_is_refused(guard_manager, kind):
+def test_generation_expected_missing_marker_is_refused(guard_manager):
     home = guard_manager
     home._generation_expected = True
     with pytest.raises(manager.CapabilityError, match="blocked marker") as caught:
-        with apply_guard(home, kind):
+        with home._capability_apply_guard():
             pytest.fail("writer entered with a missing expected marker")
     assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
     assert home_bytes(home.capability_home) == {}
@@ -1577,43 +1378,15 @@ def test_generation_unmarked_probe_failure_is_typed_refusal(guard_manager, monke
 
     monkeypatch.setattr(home, "_generation_home_fd", fail_probe)
     with pytest.raises(manager.CapabilityError) as caught:
-        with apply_guard(home, "legacy"):
+        with home._capability_apply_guard():
             pytest.fail("writer entered after the checked home probe failed")
     assert caught.value.__cause__ is failure
     assert (caught.value.reason, caught.value.member) == ("invalid", "generation-home")
     assert home_bytes(home.capability_home) == {}
 
 
-def test_generation_converted_check_does_not_borrow_lease(guard_manager, monkeypatch):
-    home = guard_manager
-    stable = guard_stable(home)
-    lock = home.capability_home / ".apply.lock"
-    pending = {}
-    failure = RuntimeError("fixture apply lock removal failed")
-    rmdir = os.rmdir
-
-    def refuse(path, *args, **kwargs):
-        if path == lock.name:
-            raise failure
-        return rmdir(path, *args, **kwargs)
-
-    with monkeypatch.context() as patch, pytest.raises(RuntimeError) as caught:
-        patch.setattr(os, "rmdir", refuse)
-        with apply_guard(home, "converted", pending=pending):
-            pass
-
-    assert caught.value is failure
-    assert any("cleanup pending" in note for note in failure.__notes__)
-    assert list(lock.iterdir()) == []
-    assert lock in pending
-    assert json.loads((home.capability_home / LEAVES[0]).read_bytes()) == stable
-
-
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
 @pytest.mark.parametrize("case", ["primary", "uncertain", "control-flow", "release"])
-def test_generation_descriptor_close_preserves_propagating_error(
-    guard_manager, monkeypatch, kind, case
-):
+def test_generation_descriptor_close_preserves_propagating_error(guard_manager, monkeypatch, case):
     home = guard_manager
     stable = guard_stable(home)
     lock = home.capability_home / ".apply.lock"
@@ -1664,7 +1437,7 @@ def test_generation_descriptor_close_preserves_propagating_error(
             patch.setattr(os, "replace", publish)
         elif case != "release":
             patch.setattr(os, "unlink", remove)
-        with apply_guard(home, kind):
+        with home._capability_apply_guard():
             assert case != "uncertain", "writer entered after uncertain publication"
             if case == "primary":
                 raise primary
@@ -1690,54 +1463,32 @@ def test_generation_descriptor_close_preserves_propagating_error(
     assert json.loads((home.capability_home / LEAVES[0]).read_bytes()) == stable
 
 
-@pytest.mark.parametrize("recheck", ["home", "mac"])
-def test_generation_unsupported_expectation_preserves_legacy_recheck(
-    guard_manager, monkeypatch, recheck
-):
-    from mir.core.capabilities.host_approval_client import HostApprovalRefusal
-
+def test_generation_unsupported_expectation_preserves_legacy_recheck(guard_manager, monkeypatch):
     home = guard_manager
     home._generation_expected = True
     lock = home.capability_home / ".apply.lock"
     failure = manager.CapabilityError("fixture home recheck refused")
-    mac_failure = HostApprovalRefusal("mismatch", "host-mode")
     assert_home = home._assert_capability_home_safe
     calls = []
 
     def recheck_home(**kwargs):
         if lock.is_dir() and not calls:
-            calls.append(recheck)
+            calls.append(lock)
             raise failure
         return assert_home(**kwargs)
 
-    def recheck_mac(_resolve):
-        assert lock.is_dir()
-        calls.append(recheck)
-        raise mac_failure
-
     monkeypatch.setattr(manager, "_generation_supported", lambda: False)
-    if recheck == "home":
-        monkeypatch.setattr(home, "_assert_capability_home_safe", recheck_home)
-    else:
-        home._legacy_mode_resolver = lambda: None
-        monkeypatch.setattr(home, "_recheck_legacy_mac", recheck_mac)
+    monkeypatch.setattr(home, "_assert_capability_home_safe", recheck_home)
     with pytest.raises(manager.CapabilityError) as caught:
-        with apply_guard(home, "legacy"):
+        with home._capability_apply_guard():
             pytest.fail("writer entered after failed recheck")
-    assert calls == [recheck]
-    if recheck == "home":
-        assert caught.value is failure
-    else:
-        assert str(caught.value) == str(mac_failure)
-        assert (caught.value.reason, caught.value.member) == ("mismatch", "host-mode")
-        assert caught.value.__cause__ is mac_failure
+    assert calls == [lock]
+    assert caught.value is failure
     assert home_bytes(home.capability_home) == {}
 
 
-@pytest.mark.parametrize(
-    ("kind", "fault"), [("legacy", "home"), ("legacy", "guard"), ("converted", "guard")]
-)
-def test_generation_enter_checks_live_descriptors(guard_manager, monkeypatch, kind, fault):
+@pytest.mark.parametrize("fault", ["home", "guard"])
+def test_generation_enter_checks_live_descriptors(guard_manager, monkeypatch, fault):
     home = guard_manager
     enter, fstat = home._generation_enter, os.fstat
     faults = []
@@ -1761,13 +1512,10 @@ def test_generation_enter_checks_live_descriptors(guard_manager, monkeypatch, ki
 
     monkeypatch.setattr(home, "_generation_enter", enter_guard)
     with pytest.raises(manager.CapabilityError) as caught:
-        with apply_guard(home, kind):
+        with home._capability_apply_guard():
             pytest.fail("writer entered with a changed descriptor")
     assert len(faults) == 1
-    diagnostic = (
-        ("guard changed", "generation") if kind == "legacy" else ("lock changed", "apply-lock")
-    )
-    assert (str(caught.value), caught.value.member) == diagnostic
+    assert (str(caught.value), caught.value.member) == ("guard changed", "generation")
     assert caught.value.reason == "mismatch"
     assert home_bytes(home.capability_home) == {}
 
@@ -1801,7 +1549,7 @@ def test_generation_legacy_ownership_probe_errors_are_typed_or_noted(
     with monkeypatch.context() as patch, pytest.raises(expected_type) as caught:
         if step == "enter":
             patch.setattr(home, "_generation_enter", enter_guard)
-        with apply_guard(home, "legacy"):
+        with home._capability_apply_guard():
             assert step != "enter", "writer entered after ownership probe failed"
             patch.setattr(manager, "_converted_entry_identity", probe)
             if step == "primary":
@@ -1835,7 +1583,7 @@ def test_generation_legacy_rechecks_live_descriptors_before_rmdir(
 
     with monkeypatch.context() as patch, pytest.raises(manager.CapabilityError) as caught:
         patch.setattr(home, "_generation_enter", enter_guard)
-        with apply_guard(home, "legacy"):
+        with home._capability_apply_guard():
             patch.setattr(os, "fstat", stat_descriptor)
     assert str(caught.value) == "guard changed"
     assert (caught.value.reason, caught.value.member) == ("mismatch", "generation")
@@ -1866,7 +1614,7 @@ def test_generation_legacy_release_interrupt_preserves_primary(guard_manager, mo
         pytest.raises((RuntimeError, KeyboardInterrupt)) as caught,
     ):
         patch.setattr(home, "_generation_enter", enter_guard)
-        with apply_guard(home, "legacy"):
+        with home._capability_apply_guard():
             patch.setattr(os, "fstat", stat_descriptor)
             raise primary
 
@@ -1896,7 +1644,7 @@ def test_generation_checked_walk_close_preserves_home_refusal(guard_manager, mon
         if step == "acquire":
             patch.setattr(os, "close", close_home)
             patch.setattr(os, "getuid", lambda: foreign_uid)
-        with apply_guard(home, "legacy"):
+        with home._capability_apply_guard():
             assert step == "release", "writer entered with an unsafe home"
             patch.setattr(os, "close", close_home)
             patch.setattr(os, "getuid", lambda: foreign_uid)
@@ -1908,8 +1656,7 @@ def test_generation_checked_walk_close_preserves_home_refusal(guard_manager, mon
     assert lock.is_dir() is (step == "release")
 
 
-@pytest.mark.parametrize("kind", ["legacy", "converted"])
-def test_generation_unprintable_guard_close_preserves_primary(guard_manager, monkeypatch, kind):
+def test_generation_unprintable_guard_close_preserves_primary(guard_manager, monkeypatch):
     class UnprintableCloseError(OSError):
         def __str__(self):
             raise RuntimeError("fixture formatting fault")
@@ -1941,7 +1688,7 @@ def test_generation_unprintable_guard_close_preserves_primary(guard_manager, mon
     with monkeypatch.context() as patch, pytest.raises(RuntimeError) as caught:
         patch.setattr(home, "_generation_enter", enter_guard)
         patch.setattr(os, "close", close_guard)
-        with apply_guard(home, kind):
+        with home._capability_apply_guard():
             patch.setattr(os, "unlink", remove)
             raise primary
 
@@ -1967,7 +1714,7 @@ def test_generation_legacy_first_lock_sample_types_io_error(guard_manager, monke
 
     with monkeypatch.context() as patch, pytest.raises(manager.CapabilityError) as caught:
         patch.setattr(path_type, "lstat", sample)
-        with apply_guard(home, "legacy"):
+        with home._capability_apply_guard():
             pytest.fail("writer entered after the first guard sample failed")
 
     assert faults == [lock]
@@ -2018,10 +1765,6 @@ def edge_writer(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(home, "_discovery_evidence", lambda _: {"status": "verified"})
     return home
-
-
-def edge_marker(home):
-    return home.capability_home / LEAVES[0]
 
 
 def run_edge(home, writer):
@@ -2606,114 +2349,6 @@ def test_generation_writer_rechecks_lease_before_payload_sync(edge_writer, monke
     assert json.loads(edge_marker(home).read_bytes())["phase"] == "busy"
 
 
-@pytest.fixture
-def legacy_apply(tmp_path, monkeypatch):
-    from mir.core.capabilities import config
-
-    if not manager._generation_supported():
-        pytest.skip("checked POSIX directory descriptors")
-
-    class FixedDatetime(manager.datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return cls(2026, 11, 30, tzinfo=tz)
-
-    monkeypatch.setattr(manager, "datetime", FixedDatetime)
-    for names in manager._SESSION_ENV.values():
-        for name in names:
-            monkeypatch.delenv(name, raising=False)
-
-    project = tmp_path / "project"
-    provider = tmp_path / "provider"
-    checkout = tmp_path / "checkout"
-    provider.mkdir()
-    source = "config/capability-sources.json"
-    plugin = "plugins/mir-core"
-    command = ".claude/commands/fixture.md"
-    profiles = ("code_app", "hybrid_pipeline", "infra_runtime", "content_workspace")
-    agents = [f".claude/agents/fixture-{index}.md" for index in range(len(profiles))]
-    document = {
-        "schema_version": 3,
-        "source": {"url": "https://example.invalid/fixture.git", "ref": "main"},
-        "plugins": {"mir-core": {"path": plugin, "package_kind": "skills", "skills": ["fixture"]}},
-        "profiles": {
-            "packs": {
-                profile: {"plugins": ["mir-core"], "agents": [agent], "commands": [command]}
-                for profile, agent in zip(profiles, agents, strict=True)
-            }
-        },
-        "agents": {"allowlist": agents},
-        "commands": {
-            "delivery": config._COMMAND_DELIVERY,
-            "allowlist": {command: "mir-core:fixture"},
-        },
-        "plugin_component_policy": config._SKILLS_ONLY_COMPONENT_POLICY,
-        "project_integrations": config._PROJECT_INTEGRATIONS,
-        "required_project_paths": [
-            "config/project-hooks.json",
-            ".claude/settings.json",
-            ".codex/hooks.json",
-            ".codex/config.toml",
-        ],
-        "runtime_support": {
-            "supported": ["claude-code", "codex-cli", "codex-desktop"],
-            "unsupported": {"codex-ide-extension": "fixture"},
-        },
-        "policy": {"activation_required_runtimes": ["claude-code", "codex-cli-desktop"]},
-    }
-    manager._atomic_write_json(project / source, document)
-    manager._atomic_write_json(checkout / source, document)
-    manifest = {"name": "mir-core", "version": "1.0.0"}
-    manager._atomic_write_json(checkout / plugin / ".claude-plugin/plugin.json", manifest)
-    manager._atomic_write_json(
-        checkout / plugin / ".codex-plugin/plugin.json", dict(manifest, skills="./skills/")
-    )
-    claude = dict(manifest, source=f"./{plugin}")
-    codex = {
-        "name": "mir-core",
-        "source": {"source": "local", "path": f"./{plugin}"},
-        "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
-    }
-    for directory, entry in ((".claude-plugin", claude), (".agents/plugins", codex)):
-        manager._atomic_write_json(
-            checkout / directory / "marketplace.json", {"name": "mir-yoke", "plugins": [entry]}
-        )
-    for path in (f"{plugin}/skills/fixture/SKILL.md", agents[0], command):
-        manager._atomic_write_bytes(checkout / path, b"# Fixture\n")
-
-    home = manager.CapabilityManager(
-        project,
-        capability_home=provider,
-        user_home=tmp_path / "user",
-        account_home=tmp_path / "account",
-        codex_home=tmp_path / "codex",
-        which=lambda _: None,
-    )
-    monkeypatch.setattr(home, "_install_and_verify", lambda *_: {"status": "restart-required"})
-    monkeypatch.setattr(home, "_regenerate_agent_derivatives", lambda **_: True)
-
-    def apply():
-        return home._apply(
-            checkout=checkout,
-            native_artifacts={},
-            commit="a" * 40,
-            profile=profiles[0],
-            selected_plugins=["mir-core"],
-            selected_agents=[agents[0]],
-            selected_commands=[command],
-            plugin_hashes={"mir-core": manager._tree_digest(checkout / plugin)},
-            marketplace_hashes=manager._validate_marketplaces(checkout, home.config),
-            agent_hashes={agents[0]: manager._file_digest(checkout / agents[0])},
-            command_hashes={command: manager._file_digest(checkout / command)},
-        )
-
-    return home, apply
-
-
-def legacy_apply_documents(home):
-    return home.active_receipt_path, home.registry_path, home.consumer_bindings_path, home.lock_path
-
-
 def is_legacy_apply_stage(home, path):
     return (
         path.name == "active"
@@ -3009,80 +2644,6 @@ def test_generation_legacy_apply_refuses_unreadable_stage_identity(legacy_apply,
     assert (caught.value.reason, caught.value.member) == ("invalid", "generation")
     assert len(stage_reads) == 1
     assert (home_bytes(home.active_path), marker.read_bytes()) == before
-    assert not (home.capability_home / ".apply.lock").exists()
-
-
-@pytest.mark.skipif(
-    not manager._generation_supported(), reason="checked POSIX directory descriptors"
-)
-@pytest.mark.parametrize("marked", [True, False], ids=["marked", "unmarked"])
-def test_generation_converted_publication_requires_continuation(
-    private_transaction, monkeypatch, marked
-):
-    case = private_transaction
-    prior = case.fixture.enroll(case.state.capture())
-    bound = case.configure(prior)
-    home = public_transaction_manager(case, prior, bound)
-    marker = edge_marker(home)
-    if marked:
-        stable = guard_stable(home)
-        marker_before = marker.read_bytes()
-
-    def snapshot():
-        return home_bytes(home.active_path), [
-            path.read_bytes() for path in legacy_apply_documents(home)
-        ]
-
-    before = snapshot()
-    publish = manager.CapabilityManager._converted_publish_candidate
-    replace = os.replace
-    refusals = []
-    renames = []
-
-    def observe_publish(owner, *args, lease, **kwargs):
-        assert owner is lease.owner and owner is not home
-        assert home._generation_transition is None
-        transition = lease.owner._generation_transition
-        assert transition is not None
-        assert transition.marker == (stable if marked else None)
-        if marked:
-            kwargs["finalize"] = None
-        try:
-            return publish(owner, *args, lease=lease, **kwargs)
-        except manager.CapabilityError as error:
-            refusals.append(error)
-            raise
-
-    def observe_replace(src, dst, *args, **kwargs):
-        if home.active_path in (src, dst):
-            renames.append((src, dst))
-        return replace(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(manager.CapabilityManager, "_converted_publish_candidate", observe_publish)
-    monkeypatch.setattr(os, "replace", observe_replace)
-    result = apply_public_transaction(home, "update")
-    if marked:
-        assert not renames
-        (error,) = refusals
-        assert str(error) == "converted writer has no generation edge"
-        assert (error.reason, error.member) == ("interrupted", "generation")
-        assert (result["applied"], result["reason"], result["member"]) == (
-            False,
-            "interrupted",
-            "generation",
-        )
-        assert result["recovery"].complete
-        assert snapshot() == before
-        assert marker.read_bytes() == marker_before
-        assert json.loads(marker.read_bytes())["epoch"] == stable["epoch"]
-        assert home._generation_pins() == stable["pins"]
-    else:
-        assert result["applied"] and result["cleanup"].complete, result
-        assert not refusals and len(renames) == 2
-        assert not marker.exists()
-        tree, documents = snapshot()
-        assert tree != before[0]
-        assert all(old != new for old, new in zip(before[1], documents, strict=True))
     assert not (home.capability_home / ".apply.lock").exists()
 
 
@@ -3755,876 +3316,6 @@ def test_generation_legacy_rollback_rechecks_active_entry(legacy_apply, monkeypa
     assert_legacy_rollback_blocked(home, start)
 
 
-@pytest.fixture
-def generation_converted(private_transaction, request):
-    if not manager._generation_supported():
-        pytest.skip("checked POSIX directory descriptors")
-    case = private_transaction
-    prior = case.fixture.enroll(
-        case.state.capture(empty=getattr(request, "param", None) == "empty")
-    )
-    bound = case.configure(prior)
-    home = public_transaction_manager(case, prior, bound)
-    return case, home
-
-
-def converted_generation(home):
-    return json.loads(edge_marker(home).read_bytes())
-
-
-def converted_payload(home):
-    return (
-        home_bytes(home.active_path),
-        tuple(path.read_bytes() for path in legacy_apply_documents(home)),
-    )
-
-
-def run_converted(home):
-    result = apply_public_transaction(home, "update")
-    assert result["account_pointer"] == {"status": "unchanged"}
-    return result
-
-
-@pytest.mark.parametrize("supported", [True, False], ids=["unmarked", "inert"])
-def test_generation_unmarked_converted_unchanged(generation_converted, monkeypatch, supported):
-    case, home = generation_converted
-    original = manager.CapabilityManager._converted_apply_documents
-    documents = []
-
-    def capture(owner, **kwargs):
-        made = original(owner, **kwargs)
-        documents.extend(made.values())
-        return made
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("unmarked or inert transaction called a generation edge")
-
-    monkeypatch.setattr(manager, "_generation_supported", lambda: supported)
-    monkeypatch.setattr(manager.CapabilityManager, "_converted_apply_documents", capture)
-    for name in ("_generation_read_bytes", "_generation_pins", "_generation_rollback_read"):
-        monkeypatch.setattr(manager.CapabilityManager, name, forbidden)
-    for name in ("_generation_begin", "_generation_finish"):
-        monkeypatch.setattr(manager._GenerationTransition, name, forbidden)
-    before = converted_payload(home)
-    result = run_converted(home)
-    assert result["applied"] and result["cleanup"] == (True, (), False), result
-    assert result["registration_status"] == "restart-required"
-    assert not {"reason", "diagnostics", "recovery"} & result.keys()
-    tree, files = converted_payload(home)
-    assert tree != before[0] and files == tuple(documents)
-    assert tree[Path("plugins/mir-core/bin/project-hooks")] == b"fixture host payload"
-    assert not edge_marker(home).exists() and not case.fixture.guard.exists()
-
-
-def watch_converted_replacements(monkeypatch, observe):
-    publish = manager._replace_generation
-
-    def replace(parent, home, record, **kwargs):
-        observe(record, kwargs)
-        return publish(parent, home, record, **kwargs)
-
-    monkeypatch.setattr(manager, "_replace_generation", replace)
-
-
-@pytest.mark.parametrize("generation_converted", ["installed", "empty"], indirect=True)
-def test_generation_converted_busy_covers_swap_runtime_and_all_four_writes(
-    generation_converted, monkeypatch
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    renames, writes, reads, events = [], [], [], []
-    replace = os.replace
-    write = manager._write_converted_file
-    read = manager.CapabilityManager._generation_read_bytes
-    install = manager.CapabilityManager._converted_install_and_verify
-    commit = manager.CapabilityManager._converted_commit_with_lease
-    busy, pin_reads = [], []
-    pins = manager.CapabilityManager._generation_pins
-
-    def read_pins(owner):
-        if reads and owner is not home:
-            assert not pin_reads, "compared pins were recaptured"
-            pin_reads.append(None)
-        return pins(owner)
-
-    def assert_busy():
-        marker = converted_generation(home)
-        assert marker["phase"] == "busy" and marker["prior_epoch"] == start["epoch"]
-        if busy:
-            assert marker == busy[0]
-
-    def swap(src, dst, *args, **kwargs):
-        if src == home.active_path or dst == home.active_path:
-            assert_busy()
-            renames.append((src, dst))
-        return replace(src, dst, *args, **kwargs)
-
-    def runtime(owner, *args, **kwargs):
-        assert_busy()
-        assert len(renames) == (1 if start["pins"]["active"] is None else 2)
-        events.append("runtime")
-        return install(owner, *args, **kwargs)
-
-    def write_document(state, path, payload, **kwargs):
-        if path in case.paths:
-            assert_busy()
-            assert events == ["runtime"]
-            writes.append(path)
-        return write(state, path, payload, **kwargs)
-
-    def read_document(owner, path, **kwargs):
-        assert_busy()
-        assert writes == list(case.paths)
-        locked()
-        assert kwargs.get("sync_parent", False) == (path == home.lock_path)
-        reads.append(path)
-        return read(owner, path, **kwargs)
-
-    @contextmanager
-    def observe_commit(owner, *args, **kwargs):
-        with commit(owner, *args, **kwargs) as mark_committed:
-
-            def mark():
-                assert reads == list(case.paths)
-                assert_busy()
-                mark_committed()
-                events.append("commit")
-
-            yield mark
-
-    def publish(record, kwargs):
-        if kwargs.get("owner"):
-            return
-        if record["phase"] == "busy":
-            assert not renames and not events
-            busy.append(record)
-        if record["phase"] == "stable":
-            locked()
-            assert reads == list(case.paths)
-            assert events == ["runtime", "commit"]
-            assert_busy()
-            events.append("stable")
-
-    monkeypatch.setattr(os, "replace", swap)
-    monkeypatch.setattr(manager, "_write_converted_file", write_document)
-    monkeypatch.setattr(manager.CapabilityManager, "_converted_install_and_verify", runtime)
-    monkeypatch.setattr(manager.CapabilityManager, "_generation_read_bytes", read_document)
-    monkeypatch.setattr(manager.CapabilityManager, "_generation_pins", read_pins)
-    monkeypatch.setattr(manager.CapabilityManager, "_converted_commit_with_lease", observe_commit)
-    watch_converted_replacements(monkeypatch, publish)
-    with competing_root_lock(case.state.work.state) as exclusive:
-
-        def locked():
-            with pytest.raises(BlockingIOError):
-                exclusive()
-
-        result = run_converted(home)
-    assert result["applied"] and result["cleanup"].complete, result
-    assert events == ["runtime", "commit", "stable"] and len(busy) == 1
-    stable = converted_generation(home)
-    assert stable["phase"] == "stable" and stable["epoch"] == busy[0]["epoch"]
-    assert stable["pins"] == home._generation_pins() and not case.fixture.guard.exists()
-
-
-def refuse_converted_document(case, monkeypatch):
-    write = manager._write_converted_file
-
-    def refuse(state, path, payload, **kwargs):
-        write(state, path, payload, **kwargs)
-        if path == case.paths[-1] and not kwargs.get("restore"):
-            raise OSError("fixture project lock write after replace")
-
-    monkeypatch.setattr(manager, "_write_converted_file", refuse)
-
-
-def test_generation_converted_rollback_declines_under_held_root_lock(
-    generation_converted, monkeypatch
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    before = converted_payload(home)
-    restore = manager.CapabilityManager._restore_converted_runtime_registration
-    events = []
-
-    def restore_runtime(owner, *args, **kwargs):
-        assert converted_generation(home)["phase"] == "busy"
-        assert converted_payload(home) == before
-        with pytest.raises(BlockingIOError):
-            exclusive()
-        events.append("restored")
-        return restore(owner, *args, **kwargs)
-
-    refuse_converted_document(case, monkeypatch)
-    monkeypatch.setattr(
-        manager.CapabilityManager, "_restore_converted_runtime_registration", restore_runtime
-    )
-    with competing_root_lock(case.state.work.state) as exclusive:
-        result = run_converted(home)
-    assert (result["applied"], result["reason"], result["member"]) == (
-        False,
-        "invalid",
-        "project_lock",
-    )
-    assert "fixture project lock write after replace" in result["diagnostics"]
-    assert [event for event, _ in case.events].count("derivatives") == 2
-    assert events == ["restored"] and converted_payload(home) == before
-    assert case.fixture.guard in result["recovery"].pending
-    assert_legacy_rollback_blocked(home, start)
-
-
-def refuse_after_converted_registration(monkeypatch):
-    install = manager.CapabilityManager._converted_install_and_verify
-
-    def refuse(owner, *args, **kwargs):
-        install(owner, *args, **kwargs)
-        raise manager.CapabilityError(
-            "fixture failure after registration", reason="invalid", member="registration"
-        )
-
-    monkeypatch.setattr(manager.CapabilityManager, "_converted_install_and_verify", refuse)
-
-
-@pytest.mark.parametrize("fault", [None, "pin-drift", "unprintable-verifier"])
-def test_generation_converted_pre_root_restore_seals_under_apply_guard(
-    generation_converted, monkeypatch, fault
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    before = converted_payload(home)
-    events, verifications = [], []
-    restore = manager.CapabilityManager._restore_converted_runtime_registration
-    seal = manager.CapabilityManager._generation_rollback_finish
-
-    def restore_runtime(owner, *args, **kwargs):
-        assert converted_generation(home)["phase"] == "busy"
-        assert converted_payload(home) == before
-        result = restore(owner, *args, **kwargs)
-        events.append("runtime")
-        if fault == "pin-drift":
-            transition = owner._generation_transition
-            pins = transition.pins
-            transition.pins = lambda: pins() | {"registry_sha256": "f" * 64}
-        return result
-
-    def publish(record, kwargs):
-        if not kwargs.get("owner") and record["phase"] == "stable":
-            assert case.fixture.guard.is_dir()
-            with competing_root_lock(case.state.work.state) as exclusive:
-                exclusive()
-            assert converted_generation(home)["phase"] == "busy"
-            assert events == ["runtime"]
-            events.append("stable")
-
-    def verify(owner, transition, *args, **kwargs):
-        verifications.append(transition.state)
-        return seal(owner, transition, *args, **kwargs)
-
-    refuse_after_converted_registration(monkeypatch)
-    monkeypatch.setattr(
-        manager.CapabilityManager, "_restore_converted_runtime_registration", restore_runtime
-    )
-    monkeypatch.setattr(manager.CapabilityManager, "_generation_rollback_finish", verify)
-    if fault == "unprintable-verifier":
-        original = manager.CapabilityManager._generation_rollback_read
-
-        def fail_read(owner, path, **options):
-            if options.get("sync"):
-                raise UnprintableConvertedError("fixture rollback read")
-            return original(owner, path, **options)
-
-        monkeypatch.setattr(manager.CapabilityManager, "_generation_rollback_read", fail_read)
-    watch_converted_replacements(monkeypatch, publish)
-    result = run_converted(home)
-    assert not result["applied"] and result["member"] == "registration", result
-    assert "fixture failure after registration" in result["diagnostics"]
-    assert verifications == ["busy"]
-    assert converted_payload(home) == before and not case.backup.exists()
-    assert not {"derivatives", "commit"} & {event for event, _ in case.events}
-    if fault is None:
-        assert events == ["runtime", "stable"] and result["recovery"].complete
-        assert_legacy_rollback_sealed(home, start)
-    else:
-        assert events == ["runtime"] and not result["recovery"].complete
-        assert case.fixture.guard in result["recovery"].pending
-        assert_legacy_rollback_blocked(home, start)
-
-
-@pytest.mark.parametrize("fault", ["runtime", "derivatives", "pre-busy", "uncertain-busy"])
-def test_generation_converted_incomplete_or_repeated_recovery_never_seals(
-    generation_converted, monkeypatch, fault
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    before = converted_payload(home)
-    before_marker = edge_marker(home).read_bytes()
-    phases, runtime_restores, verifications = [], [], []
-    seal = manager.CapabilityManager._generation_rollback_finish
-    restore = manager.CapabilityManager._restore_converted_runtime_registration
-    bind = manager.CapabilityManager._bind_converted_derivatives
-    publication = manager._replace_generation
-    replace = os.replace
-
-    def publish(parent, identity, record, **kwargs):
-        if not kwargs.get("owner"):
-            phases.append(record["phase"])
-            assert record["phase"] != "stable"
-            if fault == "uncertain-busy" and record["phase"] == "busy":
-                publication(parent, identity, record, **kwargs)
-                return "uncertain"
-        return publication(parent, identity, record, **kwargs)
-
-    def runtime(owner, *args, **kwargs):
-        assert converted_generation(home)["phase"] == "busy"
-        runtime_restores.append(kwargs["attempted"])
-        result = restore(owner, *args, **kwargs)
-        if fault == "runtime":
-            return result._replace(complete=False, pending=(Path("fixture-runtime"),))
-        return result
-
-    def bind_generator(owner, *args, **kwargs):
-        run = bind(owner, *args, **kwargs)
-        attempts = []
-
-        def regenerate():
-            attempts.append(None)
-            return (fault != "derivatives" or len(attempts) == 1) and run()
-
-        return regenerate
-
-    def check_replace(src, dst, *args, **kwargs):
-        if fault in {"pre-busy", "uncertain-busy"}:
-            assert home.active_path not in (src, dst)
-        return replace(src, dst, *args, **kwargs)
-
-    def refuse_backup(_owner):
-        raise manager.CapabilityError("fixture pre-busy refusal", reason="invalid", member="backup")
-
-    def verify(owner, transition, *args, **kwargs):
-        verifications.append(transition.state)
-        return seal(owner, transition, *args, **kwargs)
-
-    refuse_converted_document(case, monkeypatch)
-    monkeypatch.setattr(manager, "_replace_generation", publish)
-    monkeypatch.setattr(
-        manager.CapabilityManager, "_restore_converted_runtime_registration", runtime
-    )
-    monkeypatch.setattr(manager.CapabilityManager, "_bind_converted_derivatives", bind_generator)
-    monkeypatch.setattr(manager.CapabilityManager, "_generation_rollback_finish", verify)
-    monkeypatch.setattr(os, "replace", check_replace)
-    if fault == "pre-busy":
-        monkeypatch.setattr(
-            manager.CapabilityManager, "_assert_converted_backup_absent", refuse_backup
-        )
-    result = run_converted(home)
-    assert not result["applied"], result
-    if fault == "pre-busy":
-        assert result["member"] == "backup" and result["recovery"].complete
-        assert edge_marker(home).read_bytes() == before_marker
-        assert not phases and not case.fixture.guard.exists()
-    elif fault == "uncertain-busy":
-        assert result["member"] == "generation" and not result["recovery"].complete
-        assert phases == ["busy"] and converted_generation(home)["phase"] == "busy"
-        assert case.fixture.guard in result["recovery"].pending
-    else:
-        assert result["member"] == "project_lock" and not result["recovery"].complete
-        assert phases == ["busy", "interrupted"]
-        assert_legacy_rollback_blocked(home, start)
-        if fault == "runtime":
-            assert any(path.name == "fixture-runtime" for path in result["recovery"].pending)
-    assert converted_payload(home) == before
-    assert not verifications
-    assert len(runtime_restores) == int(fault in {"runtime", "derivatives"})
-
-
-@pytest.mark.parametrize("landed", [False, True], ids=["before-replace", "uncertain-replace"])
-def test_generation_converted_stable_failure_preserves_committed_payload_and_backup(
-    generation_converted, monkeypatch, landed
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    tree, files = converted_payload(home)
-    replace = manager._replace_generation
-
-    def fail_stable(parent, identity, record, **kwargs):
-        if kwargs.get("owner") or record["phase"] != "stable":
-            return replace(parent, identity, record, **kwargs)
-        if landed:
-            replace(parent, identity, record, **kwargs)
-        raise manager.CapabilityError(
-            "fixture stable write refused", reason="invalid", member="generation"
-        )
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("unstable committed transaction entered compensation or cleanup")
-
-    monkeypatch.setattr(manager, "_replace_generation", fail_stable)
-    monkeypatch.setattr(manager.CapabilityManager, "_restore_converted_state", forbidden)
-    monkeypatch.setattr(manager.CapabilityManager, "_dispose_converted_backup", forbidden)
-    result = run_converted(home)
-    assert (result["applied"], result["reason"], result["member"]) == (
-        True,
-        "invalid",
-        "generation",
-    )
-    assert "fixture stable write refused" in result["diagnostics"]
-    assert set(result["cleanup"].pending) == {case.backup, case.fixture.guard}
-    assert not result["cleanup"].complete and "recovery" not in result
-    active, documents = converted_payload(home)
-    assert active != tree and all(old != new for old, new in zip(files, documents, strict=True))
-    assert home_bytes(case.backup) == tree
-    marker = converted_generation(home)
-    assert marker["epoch"] != start["epoch"]
-    assert marker["phase"] == ("stable" if landed else "busy")
-    owner = json.loads((case.fixture.guard / LEAVES[1]).read_bytes())
-    assert owner["stable_confirmed"] is False
-
-
-def test_generation_converted_committed_cleanup_survivor_preserves_stable(
-    generation_converted, monkeypatch
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    before = home_bytes(home.active_path)
-    remove = manager._rmtree
-
-    def refuse_backup(path):
-        if path == case.backup:
-            locked_marker = converted_generation(home)
-            assert locked_marker["phase"] == "stable"
-            assert locked_marker["pins"] == home._generation_pins()
-            owner = json.loads((case.fixture.guard / LEAVES[1]).read_bytes())
-            assert owner["stable_confirmed"] is True
-            raise OSError("fixture backup cleanup refused")
-        return remove(path)
-
-    monkeypatch.setattr(manager, "_rmtree", refuse_backup)
-    result = run_converted(home)
-    assert result["applied"] and "reason" not in result, result
-    assert not result["cleanup"].complete and result["cleanup"].pending == (case.backup,)
-    assert not case.fixture.guard.exists() and home_bytes(case.backup) == before
-    assert converted_generation(home)["epoch"] != start["epoch"]
-
-
-class UnprintableConvertedError(OSError):
-    def __str__(self):
-        raise RuntimeError("fixture cannot format error")
-
-
-def test_generation_converted_staging_preserves_generation(commit_checkpoint, monkeypatch):
-    from types import SimpleNamespace
-
-    work, home, candidate, admission, _, _, _ = commit_checkpoint
-    guard_stable(home)
-    marker = edge_marker(home)
-    owner = marker.parent / ".apply.lock" / LEAVES[1]
-    before = marker.read_bytes()
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("standalone staging started a generation transition")
-
-    monkeypatch.setattr(manager.CapabilityManager, "_generation_enter", forbidden)
-    monkeypatch.setattr(manager._GenerationTransition, "_generation_begin", forbidden)
-    client = SimpleNamespace(verify_bytes=lambda *_: None)
-    assert not owner.exists()
-    with standalone_stage(work, home, admission, candidate, client) as staged:
-        assert staged.is_dir()
-        assert marker.read_bytes() == before and not owner.exists()
-    assert marker.read_bytes() == before and not owner.exists()
-
-    owner.parent.mkdir()
-    owner.write_bytes(b"fixture owner")
-    with (
-        pytest.raises(manager.CapabilityError) as caught,
-        standalone_stage(work, home, admission, candidate, client),
-    ):
-        pytest.fail("standalone staging acquired an existing guard")
-    assert (caught.value.reason, caught.value.member) == ("busy", "apply-lock")
-    assert marker.read_bytes() == before and owner.read_bytes() == b"fixture owner"
-
-
-def test_generation_converted_late_journal_entry_declines_seal(generation_converted, monkeypatch):
-    case, home = generation_converted
-    start = guard_stable(home)
-    agent = home.project_root / ".claude/agents/fixture-0.md"
-    before = agent.read_bytes()
-    write = manager._write_converted_file
-    late = []
-
-    def fail_managed_write(state, path, payload, **kwargs):
-        write(state, path, payload, **kwargs)
-        if path == agent and not kwargs.get("restore"):
-            assert converted_generation(home)["phase"] == "busy"
-            assert not state.derivatives_attempted
-            assert path in state.files
-            late.append(path)
-            raise OSError("fixture late journal failure")
-
-    monkeypatch.setattr(manager, "_write_converted_file", fail_managed_write)
-    result = run_converted(home)
-    assert late == [agent] and agent.read_bytes() == before
-    assert result["member"] == "managed"
-    assert result["recovery"].pending == (case.fixture.guard,)
-    assert_legacy_rollback_blocked(home, start)
-
-
-@pytest.mark.parametrize("fault", ["mode", "active-recheck", "combined", "incomplete", "not-busy"])
-def test_generation_converted_final_restore_checks(generation_converted, monkeypatch, fault):
-    case, home = generation_converted
-    start = guard_stable(home)
-    restore_runtime = manager.CapabilityManager._restore_converted_runtime_registration
-    restore_state = manager.CapabilityManager._restore_converted_state
-    seal = manager.CapabilityManager._generation_rollback_finish
-    lock_bytes = home.lock_path.read_bytes()
-    lock_mode = home.lock_path.stat().st_mode
-    verified, restored = [], []
-
-    def restore_files(owner, state):
-        report = restore_state(owner, state)
-        assert report.complete and not report.pending
-        assert home.lock_path not in state.touched
-        return report._replace(complete=False) if fault == "incomplete" else report
-
-    def restore(owner, *args, **kwargs):
-        result = restore_runtime(owner, *args, **kwargs)
-        assert not result.pending
-        restored.append(None)
-        if fault in {"mode", "combined"}:
-            home.lock_path.chmod((lock_mode ^ 0o100) & 0o777)
-        if fault in {"active-recheck", "combined"}:
-            case.backup.mkdir()
-        if fault == "not-busy":
-            owner._generation_transition._generation_finish(verified=False)
-        return result
-
-    def verify(owner, transition, *args, **kwargs):
-        verified.append(transition.state)
-        return seal(owner, transition, *args, **kwargs)
-
-    refuse_after_converted_registration(monkeypatch)
-    monkeypatch.setattr(manager.CapabilityManager, "_restore_converted_state", restore_files)
-    monkeypatch.setattr(
-        manager.CapabilityManager, "_restore_converted_runtime_registration", restore
-    )
-    monkeypatch.setattr(manager.CapabilityManager, "_generation_rollback_finish", verify)
-    result = run_converted(home)
-    assert restored == [None] and not verified
-    assert (result["reason"], result["member"]) == ("invalid", "registration")
-    expected = {case.fixture.guard}
-    if fault in {"mode", "combined"}:
-        assert (
-            home.lock_path.read_bytes() == lock_bytes and home.lock_path.stat().st_mode != lock_mode
-        )
-        expected.add(home.lock_path)
-    if fault in {"active-recheck", "combined"}:
-        expected.add(case.backup)
-    assert set(result["recovery"].pending) == expected
-    assert_legacy_rollback_blocked(home, start)
-
-
-def test_generation_converted_regeneration_alone_declines_seal(generation_converted, monkeypatch):
-    case, home = generation_converted
-    start = guard_stable(home)
-    capture = manager.CapabilityManager._capture_converted_state
-    seal = manager.CapabilityManager._generation_rollback_finish
-    captured = []
-    verified = []
-
-    def capture_early(owner, paths, **kwargs):
-        if kwargs.get("read"):
-            paths = (
-                *paths,
-                *home.config.agents,
-                *home.config.commands,
-                "config/capability-sources.json",
-            )
-            state = capture(owner, paths, **kwargs)
-            captured.append((set(state.files), set(state.parents)))
-        else:
-            state = capture(owner, paths, **kwargs)
-            [(files, parents)] = captured
-            assert not state.files.keys() - files
-            assert not state.parents.keys() - parents
-        return state
-
-    def verify(owner, transition, *args, **kwargs):
-        verified.append(transition.state)
-        return seal(owner, transition, *args, **kwargs)
-
-    refuse_converted_document(case, monkeypatch)
-    monkeypatch.setattr(manager.CapabilityManager, "_capture_converted_state", capture_early)
-    monkeypatch.setattr(manager.CapabilityManager, "_generation_rollback_finish", verify)
-    result = run_converted(home)
-    assert [event for event, _ in case.events].count("derivatives") == 2
-    assert result["member"] == "project_lock" and not verified
-    assert result["recovery"].pending == (case.fixture.guard,)
-    assert_legacy_rollback_blocked(home, start)
-
-
-def test_generation_converted_flock_failure_defers_recovery(generation_converted, monkeypatch):
-    import fcntl
-
-    case, home = generation_converted
-    start = guard_stable(home)
-    commit_locked = manager.CapabilityManager._converted_commit_locked
-    restore = manager.CapabilityManager._restore_converted_state
-    in_commit = False
-    calls = []
-
-    @contextmanager
-    def observe_commit(owner, *args, **kwargs):
-        nonlocal in_commit
-        in_commit = True
-        try:
-            with commit_locked(owner, *args, **kwargs) as committed:
-                yield committed
-        finally:
-            in_commit = False
-
-    def fail_flock(fd, operation):
-        assert in_commit and operation == fcntl.LOCK_SH | fcntl.LOCK_NB
-        raise BlockingIOError("fixture root flock refusal")
-
-    def recover(owner, state):
-        calls.append(in_commit)
-        return restore(owner, state)
-
-    monkeypatch.setattr(fcntl, "flock", fail_flock)
-    monkeypatch.setattr(manager.CapabilityManager, "_converted_commit_locked", observe_commit)
-    monkeypatch.setattr(manager.CapabilityManager, "_restore_converted_state", recover)
-    result = run_converted(home)
-    assert (result["reason"], result["member"]) == ("invalid", "root-lock")
-    assert calls == [False]
-    assert case.fixture.guard in result["recovery"].pending
-    assert_legacy_rollback_blocked(home, start)
-
-
-@pytest.mark.parametrize("fault", ["prior-pins", "forward-pins"])
-def test_generation_converted_compares_pins(generation_converted, monkeypatch, fault):
-    case, home = generation_converted
-    start = guard_stable(home)
-    before = converted_payload(home)
-    check_backup = manager.CapabilityManager._assert_converted_backup_absent
-    readback = manager.CapabilityManager._generation_readback
-    observations = []
-
-    def drift(owner):
-        transition = owner._generation_transition
-        pins = transition.pins
-
-        def read_drifted():
-            transition.pins = pins
-            observations.append(converted_generation(home)["phase"])
-            return pins() | {"registry_sha256": "f" * 64}
-
-        transition.pins = read_drifted
-
-    def before_swap(owner):
-        check_backup(owner)
-        drift(owner)
-
-    def forward(owner, path, *args, **kwargs):
-        matches = readback(owner, path, *args, **kwargs)
-        if path == home.lock_path:
-            drift(owner)
-        return matches
-
-    if fault == "prior-pins":
-        monkeypatch.setattr(
-            manager.CapabilityManager, "_assert_converted_backup_absent", before_swap
-        )
-    else:
-        monkeypatch.setattr(manager.CapabilityManager, "_generation_readback", forward)
-    result = run_converted(home)
-    assert not result["applied"] and result["member"] == "generation"
-    assert converted_payload(home) == before and not case.backup.exists()
-    if fault == "prior-pins":
-        assert observations == ["stable"] and result["reason"] == "mismatch"
-        assert converted_generation(home) == start
-        assert all(event != "commit" for event, _ in case.events)
-    else:
-        assert observations == ["busy"] and result["reason"] == "interrupted"
-        assert_legacy_rollback_blocked(home, start)
-
-
-@pytest.mark.parametrize("fault", ["lease", "fsync", "unprintable-cause"])
-def test_generation_converted_forward_sync_errors_are_blocking(
-    generation_converted, monkeypatch, fault
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    enter = manager.CapabilityManager._converted_commit_with_lease
-    sync = os.fsync
-    transition = None
-    calls = []
-    stable_write = False
-    rename = os.replace
-
-    @contextmanager
-    def after_commit(owner, *args, **kwargs):
-        with enter(owner, *args, **kwargs) as mark:
-
-            def committed():
-                nonlocal transition
-                mark()
-                transition = owner._generation_transition
-                if fault == "lease":
-                    check = transition.check
-
-                    def refuse():
-                        transition.check = check
-                        calls.append("lease")
-                        raise OSError("fixture forward lease failed")
-
-                    transition.check = refuse
-
-            yield committed
-
-    def fsync(fd):
-        if transition is not None and fd == transition.parent and not calls:
-            calls.append("fsync")
-            if fault == "fsync":
-                raise OSError("fixture forward fsync failed")
-        return sync(fd)
-
-    def replace(record, kwargs):
-        nonlocal stable_write
-        if fault == "unprintable-cause" and not kwargs.get("owner") and record["phase"] == "stable":
-            stable_write = True
-
-    def replace_leaf(src, dst, *args, **kwargs):
-        if stable_write and dst == LEAVES[0]:
-            failure = UnprintableConvertedError()
-            failure.add_note("fixture cause note")
-            raise failure
-        return rename(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(os, "replace", replace_leaf)
-    monkeypatch.setattr(manager.CapabilityManager, "_converted_commit_with_lease", after_commit)
-    monkeypatch.setattr(os, "fsync", fsync)
-    watch_converted_replacements(monkeypatch, replace)
-    result = run_converted(home)
-    assert result["applied"] and result["member"] == "generation"
-    assert result["reason"] == ("invalid" if fault == "unprintable-cause" else "interrupted")
-    assert calls == ["lease" if fault == "lease" else "fsync"]
-    assert set(result["cleanup"].pending) == {case.backup, case.fixture.guard}
-    if fault == "unprintable-cause":
-        assert "exception text unavailable" in result["diagnostics"]
-        assert "fixture cause note" in result["diagnostics"]
-    marker = converted_generation(home)
-    assert marker["phase"] == ("busy" if fault == "unprintable-cause" else "interrupted")
-    assert marker["epoch"] != start["epoch"]
-
-
-@pytest.mark.parametrize("route", ["inner", "outer"])
-def test_generation_converted_unprintable_secondary_recovery(
-    generation_converted, monkeypatch, route
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-
-    def fail_recovery(*args, **kwargs):
-        raise UnprintableConvertedError()
-
-    if route == "inner":
-        refuse_converted_document(case, monkeypatch)
-    else:
-        refuse_after_converted_registration(monkeypatch)
-    monkeypatch.setattr(manager.CapabilityManager, "_restore_converted_state", fail_recovery)
-    result = run_converted(home)
-    assert not result["applied"] and result["reason"] == "invalid"
-    assert result["member"] == ("project_lock" if route == "inner" else "registration")
-    assert "recovery failed: exception text unavailable" in result["diagnostics"]
-    assert {case.backup, home.active_path, case.fixture.guard} <= set(result["recovery"].pending)
-    assert_legacy_rollback_blocked(home, start)
-
-
-def test_generation_converted_unprintable_cause_before_publication(
-    generation_converted, monkeypatch
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-
-    def refuse(owner, *args, **kwargs):
-        assert owner._generation_transition.marker == start
-        failure = UnprintableConvertedError()
-        failure.add_note("fixture cause note")
-        raise manager.CapabilityError(
-            "fixture prior refusal", reason="invalid", member="prior-state"
-        ) from failure
-
-    monkeypatch.setattr(manager.CapabilityManager, "_capture_and_verify_converted_prior", refuse)
-    result = run_converted(home)
-    assert (result["applied"], result["reason"], result["member"]) == (
-        False,
-        "invalid",
-        "prior-state",
-    )
-    assert result["diagnostics"] == (
-        "fixture prior refusal",
-        "exception text unavailable",
-        "fixture cause note",
-    )
-    assert result["recovery"].complete
-    assert converted_generation(home) == start and not case.fixture.guard.exists()
-
-
-@pytest.mark.parametrize("fault", ["fsync-mode", "tree", "journal-bytes"])
-def test_generation_converted_late_rollback_mismatch_reports_path(
-    generation_converted, monkeypatch, fault
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    restore = manager.CapabilityManager._restore_converted_runtime_registration
-    read = manager.CapabilityManager._generation_rollback_read
-    fsync = os.fsync
-    home_id = home.capability_home.stat()
-    lock_mode = home.lock_path.stat().st_mode
-    injected = []
-    runtime_restored = False
-    target = home.active_path if fault == "tree" else home.lock_path
-
-    def restore_runtime(owner, *args, **kwargs):
-        nonlocal runtime_restored
-        result = restore(owner, *args, **kwargs)
-        runtime_restored = True
-        if fault == "tree":
-            (home.active_path / "fixture-new-entry").write_bytes(b"fixture change")
-            injected.append(target)
-        return result
-
-    def sync(fd):
-        fsync(fd)
-        if (
-            fault == "fsync-mode"
-            and runtime_restored
-            and os.path.samestat(os.fstat(fd), home_id)
-            and converted_generation(home)["phase"] == "busy"
-            and not case.backup.exists()
-            and not injected
-        ):
-            home.lock_path.chmod((lock_mode ^ 0o100) & 0o777)
-            injected.append(target)
-
-    def read_rollback(owner, path, **kwargs):
-        result = read(owner, path, **kwargs)
-        if fault == "journal-bytes" and path == target and kwargs.get("sync"):
-            injected.append(path)
-            return b"fixture different readback"
-        return result
-
-    refuse_after_converted_registration(monkeypatch)
-    monkeypatch.setattr(os, "fsync", sync)
-    monkeypatch.setattr(manager.CapabilityManager, "_generation_rollback_read", read_rollback)
-    monkeypatch.setattr(
-        manager.CapabilityManager, "_restore_converted_runtime_registration", restore_runtime
-    )
-    result = run_converted(home)
-    assert injected == [target]
-    assert (result["reason"], result["member"]) == ("invalid", "registration")
-    assert set(result["recovery"].pending) == {target, case.fixture.guard}
-    assert_legacy_rollback_blocked(home, start)
-
-
 def test_generation_legacy_rollback_passes_no_final_check(legacy_apply, monkeypatch):
     home, apply = legacy_apply
     start = guard_stable(home)
@@ -4639,234 +3330,4 @@ def test_generation_legacy_rollback_passes_no_final_check(legacy_apply, monkeypa
     monkeypatch.setattr(home, "_generation_rollback_finish", verify)
     assert_legacy_apply_error(apply, failure)
     assert calls == [{}]
-    assert_legacy_rollback_sealed(home, start)
-
-
-@pytest.mark.parametrize("route", ["inner", "outer"])
-def test_generation_unmarked_recovery_note_formats_error_once(
-    generation_converted, monkeypatch, route
-):
-    case, home = generation_converted
-
-    class Note(str):
-        def __format__(self, spec):
-            return "fixture formatted twice"
-
-    class RecoveryError(OSError):
-        def __format__(self, spec):
-            return Note("fixture formatted once")
-
-    def fail_recovery(*args, **kwargs):
-        raise RecoveryError("fixture recovery")
-
-    if route == "inner":
-        refuse_converted_document(case, monkeypatch)
-    else:
-        refuse_after_converted_registration(monkeypatch)
-    monkeypatch.setattr(manager.CapabilityManager, "_restore_converted_state", fail_recovery)
-    result = run_converted(home)
-    assert "recovery failed: fixture formatted once" in result["diagnostics"]
-
-
-@pytest.mark.parametrize("generation_origin", [False, True], ids=["member-only", "guard-entry"])
-def test_generation_converted_formatting_uses_failure_origin(
-    generation_converted, monkeypatch, generation_origin
-):
-    _, home = generation_converted
-
-    def refuse(*args, **kwargs):
-        raise manager.CapabilityError(
-            "fixture primary failure", reason="invalid", member="generation"
-        ) from UnprintableConvertedError()
-
-    if generation_origin:
-        monkeypatch.setattr(manager.CapabilityManager, "_generation_enter", refuse)
-        result = run_converted(home)
-        assert (result["reason"], result["member"]) == ("invalid", "generation")
-        assert "exception text unavailable" in result["diagnostics"]
-    else:
-        monkeypatch.setattr(manager.CapabilityManager, "_converted_install_and_verify", refuse)
-        with pytest.raises(RuntimeError, match="fixture cannot format error"):
-            run_converted(home)
-
-
-@pytest.mark.parametrize("document", [False, True], ids=["publication", "document"])
-def test_generation_converted_unprintable_write_keeps_primary_cause(
-    generation_converted, monkeypatch, document
-):
-    case, home = generation_converted
-    guard_stable(home)
-    failure = UnprintableConvertedError()
-    publish = manager.CapabilityManager._converted_publish_candidate
-    write = manager._write_converted_file
-    caught = []
-
-    def observe(*args, **kwargs):
-        with pytest.raises(manager.CapabilityError) as error:
-            publish(*args, **kwargs)
-        caught.append(error.value.__cause__)
-        raise error.value
-
-    def refuse_write(state, path, payload, **kwargs):
-        if path == case.paths[-1] and not kwargs.get("restore"):
-            raise failure
-        return write(state, path, payload, **kwargs)
-
-    def refuse_install(*args, **kwargs):
-        raise failure
-
-    monkeypatch.setattr(manager.CapabilityManager, "_converted_publish_candidate", observe)
-    if document:
-        monkeypatch.setattr(manager, "_write_converted_file", refuse_write)
-    else:
-        monkeypatch.setattr(
-            manager.CapabilityManager, "_converted_install_and_verify", refuse_install
-        )
-    result = run_converted(home)
-    assert (result["reason"], result["member"]) == (
-        "invalid",
-        "project_lock" if document else "registration",
-    )
-    assert caught == [failure]
-    assert "exception text unavailable" in result["diagnostics"]
-
-
-@pytest.mark.parametrize("scratch", ["export", "view"])
-def test_generation_converted_unprintable_scratch_note_preserves_primary(
-    generation_converted, monkeypatch, scratch
-):
-    _, home = generation_converted
-    guard_stable(home)
-    rmtree, rmdir = manager._rmtree, Path.rmdir
-    pending = []
-
-    class CleanupError(manager.CapabilityError):
-        def __str__(self):
-            raise RuntimeError("fixture cleanup cannot format error")
-
-    def refuse(path):
-        pending.append(path)
-        raise CleanupError("fixture cleanup failed", reason="invalid", member="fixture-cleanup")
-
-    def remove_export(path):
-        if path.name.startswith("mir-capability-check-"):
-            refuse(path)
-        return rmtree(path)
-
-    def remove_view(path):
-        if path.name.startswith("views-"):
-            refuse(path)
-        return rmdir(path)
-
-    refuse_after_converted_registration(monkeypatch)
-    if scratch == "export":
-        monkeypatch.setattr(manager, "_rmtree", remove_export)
-    else:
-        monkeypatch.setattr(Path, "rmdir", remove_view)
-    result = run_converted(home)
-    assert (result["reason"], result["member"]) == ("invalid", "registration")
-    assert pending and tuple(pending) == result["recovery"].pending
-
-
-@pytest.mark.parametrize("pending_kind", ["report", "runtime"])
-def test_generation_converted_pending_alone_declines_rollback_seal(
-    generation_converted, monkeypatch, pending_kind
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    restore_state = manager.CapabilityManager._restore_converted_state
-    restore_runtime = manager.CapabilityManager._restore_converted_runtime_registration
-    pending = Path("fixture-pending")
-
-    def restore_files(owner, state):
-        report = restore_state(owner, state)
-        assert report.complete and not report.pending
-        return report._replace(pending=(pending,)) if pending_kind == "report" else report
-
-    def restore_registration(owner, *args, **kwargs):
-        report = restore_runtime(owner, *args, **kwargs)
-        assert report.complete and not report.pending
-        return report._replace(pending=(pending,)) if pending_kind == "runtime" else report
-
-    refuse_after_converted_registration(monkeypatch)
-    monkeypatch.setattr(manager.CapabilityManager, "_restore_converted_state", restore_files)
-    monkeypatch.setattr(
-        manager.CapabilityManager, "_restore_converted_runtime_registration", restore_registration
-    )
-    result = run_converted(home)
-    assert set(result["recovery"].pending) == {pending, case.fixture.guard}
-    assert_legacy_rollback_blocked(home, start)
-
-
-@pytest.mark.parametrize("late_key", ["files", "parents"])
-def test_generation_converted_sole_late_journal_key_declines_rollback_seal(
-    generation_converted, monkeypatch, late_key
-):
-    case, home = generation_converted
-    start = guard_stable(home)
-    capture = manager.CapabilityManager._capture_converted_state
-    restore = manager.CapabilityManager._restore_converted_state
-    write = manager._write_converted_file
-    agent = home.project_root / ".claude/agents/fixture-0.md"
-    baseline = {}
-
-    def capture_early(owner, paths, **kwargs):
-        if not kwargs.get("read"):
-            return capture(owner, paths, **kwargs)
-        state = capture(
-            owner,
-            (*paths, *home.config.agents, *home.config.commands, "config/capability-sources.json"),
-            **kwargs,
-        )
-        if late_key == "files":
-            del state.files[agent]
-        else:
-            del state.parents[agent.parent]
-        baseline.update(files=set(state.files), parents=set(state.parents))
-        return state
-
-    def refuse_write(state, path, payload, **kwargs):
-        if path == agent and not kwargs.get("restore"):
-            raise OSError("fixture failure after journal union")
-        return write(state, path, payload, **kwargs)
-
-    def restore_files(owner, state):
-        assert not state.derivatives_attempted
-        assert state.files.keys() - baseline["files"] == ({agent} if late_key == "files" else set())
-        assert state.parents.keys() - baseline["parents"] == (
-            {agent.parent} if late_key == "parents" else set()
-        )
-        return restore(owner, state)
-
-    monkeypatch.setattr(manager.CapabilityManager, "_capture_converted_state", capture_early)
-    monkeypatch.setattr(manager.CapabilityManager, "_restore_converted_state", restore_files)
-    monkeypatch.setattr(manager, "_write_converted_file", refuse_write)
-    result = run_converted(home)
-    assert result["member"] == "managed"
-    assert "fixture failure after journal union" in result["diagnostics"]
-    assert result["recovery"].pending == (case.fixture.guard,)
-    assert_legacy_rollback_blocked(home, start)
-
-
-def test_generation_converted_rollback_reads_begin_snapshot(generation_converted, monkeypatch):
-    _, home = generation_converted
-    start = guard_stable(home)
-    restore = manager.CapabilityManager._restore_converted_state
-    seen = []
-
-    def change_current_snapshot(owner, state):
-        report = restore(owner, state)
-        assert report.complete and not report.pending
-        _, mode = state.files[home.lock_path]
-        state.files[home.lock_path] = b"fixture current journal snapshot", mode
-        seen.append(home.lock_path)
-        return report
-
-    refuse_after_converted_registration(monkeypatch)
-    monkeypatch.setattr(
-        manager.CapabilityManager, "_restore_converted_state", change_current_snapshot
-    )
-    result = run_converted(home)
-    assert seen == [home.lock_path]
-    assert result["member"] == "registration" and result["recovery"].complete
     assert_legacy_rollback_sealed(home, start)

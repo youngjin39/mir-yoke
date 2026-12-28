@@ -1,24 +1,15 @@
-"""Frozen unmodified Python config/registry oracle; never recapture from a port."""
+"""Frozen unmodified Python config oracle; never recapture from a port."""
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 
 from mir.core.config import defaults as D
 from mir.core.config import loader as L
-from mir.core.registry import (
-    AgentRegistry,
-    EmbeddingBackendRegistry,
-    EntryPointRegistry,
-    ProviderRegistry,
-    SkillRegistry,
-    base,
-)
 
 FIXTURE = Path(__file__).parent / "../native/handoff-packet/tests/fixtures/w2/b02-config.json"
 
@@ -71,38 +62,8 @@ def _path(tmp, mode):
         return str(value).replace(str(tmp), "<tmp>")
 
 
-def _registry(cls, mode):
-    def run(tmp):
-        events = []
-        def ep(name, value):
-            def load():
-                events.append(["load", name, value])
-                if mode == "broken":
-                    raise RuntimeError("plugin failed")
-                return value
-            return SimpleNamespace(name=name, load=load)
-        def discover(**kwargs):
-            events.append(kwargs)
-            return [] if mode == "empty" else [ep("z", "first"), ep("a", "a"), ep("z", "last")]
-        with mock.patch.object(base, "entry_points", side_effect=discover):
-            reg = cls()
-            if mode == "unknown":
-                return reg.get("missing")
-            if mode.startswith("create"):
-                cfg = (L.ResolvedConfig() if mode == "create-default" else
-                       SimpleNamespace(providers=SimpleNamespace(
-                           allowlist={"z": False} if mode == "create-allowed" else {})))
-                return reg.create("z", cfg)
-            values = [reg._discover(), reg.get("z")] if mode != "empty" else []
-            values += [reg.all_names(), reg.has("a"), reg.has("missing")]
-            reg.reset()
-            return [values, reg.all_names(), events, hasattr(reg, "register")]
-    return run
-
-
 CASES = {"defaults.all": lambda tmp: {k: _plain(v) for k, v in vars(D).items()
-                                    if k.isupper()},
-         "registry.base": _registry(EntryPointRegistry, "normal")}
+                                    if k.isupper()}}
 for name, cls, data in (
     ("embedding", L.EmbeddingConfig, {}), ("archive", L.ExternalArchiveConfig,
                                           {"slug": "a", "root": "archive"}),
@@ -146,11 +107,6 @@ for name, archives in {"empty": [], "distinct": [("a", "a"), ("b", "b")],
                        "overlap": [("a", "a"), ("b", "a/b")]}.items():
     CASES[f"archive_set.{name}"] = _load("".join(
         f'[[memory.external_archives]]\nslug="{slug}"\nroot="{root}"\n' for slug, root in archives))
-for cls in (AgentRegistry, EmbeddingBackendRegistry, ProviderRegistry, SkillRegistry):
-    for mode in ("normal", "empty", "unknown", "broken"):
-        CASES[f"registry.{cls.__name__}.{mode}"] = _registry(cls, mode)
-for mode in ("create-default", "create-denied", "create-allowed"):
-    CASES[f"provider.{mode}"] = _registry(ProviderRegistry, mode)
 
 
 def _archive_root(authored):
@@ -179,10 +135,13 @@ def observe(case, tmp):
 
 
 RECORDS = json.loads(FIXTURE.read_text(encoding="ascii")) if FIXTURE.exists() else {}
+# The entry point registries left the package; their 20 records stay in the frozen file.
+GONE = [name for name in RECORDS if name.startswith(("registry.", "provider."))]
 
 
 def test_every_case_has_a_frozen_record():
-    assert sorted(RECORDS) == sorted(CASES)
+    assert len(GONE) == 20
+    assert sorted(RECORDS) == sorted([*CASES, *GONE])
 
 
 @pytest.mark.parametrize("name", sorted(CASES))

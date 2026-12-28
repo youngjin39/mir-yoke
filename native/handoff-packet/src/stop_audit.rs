@@ -608,14 +608,12 @@ pub fn run(
     let _ = io::stdin().read_to_string(&mut raw);
     // Bash command substitution removes trailing line feeds before both consumers.
     let raw = raw.trim_end_matches('\n');
-    let direct_project;
+    let direct;
     let project = match plugin_project {
         Some(project) => project,
         None => {
-            direct_project = env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| ".".into());
-            Path::new(&direct_project)
+            direct = handoff_packet::plugin_pre_tool_entry::direct_project();
+            &direct
         }
     };
     let family = match read_policy(project) {

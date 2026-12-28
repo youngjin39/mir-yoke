@@ -337,22 +337,50 @@ fn replay(name: &str, root: &Path) -> Value {
     }
     json!({"value":result})
 }
-/// Exempt: a pull of the provider that names no path in the repository searches only the
+/// Exempt: a pull of the provider that names no path searches only the
 /// references that the Profile always selects, and so hides every other archive. The console
 /// searches them all; `move_cp` has the whole answers. Here everything but the document
 /// chunks stays the provider's, and the console finds every chunk that the provider found.
+/// In `pull.profile_scope` it also finds the chunks with one of the two words of the query.
 const WITHOUT_A_PATH: [&str; 11] = [
     "pull.archive_only",
     "pull.deleted",
     "pull.embed_error",
     "pull.fake_embed",
     "pull.human",
-    "pull.invalid_target",
     "pull.json",
     "pull.no_config",
+    "pull.profile_scope",
     "pull.range_inverted",
     "pull.range_past_end",
     "pull.stale",
+];
+/// Exempt: the provider ranks the hits of a named path with those of the Profile's
+/// references. The console finds the same hits and gives those of the path first.
+const OWN_HITS_FIRST: [(&str, &str); 4] = [
+    ("pull.duplicates", "src/"),
+    ("pull.explicit_scope", "src/a.md"),
+    ("pull.history_scope", "src/a.md"),
+    (
+        "pull.protected",
+        "[chunk] [active] sample:private/hidden.md@0-24",
+    ),
+];
+/// Exempt: the provider says nothing when it finds nothing.
+const NOTHING: [&str; 1] = ["pull.empty"];
+/// Exempt: the provider answers a blank query, a `--k` outside 1 to 50 and a path outside the
+/// repository. The console refuses them and names the argument.
+const REFUSED: [(&str, &str); 4] = [
+    (
+        "pull.empty_query",
+        "the query is blank, it needs at least one word",
+    ),
+    (
+        "pull.invalid_target",
+        "--path is '../escape', it must name a file or folder inside the project, relative to its root and without '..'",
+    ),
+    ("pull.k_-1", "--k is -1, it must be between 1 and 50"),
+    ("pull.k_0", "--k is 0, it must be between 1 and 50"),
 ];
 /// Takes the document chunks out of an answer: their paths, or their first lines.
 fn chunks(record: &mut Value) -> Vec<String> {
@@ -375,7 +403,8 @@ fn chunks(record: &mut Value) -> Vec<String> {
 fn frozen_records() {
     let records: Value =
         serde_json::from_str(include_str!("fixtures/w2/b09-context-pull.json")).unwrap();
-    let (mut replayed, mut exempt) = (0, Vec::new());
+    let (mut replayed, mut exempt, mut own_first) = (0, Vec::new(), Vec::new());
+    let (mut refused, mut silent) = (Vec::new(), Vec::new());
     for (name, expected) in records.as_object().unwrap() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(tmp.path().starts_with(std::env::temp_dir()));
@@ -391,10 +420,49 @@ fn frozen_records() {
             exempt.push(name.as_str());
             continue;
         }
+        if let Some((_, own)) = OWN_HITS_FIRST.iter().find(|(id, _)| id == name) {
+            assert_ne!(actual, *expected, "{name}");
+            let mut expected = expected.clone();
+            let [mut found, mut before] = [&mut actual, &mut expected].map(chunks);
+            assert_eq!(actual, expected, "{name}");
+            let others = found.iter().skip_while(|hit| hit.starts_with(own));
+            assert!(found[0].starts_with(own), "{name}: {found:?}");
+            assert!(
+                !others.clone().any(|hit| hit.starts_with(own)),
+                "{name}: {found:?}"
+            );
+            found.sort();
+            before.sort();
+            assert_eq!(found, before, "{name}");
+            own_first.push(name.as_str());
+            continue;
+        }
+        if let Some((_, reason)) = REFUSED.iter().find(|(id, _)| id == name) {
+            assert_eq!(expected["value"]["exit"], 0, "{name}");
+            let line = format!("context pull refused: {reason}\n");
+            let wanted = json!({"value": {"exit": 2, "stdout": line, "stderr": ""}});
+            assert_eq!(actual, wanted, "{name}");
+            refused.push(name.as_str());
+            continue;
+        }
+        if NOTHING.contains(&name.as_str()) {
+            let line = "[none] no match in 6 indexed documents and the facts \u{2014} try other words or the language of the documents; 'mir context sync' adds new documents, --history shows replaced ones";
+            let told = expected["value"]["stdout"].as_str().unwrap();
+            let told = told.replace(
+                "\"notices\": []",
+                &format!("\"notices\": {}", json!([line])),
+            );
+            assert_eq!(actual["value"]["stdout"], told, "{name}");
+            silent.push(name.as_str());
+            continue;
+        }
         assert_eq!(&actual, expected, "{name}");
         replayed += 1;
     }
-    assert_eq!((replayed, exempt), (26, WITHOUT_A_PATH.to_vec()));
+    assert_eq!((replayed, exempt), (17, WITHOUT_A_PATH.to_vec()));
+    assert_eq!(silent, NOTHING);
+    assert_eq!(refused, REFUSED.map(|(id, _)| id));
+    assert_eq!(own_first, OWN_HITS_FIRST.map(|(id, _)| id));
 }
 
 fn rows(c: &Connection, sql: &str) -> Value {

@@ -404,13 +404,16 @@ fn post_compact_checks_recovery_markers_and_compact_resume_uses_curated_text() {
         invoke(root, "post-compact", true),
         warning("runtime snapshot markers must appear exactly once (begin=0, end=0)")
     );
+    // PreCompact does not replace a file that it did not write.
+    fs::remove_file(root.join(RECOVERY)).unwrap();
     invoke(root, "pre-compact", true);
     assert_eq!(invoke(root, "post-compact", true), "");
     assert_eq!(
         invoke(root, "compact-resume", true),
         concat!(
             "=== MIR COMPACTION RECOVERY CONTEXT ===\n",
-            "canonical_source: tasks/handoffs/session-handoff-LATEST.md\n\n",
+            "canonical_source: tasks/handoffs/session-handoff-LATEST.md\n",
+            "This file can be older than the summary above. Where they differ, check the repository.\n\n",
             "# Curated handoff\n\nKeep this.",
             "\n=== END MIR COMPACTION RECOVERY CONTEXT ===\n"
         )
@@ -531,6 +534,70 @@ fn recovery_cannot_replace_the_invocation_log() {
             preserved(root)
         )
     );
+}
+
+/// The file of a person or of a program, a repository and the memory are no place for the block.
+#[test]
+fn recovery_replaces_only_a_file_that_it_wrote() {
+    for (path, there) in [
+        ("src/main.rs", "fn main() {}\n"),
+        ("notes/empty.md", ""),
+        (
+            "notes/handoff.md",
+            "# Handoff\n\nMine.\n\nBEGIN\nold\nEND\n",
+        ),
+        (".git/info/recovery.md", "BEGIN\nold\nEND"),
+        (".GIT/config", "BEGIN\nold\nEND"),
+        (".mir/memory.db", "BEGIN\nold\nEND"),
+        (".mir/Memory.db-wal", "BEGIN\nold\nEND"),
+    ] {
+        let there = there.replace("BEGIN", BEGIN).replace("END", END);
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        seed_handoff(root);
+        write(root, path, &there);
+        let recovery = json!({"handoff":"preserve","recovery_file":path});
+        declare(root, json!({"schema_version":1,"pre_compact":recovery}));
+        let said = format!(
+            "{}\n[PreCompact] ERROR: Failed to write recovery state.\n",
+            preserved(root)
+        );
+        assert_eq!(invoke(root, "pre-compact", false), said, "{path}");
+        assert_eq!(fs::read_to_string(root.join(path)).unwrap(), there);
+        assert_eq!(logged(root), 1, "{path}");
+    }
+}
+
+/// The exit code in the last line of the log.
+fn logged(root: &Path) -> i64 {
+    let log = fs::read_to_string(root.join(TELEMETRY)).unwrap();
+    let row: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+    row["exit_code"].as_i64().unwrap()
+}
+
+/// The hook itself ends with 0, so that the compaction goes on. The log says what happened.
+#[test]
+fn a_refresh_that_failed_is_a_failure_in_the_log() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_project-hooks"))
+            .env_clear()
+            .env("CLAUDE_PROJECT_DIR", root)
+            .current_dir(root)
+            .arg("pre-compact")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    write(root, HANDOFF, b"caf\xe9");
+    let said = "[PreCompact] canonical handoff is unreadable\n";
+    assert_eq!((run().as_str(), logged(root)), (said, 1));
+    assert_eq!(fs::read(root.join(HANDOFF)).unwrap(), b"caf\xe9");
+    seed_handoff(root);
+    assert_eq!((run().as_str(), logged(root)), ("", 0));
 }
 
 #[test]

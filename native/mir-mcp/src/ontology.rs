@@ -9,6 +9,16 @@ mod python_float;
 #[path = "../../handoff-packet/src/python_text.rs"]
 pub(crate) mod python_text;
 
+/// The words of an entry that name it, best first.
+const LABELS: [&str; 5] = ["name", "label", "question", "rule", "id"];
+pub const TOOLS: [&str; 5] = [
+    "ontology_validate",
+    "ontology_lookup",
+    "ontology_impact",
+    "handoff_pins",
+    "relations_query",
+];
+
 fn text(v: &Value, max: usize) -> bool {
     v.as_str().is_some_and(|s| !s.is_empty() && s.len() <= max)
 }
@@ -162,11 +172,8 @@ fn lookup(mapping: &Value, args: &Value) -> Result<Value, &'static str> {
                 refs.push(reference);
             }
         }
-        let label = if truthy(&entry["name"]) {
-            &entry["name"]
-        } else {
-            &entry["label"]
-        };
+        let label = LABELS.iter().map(|key| &entry[*key]).find(|v| truthy(v));
+        let label = label.unwrap_or(&Value::Null);
         matches.push(json!({"pointer":at,"score":score,"label":label.as_str().filter(|s| !s.is_empty()).unwrap_or(&at),"refs":refs}));
     }
     matches.sort_by_key(|m| std::cmp::Reverse(m["score"].as_u64().unwrap_or(0)));
@@ -189,7 +196,12 @@ fn touches(path: &str, changed: &[Value]) -> bool {
         s == normalized || s.starts_with(&format!("{}/", normalized.trim_end_matches('/')))
     })
 }
-fn impact(mapping: &Value, args: &Value, io: &mut Guard) -> Result<Value, &'static str> {
+fn impact(
+    mapping: &Value,
+    args: &Value,
+    marks: &[String],
+    io: &mut Guard,
+) -> Result<Value, &'static str> {
     let changed = args["paths"].as_array().ok_or("E_SCHEMA")?;
     let mut affected = Vec::new();
     let mut affected_paths = BTreeSet::new();
@@ -222,7 +234,7 @@ fn impact(mapping: &Value, args: &Value, io: &mut Guard) -> Result<Value, &'stat
                     || at.starts_with("/error_cases/") && entry["status"] == "covered");
             let mut checker = Checker::new();
             checker.ref_check(&json!(r), &loc, covered, io)?;
-            for finding in checker.errors {
+            for finding in checker.errors.into_iter().filter(|_| !marks.contains(&r)) {
                 stale.push(json!({"pointer":finding["pointer"],"ref":r,"code":"E_REF"}));
             }
         }
@@ -280,11 +292,13 @@ pub fn execute(name: &str, args: &Value) -> Result<Value, &'static str> {
     {
         return Err("E_FORMAT");
     }
-    handoff::guarded_refs(&mapping, &mut io)?;
+    // The checker names a protected reference by its pointer, so it gets the map as it is.
+    let mut shown = mapping.clone();
+    let marks = handoff::guarded_refs(&mut shown, &mut io)?;
     let (data, keys): (Value, &[&str]) = match name {
-        "ontology_lookup" => (lookup(&mapping, args)?, &["matches"]),
+        "ontology_lookup" => (lookup(&shown, args)?, &["matches"]),
         "ontology_impact" => (
-            impact(&mapping, args, &mut io)?,
+            impact(&shown, args, &marks, &mut io)?,
             &[
                 "affected_entries",
                 "checks_to_run",

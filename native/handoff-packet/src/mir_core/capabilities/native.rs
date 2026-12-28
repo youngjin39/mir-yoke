@@ -1,6 +1,9 @@
 //! Reached native-artifact primitives. Network reads belong to an injected host.
 #![forbid(unsafe_code)]
 
+use super::files::{Entry, Tree, refused};
+use super::mcp;
+use crate::mir_cli::bootstrap::Error;
 use serde_json::Value;
 use std::{
     ffi::OsString,
@@ -206,8 +209,97 @@ fn parsed_url(url: &str) -> String {
         .replace(['\t', '\r', '\n'], "")
 }
 
+/// The account record of local copies (ADR-80 rule 2); MIR_LOCAL_SOURCE names another one.
+fn local_source_record() -> Option<PathBuf> {
+    if let Some(named) = std::env::var_os("MIR_LOCAL_SOURCE") {
+        return Some(named.into());
+    }
+    // The account, not HOME: an agent session may run with a home of its own.
+    #[cfg(unix)]
+    let home = crate::runtime_account_home(None);
+    #[cfg(not(unix))]
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    Some(home?.join(".local/state/mir/local-source.json"))
+}
+
+fn local_copies(record: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let refused = |reason| format!("{reason} local source record: {}", record.display());
+    let metadata = match fs::symlink_metadata(record) {
+        Ok(metadata) => metadata,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(vec![]);
+        }
+        Err(_) => return Err(refused("unreadable")),
+    };
+    if !metadata.is_file() {
+        return Err(refused("unsafe"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let owner = crate::guard_record_identity::uids().map(|(real, _)| real);
+        if Some(metadata.uid()) != owner || metadata.mode() & 0o022 != 0 {
+            return Err(refused("unsafe"));
+        }
+    }
+    let value: Value = fs::read(record)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .ok_or_else(|| refused("unreadable"))?;
+    let entries = value
+        .as_object()
+        .filter(|fields| fields.len() == 2 && fields.get("schema_version") == Some(&1.into()))
+        .and_then(|fields| fields.get("copies")?.as_object())
+        .ok_or_else(|| refused("invalid"))?;
+    entries
+        .iter()
+        .map(|(address, path)| {
+            let path = path.as_str().map(PathBuf::from)?;
+            (address.starts_with("https://") && path.is_absolute()).then(|| (address.clone(), path))
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(|| refused("invalid"))
+}
+
+/// The machine's own copy of a published address. An address of the record that ends
+/// with "/" stands for everything below it. The address stays the identity.
+pub fn local_copy_from(record: &Path, url: &str) -> Result<Option<PathBuf>, String> {
+    let copies = local_copies(record)?;
+    if let Some((_, path)) = copies.iter().find(|(address, _)| address == url) {
+        return Ok(Some(path.clone()));
+    }
+    let folder = copies
+        .iter()
+        .filter(|(address, _)| address.ends_with('/'))
+        .filter_map(|(address, path)| Some((address.len(), url.strip_prefix(address)?, path)))
+        .max_by_key(|(length, ..)| *length);
+    let Some((_, below, path)) = folder else {
+        return Ok(None);
+    };
+    let plain =
+        |part: &str| !matches!(part, "" | "." | "..") && !part.contains(['\\', ':', '%', '?', '#']);
+    Ok(below.split('/').all(plain).then(|| {
+        below
+            .split('/')
+            .fold(path.clone(), |path, part| path.join(part))
+    }))
+}
+
+/// The place on this computer that the account names for the address.
+pub fn local_copy(url: &str) -> Result<Option<PathBuf>, String> {
+    local_source_record().map_or(Ok(None), |record| local_copy_from(&record, url))
+}
+
 pub fn read(url: &str, size: u64) -> io::Result<Vec<u8>> {
-    let path = local_source(url)
+    let copy = local_copy(url).map_err(io::Error::other)?;
+    let path = copy
+        .filter(|path| path.is_file())
+        .map_or_else(|| local_source(url), |path| Ok(Some(path)))
         .map_err(io::Error::other)?
         .ok_or_else(|| {
             io::Error::new(
@@ -299,30 +391,94 @@ impl ArtifactHost for LocalArtifactHost {
         })
     }
     fn warm(&mut self, path: &Path) {
-        let Ok(mut child) = Command::new(path)
-            .arg("--mir-warmup")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            return;
-        };
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => return,
-                Ok(None) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return;
-                }
+        let _ = answers(path, Duration::from_secs(30));
+    }
+}
+/// Does the program start and end well within this time?
+pub fn answers(program: &Path, time: Duration) -> Result<(), String> {
+    let mut command = Command::new(program);
+    command.arg("--mir-warmup").stdin(Stdio::null());
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = command.spawn().map_err(|e| placement_io(&e, program))?;
+    let deadline = Instant::now() + time;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                let code = status.code();
+                return Err(code.map_or_else(|| status.to_string(), |code| format!("exit {code}")));
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("no answer after {} seconds", time.as_secs()));
             }
         }
     }
+}
+/// Reads the programs from this computer, or from their published address with `curl`.
+pub struct Downloads;
+impl ArtifactHost for Downloads {
+    fn read(&mut self, url: &str, size: u64) -> Result<Vec<u8>, String> {
+        let copy = local_copy(url)?.filter(|path| path.is_file());
+        match copy.map_or_else(|| local_source(url), |path| Ok(Some(path)))? {
+            Some(path) => read(url, size).map_err(|error| placement_io(&error, &path)),
+            None => download(url, size),
+        }
+    }
+    fn warm(&mut self, path: &Path) {
+        LocalArtifactHost.warm(path);
+    }
+    fn temporary_name(&mut self) -> OsString {
+        let name = super::files::random(4);
+        name.map_or_else(
+            |_| LocalArtifactHost.temporary_name(),
+            |name| format!("tmp{name}").into(),
+        )
+    }
+}
+/// No setting of the computer or of the account takes part. A transfer that stands still for 30
+/// seconds ends.
+fn download(url: &str, size: u64) -> Result<Vec<u8>, String> {
+    let words = [
+        "--disable",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--globoff",
+        "--location",
+        "--proto",
+        "=https",
+        "--connect-timeout",
+        "30",
+        "--speed-limit",
+        "1",
+        "--speed-time",
+        "30",
+        "--url",
+        url,
+    ];
+    let mut command = Command::new("curl");
+    command.args(words).stdin(Stdio::null());
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|e| format!("curl: {e}"))?;
+    let mut data = Vec::new();
+    let output = child.stdout.take().ok_or("curl has no output")?;
+    let read = output.take(size.saturating_add(1)).read_to_end(&mut data);
+    if data.len() as u64 > size {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("native artifact exceeds recorded size".into());
+    }
+    let ended = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
+    read.map_err(|e| format!("curl: {e}"))?;
+    if ended.status.success() {
+        return Ok(data);
+    }
+    let told = String::from_utf8_lossy(&ended.stderr);
+    let told = told.lines().next().unwrap_or("curl failed");
+    Err(told.trim().to_owned())
 }
 
 /// A missing target means the caller's host has no supported native target.
@@ -403,6 +559,127 @@ fn verify_for_warm(root: &Path, path: &Path, pin: &Value) -> io::Result<bool> {
     let mut data = Vec::new();
     file.read_to_end(&mut data)?;
     Ok(Some(crate::digest::sha256(&data).as_str()) == pin["sha256"].as_str())
+}
+
+fn require(condition: bool, message: impl Into<String>) -> Result<(), Error> {
+    if condition {
+        Ok(())
+    } else {
+        Err(refused(message))
+    }
+}
+
+/// A package as its source has it: the pinned programs of this computer, and what an install of
+/// the native MCP server wrote, are checked first and then left out.
+pub fn source_tree(
+    root: &Path,
+    plugin: &str,
+    records: &crate::python_json::Value,
+    target: &str,
+) -> Result<Tree, Error> {
+    require(!root.is_symlink(), "native artifact root is linked")?;
+    let mut tree = Tree::read(root)?;
+    let (mut present, mut server) = (Vec::new(), None);
+    for (name, relative, pin) in entries(plugin, records, target) {
+        let link = |path: &Path| matches!(tree.entries.get(path), Some(Entry::Link));
+        require(
+            !relative.ancestors().any(link),
+            "native artifact path is linked",
+        )?;
+        let Some(entry) = tree.entries.get(&relative) else {
+            continue;
+        };
+        let file = relative.file_name().unwrap_or_default().to_string_lossy();
+        let (proven, runs) = match entry {
+            Entry::File { bytes, executable } => (
+                pin["size"].as_u64() == Some(bytes.len() as u64)
+                    && pin["sha256"] == crate::digest::sha256(bytes),
+                *executable || cfg!(windows),
+            ),
+            _ => (false, false),
+        };
+        require(
+            proven,
+            format!("native artifact integrity mismatch: {file}"),
+        )?;
+        require(
+            runs || plugin != "mir-lifecycle-hooks" || name != "mir",
+            format!("native artifact is not executable: {file}"),
+        )?;
+        if plugin == mcp::NAME && name == mcp::NAME {
+            let place = format!("bin/{}{}", mcp::NAME, std::env::consts::EXE_SUFFIX);
+            server = Some((pin, runs && relative == Path::new(&place)));
+        }
+        present.push(relative);
+    }
+    if plugin == mcp::NAME {
+        let metadata = Path::new("bin/native-artifacts.json");
+        require(
+            !matches!(tree.entries.get(metadata), Some(Entry::Link)),
+            "native artifact metadata is linked",
+        )?;
+        match server {
+            Some((pin, starts)) => {
+                source_server(&mut tree, metadata, &pin, starts, target)?;
+                present.push(metadata.into());
+            }
+            None => require(
+                !tree.entries.contains_key(metadata),
+                "native artifact metadata has no installed artifact",
+            )?,
+        }
+    }
+    for path in present {
+        tree.entries.remove(&path);
+        for folder in path.ancestors().skip(1) {
+            let below = |path: &PathBuf| path.parent() == Some(folder);
+            if folder.as_os_str().is_empty() || tree.entries.keys().any(below) {
+                break;
+            }
+            tree.entries.remove(folder);
+        }
+    }
+    Ok(tree)
+}
+/// Gives the declarations of a placed MCP server the text of the source again.
+fn source_server(
+    tree: &mut Tree,
+    metadata: &Path,
+    pin: &Value,
+    starts: bool,
+    target: &str,
+) -> Result<(), Error> {
+    let bytes = match tree.entries.get(metadata) {
+        Some(Entry::File { bytes, .. }) if bytes.len() <= 4096 => bytes,
+        _ => {
+            return Err(refused("native artifact metadata is missing or oversized"));
+        }
+    };
+    let observed = mcp::closed_json_bytes(bytes)
+        .ok_or_else(|| refused("native artifact metadata is missing or invalid"))?;
+    let expected = serde_json::json!({mcp::NAME: {
+        "target": target, "sha256": pin["sha256"], "size": pin["size"],
+    }});
+    require(observed == expected, "native artifact metadata mismatch")?;
+    for runtime in ["claude", "codex"] {
+        let path = PathBuf::from(format!(".mcp.{runtime}.json"));
+        let (bytes, executable) = match tree.entries.get(&path) {
+            None => continue,
+            Some(Entry::File { bytes, executable }) => (bytes, *executable),
+            Some(_) => return Err(refused("native MCP declaration is linked")),
+        };
+        let observed = mcp::closed_json_bytes(bytes)
+            .ok_or_else(|| refused("native MCP declaration is unreadable or invalid"))?;
+        if observed == mcp::native_declaration(runtime) {
+            require(
+                starts,
+                "native MCP direct declaration has no executable placement",
+            )?;
+            let bytes = mcp::source_declaration(runtime).into();
+            tree.entries.insert(path, Entry::File { bytes, executable });
+        }
+    }
+    Ok(())
 }
 
 /// Only verified Windows cache copies are warmed; failures remain best effort.
@@ -579,6 +856,10 @@ pub fn place_artifacts(
     let normalized = normalized_root(&absolute_root);
     let root = normalized.as_ref().unwrap_or(&absolute_root);
     for (name, relative, pin) in entries(plugin, records, target) {
+        // The console of the account runs where it was built; elsewhere the hooks do without it.
+        if pin.is_null() && plugin == "mir-lifecycle-hooks" && name == "mir" {
+            continue;
+        }
         let destination = root.join(&relative);
         let mut temporary_file: Option<PlacementTemporary> = None;
         let mut created = Vec::new();

@@ -1,0 +1,12 @@
+[
+  {
+    "name": "specification",
+    "today": "under `spec/` are authoritative.\n",
+    "former": "under `spec/` are authoritative after Phase 2.\n"
+  },
+  {
+    "name": "bootstrap note",
+    "today": "broaden only for coupled risk.\n\nCommands:",
+    "former": "broaden only for coupled risk.\n- Existing-repository adoption is receipt-only; greenfield slim runs only during final bootstrap.\n\nCommands:"
+  }
+]

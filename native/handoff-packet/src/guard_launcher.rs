@@ -852,7 +852,7 @@ mod unix {
         resolve: impl FnOnce(Duration) -> Option<Resolved>,
     ) -> Result<Outcome, Verdict> {
         supervise(
-            || admit_current_project().map(|(project, _)| project),
+            || admit_current_project().map(|(project, ..)| project),
             input,
             start_worker,
             budget,

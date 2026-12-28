@@ -39,7 +39,8 @@ pub fn heading_complete(heading: &str) -> Result<bool, crate::Error> {
     crate::has(r"\bCOMPLETE\b", heading, false)
 }
 /// Status byte range: the word behind the number, with Python's word-boundary semantics, else the
-/// first ` | ` part that is exactly a status, with or without more blanks around it.
+/// first ` | ` part that is exactly a status, with or without more blanks around it, else a word in
+/// capitals that stands alone before the first `|`: a word of the project.
 pub fn step_match(line: &str) -> Result<Option<(u64, &str, usize, usize)>, crate::Error> {
     let Some(m) = crate::captures(
         r"^Step (\d+): (?:(?:TODO|IN_PROGRESS|DONE|FAILED|BLOCKED|CLOSED)\b)?",
@@ -55,7 +56,14 @@ pub fn step_match(line: &str) -> Result<Option<(u64, &str, usize, usize)>, crate
         (head, m.end)
     } else {
         let mut parts = line.split(" | ").skip(1).map(str::trim);
-        let status = parts.find(|part| STEP_STATUS_VOCAB.contains(part) || *part == "CLOSED");
+        let status = parts
+            .find(|part| STEP_STATUS_VOCAB.contains(part) || *part == "CLOSED")
+            .or_else(|| {
+                let word = line[head..].split('|').next()?.trim();
+                let capitals = |c: char| c.is_ascii_uppercase() || c == '_';
+                (word.len() > 1 && !word.starts_with('_') && word.chars().all(capitals))
+                    .then_some(word)
+            });
         let Some(status) = status else {
             return Ok(None);
         };

@@ -13,7 +13,8 @@ const DOUBLE: &str = "double-pre-tool-guard";
 const CURRENT: &[u8] = include_bytes!("../../../.claude/hooks/pre-tool-use.sh");
 const OLDER: &[u8] = include_bytes!("fixtures/w1/pre-tool-use.reference.sh");
 const STOP: &str = ".claude/hooks/mir-stop.sh";
-const STOP_BYTES: &[u8] = include_bytes!("../../../.claude/hooks/mir-stop.sh");
+const STOP_BYTES: &[u8] =
+    include_bytes!("../../../docs/_archive/before-mir-central/.claude/hooks/mir-stop.sh");
 const CENTRAL: &[u8] =
     include_bytes!("../../../recipes/project-agent-kit/central/harness/project-hooks.json");
 

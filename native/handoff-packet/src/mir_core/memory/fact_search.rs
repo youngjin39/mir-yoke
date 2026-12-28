@@ -1,6 +1,7 @@
 //! Facts by meaning: the nearest usable vectors, alone or merged with the text search.
-use super::distill::{SearchError, fts_search};
-use super::{fact_vectors, fact_vectors::ELIGIBLE, vector_index::pack_vector};
+use super::{
+    fact_vectors, fact_vectors::ELIGIBLE, provenance::AUTOMATIC, vector_index::pack_vector,
+};
 use rusqlite::{Connection, Result, params};
 
 /// Why this store has no vector that `encoder` can be compared with.
@@ -29,17 +30,6 @@ pub(crate) fn nearest(c: &Connection, vector: &[f64], limit: i64) -> Result<Vec<
     .collect()
 }
 
-/// The facts of plain `memory query` in its order. Only their ids: a relation has no text.
-pub(crate) fn matching(
-    c: &Connection,
-    query: &str,
-    limit: i64,
-    history: bool,
-) -> std::result::Result<Vec<i64>, SearchError> {
-    let found = fts_search(c, query, limit, history)?;
-    Ok(found.into_iter().map(|(id, ..)| id).collect())
-}
-
 /// Reciprocal rank fusion with k = 60. Equal scores keep the order of arrival, text first.
 pub(crate) fn merge(text: &[i64], vectors: &[i64]) -> Vec<i64> {
     let mut scores: Vec<(i64, f64)> = Vec::new();
@@ -56,9 +46,14 @@ pub(crate) fn merge(text: &[i64], vectors: &[i64]) -> Vec<i64> {
     scores.into_iter().map(|(id, _)| id).collect()
 }
 
-/// The lines of plain `memory query`. A fact without a text shows `None`.
+/// The lines of plain `memory query`. A fact without a text shows `None`, and an automatic
+/// one its method.
 pub(crate) fn lines(c: &Connection, ids: &[i64], history: bool) -> Result<String> {
-    let mut fact = c.prepare("SELECT status,predicate,object_literal FROM facts WHERE id=?")?;
+    let mut fact = c.prepare(&format!(
+        "SELECT f.status,f.predicate,f.object_literal,{AUTOMATIC},
+            COALESCE(s.slug,s.canonical_name,'unknown-subject')
+         FROM facts f LEFT JOIN entities s ON s.id=f.subject_entity_id WHERE f.id=?"
+    ))?;
     let line = |id: &i64| {
         fact.query_row([id], |r| {
             let none = || "None".to_owned();
@@ -67,7 +62,12 @@ pub(crate) fn lines(c: &Connection, ids: &[i64], history: bool) -> Result<String
                 _ if !history => String::new(),
                 status => format!("[{}]  ", status.as_deref().unwrap_or("unknown")),
             };
-            Ok(format!("  #{id}  {status}{}  {}\n", text(1)?, text(2)?))
+            let method = r.get::<_, Option<String>>(3)?;
+            let method = method.map_or_else(String::new, |method| format!("[{method}]  "));
+            let (subject, predicate, object) = (text(4)?, text(1)?, text(2)?);
+            Ok(format!(
+                "  #{id}  {status}{method}{subject}  {predicate}  {object}\n"
+            ))
         })
     };
     ids.iter().map(line).collect()

@@ -128,7 +128,12 @@ fn help_and_a_wrong_argument_need_no_account() {
     };
     let usage = "usage: mir settings [--diff-release]\n";
     for argv in [["--help"], ["-h"]] {
-        assert_eq!(main(&argv), (0, usage.to_owned(), String::new()));
+        let (code, out, err) = main(&argv);
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(
+            out.starts_with(usage) && out.contains("Reads only."),
+            "{out}"
+        );
     }
     for argv in [&["set"][..], &["--diff-release", "extra"], &[""]] {
         assert_eq!(main(argv), (2, String::new(), usage.to_owned()), "{argv:?}");

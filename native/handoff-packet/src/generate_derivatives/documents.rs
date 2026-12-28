@@ -413,11 +413,13 @@ fn body(raw: &str) -> String {
     lines.map(|line| format!("{line}\n")).collect()
 }
 
+/// The first line of the instructions that are generated from `source`.
+pub(super) fn contract_marker(source: &str) -> String {
+    format!("<!-- GENERATED FILE: edit {source} and rerun {GENERATOR} -->")
+}
+
 pub(super) fn module_contract(source: &str, raw: &str) -> String {
-    format!(
-        "<!-- GENERATED FILE: edit {source} and rerun {GENERATOR} -->\n\n{}",
-        body(raw)
-    )
+    format!("{}\n\n{}", contract_marker(source), body(raw))
 }
 
 pub(super) fn contract(source: &str, raw: &str, nested: bool) -> String {
@@ -426,7 +428,7 @@ pub(super) fn contract(source: &str, raw: &str, nested: bool) -> String {
          file and HARNESS.md remains canonical. -->"
             .into()
     } else {
-        format!("<!-- GENERATED FILE: edit {source} and rerun {GENERATOR} -->")
+        contract_marker(source)
     };
     let mut text = body(raw);
     if nested {
@@ -454,6 +456,23 @@ fn section(raw: &str, heading: &str) -> String {
         }
     }
     text
+}
+
+/// The body of a TOML text between three double quotes: never three of them in a row.
+fn multiline_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for run in text.replace('\\', "\\\\").split_inclusive(|c| c != '"') {
+        let quotes = run.bytes().take_while(|b| *b == b'"').count();
+        for at in 0..quotes {
+            out.push_str(if quotes > 2 && at % 3 == 0 {
+                "\\\""
+            } else {
+                "\""
+            });
+        }
+        out.push_str(&run[quotes..]);
+    }
+    out
 }
 
 fn instructions(raw: &str, name: &str) -> String {
@@ -633,13 +652,11 @@ pub(super) fn agent(
             "Do not use these tools in this generated Codex mirror: {tools}."
         );
     }
-    let instructions = if composition.is_some_and(|c| c.full_body) {
+    let instructions = multiline_text(&if composition.is_some_and(|c| c.full_body) {
         body(&raw.replace("\r\n", "\n").replace('\r', "\n"))
-            .replace('\\', "\\\\")
-            .replace("\"\"\"", "\\\"\"\"")
     } else {
-        instructions(raw, name).replace("\"\"\"", "\\\"\"\"")
-    };
+        instructions(raw, name)
+    });
     let _ = write!(
         output,
         "\n{}\n\"\"\"\n",
@@ -762,8 +779,8 @@ Write-capable generated agents inherit that selection; mechanically read-only re
 `PostCompact`, `Stop`, `SessionEnd`, and `UserPromptSubmit` are generated for Codex.
 Maintainer `SessionEnd` uses Codex's three-second limit. `UserPromptSubmit` emits the same
 advisory search-candidate hint as Claude; it never runs retrieval or blocks a prompt.
-`StopFailure` remains Claude-only because Codex has no such event. ADR-84's 2026-09-24
-amendment preserves the superseded exclusion policy. The compact-only Project Agent Kit
+`StopFailure` remains Claude-only because Codex has no such event. ADR-84 section 2.5 holds the
+rule that `UserPromptSubmit` runs in both CLIs. The compact-only Project Agent Kit
 template intentionally ships only its compact lifecycle.
 
 ## Wire format
@@ -777,6 +794,16 @@ Regenerate with `scripts/generate_codex_derivatives.sh`. Do not edit generated C
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_run_of_quotes_ends_a_multiline_text() {
+        for count in 0..12 {
+            let text = format!("a\\{}b", "\"".repeat(count));
+            let toml = format!("x = \"\"\"\n{}\n\"\"\"\n", super::multiline_text(&text));
+            let read: toml::Table = toml::from_str(&toml).expect(&toml);
+            assert_eq!(read["x"].as_str(), Some(format!("{text}\n").as_str()));
+        }
+        assert_eq!(super::multiline_text("\"\"\""), "\\\"\"\"");
+    }
     #[test]
     fn plain_readme_is_unchanged() {
         assert_eq!(super::codex_readme(None, true), super::CODEX_README);

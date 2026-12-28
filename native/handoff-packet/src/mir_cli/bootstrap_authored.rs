@@ -20,6 +20,8 @@ pub struct CommandRequest {
     pub capture_output: bool,
     pub text: bool,
     pub check: bool,
+    /// A program that takes longer is ended.
+    pub limit: Option<std::time::Duration>,
 }
 pub struct CommandOutput {
     pub returncode: i32,
@@ -40,6 +42,7 @@ pub(super) fn run(
         capture_output: true,
         text,
         check: false,
+        limit: None,
     })
 }
 pub(super) fn value_error(message: impl Into<String>) -> Error {

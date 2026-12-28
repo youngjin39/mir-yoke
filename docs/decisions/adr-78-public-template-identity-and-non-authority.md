@@ -20,6 +20,9 @@ Yoke is the Harness-managed central capability supply system for independently o
 This ADR's public-template identity describes its distribution form and its non-runtime,
 non-authority boundary; it does not make Yoke independently managed or a consumer control plane.
 
+[ADR-92](adr-92-central-platform-account-delivery.md) adds the ordinary way into the platform: an install
+for the account and `mir-init`. The two adoption paths of section 4 stay available beside it.
+
 ## 1. Context
 
 Mir Yoke began as a reusable public harness template. A later centralization period added fleet

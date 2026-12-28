@@ -9,6 +9,7 @@ mod digest;
 // The central receipt's declaration check; this binary uses only the parser.
 #[allow(dead_code)]
 mod plugin_declaration;
+mod project_path;
 
 use std::io::{self, Read, Write};
 
@@ -26,7 +27,7 @@ fn main() {
         if args.len() != count || args[1] != "--protocol" || args[2] != "1" {
             std::process::exit(64);
         }
-        let root = std::path::Path::new(&args[count - 1]);
+        let root = &project_path::clean(&args[count - 1]);
         let (out, err, code) = if enforce {
             let mut payload = Vec::new();
             if io::stdin().read_to_end(&mut payload).is_err() {

@@ -7,11 +7,10 @@ license = {file = "LICENSE"}
 requires-python = ">=3.12"
 authors = [{name = "Harness Contributors"}]
 
-# Runtime dependencies for the memory engine and externalized loop driver.
+# Runtime dependencies for the memory engine and `mir loop`.
 # pydantic and PyYAML are required by `mir loop`; private heavy deps stay out.
 dependencies = [
     "httpx>=0.27,<1",
-    "markdown-it-py>=3.0,<4",
     "pydantic>=2,<3",
     "PyYAML>=6,<7",
     "jsonschema>=4,<5",
@@ -28,9 +27,6 @@ dev = [
 [project.scripts]
 mir = "mir.cli.__main__:main"
 
-[project.entry-points."mir.embedding_backends"]
-omlx_http = "mir.core.engine.memory.backends.omlx_http:OmlxHttpBackend"
-
 [build-system]
 requires = ["hatchling>=1.24"]
 build-backend = "hatchling.build"
@@ -40,13 +36,12 @@ packages = ["src/mir"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "tools/autonomous_loop" = "tools/autonomous_loop"
-"tools/agent_loader" = "tools/agent_loader"
 "tools/catalog_loader.py" = "tools/catalog_loader.py"
-"tools/mir_executor" = "tools/mir_executor"
 "tools/plan_archive" = "tools/plan_archive"
 ".claude/hooks/_lib/bootstrap-gate.sh" = "mir/resources/hooks/bootstrap-gate.sh"
 ".claude/hooks/_lib/run-python.sh" = "mir/resources/hooks/run-python.sh"
 "config/capability-sources.json" = "mir/resources/capability-sources.json"
+"config/cli-native-artifacts.json" = "mir/resources/cli-native-artifacts.json"
 "config/project-hooks-provider.json" = "mir/resources/project-hooks-provider.json"
 
 [tool.pytest.ini_options]
@@ -62,6 +57,12 @@ asyncio_mode = "auto"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Archived files keep their bytes.
+extend-exclude = ["docs/_archive"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+# The record generators name the archived `tools.mir_executor`.
+known-first-party = ["tools"]

@@ -9,7 +9,7 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 import pytest
-from test_w2_b30_bootstrap_authored_frozen import FORMER_PROFILE, former_profile
+from support_w2 import FORMER_PROFILE, former_profile
 
 from mir.cli import bootstrap as M
 

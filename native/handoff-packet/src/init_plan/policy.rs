@@ -1,12 +1,12 @@
 //! The plan's check of the hand-written `harness/project-policy.json`. It reads the file as the
 //! central jobs do and keeps one closed table of the families they read; every reason string is
 //! copied byte for byte from the job that declines with it when it reads the policy, except the
-//! recovery file that conflicts with the invocation log, which the job refuses only at write time.
+//! recovery file in a place that the job refuses only when it writes.
 use super::convert::read_file;
 use super::{Conversion, DECLARATION, InitPlan, Refusal, WRAPPER};
 use crate::plugin_declaration::PluginDeclaration;
 use crate::plugin_pre_tool_entry::read_harness_object;
-use crate::project_policy::{Family, read_family};
+use crate::project_policy::{Family, read_family, recovery_conflict};
 use serde::Serialize;
 use serde_json::{Map, Value, value::RawValue};
 use std::collections::BTreeMap;
@@ -15,13 +15,12 @@ use std::path::Path;
 
 const POLICY: &str = "harness/project-policy.json";
 const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
-const INVOCATION_LOG: &str = ".mir/runtime/hook-invocations.jsonl";
 
 type Rules = fn(&Map<String, Value>) -> Result<(), &'static str>;
 
 /// Each family a central job reads: its known keys and its value rules, checked in the job's
 /// order so the first reason is the job's.
-const FAMILIES: [(&str, &[&str], Rules); 10] = [
+const FAMILIES: [(&str, &[&str], Rules); 12] = [
     (
         "stop_audit",
         &[
@@ -46,6 +45,22 @@ const FAMILIES: [(&str, &[&str], Rules); 10] = [
     ("delegation", &["mode"], delegation),
     ("memory_write", &["arguments"], memory_write),
     ("plan_cursor", &["section"], plan_cursor),
+    (
+        "context_pull",
+        &[
+            "max_query_bytes",
+            "max_results",
+            "max_answer_bytes",
+            "fail_when_only_outdated",
+            "facts",
+        ],
+        context_pull,
+    ),
+    (
+        "documents",
+        &["check_paths", "memory_map_exclude"],
+        documents,
+    ),
 ];
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -117,15 +132,6 @@ fn prompt_submit(fields: &Map<String, Value>) -> Result<(), &'static str> {
     )
 }
 
-/// The job's write-time rule: after ASCII lowercase folding, a recovery file may not be the
-/// invocation log, lie under it, or be a folder that holds it (compared by path components).
-fn conflicts_with_log(path: &str) -> bool {
-    let folded = path.to_ascii_lowercase();
-    let requested = Path::new(&folded);
-    let log = Path::new(INVOCATION_LOG);
-    requested.starts_with(log) || log.starts_with(requested)
-}
-
 fn pre_compact(fields: &Map<String, Value>) -> Result<(), &'static str> {
     session_end(fields)?;
     match fields.get("recovery_file") {
@@ -136,11 +142,7 @@ fn pre_compact(fields: &Map<String, Value>) -> Result<(), &'static str> {
         Some(Value::String(path)) if path.as_str() != HANDOFF && relative_path(path) => {
             // The job accepts this value when it reads the policy and refuses it only when it
             // writes the recovery file, so the plan refuses it here.
-            if conflicts_with_log(path) {
-                Err("recovery_file conflicts with the invocation log")
-            } else {
-                Ok(())
-            }
+            recovery_conflict(path).map_or(Ok(()), Err)
         }
         Some(_) => Err("invalid recovery_file"),
     }
@@ -202,8 +204,18 @@ fn memory_write(fields: &Map<String, Value>) -> Result<(), &'static str> {
 
 /// Not a job: `mir loop` reads it.
 fn plan_cursor(fields: &Map<String, Value>) -> Result<(), &'static str> {
-    let sections = ["first", "first_open", "active"];
+    let sections = ["first", "first_open", "active", "marked"];
     one_of(fields, "section", &sections, "invalid section")
+}
+
+/// Not a job: `mir context pull` reads it.
+fn context_pull(fields: &Map<String, Value>) -> Result<(), &'static str> {
+    crate::mir_cli::context::limits::decode(fields).map(|_| ())
+}
+
+/// Not a job: `mir check docs` and `mir memory render` read it.
+fn documents(fields: &Map<String, Value>) -> Result<(), &'static str> {
+    crate::mir_cli::check_docs::decode(fields).map(|_| ())
 }
 
 /// The family lines and refusal details of a policy's bytes. An envelope error gives its reason

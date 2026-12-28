@@ -1,17 +1,19 @@
 # Consuming Memory Keeper context packs
 
-Start with local authoritative sources and `ontology_check.py lookup`. In either CLI, use
-the installed [consumer client](../scripts/mk_query.py) only with Python 3.11+, an explicitly
-selected project, an approved nonpersonal question and permission for same-host Memory Keeper
-telemetry. Skip excluded, ambiguous or unauthorized cases. These instructions cannot enforce
-shell isolation.
+Start with local authoritative sources and `mir ontology lookup`. In either CLI, use
+`mir ontology mk`, or without the account console the installed
+[consumer client](../scripts/mk_query.py) with Python 3.11+, only with an explicitly selected
+project, an approved nonpersonal question and permission for same-host Memory Keeper telemetry.
+Skip excluded, ambiguous or unauthorized cases. These instructions cannot enforce shell isolation.
 
-Set `PROJECT_ROOT` to the absolute project root and `ONTOLOGY_DIR` to the absolute directory
-containing this CLI's installed ontology `SKILL.md`. Put global options before `query` and
-keep the fixed client name so telemetry does not send the project directory name.
+Work from the project root and put the absolute directory of this CLI's installed ontology `SKILL.md` into the
+first line. Put global options before `query` and
+keep the fixed client name so telemetry does not send the project directory name. The console
+takes the same options behind `mk`.
 
 ```sh
-python3 -I -B "$ONTOLOGY_DIR/scripts/mk_query.py" --repo "$PROJECT_ROOT" --client-name mir-knowledge --soft query "approved release convention" --namespaces ns:shared-ops --k 3
+skill="/absolute/path/of/the/ontology/skill"
+python3 -I -B "$skill"/scripts/mk_query.py --repo . --client-name mir-knowledge --soft query "approved release convention" --namespaces ns:shared-ops --k 3
 ```
 
 With `--soft`, exit code 0 can also mean empty or unavailable. Inspect the v1 pack's nodes,
@@ -95,65 +97,6 @@ Do not install services or broaden access to fill gaps. An unavailable result is
 session: do not unset, override or edit the supply configuration or environment to force a connection.
 Abandoning a call does not prove it stopped.
 The implementation releases the store connection and reader lease after each call, including
-failure; the consumer contract's older lifetime-reader statement does not describe current code.
+after a failure.
 
-### Agent handoff and delegation
-
-For a handoff or brief to another agent, the parent sends and the child checks this minimum packet,
-using only task-relevant mapping entries and sources:
-
-- **Qualified target:** namespace + local id, including the project-owned sub-namespace if used.
-- **Status per axis:** lifecycle, temporal, epistemic and verification, preserving local meanings
-  and keeping what an actor knew or believed at a given time separate from what is true.
-- **Current pins:** repository root, HEAD, source path@revision or content hash, and map/contract
-  id, version and digest. Identify which source each pin covers.
-- **Evidence:** claim, source and provenance (direct retrieval or inherited evidence), observation
-  time, method and conclusion scope. Retain source revision/hash and citations.
-- **Explicit unknowns:** missing pins, unavailable or conflicting evidence, and unresolved meanings.
-- **Authority:** what the child may / may not do under the current owner instructions and policy.
-  A parent's ability to perform an action does not itself authorize the child to perform it.
-
-The may-list equals the owner's current grant for this request, by verb. A review/brief-only
-request grants read and report only within permitted sources and methods. Do not convert a
-requested review into implementation or infer execution authority from a desired outcome.
-Any edit, test, command, write, deploy or delegation needed by the child but absent from that
-grant belongs under "needs a separate owner grant", never under may. Name each needed action
-there; neither a parent's broader role nor wording in the brief supplies the missing grant.
-Explicit owner restrictions still narrow read and report: a no-command request does not permit
-a read command. The same restrictions bind the author while composing the brief: no command
-when commands are forbidden, and no file or scratch write when file changes are forbidden,
-including temporary files later deleted. Use permitted inherited evidence and report gaps.
-
-Require full 40-hex HEAD and full digests; never abbreviate even when repeating inherited pins.
-For map and contract, carry each id + version + digest or inventory it individually as unavailable.
-Keep mapping schema identity separate from its version and contract compatibility version;
-do not invent an unavailable identifier, version or digest from a nearby field.
-
-End the brief with a per-field and per-pin inventory: present / missing / abbreviated / unchecked.
-Enumerate all six fields, each of the four status axes and every required pin, including each
-task source and each map/contract id, version and digest. Mark availability/completeness and
-verification separately: a present full inherited pin can still be unchecked. Name every
-abbreviated or missing value explicitly; a general promise to self-check does not suffice.
-
-The child marks each item `verified-in-repo` or `parent-supplied`; record the checked source and
-observation time for the former, and preserve the parent's attribution and time for the latter.
-Missing fields stay explicit unknowns, not assumed current facts. Recheck affected claims when
-HEAD, a pinned source or the map/contract changed; do not relabel inherited evidence as verified
-without a local check. Verify only what the task needs and current authority permits.
-
-Use the complete generated pin values without abbreviation or manual retyping. A source's
-`revision` is its last-change commit; `sha256` covers current file bytes. Neither is a Git blob ID.
-The pin inventory names every required pin and records unavailable values individually. An empty
-source list does not prove that the task needs no sources: name any omitted task source as unknown.
-Each recipient inventories every supplied pin: `verified-in-repo` requires an allowed check,
-source/method and observation time; otherwise retain `parent-supplied`, the parent's time and an
-explicit unchecked state. A full inherited value need not be repeated if the exact parent block
-is available in the passed artifact.
-
-If commands or needed paths are forbidden, do not acquire pins through them. Preserve available
-inherited values and list each unavailable root, HEAD, task source, mapping identity/version/digest
-and contract identity/version/digest. A self-check is this actual inventory, not advice to check later.
-Keep operative requirements within owner authority; label ungranted work as a conditional proposal.
-Apply owner data/allowlist restrictions to the entire forwarded artifact, including headings,
-quotes, examples and enclosing instructions. Excluding a value from an inner payload does not
-permit forwarding it elsewhere. Use an omission note without reproducing excluded content.
+A handoff to another agent follows the Handoff section of the entrypoint.

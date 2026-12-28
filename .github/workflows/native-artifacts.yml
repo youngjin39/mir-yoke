@@ -61,7 +61,7 @@ jobs:
           test -z "$out"
           continuity="target/${{ matrix.target }}/release/runtime-continuity${{ matrix.exe }}"
           "$continuity" > session.out
-          grep -q 'Mir lifecycle continuity' session.out
+          grep -q 'Done only when every request-matrix cell has evidence' session.out
           gate="target/${{ matrix.target }}/release/bootstrap-gate${{ matrix.exe }}"
           test "$("$gate" --version)" = "bootstrap-gate 0.1.0"
           verifier="target/${{ matrix.target }}/release/runtime-verify${{ matrix.exe }}"
@@ -104,6 +104,7 @@ jobs:
           if [[ '${{ matrix.target }}' == *-apple-darwin ]]; then
             mir="target/${{ matrix.target }}/release/mir"
             "$mir" --help
+            "$mir" capability digest ../../plugins/mir-core | grep -Eqx '[0-9a-f]{64}'
             runtime="$(mktemp -d)"
             trap 'rm -rf "$runtime"' EXIT
             PATH= "$mir" runtime-manifest create --runtime-root "$runtime" \

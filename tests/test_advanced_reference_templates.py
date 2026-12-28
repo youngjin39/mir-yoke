@@ -6,12 +6,10 @@ import json
 import tomllib
 from pathlib import Path
 
-import jsonschema
-
 from tools.template_assets import build_adopter_payload, classify_candidate_files, load_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
-REFERENCE_ROOT = ROOT / "reference-templates/advanced-composition"
+REFERENCE_ROOT = ROOT / "docs/_archive/reference-templates/advanced-composition"
 SOURCE_ROOT = REFERENCE_ROOT / "source"
 
 EXPECTED_SOURCE_HASHES = {
@@ -140,66 +138,11 @@ def test_should_match_exact_adr_82_inventory_when_reference_template_is_inspecte
     } == EXPECTED_SOURCE_HASHES
 
 
-def test_should_validate_product_planes_and_packs_when_reference_schemas_are_used() -> None:
-    plane_schema = json.loads(
-        (SOURCE_ROOT / "config/product-planes.schema.json").read_text(encoding="utf-8")
-    )
-    pack_schema = json.loads(
-        (SOURCE_ROOT / "config/capability-pack.schema.json").read_text(encoding="utf-8")
-    )
-    product_planes = json.loads(
-        (SOURCE_ROOT / "config/product-planes.json").read_text(encoding="utf-8")
-    )
-
-    jsonschema.Draft202012Validator.check_schema(plane_schema)
-    jsonschema.Draft202012Validator.check_schema(pack_schema)
-    jsonschema.validate(product_planes, plane_schema)
-
-    pack_paths = sorted(SOURCE_ROOT.glob("packs/*/pack.json"))
-    assert [path.parent.name for path in pack_paths] == [
-        "assurance",
-        "collaboration",
-        "memory",
-        "safety",
-    ]
-    for pack_path in pack_paths:
-        jsonschema.validate(json.loads(pack_path.read_text(encoding="utf-8")), pack_schema)
-
-
-def test_should_parse_all_profiles_and_policy_files_when_reference_toml_is_loaded() -> None:
-    toml_paths = sorted(SOURCE_ROOT.rglob("*.toml"))
-    payloads = {
-        path.relative_to(SOURCE_ROOT).as_posix(): tomllib.loads(
-            path.read_text(encoding="utf-8")
-        )
-        for path in toml_paths
-    }
-
-    assert len(payloads) == 8
-    assert all(payload["schema_version"] == 1 for payload in payloads.values())
-    assert {
-        payload["name"]
-        for relative, payload in payloads.items()
-        if relative.startswith("profiles/")
-    } == {"assured", "code", "collaboration", "content", "minimal"}
-
-
 def test_should_classify_reference_snapshot_once_when_asset_manifest_is_loaded() -> None:
     manifest = load_manifest(ROOT / "config/template-assets.json")
     classified = classify_candidate_files(ROOT, manifest)
-    rules = {rule["id"]: rule for rule in manifest["rules"]}
 
-    assert rules["advanced-composition-reference"] == {
-        "id": "advanced-composition-reference",
-        "classification": "reference",
-        "include": ["reference-templates/**"],
-        "exclude": [],
-        "reason": (
-            "Inactive ADR-82 composition source preserved at original relative paths for "
-            "selective inspection and adaptation."
-        ),
-    }
-    assert {classified[path] for path in _reference_payload_paths()} == {"reference"}
+    assert {classified[path] for path in _reference_payload_paths()} == {"historical"}
 
 
 def test_should_remove_reference_snapshot_when_adopter_payload_is_built() -> None:
@@ -216,23 +159,8 @@ def test_should_remove_reference_snapshot_when_adopter_payload_is_built() -> Non
 
     assert payload == persisted
     assert set(reference_files) == reference_paths
-    assert {item["classification"] for item in reference_files.values()} == {"reference"}
+    assert {item["classification"] for item in reference_files.values()} == {"historical"}
     assert {item["disposition"] for item in reference_files.values()} == {"remove"}
-
-
-def test_should_parse_preserved_python_without_importing_when_reference_ast_is_checked() -> None:
-    python_paths = sorted(SOURCE_ROOT.rglob("*.py"))
-
-    assert {path.relative_to(SOURCE_ROOT).as_posix() for path in python_paths} == {
-        "packs/safety/payload/.claude/hooks/mir-safety.py",
-        "src/mir/cli/yoke.py",
-        "src/mir/core/distribution/__init__.py",
-        "src/mir/core/distribution/builder.py",
-        "src/mir/core/distribution/catalog.py",
-        "src/mir/core/distribution/composer.py",
-    }
-    for path in python_paths:
-        ast.parse(path.read_text(encoding="utf-8"), filename=path.as_posix())
 
 
 def test_should_keep_composition_surfaces_inactive_when_current_runtime_is_inspected() -> None:

@@ -168,3 +168,17 @@ native/handoff-packet/Cargo.toml --test project_hooks_session_start`, with
 - W1-Y9a re-pins `native/handoff-packet/src/lib.rs` only for shared bootstrap
   exports and the additive SessionStart/upfront modules. Bootstrap implementation
   sources and all existing frozen expected bytes remain unchanged.
+
+- The clean project path re-pins `.claude/hooks/_lib/bootstrap-gate.sh`. One
+  observation changes: `adoption-missing_manifest-matrix` no longer holds the
+  complaint of the host's hash program, because the gate reports the missing
+  manifest in its own words. Status and stdout of that record are unchanged.
+
+- The executor's questions make no registry, and the query route that nothing reached is gone:
+  this re-pins `executor_registry.rs` and `executor_query.rs`. Every frozen observation is
+  unchanged.
+
+- The report of a problem re-pins `lib.rs` (the module of the hook log) and
+  `runtime_continuity.rs` (one more sentence in the session line,
+  and evidence that still holds is not asked for again). Every frozen observation is
+  unchanged.

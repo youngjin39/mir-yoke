@@ -7,6 +7,9 @@ private harness and requires additional heavy deps.
 from __future__ import annotations
 
 import argparse
+import sqlite3
+import sys
+from contextlib import closing
 from pathlib import Path
 
 from mir.core.engine.memory import store
@@ -27,8 +30,22 @@ def _parse(argv: list[str]) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
+def _refusal(db_path: Path) -> str | None:
+    """Read before the writable connection, which changes the journal mode of the file."""
+    if not db_path.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as raw:
+            return store.migration_refusal(raw)
+    except sqlite3.Error:
+        return None  # The writable connection names the fault.
+
+
 def _cmd_up(ns) -> int:
     db_path = ns.db or default_db_path()
+    if refusal := _refusal(db_path):
+        print(refusal, file=sys.stderr)
+        return 2
     conn = store.connect(db_path)
     try:
         applied = store.apply_migrations(conn.conn)

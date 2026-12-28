@@ -40,9 +40,16 @@ pub(crate) fn require_stable_unicode(text: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(crate) fn guarded_refs(mapping: &Value, io: &mut Guard) -> Result<(), &'static str> {
+/// Puts a mark in the place of each reference to a protected path, and returns the marks. One
+/// path has one mark, so what belongs together stays together. The path itself is neither read
+/// nor shown.
+pub(crate) fn guarded_refs(
+    mapping: &mut Value,
+    io: &mut Guard,
+) -> Result<Vec<String>, &'static str> {
+    let (mut paths, mut hidden) = (Vec::new(), Vec::new());
     for (at, entry) in map_entries(mapping) {
-        for (_, reference) in located_refs(entry, &at) {
+        for (location, reference) in located_refs(entry, &at) {
             let path = reference.split('#').next().unwrap_or("");
             let raw = if let Some((prefix, number)) = line_ref(path) {
                 require_stable_unicode(number)?;
@@ -50,10 +57,30 @@ pub(crate) fn guarded_refs(mapping: &Value, io: &mut Guard) -> Result<(), &'stat
             } else {
                 path
             };
-            io.path(raw, true)?;
+            match io.path(raw, true) {
+                Err("E_PROTECTED") => (),
+                other => {
+                    other?;
+                    continue;
+                }
+            }
+            let raw = raw.to_owned();
+            let known = paths.iter().position(|path| *path == raw);
+            let index = known.unwrap_or(paths.len());
+            if known.is_none() {
+                paths.push(raw);
+            }
+            hidden.push((location, index));
         }
     }
-    Ok(())
+    let marks: Vec<_> = (1..=paths.len())
+        .map(|number| format!("[protected{number}]"))
+        .collect();
+    for (location, index) in hidden {
+        io.path(&marks[index], true)?;
+        *mapping.pointer_mut(&location).ok_or("E_FORMAT")? = json!(marks[index]);
+    }
+    Ok(marks)
 }
 
 /// JSON pointer and traversal order shared by all ontology tools.
@@ -259,7 +286,7 @@ pub fn data(args: &Value, io: &mut Guard) -> Result<(Value, Option<&'static str>
     } else {
         None
     };
-    let mapping = if let Some(raw) = &mapping_raw {
+    let mut mapping = if let Some(raw) = &mapping_raw {
         wire::parse(raw)?
     } else {
         json!({})
@@ -279,7 +306,7 @@ pub fn data(args: &Value, io: &mut Guard) -> Result<(Value, Option<&'static str>
     {
         return Err("E_FORMAT");
     }
-    guarded_refs(&mapping, io)?;
+    guarded_refs(&mut mapping, io)?;
     let mut pins = json!({"repository_root": null, "head": null, "dirty": null, "sources": [],
         "mapping_path": mapping_raw.as_ref().map(|_| ".mir/ontology-map.json"),
         "mapping_version": mapping["contract"]["version"], "mapping_sha256": mapping_raw.as_deref().map(sha256),
@@ -354,7 +381,7 @@ pub fn data(args: &Value, io: &mut Guard) -> Result<(Value, Option<&'static str>
                     io,
                     &mut unknowns,
                     &format!("{relative}.modified_vs_head"),
-                    Query::Diff(&relative),
+                    Query::Modified(&relative),
                 )
                 .unwrap_or(Value::Null);
         } else {

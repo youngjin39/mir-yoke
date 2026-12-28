@@ -1,9 +1,15 @@
 //! Native input-stage policy. Unknown payload fields are tolerated, as in jq.
 #![forbid(unsafe_code)]
 use handoff_packet::{
+    invocation_log,
     plugin_declaration::PluginDeclaration,
-    plugin_pre_tool_entry::{read_harness_object, secret, stream_extract, tool_documents_and_name},
+    plugin_pre_tool_entry::{
+        direct_project, read_harness_object, secret, stream_extract, tool_documents_and_name,
+        with_context,
+    },
     posix_ere,
+    project_path::{below, clean},
+    shell_read::{Search, git, runs, starts, without_carried, without_json_tool},
 };
 use serde_json::Value;
 use std::{
@@ -14,9 +20,38 @@ use std::{
     time::Instant,
 };
 
-type Gate = Result<(), String>;
-fn block(message: impl AsRef<str>) -> String {
-    format!("[PreToolUse BLOCK] {}\n", message.as_ref())
+/// The name of the guard in the hook log.
+const JOB: &str = "pre-tool-use";
+/// The last line of a refusal of the policy.
+const REPORT_HINT: &str = "If this refusal is wrong: mir problem --last-refusal \"<why>\"\n";
+/// What a session hears once about a declaration that cannot be used.
+const UNUSABLE_DECLARATION: &str = "[mir] harness/project-hooks.json cannot be used. The hooks of Mir are off in this project, the check before a merge included; the guard keeps only the refusals that need no declaration. Repair the file, or take the last committed one back with `git restore harness/project-hooks.json`, and tell the user.";
+/// The sessions that heard it. Above the limit the list starts anew.
+const SAID: &str = ".mir/runtime/unusable-declaration-sessions";
+const MAX_SAID: u64 = 16 * 1024;
+const MAX_SESSION: usize = 200;
+// The words of the rules that several places apply.
+const BOOTSTRAP_GATE: &str = "bootstrap-gate";
+const PATH_EXTERNAL: &str = "path-external";
+const PATH_INSPECTION: &str = "path-inspection";
+const PATH_PROTECTED: &str = "path-protected";
+const PATH_SECRET: &str = "path-secret";
+const PAYLOAD: &str = "payload";
+const PLAN_CURSOR: &str = "plan-cursor";
+
+/// Why a call is refused: the fixed word of the rule for the log (`[a-z0-9-]`, never text of the
+/// event), and the lines for the model.
+#[derive(Debug, PartialEq)]
+struct Refusal {
+    reason: &'static str,
+    message: String,
+}
+type Gate = Result<(), Refusal>;
+fn block(reason: &'static str, message: impl AsRef<str>) -> Refusal {
+    Refusal {
+        reason,
+        message: format!("[PreToolUse BLOCK] {}\n", message.as_ref()),
+    }
 }
 fn warn(output: &mut String, message: impl AsRef<str>) {
     output.push_str(&format!("[PreToolUse WARN] {}\n", message.as_ref()));
@@ -37,18 +72,79 @@ fn raw(value: &Value) -> String {
 fn posix(subject: &str, pattern: &str) -> Result<bool, posix_ere::Unsupported> {
     posix_ere::compile(pattern).map(|matcher| matcher.matches(subject.as_bytes()))
 }
-fn safety(subject: &str, pattern: &str) -> Result<bool, String> {
-    posix(subject, pattern).map_err(|_| block("safety pattern matching failed"))
+fn safety(subject: &str, pattern: &str) -> Result<bool, Refusal> {
+    posix(subject, pattern).map_err(|_| block("safety-pattern", "safety pattern matching failed"))
 }
-fn deny(root: &Path, subject: &str, label: &str, output: &mut String) -> Gate {
+/// The rules that this repository ships. A refusal by one of them does not count a word that the
+/// command only carries. A project's own rule sees the raw text: it can be about a commit message.
+const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
+const PROTECTED: [&str; 3] = ["main", "master", "release"];
+/// The branch that is checked out in this folder, read without starting Git.
+fn checked_out(folder: &Path) -> Option<String> {
+    let mut git = folder.join(".git");
+    if git.is_file() {
+        // A linked work tree names its folder in a file.
+        let line = fs::read_to_string(&git).ok()?;
+        git = folder.join(line.trim().strip_prefix("gitdir: ")?);
+    }
+    let head = fs::read_to_string(git.join("HEAD")).ok()?;
+    Some(head.trim().strip_prefix("ref: refs/heads/")?.to_owned())
+}
+/// Whether a push forces a protected branch. The pattern over the raw text finds one in the text for
+/// another program (`ssh x '...'`); this finds the ones that it does not see: behind an option of
+/// `git` (`git -C x push`), `HEAD:main`, and a push that names no branch while a protected one is
+/// checked out.
+fn forces_protected(root: &Path, command: &str) -> bool {
+    let found = starts(command, (), |start, ()| {
+        let words = match git(start.name, start.args) {
+            [push, words @ ..] if push == "push" => words,
+            _ => return false,
+        };
+        let forces = |v: &String| {
+            v.starts_with("--force")
+                || v.starts_with('+')
+                || v.strip_prefix('-')
+                    .is_some_and(|v| !v.starts_with('-') && !v.contains('o') && v.contains('f'))
+        };
+        let protected = |v: &String| {
+            let name = v.trim_start_matches('+').rsplit([':', '/']).next();
+            name.is_some_and(|v| PROTECTED.contains(&v))
+        };
+        let has = |names: &[&str]| words.iter().any(|v| names.contains(&v.as_str()));
+        // `--mirror` forces every branch without a further word.
+        if has(&["--mirror"]) {
+            return true;
+        }
+        if !words.iter().any(forces) {
+            return false;
+        }
+        if words.iter().any(protected) || has(&["--all", "--branches"]) {
+            return true;
+        }
+        // The first word that is no option is the remote, the ones after it are the branches.
+        let mut named = words.iter().filter(|v| !v.starts_with('-')).skip(1);
+        let current = |v: &String| matches!(v.trim_start_matches('+'), "HEAD" | "@");
+        if named.clone().next().is_some() && !named.any(current) {
+            return false;
+        }
+        let folder = match start.args {
+            [option, folder, ..] if option == "-C" => root.join(folder),
+            _ => root.to_path_buf(),
+        };
+        checked_out(&folder).is_some_and(|v| PROTECTED.contains(&v.as_str()))
+    });
+    found == Some(true)
+}
+fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) -> Gate {
     let path = root.join(".ai-harness/deny-list.yaml");
-    if subject.is_empty() || !path.is_file() {
+    if raw.is_empty() || !path.is_file() {
         return Ok(());
     }
-    let text = fs::read_to_string(path).map_err(|_| block("deny-list parsing failed"))?;
+    let list = fs::read_to_string(path)
+        .map_err(|_| block("deny-list-unreadable", "deny-list parsing failed"))?;
     let mut rows: Vec<[String; 4]> = Vec::new();
     let mut row: [String; 4] = Default::default();
-    for line in text.lines() {
+    for line in list.lines() {
         let trimmed = line.trim_start_matches(char::is_whitespace);
         let key = if trimmed.strip_prefix('-').is_some_and(|rest| {
             rest.starts_with(char::is_whitespace) && rest.trim_start().starts_with("id:")
@@ -83,7 +179,10 @@ fn deny(root: &Path, subject: &str, label: &str, output: &mut String) -> Gate {
     if !row[0].is_empty() {
         rows.push(row);
     }
-    for row in rows {
+    for mut row in rows {
+        if row[2].is_empty() {
+            row[2] = "missing".into();
+        }
         // Bash read with whitespace IFS collapses empty fields.
         let fields: Vec<_> = row
             .iter()
@@ -97,24 +196,40 @@ fn deny(root: &Path, subject: &str, label: &str, output: &mut String) -> Gate {
         if id.is_empty() || pattern.is_empty() {
             continue;
         }
+        let shipped = severity == "block"
+            && SHIPPED
+                .lines()
+                .any(|line| line.trim() == format!("pattern: '{pattern}'"));
+        let subject = if shipped { text } else { raw };
         let pattern = pattern.replace("\\\\", "\\");
         if !posix(subject, &pattern).map_err(|_| {
-            block(format!(
-                "deny-list[{id}] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml"
-            ))
+            block(
+                "deny-list-pattern",
+                format!(
+                    "deny-list[{id}] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml"
+                ),
+            )
         })? {
             continue;
         }
         let message = format!("deny-list[{id}] {label}: {reason}");
         match severity {
-            "block" => return Err(block(message)),
+            "block" => return Err(block("deny-list", message)),
             "warn" => warn(output, message),
             "suggest" => {
                 output.push_str(&format!(
                     "[hook SUGGEST] pre-tool-use/deny-list[{id}]: {message}\n"
                 ));
             }
-            _ => (),
+            // A slip in the list must not switch its rule off.
+            _ => {
+                return Err(block(
+                    "deny-list",
+                    format!(
+                        "{message} (severity {severity:?} is none of block, warn, suggest and counts as block; fix .ai-harness/deny-list.yaml)"
+                    ),
+                ));
+            }
         }
     }
     Ok(())
@@ -231,15 +346,31 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
     }
     inner(path, 0)
 }
-fn root_reason(root: &Path, path: &str) -> Result<Option<&'static str>, ()> {
+const STORE: &str =
+    "The memory database is written only by `mir memory`; an edit of the file destroys it.";
+/// Whether a path in lower case names the memory database or a file beside it.
+fn memory_store(path: &str) -> bool {
+    path.starts_with(".mir/memory.db") || path.contains("/.mir/memory.db")
+}
+/// What the rules for a target say, or `Err` when it cannot be inspected.
+fn root_gate(root: &Path, path: &str) -> Result<Gate, ()> {
     let root = resolve(root).map_err(|_| ())?;
     let candidate = expand(path);
     let candidate = resolve(&root.join(candidate)).map_err(|_| ())?;
     let Ok(relative) = candidate.strip_prefix(&root) else {
-        return Ok(Some("patch path outside project root"));
+        return Ok(Err(block(PATH_EXTERNAL, "patch path outside project root")));
     };
-    if relative.components().any(|p| p.as_os_str() == ".git") {
-        return Ok(Some("patch targets git internal state"));
+    if relative
+        .components()
+        .any(|p| p.as_os_str().eq_ignore_ascii_case(".git"))
+    {
+        return Ok(Err(block(
+            PATH_PROTECTED,
+            "patch targets git internal state",
+        )));
+    }
+    if memory_store(&relative.to_string_lossy().to_ascii_lowercase()) {
+        return Ok(Err(block(PATH_PROTECTED, STORE)));
     }
     Ok(
         if relative
@@ -247,9 +378,12 @@ fn root_reason(root: &Path, path: &str) -> Result<Option<&'static str>, ()> {
             .and_then(|n| n.to_str())
             .is_some_and(secret)
         {
-            Some("patch targets a secret or credential file")
+            Err(block(
+                PATH_SECRET,
+                "patch targets a secret or credential file",
+            ))
         } else {
-            None
+            Ok(())
         },
     )
 }
@@ -331,17 +465,27 @@ fn screen_path(
         return Ok(());
     }
     if matches!(tool, "apply_patch" | "ApplyPatch") {
-        if let Some(reason) =
-            root_reason(root, path).map_err(|_| block("patch path safety inspection failed"))?
-        {
-            return Err(block(reason));
-        }
-        return deny(root, path, "path", output);
+        root_gate(root, path)
+            .map_err(|()| block(PATH_INSPECTION, "patch path safety inspection failed"))??;
+        // A rule of the project names its paths from the root. A patch may name the same file by its
+        // full path, so both forms are looked at.
+        deny(root, path, path, "path", output)?;
+        let named = expand(path);
+        let relative = |base: &Path, target: &Path| {
+            let below = target.strip_prefix(base).ok()?.to_str()?;
+            (!below.is_empty() && below != path).then(|| below.to_owned())
+        };
+        let below = relative(root, &named).or_else(|| {
+            let base = resolve(root).ok()?;
+            relative(&base, &resolve(&base.join(&named)).ok()?)
+        });
+        return below.map_or(Ok(()), |v| deny(root, &v, &v, "path", output));
     }
-    let resolved_root = resolve(root).map_err(|_| block("project path resolution failed"))?;
+    let resolved_root =
+        resolve(root).map_err(|_| block(PATH_INSPECTION, "project path resolution failed"))?;
     let base = resolved_root.join(expand(cwd));
-    let resolved =
-        resolve(&base.join(expand(path))).map_err(|_| block("project path resolution failed"))?;
+    let resolved = resolve(&base.join(expand(path)))
+        .map_err(|_| block(PATH_INSPECTION, "project path resolution failed"))?;
     let relative = resolved
         .strip_prefix(&resolved_root)
         .ok()
@@ -367,174 +511,62 @@ fn screen_path(
         .iter()
         .any(|p| path.starts_with(p))
     {
-        return Err(block(format!("Write outside project root: {path}")));
+        return Err(block(
+            PATH_EXTERNAL,
+            format!("Write outside project root: {path}"),
+        ));
     }
     if Path::new(path)
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(secret)
     {
-        return Err(block(format!("Write to secret/credential file: {path}")));
+        return Err(block(
+            PATH_SECRET,
+            format!("Write to secret/credential file: {path}"),
+        ));
     }
-    if safety(path, r"(^|/)\.git/(config|hooks/|refs/|objects/)")? {
-        return Err(block(format!("Write to git internal state: {path}")));
+    let folded = path.to_ascii_lowercase();
+    if safety(&folded, r"(^|/)\.git/(config|hooks/|refs/|objects/)")? {
+        return Err(block(
+            PATH_PROTECTED,
+            format!("Write to git internal state: {path}"),
+        ));
+    }
+    if memory_store(&folded) {
+        return Err(block(PATH_PROTECTED, STORE));
     }
     if delegated() && (path == "tasks/plan.md" || path.ends_with("/tasks/plan.md")) {
         return Err(block(
+            PLAN_CURSOR,
             "ADR-60 R5: a sub-agent/codex context must not edit the main control-plane cursor tasks/plan.md — the control_plane main owns it (report your result via your final message + the JobRegistry, never plan.md)",
         ));
     }
-    deny(
-        root,
-        if relative.is_empty() { path } else { relative },
-        "path",
-        output,
-    )?;
+    let subject = if relative.is_empty() { path } else { relative };
+    deny(root, subject, subject, "path", output)?;
     if surface {
-        // The checks of `root_reason` that still apply to a target outside the root.
+        // The checks of `root_gate` that still apply to a target outside the root.
         if resolved.components().any(|p| p.as_os_str() == ".git") {
-            return Err(block("patch targets git internal state"));
+            return Err(block(PATH_PROTECTED, "patch targets git internal state"));
         }
         if resolved
             .file_name()
             .and_then(|n| n.to_str())
             .is_some_and(secret)
         {
-            return Err(block("patch targets a secret or credential file"));
+            return Err(block(
+                PATH_SECRET,
+                "patch targets a secret or credential file",
+            ));
         }
         return Ok(());
     }
-    if matches!(tool, "Edit" | "Write")
-        && let Some(reason) =
-            root_reason(root, path).map_err(|_| block("file path safety inspection failed"))?
-    {
-        return Err(block(reason));
+    if matches!(tool, "Edit" | "Write") {
+        root_gate(root, path)
+            .map_err(|()| block(PATH_INSPECTION, "file path safety inspection failed"))??;
     }
     Ok(())
 }
-// Python shlex tokenization without shell evaluation.
-fn shell_tokens(command: &str) -> Result<Vec<String>, ()> {
-    let chars: Vec<char> = command.chars().collect();
-    let mut i = 0;
-    let mut tokens = Vec::new();
-    let punct = ";&|()<>\n";
-    while i < chars.len() {
-        if " \t\r".contains(chars[i]) {
-            i += 1;
-            continue;
-        }
-        if chars[i] == '#' {
-            while i < chars.len() && chars[i] != '\n' {
-                i += 1;
-            }
-            if i < chars.len() {
-                i += 1;
-            }
-            continue;
-        }
-        let mut token = String::new();
-        let mut started = false;
-        if punct.contains(chars[i]) {
-            while i < chars.len() && punct.contains(chars[i]) {
-                token.push(chars[i]);
-                i += 1;
-            }
-            tokens.push(token);
-            continue;
-        }
-        while i < chars.len() && !" \t\r".contains(chars[i]) && !punct.contains(chars[i]) {
-            let c = chars[i];
-            i += 1;
-            started = true;
-            if c == '#' {
-                while i < chars.len() && chars[i] != '\n' {
-                    i += 1;
-                }
-                if i < chars.len() {
-                    i += 1;
-                }
-                break;
-            }
-            if c == '\\' {
-                if i == chars.len() {
-                    return Err(());
-                }
-                token.push(chars[i]);
-                i += 1;
-            } else if c == '\'' || c == '"' {
-                let quote = c;
-                let mut closed = false;
-                while i < chars.len() {
-                    let c = chars[i];
-                    i += 1;
-                    if c == quote {
-                        closed = true;
-                        break;
-                    }
-                    if c == '\\' && quote == '"' {
-                        if i == chars.len() {
-                            return Err(());
-                        }
-                        let next = chars[i];
-                        i += 1;
-                        if next != '"' && next != '\\' {
-                            token.push('\\');
-                        }
-                        token.push(next);
-                    } else {
-                        token.push(c);
-                    }
-                }
-                if !closed {
-                    return Err(());
-                }
-            } else {
-                token.push(c);
-            }
-        }
-        if started {
-            tokens.push(token);
-        }
-    }
-    Ok(tokens)
-}
-fn raw_codex(command: &str) -> Result<bool, ()> {
-    let tokens = shell_tokens(command)?;
-    let assignment = regex::Regex::new(r"(?s)^[A-Za-z_][A-Za-z0-9_]*=.*$").map_err(|_| ())?;
-    let basename = |s: &str| {
-        s.trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .unwrap_or("")
-            .to_owned()
-    };
-    for segment in tokens.split(|t| !t.is_empty() && t.chars().all(|c| ";&|()\n".contains(c))) {
-        let mut index = 0;
-        while index < segment.len() && assignment.is_match(&segment[index]) {
-            index += 1;
-        }
-        if index < segment.len() && basename(&segment[index]) == "env" {
-            index += 1;
-            while index < segment.len()
-                && (segment[index] == "--"
-                    || segment[index].starts_with('-')
-                    || assignment.is_match(&segment[index]))
-            {
-                index += 1;
-            }
-        }
-        if index < segment.len()
-            && basename(&segment[index]) == "codex"
-            && segment[index + 1..]
-                .iter()
-                .any(|a| matches!(a.as_str(), "exec" | "e"))
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn decimal_integer(text: &str) -> Option<String> {
     let text = text.trim();
     let (negative, digits) = if let Some(rest) = text.strip_prefix('-') {
@@ -608,10 +640,16 @@ fn policy(
     default_cwd: &Path,
     input: &[u8],
     output: &mut String,
+    used: &mut Vec<String>,
     verify: impl FnOnce() -> u8,
 ) -> Gate {
-    let (documents, tool) = tool_documents_and_name(input)
-        .ok_or_else(|| block("Malformed PreToolUse payload for filter: .tool_name"))?;
+    let (documents, tool) = tool_documents_and_name(input).ok_or_else(|| {
+        block(
+            PAYLOAD,
+            "Malformed PreToolUse payload for filter: .tool_name",
+        )
+    })?;
+    *used = crate::mir_use::of_call(&tool, &documents);
     let value = documents.last().unwrap_or(&Value::Null);
     let tin_extract = |keys: &[&str]| stream_extract(&documents, true, keys);
     let cwd = stream_extract(&documents, false, &["cwd"])
@@ -627,6 +665,7 @@ fn policy(
                 r"(^|[^[:alnum:]_./-])tasks/plan\.md([^[:alnum:]_]|$)",
             )? {
                 return Err(block(
+                    PLAN_CURSOR,
                     "ADR-60 R5: a sub-agent/codex context must not edit the main control-plane cursor tasks/plan.md via apply_patch — the control_plane main owns it (report your result via your final message + the JobRegistry, never plan.md)",
                 ));
             }
@@ -639,63 +678,86 @@ fn policy(
                 )?
             {
                 return Err(block(
+                    PLAN_CURSOR,
                     "ADR-60 R5: a sub-agent/codex context must not write the main control-plane cursor tasks/plan.md via Bash — the control_plane main owns it (report your result via your final message + the JobRegistry, never plan.md)",
                 ));
             }
         }
     }
     if tool == "Bash" {
-        let command = tin_extract(&["command"])
-            .ok_or_else(|| block("Malformed PreToolUse payload for filter: .tool_input.command"))?;
+        let command = tin_extract(&["command"]).ok_or_else(|| {
+            block(
+                PAYLOAD,
+                "Malformed PreToolUse payload for filter: .tool_input.command",
+            )
+        })?;
         if command.is_empty() {
-            return Err(block("Empty Bash command payload"));
+            return Err(block(PAYLOAD, "Empty Bash command payload"));
         }
+        // The rules for the raw text do not see a word that the command only carries.
+        let text = without_carried(&command).unwrap_or_else(|| command.clone());
+        let text = &*without_json_tool(&text);
         if safety(
-            &command,
+            text,
             r"rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.|\.\./)",
-        )? {
-            return Err(block("Destructive rm pattern"));
+        )? || runs(&command, Search::Removal) == Some(true)
+        {
+            return Err(block(
+                "rm-target",
+                "Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.",
+            ));
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
         if safety(
-            &command,
-            &format!("{push}((-f|--force|--force-with-lease)([[:space:]]|[;&|]|$)|[+])"),
+            text,
+            &format!("{push}((-f|--force|--force-with-lease)([[:space:]]|[;&|\"']|$)|[+])"),
         )? && safety(
-            &command,
-            &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|]|$)"),
-        )? {
-            return Err(block("Force push to protected branch"));
+            text,
+            &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)"),
+        )? || forces_protected(root, &command)
+        {
+            return Err(block(
+                "force-push",
+                "Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.",
+            ));
         }
-        for (pattern, message) in [
+        for (reason, pattern, message) in [
             (
+                "bypass-flag",
                 r"(--no-verify|--no-gpg-sign|-c[[:space:]]+commit\.gpgsign=false)",
-                "Hook/signing bypass flag",
+                "Hook or signing bypass flag. Commit without it; if a hook fails, fix the cause or report it.",
             ),
             (
-                r"git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+.*main|filter-branch|filter-repo)",
-                "History rewrite on shared refs",
+                "history-rewrite",
+                r"git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+([^;&|]*[[:space:]/])?main([^[:alnum:]_-]|$)|filter-branch|filter-repo)",
+                "History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.",
             ),
             (
-                r"(curl|wget)[^|]*\|[[:space:]]*(bash|sh|zsh|python)",
-                "Piped remote install",
+                "piped-install",
+                r"(curl|wget)[^|]*\|[[:space:]]*(bash|sh|zsh|python[0-9.]*)([^[:alnum:]_-]|$)",
+                "Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.",
             ),
             (
+                "admin-rights",
                 r"(^|[[:space:];&|(`]|/)sudo([[:space:]]|$)",
-                "sudo requires user confirmation, not this hook",
+                "This command needs administrator rights: ask the user to run it.",
             ),
         ] {
-            if safety(&command, pattern)? {
-                return Err(block(message));
+            if safety(text, pattern)?
+                || reason == "bypass-flag" && runs(&command, Search::NoVerify) == Some(true)
+            {
+                return Err(block(reason, message));
             }
         }
-        match raw_codex(&command) {
-            Ok(false) => (),
-            Ok(true) => {
+        match runs(&command, Search::CodexExec) {
+            Some(false) => (),
+            Some(true) => {
                 return Err(block(
-                    "raw codex exec/e is banned — use the Codex plugin or mir_executor (app-server)",
+                    "codex-exec",
+                    "raw codex exec/e is banned: start Codex from the Main's own shell with the companion script of the Codex plugin (codex-companion.mjs task)",
                 ));
             }
-            Err(()) => return Err(block("Bash command screening failed")),
+            None => return Err(block("bash-screening", "Bash command screening failed")),
         }
         if enabled("MIR_PRE_COMMIT_VERIFY")
             && safety(
@@ -705,15 +767,18 @@ fn policy(
         {
             // Preserve continuation order without spawning a second shell hook.
             if verify() != 0 {
-                return Err(block("pre-commit verification failed for code changes"));
+                return Err(block(
+                    "pre-commit",
+                    "pre-commit verification failed for code changes. Fix the failing check, then commit again.",
+                ));
             }
         }
-        deny(root, &command, "bash", output)?;
+        deny(root, &command, text, "bash", output)?;
     }
     if matches!(tool.as_str(), "Write" | "Edit" | "NotebookEdit") {
-        let path=tin_extract(&["file_path","path","notebook_path"]).ok_or_else(|| block("Malformed PreToolUse payload for filter: .tool_input.file_path // .tool_input.path // .tool_input.notebook_path"))?;
+        let path=tin_extract(&["file_path","path","notebook_path"]).ok_or_else(|| block(PAYLOAD, "Malformed PreToolUse payload for filter: .tool_input.file_path // .tool_input.path // .tool_input.notebook_path"))?;
         if path.is_empty() {
-            return Err(block("Empty file path payload"));
+            return Err(block(PAYLOAD, "Empty file path payload"));
         }
         let exact = documents.len() == 1
             && ["file_path", "path", "notebook_path"]
@@ -732,9 +797,9 @@ fn policy(
         let patch = patch_value
             .and_then(Value::as_str)
             .filter(|p| !p.is_empty())
-            .ok_or_else(|| block("Malformed apply_patch payload"))?;
+            .ok_or_else(|| block(PAYLOAD, "Malformed apply_patch payload"))?;
         let patch = patch.replace('\0', "");
-        for line in patch.split('\n') {
+        for line in patch.split('\n').map(str::trim) {
             for prefix in [
                 "*** Add File: ",
                 "*** Update File: ",
@@ -742,7 +807,7 @@ fn policy(
                 "*** Move to: ",
             ] {
                 if let Some(path) = line.strip_prefix(prefix) {
-                    path_guard(root, &cwd, &tool, path, false, output)?;
+                    path_guard(root, &cwd, &tool, path.trim(), false, output)?;
                     break;
                 }
             }
@@ -758,10 +823,9 @@ fn policy(
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         {
             Some(Value::Object(mapping)) => {
-                let pwd = env::var("PWD").unwrap_or_default();
-                let relative = path
-                    .strip_prefix(&format!("{pwd}/"))
-                    .filter(|_| !pwd.is_empty());
+                let pwd = clean(env::var("PWD").unwrap_or_default());
+                let relative =
+                    below(&pwd.to_string_lossy(), &path).filter(|_| !pwd.as_os_str().is_empty());
                 // serde_json's default map is sorted; recover insertion order from raw pairs below.
                 let ordered = fs::read(root.join("config/bluebrick-paths.json"))
                     .ok()
@@ -815,9 +879,12 @@ fn policy(
         // does; no Python process or source marker is required.
         let exit = crate::tool_contract_hook::validate(input, &mut String::new());
         if exit != 0 {
-            return Err(format!(
-                "[mir CONTRACT BLOCK] tool contract validation failed (exit {exit}); inspect project-hooks tool-contract\n"
-            ));
+            return Err(Refusal {
+                reason: "tool-contract",
+                message: format!(
+                    "[mir CONTRACT BLOCK] tool contract validation failed (exit {exit}); inspect project-hooks tool-contract\n"
+                ),
+            });
         }
     } else if enabled("MIR_TOOL_CONTRACT_LOG") {
         let present = if documents.len() != 1 {
@@ -907,14 +974,22 @@ fn ordered_mapping(bytes: &[u8]) -> Result<Vec<(String, Value)>, serde_json::Err
 }
 
 pub fn run() -> u8 {
-    let root = PathBuf::from(
-        env::var_os("CLAUDE_PROJECT_DIR")
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| ".".into()),
-    );
+    let root = direct_project();
     let mut input = Vec::new();
     let _ = io::stdin().read_to_end(&mut input);
-    run_for_project(&root, &root, input, crate::pre_commit_verification::run)
+    let (code, notices) = run_for_project(&root, &root, input, crate::pre_commit_verification::run);
+    if !notices.is_empty() {
+        let _ = io::stdout().write_all(with_context("", "PreToolUse", &notices).as_bytes());
+    }
+    code
+}
+
+fn serves_guard(root: &Path) -> bool {
+    read_harness_object(root, "project-hooks.json")
+        .ok()
+        .flatten()
+        .and_then(|bytes| PluginDeclaration::parse(&bytes))
+        .is_some_and(|declaration| declaration.serves_pre_tool_use())
 }
 
 // A plugin-served project whose receipt is absent, or central but not ready for this root, or
@@ -947,61 +1022,194 @@ fn issue_central_receipt(root: &Path) {
     if issuing
         && fs::symlink_metadata(root.join("config/bootstrap-adoption.json"))
             .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-        && read_harness_object(root, "project-hooks.json")
-            .ok()
-            .flatten()
-            .and_then(|bytes| PluginDeclaration::parse(&bytes))
-            .is_some_and(|declaration| declaration.serves_pre_tool_use())
+        && serves_guard(root)
     {
         // Whatever the writer returns, the gate decides.
         let _ = handoff_packet::central_receipt::issue(root, None, false);
     }
 }
 
+/// The status, and the notices of an allowed call: a client shows the stderr of such a call to nobody,
+/// so the caller hands them to the model on stdout. A refusal reaches the model through stderr.
 pub fn run_for_project(
     root: &Path,
     default_cwd: &Path,
-    mut input: Vec<u8>,
+    input: Vec<u8>,
     verify: impl FnOnce() -> u8,
-) -> u8 {
-    // Bash command substitution strips trailing LF before all consumers.
-    while input.last() == Some(&b'\n') {
-        input.pop();
-    }
-    input.retain(|b| *b != 0);
+) -> (u8, String) {
+    let input = framed(input);
     issue_central_receipt(root);
+    let gate_started = Instant::now();
     let (message, code) = handoff_packet::bootstrap_enforce::enforce(&input, root);
     if code != 0 {
         let _ = io::stderr().write_all(message.as_bytes());
         if code != 2 {
-            let _ = io::stderr().write_all(block("bootstrap gate enforcement failed").as_bytes());
+            let refusal = block(BOOTSTRAP_GATE, "bootstrap gate enforcement failed");
+            let _ = io::stderr().write_all(refusal.message.as_bytes());
         }
-        return 2;
+        // The gate also refuses where nobody converted the project: a line only where the guard is
+        // served, and never through a link.
+        if serves_guard(root) && invocation_log::path_error(root).is_none() {
+            invocation_log::hook(root, JOB, 2, gate_started, &[], Some(BOOTSTRAP_GATE));
+        }
+        return (2, String::new());
     }
+    rules(root, default_cwd, &input, verify)
+}
+
+/// Bash command substitution strips trailing LF before all consumers.
+fn framed(mut input: Vec<u8>) -> Vec<u8> {
+    while input.last() == Some(&b'\n') {
+        input.pop();
+    }
+    input.retain(|b| *b != 0);
+    input
+}
+
+/// The guard of a project whose declaration cannot be used. The bootstrap gate compares the
+/// declaration with its receipt, so it would refuse the very edit that repairs the file: it stays
+/// out. Every other rule needs no declaration and holds.
+pub fn run_undeclared(
+    root: &Path,
+    default_cwd: &Path,
+    input: Vec<u8>,
+    verify: impl FnOnce() -> u8,
+) -> (u8, String) {
+    let input = framed(input);
+    let news = first_in_session(root, &input);
+    let (code, mut notices) = rules(root, default_cwd, &input, verify);
+    if news && code != 0 {
+        let _ = writeln!(io::stderr(), "{UNUSABLE_DECLARATION}");
+    } else if news {
+        if !notices.is_empty() {
+            notices.push('\n');
+        }
+        notices.push_str(UNUSABLE_DECLARATION);
+    }
+    (code, notices)
+}
+
+/// Whether this session has not heard yet of the declaration. The file names the sessions that did,
+/// one in a line. Without a session or a plain place for the file the line comes with every call.
+fn first_in_session(root: &Path, input: &[u8]) -> bool {
+    let session = tool_documents_and_name(input)
+        .and_then(|(documents, _)| stream_extract(&documents, false, &["session_id"]))
+        .filter(|session| {
+            (1..=MAX_SESSION).contains(&session.len()) && !session.contains(char::is_control)
+        });
+    let Some(session) = session else {
+        return true;
+    };
+    let places = [(".mir", true), (".mir/runtime", true), (SAID, false)];
+    if invocation_log::unplain(root, &places).is_some() {
+        return true;
+    }
+    let path = root.join(SAID);
+    let small = fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_SAID);
+    let mut said = if small {
+        fs::read_to_string(&path).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    if said.lines().any(|line| line == session) {
+        return false;
+    }
+    said.push_str(&session);
+    said.push('\n');
+    let _ = fs::create_dir_all(root.join(".mir/runtime"));
+    let _ = fs::write(&path, said);
+    true
+}
+
+fn rules(
+    root: &Path,
+    default_cwd: &Path,
+    input: &[u8],
+    verify: impl FnOnce() -> u8,
+) -> (u8, String) {
     let started = Instant::now();
     let mut output = String::new();
-    let code = match policy(root, default_cwd, &input, &mut output, verify) {
-        Ok(()) => 0,
-        Err(message) => {
-            output.push_str(&message);
-            2
+    let mut used = Vec::new();
+    let (code, reason) = match policy(root, default_cwd, input, &mut output, &mut used, verify) {
+        Ok(()) => (0, None),
+        Err(refusal) => {
+            output.push_str(&refusal.message);
+            output.push_str(REPORT_HINT);
+            (2, Some(refusal.reason))
         }
     };
     let _ = io::stderr().write_all(output.as_bytes());
-    crate::checkpoint::telemetry(root, "pre-tool-use", i32::from(code), started);
-    code
+    invocation_log::hook(root, JOB, i32::from(code), started, &used, reason);
+    if code != 0 {
+        return (code, String::new());
+    }
+    // The contract line of the log mode is a log entry, not a notice.
+    let notices: Vec<_> = output
+        .lines()
+        .filter(|line| !line.starts_with("[mir TC ADVISORY LOG]"))
+        .collect();
+    (code, notices.join("\n"))
 }
 
 // The surfaces are POSIX paths; a drive-letter host reads none of these as absolute.
 #[cfg(all(test, unix))]
 mod surface_tests {
-    use super::{resolve, sanctioned_surface, screen_path};
-    use std::path::Path;
+    use super::{forces_protected, resolve, sanctioned_surface, screen_path};
+    use std::{fs, path::Path};
 
     const CONFIG: &str = "/claude-fixture/.claude";
 
     fn same(path: &str) -> bool {
         sanctioned_surface(Path::new(path), Path::new(path), Some(Path::new(CONFIG)))
+    }
+
+    #[test]
+    fn a_forced_push_without_a_branch_counts_as_the_branch_checked_out() {
+        let temp = tempfile::tempdir().unwrap();
+        let on = |name: &str, branch: &str| {
+            let git = temp.path().join(name).join(".git");
+            fs::create_dir_all(&git).unwrap();
+            fs::write(git.join("HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
+            temp.path().join(name)
+        };
+        let (main, topic) = (on("main", "main"), on("topic", "fix/main-menu"));
+        let linked = temp.path().join("linked");
+        fs::create_dir(&linked).unwrap();
+        let line = format!("gitdir: {}\n", main.join(".git").display());
+        fs::write(linked.join(".git"), line).unwrap();
+        let bare = temp.path().join("bare");
+        fs::create_dir(&bare).unwrap();
+        for command in [
+            "git push -f",
+            "git push --force-with-lease",
+            "git push -f origin",
+            "git push -fu origin HEAD",
+            "git push origin +HEAD",
+            "git fetch && git push --force",
+        ] {
+            assert!(forces_protected(&main, command), "{command}");
+            assert!(forces_protected(&linked, command), "{command}");
+            assert!(!forces_protected(&topic, command), "{command}");
+            assert!(!forces_protected(&bare, command), "{command}");
+        }
+        for command in [
+            "git push --mirror",
+            "git push -f --all",
+            "git push -f origin main",
+            "git -C ../main push -f",
+        ] {
+            assert!(forces_protected(&topic, command), "{command}");
+        }
+        for command in [
+            "git push",
+            "git push origin main",
+            "git push --all",
+            "git push -f origin topic",
+            "git push --follow-tags",
+            "git -C ../topic push -f",
+        ] {
+            assert!(!forces_protected(&main, command), "{command}");
+        }
     }
 
     #[test]
@@ -1126,11 +1334,13 @@ mod surface_tests {
         assert!(
             screen("Write", ".git/HEAD")
                 .unwrap_err()
+                .message
                 .contains("git internal state")
         );
         assert!(
             screen("Edit", "key")
                 .unwrap_err()
+                .message
                 .contains("secret or credential file")
         );
 

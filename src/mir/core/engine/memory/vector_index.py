@@ -11,9 +11,8 @@ Changes:
 design §5.2 (oMLX HTTP + 1024-dim) · §5.1/§5.3 (vec0 table) · §7.6
 (hardening) · §9.9 (graceful degradation).
 
-Backend implementations register via the `mir.embedding_backends` entry
-point. No concrete backend is imported here — `OmlxHttpBackend` lives in
-`backends/omlx_http.py` and is discovered through the registry.
+No concrete backend is imported here: `OmlxHttpBackend` lives in
+`backends/omlx_http.py`, and its callers import it from there.
 """
 from __future__ import annotations
 

@@ -74,7 +74,10 @@ impl Service {
                 }
                 let mut body = vec![0; size];
                 stream.read_exact(&mut body).unwrap();
-                let body: Value = serde_json::from_slice(&body).unwrap();
+                // A client that refuses its own header connects and says nothing.
+                let Ok(body) = serde_json::from_slice::<Value>(&body) else {
+                    continue;
+                };
                 let input: Vec<String> = serde_json::from_value(body["input"].clone()).unwrap();
                 let (status, body) = reply(i + 1, &input);
                 let _ = (send.send(input), send_key.send(key));

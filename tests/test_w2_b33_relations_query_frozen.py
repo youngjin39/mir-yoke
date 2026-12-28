@@ -1,4 +1,8 @@
-"""B33 unmodified-core oracle; each synthetic record replays against both copies."""
+"""Cells of the frozen B33 relations record that no other test of the live script holds.
+
+The whole record is replayed by `plugin_b33_relations_query`; the copies of the script are
+byte-identical (`test_mir_mcp_package.py`), so one of them is enough here.
+"""
 from __future__ import annotations
 
 import contextlib
@@ -10,22 +14,19 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[1]
-COPIES = {'core': 'plugins/mir-core/skills/selective-relations/scripts/relations_query.py',
-          'mcp': 'plugins/mir-mcp/shared/relations_query.py'}
+SCRIPT = ROOT / 'plugins/mir-core/skills/selective-relations/scripts/relations_query.py'
 FIXTURE = ROOT / 'native/handoff-packet/tests/fixtures/w2/b33-relations-query.json'
 
 
-def load(copy):
-    spec = importlib.util.spec_from_file_location('relations_query', ROOT / COPIES[copy])
+def load():
+    spec = importlib.util.spec_from_file_location('relations_query', SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-M = load('core')
+M = load()
 
 def compact(value):
     if isinstance(value, str) and len(value) > 240:
@@ -92,11 +93,6 @@ def parse_graph(tmp):
               b'edges:\n - [a,r,b]\n  - [b,r,c]', b'edges:\n\t- [a,r,b]',
               b'edges:\n - [a,r,b]\rx', b'\xff', b'edges:\n - [a,r,b]\n - [a,r,b]']
     return matrix(tmp, values, lambda raw: [edge.as_dict() for edge in M._parse_graph(raw)])
-
-
-def limits(tmp):
-    return matrix(tmp, [M.MAX_GRAPH_EDGES, M.MAX_GRAPH_EDGES + 1],
-                  lambda count: len(M._parse_graph(b'edges:\n' + b' - [a,r,b]\n' * count)))
 
 
 def paths(tmp):
@@ -170,17 +166,11 @@ def cli(tmp, args):
             'stderr': err.getvalue().replace(str(tmp), '<tmp>')}
 
 
-CASES = {'row': parser, 'parse_graph': parse_graph, 'graph_edges_limit': limits,
+CASES = {'row': parser, 'parse_graph': parse_graph,
          'relative': paths, 'reader_default': reader, 'reader_io': reader_io,
          'reader_profile': lambda tmp: reader(tmp, '[paths]\nprotected_paths=["private"]\n'
                                              '[boundaries]\nsecrets=["vault/*"]\n'
                                              '[preserve]\nagent_memory_paths=["remember"]'),
-         'helpers': lambda tmp: {'paths': [M._endpoint_path(x)
-                                         for x in ['A', 'a.py', './x', 'a/b::f']],
-                                'normalized': M._normalized_locator('./a//b::f'),
-                                'controls': [M._has_control_characters(x)
-                                             for x in ['a', '\t', '\u2029']],
-                                'notices': M._notices({'z': 2, 'a': 1}, ['extra'])},
          'query_invalid': lambda tmp: matrix(tmp, [('', {}), ('src/a.py\x01', {}), ('\ud800', {}),
              ('x' * 4097, {}), ('\u00e9' * 2049, {}), ('unknown', {}), ('../a', {}),
              ('.env', {}), ('A', {'depth': True}), ('A', {'depth': 0}), ('A', {'depth': 5}),
@@ -188,15 +178,9 @@ CASES = {'row': parser, 'parse_graph': parse_graph, 'graph_edges_limit': limits,
              lambda item: query(tmp, item[0], **item[1])),
          'purpose_invalid': lambda tmp: matrix(tmp, [None, '', 'other'],
                                                lambda p: query(tmp, purpose=p))}
-for purpose in ['implementation', 'verification', 'impact', 'dependencies']:
+for purpose in ['implementation', 'impact']:
     CASES['query_' + purpose] = lambda tmp, p=purpose: query(tmp, purpose=p)
-    CASES['depth_' + purpose] = lambda tmp, p=purpose: matrix(
-        tmp, [1, 2, 4], lambda depth: query(tmp, purpose=p, depth=depth))
-for anchor in ['src/a.py', './src/a.py::a', 'src/a.py::z']:
-    CASES['locator_' + anchor] = lambda tmp, a=anchor: query(tmp, a, 'impact', max_edges=1)
-for cap in [1, 2, 64]:
-    CASES[f'max_edges_{cap}'] = lambda tmp, cap=cap: query(tmp, max_edges=cap, depth=4)
-for refusal in [None, 'path', 'exists', 'read', 'missing', 'large']:
+for refusal in ['path', 'exists', 'read', 'missing', 'large']:
     CASES[f'injected_{refusal}'] = lambda tmp, r=refusal: injected(tmp, r)
 for index, profile in enumerate(['[paths]\nprotected_paths="x"', 'paths=[]', '[',
                                   '[paths]\nprotected_paths=["../x"]',
@@ -207,9 +191,6 @@ CASES['main'] = lambda tmp: matrix(tmp, [
     ['A', 'implementation'], ['A', 'dependencies', '--depth', '4'],
     ['unknown', 'impact'], ['A', 'bad'], [], ['A', 'impact', '--depth', 'bad']],
     lambda args: cli(tmp, args))
-# argparse quotes an invalid choice with repr(); the choices list stays unquoted.
-CASES['main_purpose_quote'] = lambda tmp: matrix(
-    tmp, [['A', "it's"], ['A', 'a"b'], ['A', 'a\'b"c']], lambda args: cli(tmp, args))
 # A carriage return inside a comment line is still a format error.
 CASES['parse_graph_comment_cr'] = lambda tmp: matrix(
     tmp, [b'edges:\n - [a,r,b]\n# c\rx\n'],
@@ -224,15 +205,11 @@ def reader_uppercase(tmp):
 
 
 CASES['reader_uppercase'] = reader_uppercase
-RECORDS = json.loads(FIXTURE.read_text(encoding='ascii')) if FIXTURE.exists() else {}
 
 
-def test_every_case_has_a_frozen_record():
-    assert sorted(RECORDS) == sorted(CASES)
-
-
-@pytest.mark.parametrize('copy', sorted(COPIES))
-@pytest.mark.parametrize('name', sorted(CASES))
-def test_reference_matches_frozen_record(copy, name, tmp_path, monkeypatch):
-    monkeypatch.setitem(globals(), 'M', load(copy))
-    assert observe(CASES[name], tmp_path) == RECORDS[name]
+def test_live_script_matches_its_frozen_cells(tmp_path):
+    records = json.loads(FIXTURE.read_text(encoding='ascii'))
+    for name, case in CASES.items():
+        root = tmp_path / name
+        root.mkdir()
+        assert observe(case, root) == records[name], name

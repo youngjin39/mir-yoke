@@ -1,12 +1,12 @@
 //! Portable marked-snapshot validation and bounded canonical recovery.
-//! The shell hooks remain the live callers; these primitives perform no writes.
+//! The compaction hooks of `project-hooks` call it through `checkpoint`; nothing here writes.
 use std::{fs, io, path::Path};
 
 pub const BEGIN: &str = "<!-- mir:runtime-snapshot:begin -->";
 pub const END: &str = "<!-- mir:runtime-snapshot:end -->";
-pub const HEADER: &str = "=== MIR COMPACTION RECOVERY CONTEXT ===\ncanonical_source: tasks/handoffs/session-handoff-LATEST.md\n\n";
+pub const HEADER: &str = "=== MIR COMPACTION RECOVERY CONTEXT ===\ncanonical_source: tasks/handoffs/session-handoff-LATEST.md\nThis file can be older than the summary above. Where they differ, check the repository.\n\n";
 pub const FOOTER: &str = "\n=== END MIR COMPACTION RECOVERY CONTEXT ===\n";
-pub const TRUNCATION: &str = "\n[mir] recovery context truncated at 8192 bytes\n";
+pub const TRUNCATION: &str = "\n[mir] recovery context truncated at 8192 bytes: read the rest in the canonical source above, then keep that file below 8000\n";
 pub const MAX_CONTEXT_BYTES: usize = 8192;
 
 #[cfg(test)]

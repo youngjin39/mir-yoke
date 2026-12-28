@@ -11,6 +11,10 @@ schema: docs/templates/_schema/adr.schema.json
 
 # ADR-81 — Minimal Starter Support Boundary
 
+The ordinary way into Mir Central is an install for the account and `mir-init`
+([ADR-92](adr-92-central-platform-account-delivery.md)). This record governs the way without an install.
+"The only supported consumer payload" means the files that a project copies by hand.
+
 > **2026-08-11 clarification:** The four-file Starter remains the runtime-free compatibility layer.
 > ADR-83's standard Project Agent Kit and optional installed CLI are separate layers and do not add
 > files or readiness requirements to `starter/`.

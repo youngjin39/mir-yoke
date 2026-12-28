@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from support_w2 import FORMER_PROFILE, former_contract, former_profile
 
 from mir.cli import bootstrap as M
 
@@ -15,18 +16,6 @@ CASES = {}
 ONBOARDING = dict(schema_version=1, profile='content_workspace', archives=[
     dict(path='notes', kind='directory')], scan={})
 PROVIDER = 'https://example.invalid/provider.git'
-# Deliberate changes since the capture. The records hold only the length and SHA-256 of an
-# authored Profile, so its text is put back into the former words before the comparison.
-# [paths] now lists the generated cleanup grant; [execution] no longer staffs tasks.
-FORMER_PROFILE = {row['name']: (row['today'], row['former']) for row in json.loads(
-    FIXTURE.parents[1].joinpath('former-profile.json').read_text(encoding='utf-8'))}
-
-
-def former_profile(body, places):
-    for name, (today, former) in FORMER_PROFILE.items():
-        places[name] = places.get(name, 0) + body.count(today)
-        body = body.replace(today, former)
-    return body
 
 
 def compact(value):
@@ -196,7 +185,8 @@ def ownership(tmp, mode):
 
 for p in M._PROFILE_CHOICES:
     CASES['memory.' + p] = lambda tmp, p=p: M._memory_config_text('sample', p, ONBOARDING)
-    CASES['contract.' + p] = lambda tmp, p=p: M._product_contract_text('sample', p, 'Build tools')
+    CASES['contract.' + p] = lambda tmp, p=p: former_contract(
+        M._product_contract_text('sample', p, 'Build tools'))
     for i, stack in enumerate([[], ['Rust'], ['Rust', 'SQL', '\u00e9']]):
         CASES[f'profile_text.{p}.{i}'] = lambda tmp, p=p, s=stack: former_profile(
             M._repo_profile_text(tmp, 'sample-project', p, 'Build "tools"\n\u00e9', s,

@@ -473,7 +473,7 @@ pub(super) fn json_text(text: &str) -> Result<Value, Error> {
         .map_err(|e| Error::Json(e.to_string()))
 }
 /// Python `json.detect_encoding` followed by `bytes.decode(encoding, "surrogatepass")`.
-pub(super) fn json_bytes_text(b: &[u8]) -> Result<String, Error> {
+pub(crate) fn json_bytes_text(b: &[u8]) -> Result<String, Error> {
     json_byte_points(b, false)?
         .into_iter()
         .map(char::from_u32)

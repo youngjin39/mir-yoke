@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-from test_delegation_gate_native_parity import gate  # noqa: F401
+from e02a_binary import link_program
+from support_hooks import gate as gate
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / ".claude" / "hooks" / "sub-agent-policy-gate.sh"
@@ -37,7 +37,7 @@ def _run_gate(project: Path, env_policy: Path | None = None) -> subprocess.Compl
 def test_gate_reads_the_named_policy_and_not_the_deployed_lock(tmp_path: Path, gate) -> None:  # noqa: F811
     binary = tmp_path / ".mir/bin" / gate.name
     binary.parent.mkdir(parents=True)
-    shutil.copy2(gate, binary)
+    link_program(gate, binary)
     _write(tmp_path / "config" / "sub-agent-policy.json", {"per_project": {}})
     lock = tmp_path / "config" / "model-routing.lock.json"
 

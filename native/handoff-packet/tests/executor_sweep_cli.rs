@@ -141,12 +141,15 @@ exec /usr/bin/git "$@"
     }
 }
 
-#[cfg(unix)]
-#[path = "support/executable.rs"]
-mod executable;
+#[path = "support/python.rs"]
+mod python;
+use python::python;
 #[cfg(windows)]
 #[path = "support/executor_text.rs"]
 mod executor_text;
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 struct Fixture(PathBuf);
 impl Fixture {
@@ -223,21 +226,6 @@ impl Drop for Fixture {
         }
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-fn python() -> PathBuf {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|name| {
-            let output = Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            output
-                .status
-                .success()
-                .then(|| PathBuf::from(String::from_utf8(output.stdout).unwrap().trim()))
-        })
-        .expect("Python fixture setup required")
 }
 const SETUP: &str = r#"
 import importlib.util, pathlib, sys
@@ -321,7 +309,11 @@ fn parity(apply: bool) {
     if apply {
         args.push("--apply");
     }
+    let ledger = fs::read(&db).unwrap();
     let native = fixture.native(&args);
+    if !apply {
+        assert_eq!(fs::read(&db).unwrap(), ledger, "a dry run wrote its ledger");
+    }
     assert_eq!(
         native.status.code(),
         expected["status"].as_i64().map(|v| v as i32),
@@ -1175,7 +1167,8 @@ fn tree_bytes(root: &std::path::Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
 /// Puts `python -m tools.mir_executor` into `repo`, with this build as its pinned program.
 #[cfg(unix)]
 fn install_wrapper(repo: &std::path::Path) {
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/mir_executor");
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/_archive/before-mir-central/tools/mir_executor");
     let package = repo.join("tools/mir_executor");
     fs::create_dir_all(&package).unwrap();
     for name in ["__init__.py", "__main__.py", "entrypoint.py"] {
@@ -1184,10 +1177,8 @@ fn install_wrapper(repo: &std::path::Path) {
     let query = env!("CARGO_BIN_EXE_executor-query");
     let pinned = repo.join(".mir/bin/executor-query");
     fs::create_dir_all(pinned.parent().unwrap()).unwrap();
-    // The wrapper refuses a symbolic link; a hard link needs the same volume.
-    fs::hard_link(query, &pinned)
-        .or_else(|_| executable::copy(query, &pinned))
-        .unwrap();
+    // The wrapper refuses a symbolic link.
+    shared_program::link(query, &pinned);
     let sha256 = handoff_packet::user_runtime_install::sha256_bytes(&fs::read(&pinned).unwrap());
     let pin = serde_json::json!({"path": ".mir/bin/executor-query", "sha256": sha256});
     fs::write(pinned.with_extension("json"), pin.to_string()).unwrap();
@@ -1336,48 +1327,19 @@ fn conservative_wrapper_gives_the_native_answer() {
     assert_eq!(wrapper, native);
 }
 
-// The account route is preview only and skips the project index and walk, so
-// it lists an empty-directory tree that project preview and apply keep.
+// Git status omits an empty directory; preview and apply still keep the tree.
 #[cfg(unix)]
 #[test]
-fn conservative_account_preview_empty_directory() {
-    use handoff_packet::{account_executor::target_triple, user_runtime_install::sha256_bytes};
+fn conservative_empty_directory() {
     use serde_json::{Value, json};
     let fixture = Fixture::new();
     let project = fixture.repo();
-    let home = fixture.0.join("capabilities");
-    let bin = home.join("active/plugins/mir-lifecycle-hooks/bin");
-    fs::create_dir_all(&bin).unwrap();
-    let mut artifacts = serde_json::Map::new();
-    for (name, source) in [
-        ("mir", env!("CARGO_BIN_EXE_mir")),
-        ("executor-query", env!("CARGO_BIN_EXE_executor-query")),
-    ] {
-        fs::copy(source, bin.join(name)).unwrap();
-        let bytes = fs::read(bin.join(name)).unwrap();
-        artifacts.insert(
-            name.into(),
-            json!({
-                "plugin": "mir-lifecycle-hooks",
-                "install_path": format!("bin/{name}"),
-                "targets": {(target_triple().unwrap()): {"size": bytes.len(), "sha256": sha256_bytes(&bytes)}},
-            }),
-        );
-    }
-    let receipt = json!({
-        "schema_version": 2,
-        "commit": "a".repeat(40),
-        "materialized_root": home.join("active"),
-        "native_artifacts": artifacts,
-    });
-    fs::write(home.join("active.json"), receipt.to_string()).unwrap();
     fs::create_dir_all(project.join("tasks")).unwrap();
     fs::create_dir(fixture.0.join("session")).unwrap();
     let command = |program: &std::path::Path| {
         let mut command = Command::new(program);
         command
             .env_clear()
-            .env("MIR_CAPABILITY_HOME", &home)
             .env("HOME", fixture.0.join("session"))
             .env("TMPDIR", fixture.0.join("session"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -1416,33 +1378,6 @@ fn conservative_account_preview_empty_directory() {
     ]);
     fs::create_dir(tree.join("empty-directory")).unwrap();
     let before = tree_bytes(&tree);
-    let account = |extra: &[&str]| {
-        command(&bin.join("executor-query"))
-            .arg("--account-executor")
-            .arg(&home)
-            .arg("--home-root")
-            .arg(&project)
-            .arg("sweep")
-            .args(extra)
-            .output()
-            .unwrap()
-    };
-    let preview = account(&[]);
-    assert_eq!(preview.status.code(), Some(0), "{preview:?}");
-    assert!(preview.stderr.is_empty(), "{preview:?}");
-    let report: Value = serde_json::from_slice(&preview.stdout).unwrap();
-    assert_eq!(report["removable_worktrees"], json!([tree]), "{report}");
-    assert_eq!(report["preserved_worktrees"], json!([]), "{report}");
-    assert_eq!(tree_bytes(&tree), before);
-    let refused = account(&["--apply"]);
-    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
-    assert!(refused.stdout.is_empty(), "{refused:?}");
-    assert_eq!(
-        refused.stderr,
-        b"mir executor: sweep requires Python compatibility; use the existing project executor\n"
-    );
-    assert_eq!(tree_bytes(&tree), before);
-    // Project routes run last: apply creates the ledger the account route reads.
     for apply in [false, true] {
         let mut route = command(env!("CARGO_BIN_EXE_executor-query").as_ref());
         route.arg("--home-root").arg(&project).arg("sweep");

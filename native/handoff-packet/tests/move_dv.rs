@@ -8,7 +8,10 @@ mod fact_vectors;
 mod memory_readers;
 
 use fact_vectors::{Service, answer, axis, configure, open, seed, vector};
-use handoff_packet::{mir_cli::memory, mir_core::memory::vector_index as vi};
+use handoff_packet::mir_cli::memory;
+use handoff_packet::mir_core::memory::{
+    external_store::EMBEDDING_FINGERPRINT_KEY, vector_index as vi,
+};
 use memory_readers::Case;
 use serde_json::{Value, json};
 use std::{
@@ -79,6 +82,8 @@ fn case(state: &Value, url: &str) -> Case {
         for id in ids(&state["chunks"]) {
             vi::upsert_vector(&c, id, &vector(&[1.0]), 1024, table).unwrap();
         }
+        let sql = "INSERT INTO external_store_meta(key,value) VALUES (?,'synthetic-v1')";
+        c.execute(sql, [EMBEDDING_FINGERPRINT_KEY]).unwrap();
     }
     drop(c);
     if state["facts"].is_object() {
@@ -115,6 +120,12 @@ fn every_state_has_the_provider_s_answer_and_keeps_its_files() {
             want["vector"]["fact_index"] = fields[1].clone();
             if fields[1] != "ready" {
                 text += &format!("  facts: {}\n", fields[1].as_str().unwrap());
+            }
+            want["vector"]["chunk_index"] = json!("ready");
+            want["vector"]["chunks_missing_vectors"] = fields[2].clone();
+            if fields[2] != 0 {
+                let line = "have no vector, run 'mir context backfill-vectors'";
+                text += &format!("  chunks: {} {line}\n", fields[2]);
             }
         }
         let before = t.files();
@@ -188,6 +199,57 @@ fn a_writer_works_while_the_service_does() {
     let actual = json!([answer[0], vector["status"], vector["facts_missing_vectors"]]);
     assert_eq!(actual, json!([0, "ready", 1]), "{answer}");
     assert_eq!(service.requests(), json!([["mir memory doctor"]]));
+}
+
+/// The sync refuses such an index, so the doctor says it, and the guide's way out works.
+#[test]
+fn document_vectors_of_another_encoder_are_named_and_can_be_rebuilt() {
+    let service = Service::plain();
+    let t = case(&json!({}), &service.url);
+    let seeded = "DELETE FROM external_chunks_fts; DELETE FROM external_chunks;
+        DELETE FROM external_documents; DELETE FROM external_archives;";
+    open(&t).conn.execute_batch(seeded).unwrap();
+    let sync = json!(["context", "sync"]);
+    let index = || report(&t.run(&doctor(&["--json"])))["vector"]["chunk_index"].clone();
+    let old = "the vectors are from an unknown or another encoder and 'mir context sync' refuses them; \
+        sync once with embedding off and a glob_include that matches nothing, then with the real settings";
+    let first = t.run(&sync);
+    assert_eq!(first[0], 0, "{first}");
+    assert_eq!(index(), "ready");
+    for sql in [
+        "UPDATE external_store_meta SET value='synthetic-v0' WHERE key=?",
+        "DELETE FROM external_store_meta WHERE key=?",
+    ] {
+        open(&t)
+            .conn
+            .execute(sql, [EMBEDDING_FINGERPRINT_KEY])
+            .unwrap();
+        assert_eq!(index(), old, "{sql}");
+        let text = t.run(&doctor(&[]))[1].to_string();
+        assert!(text.contains(&format!("chunks: {old}")), "{text}");
+        let refused = t.run(&sync);
+        assert_ne!(refused[0], 0, "{sql}");
+        assert!(
+            refused.to_string().contains("encoder fingerprint"),
+            "{refused}"
+        );
+    }
+    let config = t.project().join("harness_a.toml");
+    let real = fs::read_to_string(&config).unwrap();
+    let off = real.replace(
+        "enabled=true\nrequired=false",
+        "enabled=false\nrequired=false",
+    );
+    assert_ne!(off, real);
+    fs::write(&config, off + "glob_include=['no-such-file']\n").unwrap();
+    let emptied = t.run(&sync);
+    assert_eq!(emptied[0], 0, "{emptied}");
+    fs::write(&config, real).unwrap();
+    let filled = t.run(&sync);
+    assert_eq!(filled[0], 0, "{filled}");
+    let vector = report(&t.run(&doctor(&["--json"])))["vector"].clone();
+    let actual = json!([vector["chunk_index"], vector["chunks_missing_vectors"]]);
+    assert_eq!(actual, json!(["ready", 0]));
 }
 
 #[test]

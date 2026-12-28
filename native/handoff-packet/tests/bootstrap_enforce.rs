@@ -29,7 +29,9 @@ fn frozen_bootstrap_enforcement_and_instructions() {
         fixture["source"]["sha256"]
     );
     let mut retired = 0;
-    for record in fixture["records"].as_array().unwrap() {
+    let records = fixture["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1848);
+    for record in records {
         if record["retired_branch"] == true {
             assert!(
                 String::from_utf8(frozen::decode(&record["expected"]["stderr"]))
@@ -107,4 +109,28 @@ fn frozen_bootstrap_enforcement_and_instructions() {
         );
     }
     assert_eq!(retired, 2);
+}
+
+#[test]
+fn enforcement_protocol_arguments() {
+    let folder = tempfile::tempdir().unwrap();
+    for arguments in [
+        &["enforce"][..],
+        &["instructions"],
+        &["enforce", "--protocol", "2", "."],
+        &["instructions", "--protocol", "1", "missing"],
+        &["enforce", "--protocol", "1", ".", "extra"],
+    ] {
+        let input = folder.path().join("stdin");
+        fs::write(&input, "{}").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_bootstrap-gate"))
+            .args(arguments)
+            .current_dir(folder.path())
+            .stdin(fs::File::open(input).unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(64), "{arguments:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{arguments:?}: {output:?}");
+        assert!(output.stderr.is_empty(), "{arguments:?}: {output:?}");
+    }
 }

@@ -256,31 +256,13 @@ assert list(target.iterdir()) == []
     assert "no published host pin" in result.stdout
 
 
-def test_wheel_embedding_backend_contract(installed_wheel, tmp_path):
+def test_wheel_names_no_entry_point_without_a_reader(installed_wheel, tmp_path):
+    """Only an installer looks up entry points here, for the console."""
     python, run = installed_wheel
     code = dedent("""\
-        import sys
         from importlib.metadata import distribution
-        from pathlib import Path
 
-        dist = distribution("mir-harness")
-        group = "mir.embedding_backends"
-        entries = dist.entry_points.select(group=group)
-        assert [(ep.group, ep.name, ep.value) for ep in entries] == [
-            (group, "omlx_http", "mir.core.engine.memory.backends.omlx_http:OmlxHttpBackend"),
-        ], entries
-
-        (entry_point,) = entries
-        loaded = entry_point.load()
-        from mir.core.engine.memory.backends.omlx_http import OmlxHttpBackend
-
-        assert loaded is OmlxHttpBackend
-        module_file = Path(sys.modules[loaded.__module__].__file__).resolve()
-        install_dir = dist.locate_file("").resolve()
-        assert install_dir.is_relative_to(Path(sys.prefix).resolve()), install_dir
-        assert module_file.is_relative_to(install_dir), module_file
-        module_path = entry_point.module.replace(".", "/") + ".py"
-        assert module_path in {path.as_posix() for path in dist.files}, module_path
-        assert module_file == dist.locate_file(module_path).resolve(), module_file
+        entries = {(ep.group, ep.name) for ep in distribution("mir-harness").entry_points}
+        assert entries == {("console_scripts", "mir")}, entries
     """)
     run([python, "-I", "-c", code], cwd=tmp_path)

@@ -11,7 +11,7 @@ fn role_projection_contract() {
         .filter(|path| path.extension().is_some_and(|e| e == "json"))
         .collect();
     cases.sort();
-    assert_eq!(cases.len(), 35);
+    assert_eq!(cases.len(), 37);
     for case in cases {
         let output = Command::new(
             std::env::var("ROLE_PROJECTION_PYTHON").unwrap_or_else(|_| "python3".into()),

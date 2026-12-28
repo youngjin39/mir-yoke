@@ -1,8 +1,13 @@
 //! The vector part of `memory doctor`. Only the console asks for it: frozen cases pin what
 //! the library answers.
 use super::vector::encode;
-use crate::mir_core::memory::{fact_search, fact_vectors::Plan, store};
+use crate::mir_core::memory::{
+    external_store::EMBEDDING_FINGERPRINT_KEY, fact_search, fact_vectors::Plan, store,
+};
 use serde_json::{Value, json};
+
+const FOREIGN: &str = "the vectors are from an unknown or another encoder and 'mir context sync' refuses them; \
+     sync once with embedding off and a glob_include that matches nothing, then with the real settings";
 
 /// What the embedding service did with one text; `None` if the configuration enables none.
 pub(super) type Service = Option<Result<(), String>>;
@@ -10,21 +15,11 @@ pub(super) type Service = Option<Result<(), String>>;
 /// The service can be slow, so it answers before the inspection takes its lease.
 pub(super) fn ask(memory: &Value) -> Service {
     let settings = &memory["embedding"];
-    let answer = || match encode(settings, "mir memory doctor") {
-        Ok(_) => Ok(()),
-        Err(reason) => Err(without_secrets(&reason)),
-    };
+    let answer = || encode(settings, "mir memory doctor").map(|_| ());
     (settings["enabled"] == true).then(answer)
 }
 
-/// A report is stored and sent on: an address in it loses its user, password and query.
-fn without_secrets(reason: &str) -> String {
-    let secrets = regex::Regex::new(r"(://)\S*@|\?\S*");
-    let masked = secrets.map(|secrets| secrets.replace_all(reason, "$1").into_owned());
-    masked.unwrap_or_else(|e| e.to_string())
-}
-
-/// Fields and errors of the Python provider in its order, and two fields for the facts.
+/// Fields and errors of the Python provider in its order, and the fields for missing vectors.
 /// These add no error: that provider knows nothing of them.
 pub(super) fn check(
     store: &store::Connection,
@@ -91,8 +86,31 @@ pub(super) fn check(
         };
         vector["facts_missing_vectors"] = json!(missing);
         vector["fact_index"] = json!(index);
+        let index = if foreign_vectors(c, encoder)? {
+            FOREIGN
+        } else {
+            "ready"
+        };
+        vector["chunk_index"] = json!(index);
+        let bare = if c.table_exists(None, "external_chunks_vec")? {
+            "external_chunks WHERE id NOT IN (SELECT rowid FROM external_chunks_vec_rowids)"
+        } else {
+            "external_chunks"
+        };
+        vector["chunks_missing_vectors"] = json!(count(bare)?);
     }
     Ok(())
+}
+
+/// Whether the store holds chunk vectors that a sync with this encoder refuses.
+fn foreign_vectors(c: &rusqlite::Connection, encoder: &str) -> rusqlite::Result<bool> {
+    let own = "SELECT EXISTS(SELECT 1 FROM external_store_meta WHERE key=? AND value=?)";
+    let any = "SELECT EXISTS(SELECT 1 FROM external_chunks_vec_rowids)";
+    Ok(c.table_exists(None, "external_chunks_vec")?
+        && c.query_row(any, [], |r| r.get(0))?
+        && !c.query_row(own, [EMBEDDING_FINGERPRINT_KEY, encoder], |r| {
+            r.get::<_, bool>(0)
+        })?)
 }
 
 #[cfg(test)]

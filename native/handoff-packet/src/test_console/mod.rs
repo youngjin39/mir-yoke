@@ -4,6 +4,8 @@
 pub(crate) mod contract;
 pub(crate) mod files;
 #[cfg(unix)]
+mod pending;
+#[cfg(unix)]
 mod prove;
 #[cfg(unix)]
 mod record;
@@ -150,7 +152,7 @@ impl Project {
             "off" => return Err("disabled"),
             _ => return Err("approval-required"),
         }
-        if matches!(check.adapter.as_str(), "flutter" | "steps") {
+        if check.adapter == "steps" {
             return Err("adapter-not-built");
         }
         let contract = self.contract.as_ref().ok_or("missing-contract")?;

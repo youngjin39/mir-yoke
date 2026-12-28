@@ -5,6 +5,8 @@
 mod frozen;
 #[path = "../src/session_upfront.rs"]
 mod renderer;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use serde_json::Value;
 use std::{fs, process::Command};
 
@@ -94,11 +96,10 @@ fn legacy_shell_uses_real_native_without_python() {
     let project = temp.path();
     let bin = project.join(".mir/bin");
     fs::create_dir_all(&bin).unwrap();
-    fs::copy(
+    shared_program::link(
         env!("CARGO_BIN_EXE_project-hooks"),
         bin.join("project-hooks"),
-    )
-    .unwrap();
+    );
     let output = Command::new("/bin/bash")
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),

@@ -3,6 +3,7 @@
 use crate::delegation_policy::{PROJECT_FILE, account_document};
 use crate::executor_policy::{ACCOUNT, PROJECT, resolve_layers};
 use crate::global_settings::{RELEASE, defaults};
+use crate::mir_cli::context::limits;
 use crate::plugin_pre_tool_entry::find_git_root;
 use crate::repo_kind::plugin_version;
 use serde_json::Value;
@@ -12,12 +13,15 @@ use std::{
 };
 
 const USAGE: &str = "usage: mir settings [--diff-release]\n";
+const HELP: &str = "\nShows the shared settings that hold in this project, each with the layer it comes from:\n\
+delegation, model routes, limits. Reads only.\n\n  \
+--diff-release  the account file beside the defaults of the installed release\n";
 
 /// Exit code, stdout and stderr. `account` is asked for only when there is something to show.
 pub fn main(argv: &[&str], account: impl FnOnce() -> Option<PathBuf>) -> (i32, String, String) {
     let failed = |reason: &str| (1, String::new(), format!("[mir settings] {reason}\n"));
     match argv {
-        ["--help" | "-h"] => return (0, USAGE.to_owned(), String::new()),
+        ["--help" | "-h"] => return (0, format!("{USAGE}{HELP}"), String::new()),
         [] | ["--diff-release"] => {}
         _ => return (2, String::new(), USAGE.to_owned()),
     }
@@ -63,7 +67,12 @@ fn show(project: &Path, file: &Path) -> (i32, String, String) {
         if (model.as_str(), effort.as_str()) == ("-", "-") {
             return format!("{name}: not set\n");
         }
-        format!("{name}: {model} {effort} ({})\n", resolved.routing_layer)
+        let layer = if resolved.own.contains(category) {
+            PROJECT
+        } else {
+            resolved.routing_layer
+        };
+        format!("{name}: {model} {effort} ({layer})\n")
     };
     let mut out = format!(
         "project: {}\naccount: {}\nrelease: {}\ndelegation.mode: {} ({mode_layer})\ndelegation.claude_sub_agent_codex_launch: {launch} ({launch_layer})\n",
@@ -77,7 +86,19 @@ fn show(project: &Path, file: &Path) -> (i32, String, String) {
     for category in routing.as_object().into_iter().flat_map(|map| map.keys()) {
         out.push_str(&route(&format!("routing.by_category.{category}"), category));
     }
-    (0, out, policy.warning.clone())
+    let mut warning = policy.warning.clone();
+    // Only the project sets these, so without a value there is no line.
+    match limits::read(project) {
+        Ok((_, values)) => {
+            for key in limits::KEYS {
+                if let Some(value) = values.get(key).and_then(Value::as_str) {
+                    out.push_str(&format!("context_pull.{key}: {value} ({PROJECT})\n"));
+                }
+            }
+        }
+        Err(reason) => warning.push_str(&format!("[mir settings] {reason}\n")),
+    }
+    (0, out, warning)
 }
 
 fn diff(file: &Path) -> Result<String, &'static str> {

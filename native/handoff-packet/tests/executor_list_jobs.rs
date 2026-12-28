@@ -16,6 +16,6 @@ fn list_jobs_has_no_decline_child_or_python_forwarding() {
     let entry = include_str!("../src/executor_query.rs");
     assert!(
         entry.find("executor_status::owns").unwrap()
-            < entry.find("parse(std::env::args_os()").unwrap()
+            < entry.find("query/cancel admission").unwrap()
     );
 }

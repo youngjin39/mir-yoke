@@ -1,8 +1,7 @@
 //! Native lifecycle hooks; unknown external JSON fields are accepted like Python.
 // Unsafe platform boundaries are isolated in account_home (Unix account lookup),
 // adoption_fs (descriptor-relative mutations), executor_process_unix (owned-child
-// termination), executor_registry_file (SQLite VFS file checks),
-// executor_hooks_windows (Windows Job Object assignment), and
+// termination), executor_hooks_windows (Windows Job Object assignment), and
 // guard_record_identity (the macOS device identifier call).
 #![deny(unsafe_code)]
 #![cfg_attr(
@@ -84,8 +83,12 @@ pub mod guard_supply_state;
 #[forbid(unsafe_code)]
 pub mod init_plan;
 #[forbid(unsafe_code)]
+pub mod invocation_log;
+#[forbid(unsafe_code)]
 pub mod plugin_declaration;
 pub mod plugin_pre_tool_entry;
+#[forbid(unsafe_code)]
+pub mod project_path;
 #[forbid(unsafe_code)]
 pub mod project_policy;
 pub(crate) mod python_decimal;
@@ -103,6 +106,8 @@ pub mod session_start_memory;
 #[forbid(unsafe_code)]
 mod session_upfront;
 pub mod settings_catalog;
+#[forbid(unsafe_code)]
+pub mod shell_read;
 // Windows Job Objects must own a suspended child before target code can run.
 // The reviewed platform FFI boundary is isolated like account_home.
 #[cfg(windows)]
@@ -120,9 +125,6 @@ pub mod executor_policy_query;
 pub mod executor_protocol;
 #[forbid(unsafe_code)]
 pub mod executor_registry;
-#[cfg(unix)]
-#[allow(unsafe_code)]
-mod executor_registry_file;
 #[forbid(unsafe_code)]
 pub mod executor_result_policy;
 #[forbid(unsafe_code)]
@@ -144,7 +146,11 @@ pub mod executor_verifier;
 #[forbid(unsafe_code)]
 pub mod executor_worktree;
 #[forbid(unsafe_code)]
+pub mod handoff_hook;
+#[forbid(unsafe_code)]
 pub mod local_bridge;
+#[forbid(unsafe_code)]
+pub mod ontology_console;
 #[forbid(unsafe_code)]
 mod patterns;
 #[forbid(unsafe_code)]
@@ -738,7 +744,7 @@ pub fn pretool(event: &Value) -> Result<Option<&'static str>> {
         .filter(|s| !s.is_empty())
     {
         Some(s) => s.to_owned(),
-        None => transcript::transcript_turn(event)?.0,
+        None => transcript::current_request(event)?,
     };
     if !detect(&prompt)? && !recipient(&prompt)? {
         return Ok(None);

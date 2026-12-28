@@ -6,6 +6,8 @@ use handoff_packet::{
         relations::{self as r, Options},
     },
 };
+#[path = "support/parent_help.rs"]
+mod parent_help;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
 fn rows() -> Value {
@@ -447,7 +449,20 @@ fn frozen_records() {
     for (name, expected) in records.as_object().unwrap() {
         let root = tmp.path().join(name);
         fs::create_dir(&root).unwrap();
-        assert_eq!(replay(name, &root), *expected, "{name}");
+        let mut expected = expected.clone();
+        // Exempt: the help says what the command and its arguments are for, and a refusal of an
+        // anchor what to do instead.
+        if name.starts_with("cli.") {
+            for case in expected["value"].as_array_mut().unwrap() {
+                if let Some(shown) = case["value"][1].as_str() {
+                    case["value"][1] = compact(parent_help::stdout(shown));
+                }
+                if let Some(told) = case["value"][2].as_str() {
+                    case["value"][2] = compact(parent_help::stderr(told));
+                }
+            }
+        }
+        assert_eq!(replay(name, &root), expected, "{name}");
         replayed += 1;
         eprintln!("{name}: replayed");
     }

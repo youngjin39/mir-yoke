@@ -7,12 +7,12 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
-from test_executor_status_native_parity import database, install_package  # noqa: F401
+from e02a_binary import build, link_program
+from support_executor_status import database as database
+from support_executor_status import install_package
 
-CRATE = Path(__file__).resolve().parents[1] / "native/handoff-packet"
 PLUGIN = "mir-lifecycle-hooks"
 
 
@@ -20,13 +20,7 @@ PLUGIN = "mir-lifecycle-hooks"
 def debug_binaries():
     if shutil.which("cargo") is None:
         pytest.skip("cargo unavailable")
-    environment = dict(
-        os.environ, CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "4"),
-        CARGO_TARGET_DIR=str(CRATE / "target"),
-    )
-    command = ["cargo", "build", "--offline", "--locked", "--bin", "mir", "--bin", "executor-query"]
-    subprocess.run(command, cwd=CRATE, env=environment, check=True)
-    return CRATE / "target/debug"
+    return build("mir", "executor-query")
 
 
 @pytest.mark.skipif(os.name != "posix", reason="account console uses Unix file resolution")
@@ -61,7 +55,7 @@ def test_account_executor_matches_project_pin(
     artifacts = {}
     for name in ("mir", "executor-query"):
         binary = bin_dir / name
-        shutil.copy2(debug_binaries / name, binary)
+        link_program(debug_binaries / name, binary)
         content = binary.read_bytes()
         row = {"size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
         artifacts[name] = {
@@ -95,7 +89,7 @@ def test_account_executor_matches_project_pin(
     account = capture([str(bin_dir / "mir"), "executor", *args])
     account_database = db_path.read_bytes() if action == "cancel" else None
     shutil.copyfile(seed, db_path)
-    install_package(project, bin_dir / "executor-query")
+    install_package(project, debug_binaries / "executor-query")
     pinned = capture([sys.executable, "-s", "-m", "tools.mir_executor", *args])
     assert account == pinned
     assert account[2] == 0, account

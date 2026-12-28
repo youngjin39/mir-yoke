@@ -64,8 +64,8 @@ pub(crate) fn resolve(
     check: &Check,
     record: Option<&Kit>,
 ) -> Result<Vec<String>, &'static str> {
-    match &check.command {
-        Command::Direct { argv } => Ok(argv.clone()),
+    let mut argv: Vec<String> = match &check.command {
+        Command::Direct { argv } => argv.clone(),
         Command::Kit { kit } => {
             let record = record.ok_or("missing-kit")?;
             if record.project != project {
@@ -75,9 +75,14 @@ pub(crate) fn resolve(
             if kit == "generated_parity" && recipe != check.recipe {
                 return Err("stale-kit");
             }
-            serde_json::from_value(record.commands[kit].clone()).map_err(|_| "invalid-kit")
+            serde_json::from_value(record.commands[kit].clone()).map_err(|_| "invalid-kit")?
         }
+    };
+    // The report for programs. The last reporter counts, whatever the declaration names.
+    if check.adapter == "flutter" {
+        argv.push("--reporter=json".into());
     }
+    Ok(argv)
 }
 
 pub(super) fn cwd(root: &Path, check: &Check) -> PathBuf {

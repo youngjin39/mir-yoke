@@ -1,5 +1,6 @@
 //! Yoke's own ledger contract. Unknown composite category names are intentional.
 use handoff_packet::mir_cli::bootstrap_adoption::is_python_space;
+use handoff_packet::project_path::below;
 use handoff_packet::python_json::{self, Value, python_splitlines, python_strip};
 #[cfg(not(unix))]
 use std::sync::mpsc;
@@ -48,7 +49,7 @@ pub fn implementation(path: &str) -> bool {
 fn normalize(project: &Path, raw: &str) -> String {
     let s = python_strip(raw).replace('\\', "/");
     let s = s.strip_prefix("./").unwrap_or(&s);
-    s.strip_prefix(&format!("{}/", project.display()).replace('\\', "/"))
+    below(&project.display().to_string().replace('\\', "/"), s)
         .unwrap_or(s)
         .into()
 }
@@ -689,9 +690,7 @@ fn validate_paths(data: &Ledger, mode: &str, paths: Vec<String>) -> (u8, String,
 }
 pub fn guard(project: &Path, target: &str) -> (u8, String, String) {
     let path = target.strip_prefix("./").unwrap_or(target);
-    let rel = path
-        .strip_prefix(&format!("{}/", project.display()))
-        .unwrap_or(path);
+    let rel = below(&project.display().to_string(), path).unwrap_or(path);
     if target.is_empty() || !project.is_dir() || !implementation(rel) {
         return (0, String::new(), String::new());
     }

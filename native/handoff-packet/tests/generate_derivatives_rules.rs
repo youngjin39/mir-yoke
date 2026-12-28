@@ -2654,6 +2654,83 @@ mod mcp_strings {
         round_trip(true);
     }
     #[test]
+    fn the_environment_is_written_as_it_stands() {
+        for c in [false, true] {
+            let root = project(c);
+            let env = json!({
+                "PLAIN": "one", "HOME": "${HOME}/.sample", "EMPTY": "",
+                "a\"b\\": "quote \" slash \\ line\nend \u{7f} caf\u{e9}"
+            });
+            put(
+                root.path(),
+                ".mcp.json",
+                &json!({"mcpServers": {
+                    "first": {"command": "one", "env": env},
+                    "second": {"command": "two", "env": {}},
+                    "third": {"command": "three", "env": null}
+                }})
+                .to_string(),
+            );
+            ok(root.path(), c);
+            let text = fs::read_to_string(root.path().join(".codex/config.toml")).unwrap();
+            let value: toml::Value = toml::from_str(&text).unwrap();
+            let servers = &value["mcp_servers"];
+            let written: serde_json::Value = servers["first"]["env"].clone().try_into().unwrap();
+            assert_eq!(written, env);
+            for name in ["second", "third"] {
+                assert!(servers[name].get("env").is_none(), "{name}");
+            }
+        }
+    }
+    #[test]
+    fn an_environment_that_cannot_be_written_is_refused() {
+        for c in [false, true] {
+            for (env, expected) in [
+                (r#""hidden""#, "server \"demo\": env must be an object"),
+                (r#"["hidden"]"#, "server \"demo\": env must be an object"),
+                (r#"false"#, "server \"demo\": env must be an object"),
+                (
+                    r#"{"K": 8421}"#,
+                    "server \"demo\": env \"K\" must be a string",
+                ),
+                (
+                    r#"{"K": null}"#,
+                    "server \"demo\": env \"K\" must be a string",
+                ),
+                (
+                    r#"{"K": ["hidden"]}"#,
+                    "server \"demo\": env \"K\" must be a string",
+                ),
+                (
+                    r#"{"K": "hidden\ud800"}"#,
+                    "server \"demo\": env \"K\" must be valid Unicode",
+                ),
+                (
+                    r#"{"K\ud800": "hidden"}"#,
+                    "server \"demo\": an env name must be valid Unicode",
+                ),
+            ] {
+                let root = project(c);
+                put(
+                    root.path(),
+                    ".mcp.json",
+                    &format!(
+                        r#"{{"mcpServers": {{"demo": {{"command": "demo", "env": {env}}}}}}}"#
+                    ),
+                );
+                let output = run(root.path(), c, &[]);
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert_eq!(output.status.code(), Some(1), "{env}: {stderr}");
+                assert!(stderr.contains(expected), "{env}: {stderr}");
+                for value in ["hidden", "8421"] {
+                    assert!(!stderr.contains(value), "{env}: {stderr}");
+                }
+                let config = fs::read_to_string(root.path().join(".codex/config.toml"));
+                assert!(config.is_err() || config.is_ok_and(|text| text.is_empty()));
+            }
+        }
+    }
+    #[test]
     fn safe_values_keep_bytes() {
         for c in [false, true] {
             for value in [
@@ -2678,6 +2755,30 @@ mod mcp_strings {
                 )));
             }
         }
+    }
+}
+
+/// A role text reaches the mirror as it stands: a backslash is no escape and joins no lines.
+#[test]
+fn a_backslash_of_a_role_text_is_kept() {
+    let body = "Keep C:\\new\\path and \\d+ and \\\\ and \"\"\".\nThis line ends in one \\\n  and goes on.\n";
+    for form in ["plain", "sections", "full-body"] {
+        let c = form != "plain";
+        let root = project(c);
+        if c {
+            let path = root.path().join("config/mir-derivatives.json");
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            value.as_object_mut().unwrap().remove("digest");
+            value["derivatives"]["agents"]["instructions"] = json!(form);
+            value["digest"] = json!(digest::sha256(value.to_string().as_bytes()));
+            fs::write(&path, value.to_string()).unwrap();
+        }
+        role(root.path(), "sample", "", body);
+        ok(root.path(), c);
+        let value = mirror(root.path(), "sample");
+        let text = value["developer_instructions"].as_str().unwrap();
+        assert!(text.ends_with(&format!("\n\n{body}")), "{form}: {text}");
     }
 }
 

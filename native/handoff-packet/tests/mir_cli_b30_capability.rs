@@ -290,6 +290,15 @@ fn excluded_case(tmp: &Path) -> Value {
     json!({"value": keys})
 }
 
+/// The usage of the console names `digest`; the recorded program did not have it.
+fn with_digest(record: Value) -> Value {
+    let text = record.to_string();
+    assert!(!text.contains("digest}"), "{text}");
+    let text = text.replace("finalize,attest}", "finalize,attest,digest}");
+    let text = text.replace("finalize, attest)", "finalize, attest, digest)");
+    serde_json::from_str(&text).unwrap()
+}
+
 #[test]
 fn every_frozen_record_replays_exactly() {
     let records: Value =
@@ -343,6 +352,7 @@ fn every_frozen_record_replays_exactly() {
         let actual: Value = observe_paths(name, actual);
         // Apply the same existing field observation to the selected platform oracle.
         let expected = observe_paths(name, platform_expected(name, expected, cfg!(windows)));
+        let expected = with_digest(expected);
         if actual != expected {
             failures.push(format!(
                 "record {name}: actual={actual}, expected={expected}"

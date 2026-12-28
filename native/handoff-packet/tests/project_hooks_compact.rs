@@ -48,7 +48,7 @@ fn recovery_exact_byte_boundary_and_python_whitespace() {
     let body = "x".repeat(size);
     assert_eq!(recovery(&body).len(), MAX_CONTEXT_BYTES);
     assert!(!recovery(&body).contains("truncated"));
-    assert!(recovery(&(body + "x")).contains("truncated at 8192 bytes"));
+    assert!(recovery(&(body + "x")).contains("truncated at 8192 bytes: read the rest"));
     assert_eq!(
         recovery("\u{1c}\r\n text \u{1f}"),
         format!("{HEADER}text{FOOTER}")

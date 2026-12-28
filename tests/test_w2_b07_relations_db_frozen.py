@@ -5,13 +5,13 @@ intentionally NOT a no-op. All databases are synthetic and caller-owned.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import sqlite3
 from pathlib import Path
 from unittest import mock
 
 import pytest
+from support_w2 import CLOCK, _compact, rows
 
 from mir.core import memory_relations as m
 from mir.core.engine.memory import relation_facts as f
@@ -19,7 +19,6 @@ from mir.core.engine.memory import store
 
 FIXTURE = (Path(__file__).parent
            / '../native/handoff-packet/tests/fixtures/w2/b07-relations-db.json')
-CLOCK = '2001-02-03T04:05:06.000000+00:00'
 DECLS = tuple(f.RelationDeclaration(*row, quote='proof') for row in [
     ('A', 'depends_on', 'B'), ('A', 'depends_on', 'C'),
     ('B', 'implemented_in', 'src/a.py::z'), ('C', 'implemented_in', 'src/a.py::a')])
@@ -32,10 +31,6 @@ def observe(case, tmp):
         return {'error': [type(exc).__name__, str(exc)]}
 
 
-def rows(conn, sql):
-    return [list(row) for row in conn.execute(sql)]
-
-
 def state(conn):
     return {table: rows(conn, f'SELECT * FROM {table} ORDER BY rowid')
             for table in ['facts', 'entities', 'provenance', 'audit_log']}
@@ -45,17 +40,6 @@ def reconcile(conn, tmp, source='a.md', cid=1, status='active', declarations=DEC
     return list(f.reconcile_relation_facts(
         conn, declarations=declarations, content_item_id=cid, project_root=tmp,
         source_path=source, document_status=status))
-
-
-def _compact(value):
-    """Record strings over 256 characters as their length and SHA-256 to keep records small."""
-    if isinstance(value, str) and len(value) > 256:
-        return {'len': len(value), 'sha256': hashlib.sha256(value.encode()).hexdigest()}
-    if isinstance(value, list):
-        return [_compact(item) for item in value]
-    if isinstance(value, dict):
-        return {key: _compact(item) for key, item in value.items()}
-    return value
 
 
 def scenario(kind, mode=None):

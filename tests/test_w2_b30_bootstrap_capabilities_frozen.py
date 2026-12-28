@@ -8,9 +8,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from support_w2 import former_contract
 
+from mir.cli import _console, capability
 from mir.cli import bootstrap as M
-from mir.cli import capability
 from mir.core.capabilities import native
 
 FIXTURE = (Path(__file__).parents[1] /
@@ -42,7 +43,8 @@ def observe(case, tmp):
             result = {'value': case(tmp)}
         except Exception as exc:  # noqa: BLE001 - freeze reference errors
             result = {'error': [type(exc).__name__, str(exc).replace(str(tmp), '<tmp>')]}
-    result['files'] = {p.relative_to(tmp).as_posix(): compact(p.read_bytes())
+    result['files'] = {p.relative_to(tmp).as_posix(): compact(
+                           former_contract(p.read_bytes().decode()).encode())
                        for p in sorted(tmp.rglob('*')) if p.is_file()}
     result['calls'] = calls
     result = json.loads(json.dumps(result, default=str).replace(str(tmp), '<tmp>'))
@@ -171,6 +173,8 @@ def capability_case(tmp, operation, mode):
                                                else 'restart_required'}
     with contextlib.ExitStack() as stack:
         stack.enter_context(mock.patch.object(capability, 'main', side_effect=main))
+        # The records are of the installer in Python, whatever console the package pins.
+        stack.enter_context(mock.patch.object(_console, '_program', return_value=None))
         if mode == 'import':
             stack.enter_context(mock.patch.dict(sys.modules, {'mir.cli.capability': None}))
             stack.enter_context(mock.patch.object(M, '__package__', 'missing_package'))

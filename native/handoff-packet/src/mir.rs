@@ -63,20 +63,15 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
     }
     #[cfg(unix)]
     if argv[0] == "capability" {
-        use mir_cli::capability_manager::Output;
         let (args, replacements) = scalar_args(&argv[1..], "");
         let mut host = mir_cli::bootstrap::ProductionHost::default();
         let result = (|| {
-            let root = std::env::current_dir()
-                .map_err(|e| mir_cli::bootstrap::Error::new("OSError", e.to_string()))?;
-            let cli = std::env::current_exe()
-                .map_err(|e| mir_cli::bootstrap::Error::new("OSError", e.to_string()))?;
-            let manager = host.import_capabilities(&cli, &root, Output::Console)?;
-            manager.retain_until_rendered();
             let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
-            let (code, out, err) = mir_cli::capability::main_with_paths(&refs, manager, |p| {
-                scalar_path(p, &replacements)
-            })?;
+            let mut manager = mir_cli::capability_manager::Console::new(&mut host);
+            let (code, out, err) =
+                mir_cli::capability::main_with_paths(&refs, &mut manager, |p| {
+                    scalar_path(p, &replacements)
+                })?;
             let text = |bytes: &[u8]| {
                 Text::from_wtf8(bytes)
                     .map_err(|e| mir_cli::bootstrap::Error::new(e.class(), e.to_string()))
@@ -87,9 +82,7 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
                 restore_text(text(&err)?, &replacements),
             ))
         })();
-        finish_with_cleanup(result.unwrap_or_else(|e| bootstrap_failure(&e)), || {
-            drop(host)
-        });
+        finish(result.unwrap_or_else(|e| bootstrap_failure(&e)));
     }
     if argv[0] == "bootstrap" {
         let (args, replacements) = scalar_args(&argv[1..], "");
@@ -126,13 +119,17 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
     if argv[0] == "run-python" {
         python::console(argv.to_vec());
     }
+    if argv[0] == "problem" {
+        return mir_cli::problem::console(&argv[1..]);
+    }
     if argv[0] == "settings" {
         let args: Vec<_> = argv[1..].iter().map(|arg| arg.to_string_lossy()).collect();
         let refs: Vec<_> = args.iter().map(AsRef::as_ref).collect();
         return mir_cli::settings::main(&refs, handoff_packet::delegation_policy::account_file);
     }
     if argv[0] == "policy" || argv[0] == "migrate" {
-        if argv[0] == "policy" && argv.get(1).is_some_and(|a| a == "resolve") {
+        let asks_help = argv.len() == 3 && (argv[2] == "--help" || argv[2] == "-h");
+        if argv[0] == "policy" && argv.get(1).is_some_and(|a| a == "resolve") && !asks_help {
             let cwd = match std::env::current_dir() {
                 Ok(path) => path,
                 Err(error) => return (1, String::new(), format!("OSError: {error}\n")),
@@ -200,7 +197,7 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
         err.extend_from_slice(failure.as_bytes());
         return (
             code,
-            String::from_utf8_lossy(&out).into(),
+            restore(String::from_utf8_lossy(&out).into(), &replacements),
             restore(String::from_utf8_lossy(&err).into(), &replacements),
         );
     }
@@ -375,14 +372,7 @@ fn bootstrap_failure(error: &mir_cli::bootstrap::Error) -> (i32, Vec<Text>, Text
         .first()
         .filter(|c| !c.starts_with("builtins.") && !c.starts_with("__main__."))
         .unwrap_or(&error.class);
-    let message = error
-        .message_text
-        .clone()
-        .unwrap_or_else(|| error.message.clone().into());
-    let stderr = Text::from(format!("{class}: "))
-        .concat(&message)
-        .concat(&"\n".into());
-    (1, vec![], stderr)
+    (1, vec![], format!("{class}: {}\n", error.message).into())
 }
 
 fn stdout_error(error: std::io::Error) -> String {
@@ -408,7 +398,6 @@ mod tests {
         let error = super::mir_cli::bootstrap::Error {
             class: e["klass"].as_str().unwrap().into(),
             message: e["message"].as_str().unwrap().into(),
-            message_text: None,
             mro: serde_json::from_value(e["mro"].clone()).unwrap(),
         };
         assert_eq!(
@@ -516,10 +505,19 @@ mod tests {
     }
 }
 
+const EXECUTOR_REFUSAL: &str =
+    "mir: account executor unavailable; sync Mir capabilities for this account\n";
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|family| family == "test") {
         std::process::exit(handoff_packet::test_console::console(&args[1..]));
+    }
+    if args.first().is_some_and(|family| family == "check") {
+        std::process::exit(mir_cli::check_docs::console(&args[1..]));
+    }
+    if args.first().is_some_and(|family| family == "ontology") {
+        std::process::exit(handoff_packet::ontology_console::console(&args[1..]));
     }
     if args
         .first()
@@ -534,7 +532,9 @@ fn main() {
         handoff_packet::account_executor::launch(&args[1..]);
     }
     if args.first().is_some_and(|family| family == "executor") {
-        python::compatibility_console(&args);
+        // Only the console of an account has an executor; every other one, and Windows, says so.
+        let _ = std::io::stderr().write_all(EXECUTOR_REFUSAL.as_bytes());
+        std::process::exit(127);
     }
     if let Err(message) = executor_text::console_encoding() {
         let stage = if message.starts_with("LookupError: unknown encoding:") {
@@ -552,14 +552,7 @@ fn main() {
     finish((code, vec![out.into()], err.into()));
 }
 
-fn finish(output: (i32, Vec<Text>, Text)) -> ! {
-    finish_with_cleanup(output, || {})
-}
-
-fn finish_with_cleanup(
-    (mut code, out, mut err): (i32, Vec<Text>, Text),
-    cleanup: impl FnOnce(),
-) -> ! {
+fn finish((mut code, out, mut err): (i32, Vec<Text>, Text)) -> ! {
     let mut first = true;
     let mut prints = out.into_iter();
     match prints.next().map_or(Ok(vec![]), |p| {
@@ -644,6 +637,5 @@ fn finish_with_cleanup(
             code = 1;
         }
     }
-    cleanup();
     std::process::exit(code);
 }

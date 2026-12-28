@@ -14,6 +14,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   no agent, and the twelve common roles are gone from the package. Built-in
   review stays available as `operation.review`; `codex-final-reviewer` keeps
   working as its alias.
+- Three skills are gone. `mir-core:efficiency` is part of `mir-core:governance`, `mir-core:reference-app-profile` part
+  of `mir-core:app-investigation`, and the comparison of `mir-core:memory-evaluation` part of `mir-code:testing`.
+  Their texts are in `docs/_archive/skills/`.
 - A dispatch or resume that names an agent with no definition is refused with
   `no definition for target agent '<name>'`. It ran with a warning before.
 - The `role-split-pipeline` command is retired.
@@ -36,18 +39,53 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `agent_criteria`. `mir policy resolve` follows the same rule; an invalid file is named in
   a line with `(routing)` and no longer refused.
 
+- `mir executor execute` has no option `--dispatch`, and none of the options that only a dispatch
+  read. The command refused every such call before a start. A call with one of them ends with the
+  usage error for an unknown option. Start Codex directly: see
+  [A task for Codex](docs/operations/mir-executor-sync.md#a-task-for-codex). The help of `mir executor`
+  names the command itself and no longer a Python module. `executor-query --home-root`, the program
+  behind a project's own copy of `tools/mir_executor/`, keeps its options.
+- `mir executor resume` is gone: it continued a job that a dispatch had stored, and it refused every call,
+  because it needed a Codex program that no release supplies to the account. The name ends with the usage
+  error for an unknown subcommand. The `resume` of a project's own copy stays.
+- `mir executor sweep` is gone. It reported the worktrees and artifacts of a dispatch, and refused `--apply`
+  and `--help`. `list-jobs` and `status` still show a job that never ended, with `status=running` and its
+  `started_at`; what is lost is the comparison of that time with the time limit of the job. The `sweep` of
+  a project's own copy stays, with `--apply`.
+- Only the `mir` of an account has the command `executor`. Every other console, and Windows, refuses it
+  with exit 127 and `mir: account executor unavailable; sync Mir capabilities for this account`. They
+  started the Python executor before. `mir policy resolve` starts the pinned program itself.
+- The Python executor `tools/mir_executor/` and the tool that copied it into projects,
+  `tools/executor_sync.py`, left the package and the wheel. Nothing in Mir Yoke starts an executor in
+  Python. The manifest `tools/mir_executor/COMMON_MANIFEST.json` stays, so that an older copy in a
+  project is recognised as before, and such a copy keeps working with its own pinned program.
+- The refusal of a Claude sub-agent under `force_codex` names only the direct start of Codex.
+- `scripts/loop_driver.sh` left the package. Each of its steps was a dispatch. `mir loop` stays.
+
 ### Added
 
 - `mir memory` runs in the native console without a Python interpreter.
+- A release reaches the machine that holds the source repository without a push. The account
+  record `.local/state/mir/local-source.json` names the local repository and the folder of the
+  native files for their published addresses; the addresses, commits and digests in locks and
+  receipts stay as they are. `tools/native_release.py --built OWNER/REPO` pins files that this
+  machine built for its own target (ADR-80, amendment 2026-12-24).
 - `mir test inspect` shows the checks a project declares in
-  `harness/project-tests.json`; `mir-init plan|apply --tests` drafts that file.
+  `harness/project-tests.json`; `mir-init plan|apply --tests` drafts that file. The
+  draft takes the project's name from the Kit, the Profile or the folder, and `mir test run`
+  can start each of its checks as it is.
 - `mir test run` runs one declared check in the working tree and answers with a verdict
-  from the exit code and the framework's own report (pytest, cargo, unittest, or a
+  from the exit code and the framework's own report (pytest, cargo, unittest, Flutter, or a
   validator's exit code). `mir test show` reads that record again. Not on Windows yet.
+  A cargo test may name its target (`scenarios/cart::price`, `lib/cart::price`), so one
+  test no longer builds and starts every target of the crate. A check with the adapter
+  `flutter` runs `flutter test` with `--reporter=json` at its end, and
+  `test/cart_test.dart::cart price` names one of its tests.
 - `mir test prove` answers whether a declared check notices a defect. It reverts files or
   applies a patch in the working tree, runs the check again and puts the files back. A
   compile or collection error does not count as caught. The next `mir test` call repairs
-  what a killed `prove` left.
+  what a killed `prove` left, also after the system emptied its temporary folder: the earlier
+  bytes lie in `.mir/runtime` where Git ignores it, otherwise in the Git folder of the work tree.
 - An install brings the global settings. The first session of a project that serves
   `session-start` writes the defaults of the release to the account file
   `.mir/model-routing/sub-agent-policy.json` when there is none, and a later release renews
@@ -69,30 +107,162 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `mir memory query --semantic` / `--hybrid` search with them. The vectors of an unknown
   or another encoder are never used; the next backfill replaces them.
 - `mir context backfill-vectors [--dry-run] [--limit N] [--batch-size N]` counts the
-  document chunks without a vector or embeds their documents again in parts, and
+  document chunks without a vector or embeds them in parts, and
   `mir context sync --embed-batch-size N` limits the texts of one request.
 - `mir memory inspect`, `replace` and `retire` show one fact, put a new value in the place
   of an active one, and end facts with a reason. `retire --dry-run` changes nothing.
+- `mir memory insert` and `mir memory replace` take `--method` (`authored`, `extracted`,
+  `measured`, `inferred` or `imported`) and `--source`, and store how a fact was reached. An
+  extracted, inferred or imported value never ends a stated one: `replace` refuses it, and an
+  ingestion leaves both. `mir memory query` and `mir context pull` mark such a fact, for example
+  with `[inferred]`. Without `--method` nothing changes.
 - `memory_write.arguments: strict` in `harness/project-policy.json` makes
   `mir memory insert` refuse a subject or predicate that is not canonical, and a blank or
   very large object. A policy file that cannot be read refuses the insert as well.
 - `post_edit_memory_sync.fact_scope` in `harness/project-policy.json` turns an edited
   decision record into facts, through `mir memory ingest-md` before the sync. It is `off`
   by default. What is not stored is named with the command that repeats it.
+- `mir memory query` and `mir context pull` find a fact by the name of its subject, as
+  `tasks/lessons.md` and `docs/memory-map.md` print it: the whole name first, then the text
+  search as before, then names that hold half of the question or a name that stands in it.
 - `mir loop` reads step lines with the status behind the text (`Step 8: read it | TODO |
   brief=...`). `plan_cursor.section` = `first_open` in `harness/project-policy.json` reads the
   first section with an open step instead of the first one; `active` reads only the first
   section whose heading is `Active` or starts with `Active —`, and `mark` refuses a step of
-  another section. `mir loop next --json` also prints `task_heading` and `step_summary`.
+  another section; `marked` prefers an open section whose heading holds the word `ACTIVE` or
+  `IN_PROGRESS`. A step whose status is another word in capitals (`Step 3: DOING | ...`) is open
+  work: `next` passed over it without a word, and `mark` did not find it. `COMPLETED`, `COMPLETE`
+  and `SUPERSEDED` close a step like `DONE` and `CLOSED`.
+  `mir loop next --json` also prints `task_heading` and `step_summary`.
+- `mir check docs` finds missing paths in the documents and decision records that disagree. In a project
+  without its own `tools/harness_consistency` a finding stops the merge gate. The new family `documents` of the
+  project policy names further files, and documents that `mir memory render` leaves out without `--exclude-path`.
+  It also warns, without a finding, of a link to a file of one computer, of a code span that starts
+  with a folder of the project and names nothing there, and of a decision number without a record.
+- `context_pull` in `harness/project-policy.json` limits `mir context pull`:
+  `max_query_bytes`, `max_results` and `max_answer_bytes`, and `fail_when_only_outdated`.
+  Without the family the project limits nothing. `mir settings` shows the values that are set.
+- `context_pull.facts` with `linked_documents`: `mir context pull` shows only facts that the store links to an
+  indexed document, before it ranks and counts them, so a private ledger in the same store stays out of the answer.
+- `mir context pull` knows the Korean words for code, documents, settings, tests, work and
+  risk, also with a particle on them, and shows the references of the Profile for them. New
+  English words are `catalog`, `policy`, `check`, `contract`, `gate`, `verification` and
+  `delegation`. An English word with a Korean particle on it counts, too.
+- The context pull that the prompt hook suggests keeps Korean words of two syllables.
+- When no document matches inside the paths of `mir context pull --path`, the answer says so and
+  how to ask without them. It looked as if nothing was stored.
 - The help and the usage of `mir memory`, `mir memory query`, `mir context` and
   `mir context sync` name every command and option they have. `mir test --help` lists the
   commands of `mir test`.
 - `[memory.embedding] api_key_settings_path` names the settings file of a local embedding
   service. The console takes the key from `auth.api_key` there when the variable of
   `api_key_env` is empty, and only for `http://127.0.0.1:<port>` with `Bearer`.
+- `mir capability digest <folder>` prints the digest of a package that a person approves in
+  `active_package_digest_acknowledgements`.
+- `mir ontology mapping|impact|lookup|mk` checks and reads the project's map of terms and asks the
+  Memory Keeper, with the answers of the copied `scripts/mir_ontology.py`, which a project can
+  delete. The handoff packet computes its pins itself and starts no program of the project.
+- `mir problem --about <subject> "<sentence>"` records in the project's own hook log that a Mir tool, hook
+  or instruction fails or misleads, and `mir problem --last-refusal "<why>"` that the guard was wrong. It
+  works offline and sends nothing. A refusal of the guard and the first line of a session name the command.
+  `--about refusal:<reason>` counts under the class of that refusal, for a guard with a log of its own.
+  A session also names, with their count, the classes that its project reported twice or more in 14 days.
+- A line of `.mir/runtime/hook-invocations.jsonl` names the rule of a refusal (`reason`) and the Mir
+  subcommands, skills and MCP tools of the call (`use`), as fixed words. It holds no command, path or
+  argument. A refusal of the bootstrap gate gets a line, too, where the project serves the guard.
 
 ### Changed
 
+- `mir`, `mir --help` and `mir help` give one line for each command. The help of `mir memory`, `mir context`,
+  `mir relations`, `mir policy`, `mir problem` and `mir settings` says in plain words what a command and its
+  arguments are for; the numbers of old decisions are gone from it. `mir policy resolve --help` works.
+- `mir context pull` says so when it finds nothing: `[none] no match in 12 indexed documents and the facts`, with what to
+  try next, also among the `notices` of the JSON answer. An empty answer read like "there is no such decision".
+- `mir context pull` and `mir memory query` answer a question in a sentence. The text search asked for a passage with
+  every word, so a sentence found nothing; one word is enough now, and the passages with more and rarer words come
+  first. Common English and Korean words of a question do not count, a Korean word is also found without its
+  particle and an English one with or without its plural `s`, a name such as `D-12` counts as a whole first, and
+  text in quote marks must be there. A fact is one sentence, so it must hold more than half of the words, or its
+  subject half of them.
+- `mir context pull` without a vector search says `[weak]`, with the words that were found, when no passage holds more
+  than half of the words of the question.
+- `mir memory inspect` takes the number of a fact as a search shows it: `mir memory inspect 7` or `'#7'`.
+- `mir relations` names the ordinary search when the project declares no relation there, or none with that anchor.
+- The default work method names four methods in one line: the domain words (DDD), the behaviour scenarios (BDD), the
+  responsibilities of the parts (RDD, responsibility-driven design) and the test first (TDD), each with the question that
+  calls for it. `mir-core:design` has a new reference for words and responsibilities, and `mir-code:testing` says how a test
+  comes first without being bent to pass. Nothing new blocks.
+- The default work method asks a brief for a sub-agent to say what comes back: its content, its length and what was not
+  checked. A long result goes to a file that the answer names.
+- The first line of a session and the default work method ask for evidence that still covers the final
+  state, no longer for each check again. After a compaction the handoff says that no open item was read
+  from `tasks/plan.md` instead of that there is none. The skills `rust`, `testing`, `code-review`,
+  `automation`, `ontology` and `repo-maintenance` lost rules that asked for repeated or manual work.
+- A project inspection with the skill `repo-maintenance` also runs Anthropic's `prompt-audit` and
+  `harness-audit` in Claude Code. Both report and propose a diff; they change nothing.
+- The common skills were read as a whole and shortened, with pstack (MIT) as the yardstick: a skill does one job
+  and keeps only sentences that change a decision. Most entries lost what their pages or other skills repeat.
+  The common rules taken from pstack are in own words. `repo-maintenance`: the order of remedies for a recurring
+  problem; all 22 items stay. `bluebricks`: the one fact that makes a change safe, and a page for bugs of unknown
+  cause and changes of structure. `testing`: what else a number could mean, a test judged by two imagined edits,
+  the run of the real app. `automation`: an assumption tested after two failed fixes, a run judged by what it
+  left. `verify`: a result covers its patch. The tree `spec/` keeps its format.
+- The grammar of the handoff hook moved from the skill to `docs/operations/handoff-packet-reference.md`. The skill
+  page now says only what an agent has to do.
+- The hook log of a project has a limit: above 4 MiB it becomes `hook-invocations.1.jsonl`, which replaces
+  the older one, and a new log begins.
+- The native console answers `mir capability` without Python on macOS and Linux, also for a project
+  that release 0.8.0 or an older one enrolled.
+- On macOS `mir capability` and `mir bootstrap` of the Python package (`uv run mir`, `uv tool install`)
+  install with the native console that the package pins, whatever console the account has. They take
+  it from the kept file, from the local copy of the release or over HTTPS, and check its size, its
+  SHA-256 and its kind of program at every start. A console that fails a check is one line and exit 1.
+  A package whose pin is from 0.18.0 or before still installs with Python, and so does the package on
+  Linux and Windows.
+- `mir bootstrap` activates and finalizes the capabilities of a project with the same commands. It
+  asks Python only for its version.
+- `mir capability` and `mir bootstrap` do not write a capability home that has the generation marker
+  `.capability-generation.json` on macOS and Linux; they still read one. The line names the file.
+  When no older Mir uses the home, move the file away and run the command again. A preview is not
+  ready there and has the same line in `refusal`.
+- When something that `mir capability` needs is not there or cannot be read, such as `git`, the
+  folder for temporary files, or settings of Codex that are no UTF-8, it answers with one line and
+  exit 1. `mir bootstrap` writes that line into its receipt.
+- `mir capability sync --apply` writes nothing with a configuration of `schema_version` 1 or 2, and
+  its preview says so in the field `refusal`. It wrote an enrollment without a binding before, which
+  no command could update. The line names the way out, `mir capability update --apply`, or the
+  enrollment that keeps the account where it is. `update --apply` refuses such a configuration of
+  the source, and `mir bootstrap` one of the project.
+- When the move of an account from 0.8.0 fails, the undo gives back the provider, the documents and
+  the files, and names the packages of the two runtimes as not back. Run the update again.
+- An interrupt ends a writing `mir capability` command by the signal and without a traceback;
+  the guard folder of the capability home is gone by then. `mir bootstrap` ends in the same way
+  when it comes during the activation. When the disk refuses a state file, or the home changes its
+  place meanwhile, `mir capability` answers with one line and exit 1.
+- When `mir capability sync --apply` or `update --apply` fails, each managed file gets its bytes
+  and its mode back. The undo gave mode 600 to files that had another one, and it made a file out
+  of a link that the project keeps in place of an agent that it owns.
+- A second fault during that undo no longer ends it. Each remaining step is tried once, and the
+  answer is `local rollback was incomplete:` with every failed step, its path and its cause. The
+  state documents and the packages of the runtimes go back only when the previous provider is in
+  its place again; until then it stays in `.active.previous`. The new provider stays in its place
+  when `.active.previous` is not the folder of before.
+- An interrupt after the last file of an apply waits until the previous provider and the guard
+  folder are removed. Before, it left them, and every later apply refused. A cleanup that fails
+  says that the new state is active and names the folder that is left.
+- `mir capability` fetches a published program with `curl`.
+- `mir run-python` ends as Python does with a script that raises `SystemExit`: a text goes to stderr
+  with exit 1, and `None` is exit 0. The text got lost, and `None` was exit 1.
+- `mir capability` names a package that the active provider has and the configuration of the
+  project does not declare. It ended with a `KeyError` before.
+- The bootstrap refuses a capability configuration whose `repo_kinds` is not
+  `config/repo-kinds`, as `mir capability` already did.
+- `mir context pull` refuses a blank query, a `--k` outside 1 to 50, and a `--path` that is
+  absolute, blank or holds `..`, with exit 2 and one line that names the argument. It answered
+  before, and left out such a path with an advisory.
+
+- `mir generate-derivatives --check` names the generated `AGENTS.md` of a folder whose `CLAUDE.md`
+  is gone (`orphan ...`) and exits 1 until somebody removes the file.
 - The daily archive sync follows the project's own declaration and family. It
   admits only a proven migration ledger, keeps rows the project no longer lists,
   and refuses a missing root that still has stored documents.
@@ -104,8 +274,31 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   once and go on.
 - A review without a role file takes model and effort from the category `final_review`
   of the settings. `--model` and `--reasoning-effort` still win.
+- When `config/project-hooks.json` is gone, the derivative generator names each hook
+  registration that stays, with and without `--check`. It removes none. The next write
+  drops the mapping, so later runs are silent.
 - The skill entries are shorter, and no skill tells the reader to delegate or
   assigns a role.
+- The plugin's checks after an edit and its write guard hand findings and warnings to the
+  model as `additionalContext`. A finding reached only the person before, and a warning
+  nobody. No pattern and no decision changed.
+- A refusal of the write guard says what to do instead.
+- The write guard no longer refuses a dangerous word that a command only carries: the arguments of `echo` and
+  `printf`, the pattern of `grep`, `rg` and `sed -n '/x/p'`, the message of `git commit` and `git tag`, a
+  heredoc for `cat` or `tee`, the sentence of `mir problem`. This counts only when every program of the call
+  is one of a short list, the text is in a small grammar that Bash and zsh read alike, and it does not write
+  a file and start `git` or `mir` together. Any other call is read as whole text, as before. A `block` rule
+  that a project added to its own deny list still sees the whole text.
+- The five tools of `mir-mcp` say what they return and when to use them, and the server
+  explains its refusal codes and paging in its instructions. Names, parameters and limits
+  are the same.
+- The `CLAUDE.md` that `mir bootstrap` drafts holds no notes on Yoke's own bootstrap. The
+  recipe of the Project Agent Kit names the context pull for tasks that a past decision
+  could change; it asked for one at the start of each session before.
+- The plugin's retrieval advisory asks for the files, decisions and ADRs that the prompt
+  names. It asked for the first words of the prompt before.
+- The wheel no longer carries the packages `mir.core.registry` and `tools.agent_loader`.
+  No command, hook, script or plugin used them.
 - A metadata refresh keeps `archived`, and keeps `expired` unless the document was
   in the category `archive`, where the classifier itself sets it.
 - `mir context sync`, `mir context backfill-vectors` and the edit hook send at most 32
@@ -120,9 +313,95 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   it before wherever it led, the others when it led to a file in `.mir`. `mir migrate up` no
   longer makes the missing file of a link. A link outside `.mir` that `--db` names is
   treated as before.
+- `mir memory query` refuses a blank question and a `--limit` outside 1 to 1000. `mir memory
+  insert` refuses a blank subject, predicate or object, and like `replace` a subject or
+  predicate that holds a control character or a line end and a subject that starts with a
+  slash or has a part `..`.
+- `mir migrate status` without a database prints the line of `mir memory query` and ends with
+  exit 2. It ended with exit 1 and an error of SQLite. `status`, `result` and `list-jobs` of
+  the executor no longer make a `tasks/jobs.db` when there is none.
+- The wheel no longer has the entry point group `mir.embedding_backends`, and eight schemas of
+  `docs/templates/_schema` are gone: `agent_frontmatter`, `arch`, `phase`, `prd`,
+  `review-rounds`, `s4_input`, `skill` and `tdd`. Nothing read them.
+- The documents describe Mir Yoke as the supply of Mir Central: one install for the account,
+  `mir-init`, and the project's declaration are the ordinary way. The Starter is the way without an
+  install, and the Project Agent Kit the way to a full foundation. Decisions that hold the same rule are
+  merged, and replaced decisions, guides, examples and records are in `docs/_archive/`. Nothing that an
+  install delivers has changed.
+- The capability manager has one way to apply. The Python route behind an explicit host approval
+  client, which nothing started, is in `docs/_archive/before-mir-central/` with its tests.
+- The specification of August 2026 and the six old rule texts of `.ai-harness/` are in `docs/_archive/`.
+  The rules for a change are in `CONTRIBUTING.md`, and `.ai-harness/` holds the deny list. A copy of this
+  repository that `mir bootstrap` turns into a project gets no `.ai-harness/bluebricks.md`, because the
+  command rewrites that file only where it finds the released one.
+- Thirteen shell hooks of `.claude/hooks/` that nothing started are in
+  `docs/_archive/before-mir-central/`. The jobs of the lifecycle plugin replace ten of them and
+  `project-hooks tdd-guard` one; nothing replaces `tdd-task-created.sh` and `tdd-task-completed.sh`.
+  A copy in a project is not touched, and `mir-init` still recognizes the released versions of the
+  scripts that it converts. The session start, the write guard with its helpers and the delegation
+  launcher stay. The [migration guide](MIGRATION.md) names each replacement.
 
 ### Fixed
 
+- The write guard finds a forced or recursive removal by its words: a target in quotes, in second place, after `--`, with
+  `-rfv`, the long options or `${HOME}`. An exact path below a folder `tmp` passes in quotes. `git commit -n` counts like
+  its long form, and secret names, `.git` and `.mir/memory.db` are protected in any case of the letters.
+- A `harness/project-hooks.json` that cannot be used no longer switches the write guard off without a word. The guard keeps
+  the refusals that need no declaration, and each session hears once that the hooks are off and how to repair the file.
+- `policy-resolve` and the executor read a model-routing lock with `"form": "own"`, which holds no copy of the shared values.
+- The write guard no longer refuses a download that goes to `shasum` or `python3 -m json.tool`, nor a rebase or push of a
+  branch whose name only begins with `main`.
+- A deny-list rule without a valid severity counts as `block` and says so. It was switched off without a word before.
+- `mir capability` asks Codex for the plugins of its own marketplace only. The wide question loads the whole remote
+  catalogue: on one computer it took over two minutes, and the status answered `no-answer`.
+- `mir policy resolve` gives a category of the project's own the route that the project declares. It gave the default
+  route without a word. A name that no route has is an error with exit 2, and `default` names the default route.
+- The two Mir programs had a different migration 018 each. They now share one row of numbers: 018 adds the history patterns
+  of an archive, 019 the metadata of the vector index. `mir migrate up` brings a store of either program to 019 in one
+  transaction. It refuses a store whose list of migrations does not match its tables, and leaves that file unchanged.
+  A store at 018 is still read and written.
+- The handoff text names a command that the project has: `mir ontology` where there is no `scripts/mir.sh`.
+- `mir-mcp` says what to do after a wrong folder in `handoff_pins` and after a time-out.
+- An order of the owner in a handoff turn holds when the client writes a row of its own, such as the end of a background
+  task. The row counted as the next request, and a ban on commands or file changes ended with it.
+- `mir context sync` keeps the link between a fact and its document when the document was away for one sync, and mends the
+  links that a store has lost.
+- `mir context sync` names a folder that it cannot read and deletes nothing below it. A linked file, or one that is not
+  UTF-8, is skipped and no longer an error, and a failure no longer makes the next sync write every document again.
+- An answer of `mir memory query` names the subject of a fact before the predicate.
+- Two sessions that open an old memory store at the same time both succeed. One of them failed with "table already exists".
+- `mir loop mark` loses no mark of another session, keeps the mode of the plan, and refuses a reason that would begin another
+  line or another field.
+- PreCompact replaces a file at the path of `recovery_file` only when that file is a snapshot, and never one in `.git` or
+  the memory database. A refresh that failed prints one line, and the log of the hooks has exit code 1 for it.
+- `mir-mcp` answers `ping`, also before the session is open.
+- The write guard refuses a forced push to a protected branch also as `git -C <folder> push --force`, as
+  `HEAD:main` and in the quoted command of `ssh`. It let these through before.
+- Codex refuses a tool call when it cannot run the guard of `mir-lifecycle-hooks`
+  (`"onFailure": "block"`, Codex 0.173.0 and later). A Codex session that was open during an
+  update of the plugin ran every command without the guard before.
+- The handoff hook finds the request of the current turn in every transcript. A turn above
+  1 MiB, a Unicode line separator or half an emoji in a text, and a broken older row hid it: the
+  turn then ended with "hook unavailable", and the owner's ban on commands or file changes in a
+  handoff turn was not enforced. A session that keeps no transcript ends without that warning,
+  unless its answer holds a packet.
+- The commit and merge checks see a program behind a bundled option with a value
+  (`xargs -0n 1 git commit`, `sudo -nu me ...`) and behind `runuser -u`.
+- A role text with four or more double quotes in a row gives a valid Codex role file.
+- The session notice about the write guard also appears in a profile home whose `plugins` folder
+  is a link.
+- `mir context sync` makes no table for chunk vectors in a store without an archive. A
+  program that has no sqlite-vec could not copy such a store any more.
+- `mir context pull --path` finds the documents of an archive in any folder of the project, such
+  as `config` or `modules/clock`, and not only in `docs`, `tasks` and `.ai-harness`. No new
+  sync is needed.
+- The shell reader of the merge gate and of the raw `codex exec` check takes the
+  number of a redirection for what it is (`bash 2>x -c '...'` passed as a script
+  file), knows seven more programs that start another one (`arch`, `doas`, `entr`,
+  `flock`, `script`, `taskpolicy`, `watch`), and drops a lone backslash at the end
+  of a command, as Bash does.
+  It also reads the command that an option hands to a shell, as in
+  `flock x -c '...'`, `su me -c '...'` or `script -qc '...' f`.
 - Role names, descriptions and MCP values are written as TOML strings.
   Unsupported description forms are refused, and frontmatter never reaches a
   generated body.
@@ -147,9 +426,56 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - An error of `mir memory render --apply` no longer names its temporary file.
 - `mir context pull` without `--path` searches every archive. It searched only the
   references that the Profile always selects before.
+- `mir context pull --path` gives the hits in the named path first, and the references of
+  the Profile fill the rest. A pull whose hits are all outdated says so in its first line.
+- A chunk whose text did not change keeps its vector through an edit, a sync without the
+  service and a repair. A store that names its folders by relative paths is not indexed
+  again. `mir memory doctor` counts the chunks without a vector.
 - A sync says in one line which changed documents it stored without vectors, how many
   vectors went with the old text, and that `mir context backfill-vectors` makes them again.
   The edit hook passes the line on. Exit codes stay.
+- A project path with more slashes, with `/./` or of `/` names the same project everywhere.
+  The bootstrap check accepted a program inside such a project, and the TDD notice stayed
+  silent. A receipt without its manifest no longer prints the complaint of the hash program.
+- The merge gate and the check for raw `codex exec` read a command as Bash does: quotes,
+  substitutions, heredocs, the text of `bash -c`, `eval` or `trap`, and a program behind
+  `timeout`, `nohup` and the like. A text that only names the program passes.
+- `scripts/verify_context_paths.py` checks the file of a link to a section. It no longer
+  takes a file that a project writes for itself, such as `harness/project-policy.json`, for a
+  missing path.
+- No message about the embedding service shows the user, the password or the query of its
+  address or of a proxy. Only `mir memory doctor` hid them. A proxy address with a password
+  and without a port is no longer refused.
+- No message shows the key of the embedding service: not for a key that no header can hold
+  (`Illegal value of the header authorization`), and not when the service sends it back.
+- When another sync stores or removes a document while the embedding service works on it, the
+  first one leaves it for the next run and says so. It put the older text back before.
+- `status`, `result`, `sweep`, `resume` and a dispatch of the Python executor facade treat a
+  deeply nested `.mir/bin/executor-query.json` as every other bad pin. They ended in a traceback.
+- The account installers keep a retired file that somebody saves between the last look and
+  the removal. They removed the new text and reported success.
+- The native derivative generator reads its records in every encoding that the Python one
+  reads: UTF-16, UTF-32 and UTF-8 with a byte order mark. It refused such a record, and took
+  such a manifest for none.
+- A Codex session gets its project's memory index at its start, and the project's receipt names
+  the runtime that ran. The hook looked for two variables that no hook gets, so it took every
+  Codex session for a Claude session. It takes the runtime from the plugin cache that holds its
+  program, and records none when it cannot tell.
+- The generated `.codex/config.toml` carries the `env` table of an MCP server from
+  `.mcp.json`. It was left out without a word. Each value is written as it stands in the
+  source, a `${NAME}` too, so state such a value in full. An `env` that is no object of
+  strings is refused with the names of the server and the variable.
+- A backslash in a role text stays a backslash in the generated `.codex/agents/<role>.toml`,
+  also without a composition record and with `"instructions": "sections"`. One at the end of
+  a line joined two lines; most others made a file that Codex cannot read.
+- The `resume` of a project's own executor copy puts `[mir_executor]` in front of every error that it
+  reports. An error of a hook, of the job database or of a saved option came without the mark.
+- The refusal of a Claude sub-agent under `force_codex` names `mir executor execute`. It
+  named the Python module `tools.mir_executor`, which a project no longer carries.
+- `/review-code` uses `mir-code:code-review`, the skill for diffs and code quality; where it
+  is off, `mir-core:verify`. A pack names only commands of its own plugins, so
+  `content_workspace`, which has no `mir-code`, no longer selects it: the next update of
+  such a project removes an unchanged copy and refuses at a changed one. The account copy stays.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 
@@ -881,7 +1207,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 - On the first author block only, a line that cites source lines and makes a universal claim
   about quoted output (all/every/always and Korean equivalents, with an output verb) gets one
   re-read request: keep the claim only if each case's quoted literal shows it, else narrow it.
-  Three of the last six my-life chains misstated the same source branch in this form. Recipient
+  Three of the last six chains of one project misstated the same source branch in this form. Recipient
   answers and the final retry skip it; it is a verification request, not a finding.
 
 ### Changed
@@ -1191,8 +1517,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
   config carries `{}`.
 - A `mir` older than 0.13.37 cannot load this release's provider config. Update the `mir` code
   before the provider.
-- ADR-91 records two 2026-10-27 amendments (owner decisions, Discord 1564607534323732632 and
-  1564633173516755045).
+- ADR-91 records two 2026-10-27 amendments (owner decisions).
 - Bump release surfaces to 0.13.37 and regenerate the adopter payload.
 
 ## [v0.13.36] — 2026-10-27 — Codex 0.164 legacy MCP interoperability
@@ -1212,8 +1537,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 
 ### Changed
 
-- ADR-91 records a 2026-10-27 amendment to §4.7 (owner decision, Discord
-  1564465079863484509).
+- ADR-91 records a 2026-10-27 amendment to §4.7 (owner decision).
 - Bump release surfaces to 0.13.36, renew this checkout's own lifecycle acknowledgement, and
   regenerate the adopter payload.
 
@@ -1232,7 +1556,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 ### Changed
 
 - `skills-hooks` packages (`mir-lifecycle-hooks`) now follow the `mir-mcp` acknowledgement
-  rule (owner decision, Discord 1564336518967857153). Only the consumer-owned
+  rule (owner decision). Only the consumer-owned
   `config/capability-sources.json`, or the explicit `--config`, supplies the acknowledgement;
   a provider-only or bundled configuration's value does not count. A provider update that
   changes the hook bytes fails closed until the consumer renews
@@ -1600,7 +1924,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 
 ### Fixed
 
-- The Stop check skipped a packet whose labels were translated (round f, quietleaf: Korean
+- The Stop check skipped a packet whose labels were translated (round f, one project: Korean
   headings, pins re-fenced without the `handoff pins:` marker, enlarged authority). A packet is
   now also recognized by forwarded pin keys (`pin_inventory`, `mapping_sha256`) or a handoff
   heading line, so such packets get the one-shot repair. Plain replies stay untouched.
@@ -2259,7 +2583,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 Added the `force_codex` sub-agent execution policy to the template:
 
 - `config/sub-agent-policy.json` global switch (`force_codex` / `select` / `per_project` /
-  `unrestricted`) with a `MIR_SUB_AGENT_POLICY` home-server overlay, fail-closed to `force_codex`.
+  `unrestricted`) with an overlay file named by `MIR_SUB_AGENT_POLICY`, fail-closed to `force_codex`.
 - `.claude/hooks/sub-agent-policy-gate.sh` — a slug-free, family-invariant PreToolUse hook that
   hard-blocks Claude `Agent`/`Task` sub-agent spawns under `force_codex` (`exit 2`), with a
   `MIR_R3_FALLBACK=1` escape, wired via a new `^(Agent|Task)$` settings entry.

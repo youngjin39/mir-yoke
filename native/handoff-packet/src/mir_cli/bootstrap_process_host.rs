@@ -2,37 +2,19 @@
 use super::{CommandOutput, CommandRequest, Error, Host, authored};
 use std::{
     fs,
+    io::{self, Read},
     path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
+    sync::mpsc::{self, Receiver},
+    time::{Duration, Instant},
 };
 
 #[derive(Default)]
 pub struct ProductionHost {
-    #[cfg(unix)]
-    manager: Option<crate::mir_cli::capability_manager::ProductionManager>,
-}
-impl ProductionHost {
-    /// Import once before the caller redirects text or initializes the provider.
-    #[cfg(unix)]
-    pub fn import_capabilities(
-        &mut self,
-        cli: &Path,
-        root: &Path,
-        output: crate::mir_cli::capability_manager::Output,
-    ) -> Result<&mut crate::mir_cli::capability_manager::ProductionManager, Error> {
-        match self.manager {
-            Some(ref mut manager) => Ok(manager),
-            None => {
-                let mut manager =
-                    crate::mir_cli::capability_manager::ProductionManager::start_with_output(
-                        cli, root, output,
-                    )
-                    .map_err(|e| os_error(cli, e))?;
-                manager.import()?;
-                Ok(self.manager.insert(manager))
-            }
-        }
-    }
+    /// What the account installer warned of, while somebody else tells it.
+    pub(crate) told: Option<String>,
+    /// What a test of the bootstrap has in place of the account installer.
+    pub installer: Option<fn(&[String]) -> super::CapabilityOutput>,
 }
 
 fn os_error(path: &Path, error: std::io::Error) -> Error {
@@ -51,34 +33,27 @@ impl Host for ProductionHost {
     ) -> Result<(Vec<String>, serde_json::Value), Error> {
         super::surfaces::validate_surfaces_for_profile(root, profile, self)
     }
-    #[cfg(unix)]
-    fn capability_import_for(&mut self, root: &Path, finalize: bool) -> Result<(), Error> {
-        use crate::mir_cli::capability_manager::Output;
-        if self.manager.is_none() {
-            let cli = std::env::current_exe().map_err(|e| os_error(Path::new("."), e))?;
-            self.import_capabilities(
-                &cli,
-                root,
-                if finalize {
-                    Output::Finalize
-                } else {
-                    Output::Activate
-                },
-            )?;
+    fn warn(&mut self, warning: &str) {
+        match &mut self.told {
+            Some(told) => *told += &format!("{warning}\n"),
+            None => eprintln!("{warning}"),
         }
-        Ok(())
     }
     #[cfg(unix)]
     fn capability_main(&mut self, argv: &[String]) -> Result<super::CapabilityOutput, Error> {
-        let mut manager = self
-            .manager
-            .take()
-            .ok_or_else(|| Error::new("RuntimeError", "capability manager was not imported"))?;
-        let mut output = super::CapabilityOutput::run(argv, &mut manager)?;
-        let captured = crate::python_json::Text::from_wtf8(&manager.captured)
-            .map_err(authored::adopt_error)?;
-        output.stdout = captured.concat(&output.stdout);
-        if argv.first().is_some_and(|s| s == "finalize") && !output.stderr.is_empty() {
+        use crate::mir_cli::capability_manager::Console;
+        // The warnings of an activation are part of its reason. Those of a finalize show at once.
+        let activates = argv.first().is_some_and(|word| word == "sync");
+        self.told = activates.then(String::new);
+        let output = match self.installer {
+            Some(installer) => Ok(installer(argv)),
+            None => super::CapabilityOutput::run(argv, &mut Console::new(self)),
+        };
+        let told = self.told.take().unwrap_or_default();
+        // An error has no place for them.
+        let mut output = output.inspect_err(|_| eprint!("{told}"))?;
+        output.stdout = crate::python_json::Text::from(told).concat(&output.stdout);
+        if !activates && !output.stderr.is_empty() {
             use std::io::Write;
             use std::os::fd::AsFd;
             let stream_error = |e| {
@@ -406,7 +381,11 @@ fn execute(request: &CommandRequest, clean: bool) -> Result<CommandOutput, Error
             command.env_remove(key);
         }
     }
-    let output = command.output().map_err(|e| {
+    let ran = match request.limit {
+        None => command.output().map(Some),
+        Some(limit) => within(&mut command, limit),
+    };
+    let output = ran.map_err(|e| {
         #[cfg_attr(not(unix), allow(unused_mut))]
         let mut cwd_accessible = request.cwd.is_dir();
         #[cfg(unix)]
@@ -425,6 +404,11 @@ fn execute(request: &CommandRequest, clean: bool) -> Result<CommandOutput, Error
                     .replace(&format!(": {path}"), &format!(": PosixPath({path})")),
             )
         }
+    })?;
+    let output = output.ok_or_else(|| {
+        let limit = request.limit.unwrap_or_default().as_secs();
+        let told = format!("{executable} gave no answer within {limit} seconds");
+        Error::new("TimeoutExpired", told)
     })?;
     #[cfg(unix)]
     let returncode = {
@@ -446,6 +430,41 @@ fn execute(request: &CommandRequest, clean: bool) -> Result<CommandOutput, Error
         result.stderr = authored::decode(result.stderr)?.into_bytes();
     }
     Ok(result)
+}
+
+/// The end of the program and of what it prints, or nothing when that takes longer.
+fn within(command: &mut Command, limit: Duration) -> io::Result<Option<Output>> {
+    fn whole(pipe: Option<impl Read + Send + 'static>) -> Receiver<io::Result<Vec<u8>>> {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut data = Vec::new();
+            let read = pipe.map_or(Ok(0), |mut pipe| pipe.read_to_end(&mut data));
+            // Nobody listens any more when the limit has passed.
+            let _ = sender.send(read.map(|_| data));
+        });
+        receiver
+    }
+    let end = Instant::now() + limit;
+    let left = || end.saturating_duration_since(Instant::now());
+    let mut child = command.spawn()?;
+    let (stdout, stderr) = (whole(child.stdout.take()), whole(child.stderr.take()));
+    let printed = (stdout.recv_timeout(left()), stderr.recv_timeout(left()));
+    let status = loop {
+        match child.try_wait()? {
+            None if !left().is_zero() => std::thread::sleep(Duration::from_millis(5)),
+            status => break status,
+        }
+    };
+    if let (Some(status), (Ok(stdout), Ok(stderr))) = (status, printed) {
+        let (stdout, stderr) = (stdout?, stderr?);
+        return Ok(Some(Output {
+            status,
+            stdout,
+            stderr,
+        }));
+    }
+    let _ = child.kill();
+    child.wait().map(|_| None)
 }
 
 fn validate_schema(

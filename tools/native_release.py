@@ -1,6 +1,10 @@
-"""Pin published native binaries, never a local rebuild, into an explicit lock.
+"""Pin native binaries into an explicit lock.
 
 Offline: --directory contains GitHub's release.json and all downloaded assets.
+Local delivery (ADR-80 rule 2): with --built OWNER/REPO the directory holds the files that
+this machine built from --source for its own target, and no release.json. The pins name the
+address that a prerelease of them would have; the account record of local copies says where
+they lie. The pins of the other targets stay; the console pin file names this target alone.
 Online: --repo OWNER/REPO --tag native-<12-char SHA> uses read-only gh operations.
 Use --cli-pin config/cli-native-artifacts.json for a release that includes mir.
 """
@@ -19,7 +23,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from mir.core.capabilities.native import validate_artifacts
+from mir.core.capabilities.native import host_target, validate_artifacts
 
 MAC_TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin")
 TARGETS = (
@@ -52,9 +56,20 @@ def path_identity(path: Path) -> tuple[int, int] | None:
     return info.st_dev, info.st_ino
 
 
+def built_release(directory: Path, source: str, repository: str) -> dict:
+    """The record that a prerelease of these files would have."""
+    tag = f"native-{source[:12]}"
+    base = f"https://github.com/{repository}/releases/download/{tag}"
+    return {"tag_name": tag, "target_commitish": source, "prerelease": True, "assets": [
+        {"name": path.name, "size": path.stat().st_size,
+         "browser_download_url": f"{base}/{path.name}"}
+        for path in sorted(directory.iterdir())
+    ]}
+
+
 def pin_release(
     directory: Path, lock_path: Path, source: str, cli_pin: Path | None = None,
-    mac_only: bool = False,
+    mac_only: bool = False, built: str | None = None,
 ) -> None:
     """Validate the full release or Mac cohort before writing native pins."""
     if mac_only and cli_pin is None:
@@ -88,7 +103,12 @@ def pin_release(
 
     release_path = directory / "release.json"
     refuse_input_alias(release_path)
-    release = json.loads(release_path.read_text(encoding="utf-8"))
+    if built is None:
+        release = json.loads(release_path.read_text(encoding="utf-8"))
+    elif release_path.exists():
+        raise ValueError("--built is for files of this machine, not for a downloaded release")
+    else:
+        release = built_release(directory, source, built)
     tag = release.get("tag_name", "")
     if re.fullmatch(r"native-[0-9a-f]{12}", tag) is None or release.get("prerelease") is not True:
         raise ValueError("expected a native-<12-char SHA> prerelease")
@@ -100,7 +120,7 @@ def pin_release(
         or release.get("target_commitish") != source
     ):
         raise ValueError("release was not built from the given source commit")
-    targets = MAC_TARGETS if mac_only else TARGETS
+    targets = (host_target(),) if built else MAC_TARGETS if mac_only else TARGETS
     names_by_target = {
         target: (*BINARIES, "mir") if cli_pin and target in MAC_TARGETS else tuple(BINARIES)
         for target in targets
@@ -160,7 +180,7 @@ def pin_release(
             }
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     existing = lock.get("native_artifacts", {})
-    if mac_only:
+    if mac_only or built:
         for name, record in records.items():
             record["targets"] = {**existing.get(name, {}).get("targets", {}), **record["targets"]}
     if console_targets:
@@ -173,7 +193,9 @@ def pin_release(
     validate_artifacts(merged, lock["plugins"], portable=True)
     outputs = {}
     if cli_pin is not None:
-        console = {"source_commit": source, "targets": console_targets}
+        # `installer`: this console installs without Python, so the package starts it for
+        # `mir capability` (src/mir/cli/_console.py). The pins of earlier releases lack it.
+        console = {"source_commit": source, "installer": True, "targets": console_targets}
         outputs[cli_pin] = json.dumps(console, indent=2) + "\n"
     lock["native_artifacts"] = merged
     outputs[lock_path] = json.dumps(lock, indent=2) + "\n"
@@ -244,12 +266,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cli-pin", type=Path, help="write config/cli-native-artifacts.json")
     parser.add_argument("--mac-only", action="store_true", help="validate only the Darwin cohort")
     parser.add_argument("--source", required=True, help="40-char source commit of the prerelease")
+    parser.add_argument("--built", metavar="OWNER/REPO",
+                        help="--directory holds files that this machine built for its own target")
     args = parser.parse_args(argv)
+    if args.built and (
+        args.repo or args.mac_only or not re.fullmatch(r"[\w.-]+/[\w.-]+", args.built)
+    ):
+        parser.error("--built OWNER/REPO goes with --directory and without --mac-only")
     try:
         if args.directory:
             if args.tag:
                 parser.error("--tag is only used with --repo")
-            pin_release(args.directory, args.lock, args.source, args.cli_pin, args.mac_only)
+            pin_release(
+                args.directory, args.lock, args.source, args.cli_pin, args.mac_only, args.built,
+            )
         else:
             if not re.fullmatch(r"[\w.-]+/[\w.-]+", args.repo) or not re.fullmatch(
                 r"native-[0-9a-f]{12}", args.tag or ""

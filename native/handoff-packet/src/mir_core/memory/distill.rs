@@ -1,7 +1,9 @@
 //! Pure distill helpers; frozen Python oracle, no live ingest/search callers.
 //! BORROWED-FROM: codenamev/claude_memory@d0e523cd06d6adeae4744d89736f79564d9db41d
 //! lib/claude_memory/distill/json_schema.md#schema (MIT).
-use super::{predicates, relation_facts as relations, sanitize, store};
+use super::{
+    predicates, provenance, question::Question, relation_facts as relations, sanitize, store,
+};
 use crate::mir_core::audit_log::{AuditLog, now_iso};
 use crate::{Result, captures, executor_brief_authority::python_space, executor_execute::repr};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -58,7 +60,7 @@ impl WriteError {
     }
 }
 type WriteResult<T> = std::result::Result<T, WriteError>;
-fn begin_write(conn: &Connection) -> rusqlite::Result<()> {
+pub(super) fn begin_write(conn: &Connection) -> rusqlite::Result<()> {
     if conn.is_autocommit() {
         conn.execute_batch("BEGIN ")?;
     }
@@ -174,7 +176,16 @@ pub fn supersede_existing(
         if order.is_eq() {
             continue;
         }
-        let loser = if order.is_gt() { id } else { input.new_fact_id };
+        let (winner, loser) = if order.is_gt() {
+            (input.new_fact_id, id)
+        } else {
+            (id, input.new_fact_id)
+        };
+        // Neither the time nor the confidence lets an automatic fact end a stated one: both stay.
+        let automatic = provenance::fact_is_automatic(conn, winner)?;
+        if !provenance::protected(conn, automatic, &[loser])?.is_empty() {
+            continue;
+        }
         begin_write(conn)?;
         conn.execute(
             "UPDATE facts SET status = 'superseded', valid_to = ? WHERE id = ?",
@@ -329,58 +340,68 @@ pub fn sanitize_fts_query(query: &str) -> Result<String> {
     })
 }
 pub use sanitize_fts_query as _sanitize_fts_query;
+/// The words of a text, as the text index cuts it.
+pub(crate) fn tokens(text: &str) -> Vec<String> {
+    findall(_FTS5_TOKEN_RE, text).unwrap_or_default()
+}
 
-#[derive(Debug)]
-pub enum SearchError {
-    Sanitize(crate::Error),
-    Sql(rusqlite::Error),
-}
-impl std::fmt::Display for SearchError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Sanitize(e) => write!(f, "{e:?}"),
-            Self::Sql(e) => e.fmt(f),
-        }
-    }
-}
-impl std::error::Error for SearchError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Sanitize(_) => None,
-            Self::Sql(e) => Some(e),
-        }
-    }
-}
 /// Id, predicate and text. A relation fact has no text, and the schema allows a fact
 /// without a predicate.
 pub type FoundFact = (i64, Option<String>, Option<String>);
-/// Frozen query semantics: active status only; terminal subjects remain visible.
+/// Which facts a search may find.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum FactScope {
+    #[default]
+    All,
+    /// Only a fact that is linked to an indexed document, without history to an active one.
+    LinkedDocuments,
+}
+impl FactScope {
+    /// The condition on the row `f` of `facts`.
+    pub(crate) fn clause(self, history: bool) -> &'static str {
+        match (self, history) {
+            (Self::All, _) => "",
+            (Self::LinkedDocuments, true) => {
+                "AND EXISTS (SELECT 1 FROM fact_documents l
+                 JOIN external_documents d ON d.id = l.document_id WHERE l.fact_id = f.id)"
+            }
+            (Self::LinkedDocuments, false) => {
+                "AND EXISTS (SELECT 1 FROM fact_documents l
+                 JOIN external_documents d ON d.id = l.document_id
+                 WHERE l.fact_id = f.id AND d.status = 'active')"
+            }
+        }
+    }
+}
+/// Active status only; terminal subjects remain visible. A fact must hold most of the words.
 pub fn fts_search(
     conn: &rusqlite::Connection,
     query: &str,
     limit: i64,
     include_history: bool,
-) -> std::result::Result<Vec<FoundFact>, SearchError> {
-    let safe_query = sanitize_fts_query(query).map_err(SearchError::Sanitize)?;
+    scope: FactScope,
+) -> rusqlite::Result<Vec<FoundFact>> {
+    let question = Question::new(query, tokens);
+    let (any, most, words) = question.for_facts();
     let status_clause = if include_history {
         ""
     } else {
         "AND f.status = 'active'"
     };
-    let mut statement = conn
-        .prepare(&format!(
+    let scope_clause = scope.clause(include_history);
+    let mut parameters: Vec<rusqlite::types::Value> = vec![any.into()];
+    parameters.extend(words.iter().cloned().map(Into::into));
+    parameters.push(limit.into());
+    let mut statement = conn.prepare(&format!(
             "SELECT f.id, f.predicate, f.object_literal FROM facts_fts s
-         JOIN facts f ON f.id = s.rowid WHERE facts_fts MATCH ? {status_clause}
-         ORDER BY bm25(facts_fts) LIMIT ?"
-        ))
-        .map_err(SearchError::Sql)?;
+         JOIN facts f ON f.id = s.rowid WHERE facts_fts MATCH ? {status_clause} {scope_clause} {most}
+         ORDER BY bm25(facts_fts), f.id LIMIT ?"
+        ))?;
     statement
-        .query_map(rusqlite::params![safe_query, limit], |r| {
+        .query_map(rusqlite::params_from_iter(parameters), |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
-        .map_err(SearchError::Sql)?
-        .collect::<std::result::Result<_, _>>()
-        .map_err(SearchError::Sql)
+        })?
+        .collect()
 }
 fn put(out: &mut Frontmatter, key: String, value: Value) {
     if let Some((_, old)) = out.iter_mut().find(|(k, _)| *k == key) {
@@ -417,6 +438,20 @@ fn skipped(hash: &str, reason: &str) -> IngestResult {
         no_op_reason: reason.into(),
         ..IngestResult::default()
     }
+}
+/// Links the facts that came from a Markdown file, from `rel` or from each, to the indexed
+/// documents of that path. A link goes with its document, and only the origin of the fact knows
+/// it when the document comes back.
+pub(crate) fn link_documents(conn: &Connection, rel: Option<&str>) -> rusqlite::Result<usize> {
+    conn.execute(
+        "INSERT OR IGNORE INTO fact_documents(fact_id,document_id)
+        SELECT f.id,d.id FROM (SELECT id,
+            json_extract(iif(json_valid(metadata_json),metadata_json,NULL),'$.path') path
+            FROM content_items WHERE source='self_ingest_md') c
+        JOIN facts f ON f.created_from=c.id JOIN external_documents d ON d.relative_path=c.path
+        WHERE ?1 IS NULL OR c.path=?1",
+        [rel],
+    )
 }
 fn read_markdown(path: &Path) -> std::io::Result<String> {
     let raw = std::fs::read_to_string(path)?;
@@ -537,6 +572,7 @@ pub fn ingest_with_observer(
     relations::validate_declarations_for_root(&doc.declarations, &root)?;
     let declared = !doc.declarations.is_empty();
     if existing_hash(conn, &rel, &root, declared)?.as_deref() == Some(&hash) {
+        link_documents(conn, Some(&rel))?;
         return Ok(skipped(&hash, "unchanged"));
     }
     let outer = !conn.is_autocommit();
@@ -622,11 +658,15 @@ pub fn ingest_with_observer(
             ..IngestResult::default()
         };
         for mut triple in _frontmatter_to_triples(&slug, &fm) {
+            // An automatic fact with this text is no statement of the document.
             let existing: Option<i64> = conn
                 .query_row(
-                    "SELECT id FROM facts
-                WHERE subject_entity_id=? AND predicate=? AND object_entity_id IS NULL
-                AND object_literal=? AND status='active' LIMIT 1",
+                    &format!(
+                        "SELECT f.id FROM facts f
+                WHERE f.subject_entity_id=? AND f.predicate=? AND f.object_entity_id IS NULL
+                AND f.object_literal=? AND f.status='active' AND {} IS NULL LIMIT 1",
+                        provenance::AUTOMATIC
+                    ),
                     params![
                         subject,
                         predicates::canonicalize(&triple.predicate),
@@ -670,12 +710,7 @@ pub fn ingest_with_observer(
             }
         }
         result.fact_links_added = link_cross_refs(conn, &raw, subject)?;
-        conn.execute(
-            "INSERT OR IGNORE INTO fact_documents(fact_id,document_id)
-            SELECT f.id,d.id FROM facts f JOIN external_documents d ON d.relative_path=?
-            WHERE f.created_from=?",
-            params![rel, content],
-        )?;
+        link_documents(conn, Some(&rel))?;
         Ok(result)
     })();
     match &result {

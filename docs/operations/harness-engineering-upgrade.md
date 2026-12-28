@@ -4,8 +4,9 @@ Use this guide to improve an existing repository's AI working contract without r
 repository or importing Mir Yoke as an authority. The target repository owns every decision and
 result. Mir Yoke supplies questions, reference shapes, and checks.
 
-For a new empty repository, use the [Project Agent Kit](../../recipes/project-agent-kit/README.md).
-For a minimal existing-repository baseline, start with the four-file [Starter](../../starter/).
+A repository joins Mir Central with [`mir-init`](mir-init.md). For a new project with a full foundation,
+use the [Project Agent Kit](../../recipes/project-agent-kit/README.md). Without an install, start with
+the four files of the [Starter](../../starter/).
 This guide begins after the target already has a purpose, files worth preserving, and a real
 verification command.
 
@@ -17,6 +18,7 @@ verification command.
 | Empty project foundation | Project Agent Kit | Product features or deployment |
 | Existing harness improvement | This guide plus target-owned edits | Fixed payload replacement |
 | Reusable optional workflows | Namespaced plugins | Copied common skill bodies |
+| Shared hooks, guard and merge gate | The declaration that `mir-init apply` writes | Local copies of the same jobs |
 | Explicit local automation | Installed `mir` CLI | Standing target discovery or mutation |
 
 Presence in the maintainer checkout does not imply adoption. A target should stop at the first
@@ -105,7 +107,7 @@ For a model or runtime change:
 6. garbage-collect only through a separate explicit action.
 
 Never mix vectors or raw distances across fingerprints and never overwrite the active index as a
-migration strategy. See [Embedding Lifecycle Operations](embedding-lifecycle-operations.md).
+migration strategy. See [Embeddings](embedding-lifecycle-operations.md).
 
 ### 5. Select agents, skills, and hooks deliberately
 
@@ -134,7 +136,7 @@ built-in exploration or worker role.
   record the exception.
 - Do not include every specialist in every profile. The Main decides when to use one.
 
-The Mir Yoke agent pack is optional maintainer/reference material. It is not part of the Starter.
+Mir Yoke delivers no common roles. A project owns its roles.
 
 #### Skills
 
@@ -152,37 +154,12 @@ plugin, reconcile its local registry instead of recreating the removed directory
 as externally supplied with `status: external` and `source_path: external`, or remove the registry
 entry when the repository discovers runtime capabilities directly. Then run the repository's own
 agent-management verifier. Follow the complete inventory, collision, activation, and rollback
-procedure in [Global Plugin Migration](global-plugin-migration.md).
+procedure in [Account plugins](global-plugin-migration.md).
 
-Mir Yoke's portable set is intentionally limited to four plugins and twenty-one skills. The optional
-`mir-core:selective-relations` skill supports bounded retrieval through declared relationships. The
-`design`, `governance`, `efficiency`, `bluebricks`, `testing`, `code-review`, and
-`verify` skills already compose this upgrade workflow; an umbrella duplicate would add discovery
-cost without a new capability. `mir-core:repo-maintenance` is the owner-defined twenty-two-item
-periodic checklist, including documented database/memory/graph repair and observed parity when either
-Claude CLI or Codex CLI is Main; it sequences those skills without restating their procedures.
-The prior description is preserved in `tasks/change_log.md` under the 2026-09-24 skill implementation.
-`mir-core:reference-app-profile` extracts shipped application metadata into a fixed, evidence-labeled
-profile for design decisions without decompilation, code tracing or target launch.
-`mir-content:no-ai-slop` preserves the writer's voice while editing or detecting
-named patterns; `mir-content:fluent-korean` applies the complete Korean-output
-policy. Both are shared by Claude and Codex through `mir-content`. The existing
-`hybrid_pipeline` and `content_workspace` packs include it; `code_app` and
-`infra_runtime` exclude it. Adding these skills does not alter those packs or
-replace existing global policy/user-scope installations.
-
-The second 0.13.27 slice adds owner-requested `mir-core:memory-evaluation` for
-memory quality, evidence support and latency comparisons. Optional references in
-`testing`, `efficiency` and `governance` cover controlled experiments, instruction
-interventions and trace-derived skill patches. They supply methodology only, without
-a runtime, automatic adoption or a model-judged hard gate.
-
-Version 0.13.28 adds optional references to existing skills, not new surfaces:
-`design` covers frontier rounds and degraded interview briefs; `bluebricks` expands
-the sufficient-solution ladder; `code-review` covers requested repository audits,
-manual shortcut debt and advisory consensus; `automation` reports SPINNING without
-actuation; `verify` audits fidelity when handoff/spec/plan already exist. Choose
-only relevant references. No runtime or artifact set is required by these additions.
+The plugins of Mir Yoke hold one skill for each kind of work, so this upgrade needs no skill of its own:
+`design`, `governance`, `bluebricks`, `testing`, `code-review` and `verify` cover its
+steps, and `mir-core:repo-maintenance` is the periodic checklist that puts them in order. A skill loads
+a reference only when the task needs it, and brings no runtime and no artifact that a project must have.
 
 #### Hooks
 
@@ -197,9 +174,8 @@ instructions or skills for judgment.
   the runtime trusts the project and the current hook hash.
 - Test the real runtime payload, including Codex `apply_patch` in `tool_input.command`.
 
-Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
-for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
-with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
+A declared project takes the shared jobs from the account plugin ([`mir-init` guide](mir-init.md)).
+Do not register the same job locally and through the declaration.
 
 Claude and Codex share outcomes, not necessarily identical event sets or timeouts. Mir Yoke renders
 only its local `SessionStart` from `config/project-hooks.json` for both runtimes. The central
@@ -228,21 +204,20 @@ surface.
 
 | Concern | Current source |
 |---|---|
-| Product and authority | [ADR-83](../decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md), [ADR-84](../decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md) |
-| Minimal adoption | [Starter](../../starter/), [Adoption bluebrick](../bluebricks/adoption.md) |
+| Product and authority | [ADR-92](../decisions/adr-92-central-platform-account-delivery.md), [ADR-83](../decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md), [ADR-84](../decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md) |
+| Minimal adoption | [`mir-init` guide](mir-init.md); without an install the [Starter](../../starter/) |
 | Empty-project foundation | [Project Agent Kit](../../recipes/project-agent-kit/README.md) |
-| Repository governance | [Governance skill](../../plugins/mir-core/skills/governance/SKILL.md), [Maintenance bluebrick](../bluebricks/maintenance.md) |
+| Repository governance | [Governance skill](../../plugins/mir-core/skills/governance/SKILL.md), [Architecture](../../ARCHITECTURE.md#rules-that-hold-everywhere) |
 | Context and memory | [ADR-74](../decisions/adr-74-portable-bootstrap-capability-sources-and-memory.md), optional `mir context` and `mir memory` CLI |
-| Embeddings | [Index lifecycle shape](../architecture/embedding-index-lifecycle-shape.md), [operations](embedding-lifecycle-operations.md) |
+| Embeddings | [Embeddings](embedding-lifecycle-operations.md) |
 | Agents and skills | `config/repo-agent-management.json`, `config/capability-sources.json`, `plugins/` |
 | Claude/Codex generation | `scripts/generate_codex_derivatives.sh`, `config/project-hooks.json`, `scripts/verify_codex_sync.py` |
 | Verification and release | `scripts/verify_release_readiness.py`, `.github/workflows/validate.yml` |
 
 ## Historical boundary
 
-`docs/harness-engineering/` and older fleet/governance decisions preserve design chronology. They
-are historical, may mention removed tools, and must not be applied as current operational
-instructions. Start from ADR-83, ADR-84, the current bluebricks, and this guide. Use history only to
+`docs/_archive/` holds the decisions and guides of earlier periods. They may name removed tools and are
+no operating instructions. Start from the [decision index](../decisions/INDEX.md) and this guide. Use history only to
 answer a specific provenance question.
 
 ## Maintainer verification

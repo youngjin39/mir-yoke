@@ -6,6 +6,10 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/guard_answer.rs"]
+mod guard_answer;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use account_home::{AccountHome, STALE_LOCK};
 use handoff_packet::plugin_declaration::PluginDeclaration;
@@ -197,12 +201,15 @@ impl Replay {
                     mode(&path, *value);
                 }
                 Setup::Copy { copy, mode: value } => {
-                    let source = match copy {
-                        Source::ShippedDenyList => Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("../../.ai-harness/deny-list.yaml"),
-                        Source::ProjectHooks => NATIVE.into(),
-                    };
-                    executable::copy(source, &path).unwrap();
+                    match copy {
+                        Source::ShippedDenyList => executable::copy(
+                            Path::new(env!("CARGO_MANIFEST_DIR"))
+                                .join("../../.ai-harness/deny-list.yaml"),
+                            &path,
+                        )
+                        .unwrap(),
+                        Source::ProjectHooks => shared_program::link(NATIVE, &path),
+                    }
                     mode(&path, *value);
                 }
             }
@@ -285,7 +292,7 @@ fn stable_tree(run: &Replay, before: &Tree, mut after: Tree) -> Tree {
         r#"^\{"ts":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|\+00:00)""#,
     )
     .unwrap();
-    let duration = regex::Regex::new(r#""duration_ms":[0-9]+\}$"#).unwrap();
+    let duration = regex::Regex::new(r#""duration_ms":[0-9]+"#).unwrap();
     let project = run.project.canonicalize().unwrap();
     let project = project.strip_prefix(&run.scratch).unwrap();
     for (path, (_, entry)) in &mut after {
@@ -312,7 +319,7 @@ fn stable_tree(run: &Replay, before: &Tree, mut after: Tree) -> Tree {
                                 assert!(duration.is_match(row.trim_end_matches('\n')), "{row:?}");
                                 let row = duration.replace(
                                     row.trim_end_matches('\n'),
-                                    r#""duration_ms":"@DURATION_MS@"}"#,
+                                    r#""duration_ms":"@DURATION_MS@""#,
                                 );
                                 stable.push_str(&row);
                                 stable.push('\n');
@@ -376,6 +383,34 @@ fn invoke_with_blocked_writer(command: &mut Command, case: &str) -> Output {
     output
 }
 
+/// The stderr of a refusal of the policy.
+fn refusal(message: &str) -> Vec<u8> {
+    format!("[PreToolUse BLOCK] {message}\n{}", guard_answer::HINT).into_bytes()
+}
+
+/// A gate refusal of a project that serves the guard adds one line to its log and nothing else.
+fn assert_gate_line(project: &Path, before: Tree, label: &str) {
+    let mut after = snapshot(project);
+    let row = |tree: &mut Tree| match tree.remove(Path::new(INVOCATION)) {
+        Some((_, Entry::File(bytes))) => String::from_utf8(bytes).unwrap(),
+        _ => String::new(),
+    };
+    let mut before = before;
+    let prior = row(&mut before);
+    let log = row(&mut after);
+    let added = log.strip_prefix(&prior).expect("prior log bytes changed");
+    assert_eq!(added.lines().count(), 1, "{label}: {added}");
+    assert!(
+        added.ends_with(",\"reason\":\"bootstrap-gate\"}\n"),
+        "{label}: {added}"
+    );
+    for folder in [".mir", ".mir/runtime"] {
+        after.remove(Path::new(folder));
+        before.remove(Path::new(folder));
+    }
+    assert_eq!(after, before, "{label}");
+}
+
 fn assert_silent(output: &Output, case: &str) {
     assert_eq!(output.status.code(), Some(0), "{case}: {output:?}");
     assert!(output.stdout.is_empty(), "{case}: {output:?}");
@@ -386,15 +421,7 @@ fn assert_silent(output: &Output, case: &str) {
 fn plugin_pre_tool_use_is_silent_without_admission() {
     for case in [
         "absent",
-        "unreadable",
-        "directory",
-        "invalid",
-        "duplicate",
-        "old schema",
-        "wrong delivery",
-        "linked declaration",
-        "linked harness",
-        "oversize",
+        "legacy definition",
         "unselected",
         "excepted from all",
         "excepted from explicit list",
@@ -412,40 +439,7 @@ fn plugin_pre_tool_use_is_silent_without_admission() {
         let declaration = project.join(DECLARATION);
         match case {
             "absent" => {}
-            "unreadable" => {
-                write(&declaration, ALL);
-                mode(&declaration, 0o000);
-                assert_eq!(
-                    File::open(&declaration).unwrap_err().kind(),
-                    io::ErrorKind::PermissionDenied
-                );
-            }
-            "directory" => fs::create_dir_all(&declaration).unwrap(),
-            "invalid" => write(&declaration, "{"),
-            "duplicate" => write(
-                &declaration,
-                r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"except":[]}"#,
-            ),
-            "old schema" => write(
-                &declaration,
-                ALL.replace("\"schema_version\":4", "\"schema_version\":3"),
-            ),
-            "wrong delivery" => write(&declaration, ALL.replace("\"plugin\"", "\"native\"")),
-            "linked declaration" => {
-                let target = scratch.join("declaration.json");
-                write(&target, ALL);
-                fs::create_dir(project.join("harness")).unwrap();
-                symlink(target, &declaration).unwrap();
-            }
-            "linked harness" => {
-                let outside = scratch.join("outside");
-                write(&outside.join(DECLARATION), ALL);
-                symlink(outside.join("harness"), project.join("harness")).unwrap();
-            }
-            "oversize" => write(
-                &declaration,
-                format!("{ALL}{}", " ".repeat(65_537 - ALL.len())),
-            ),
+            "legacy definition" => write(&declaration, r#"{"hooks":{}}"#),
             "unselected" => write(&declaration, ONLY.replace(JOB, "pre-compact")),
             "excepted from all" => write(&declaration, ALL.replace("[]", r#"["pre-tool-use"]"#)),
             "excepted from explicit list" => {
@@ -460,6 +454,7 @@ fn plugin_pre_tool_use_is_silent_without_admission() {
             _ => unreachable!(),
         }
         let before = snapshot(&scratch);
+        let project_before = snapshot(&project);
         let direct = invoke(
             &mut command(&project, Some(&project), false),
             &scratch,
@@ -470,16 +465,206 @@ fn plugin_pre_tool_use_is_silent_without_admission() {
             direct.stderr.starts_with(b"[BootstrapGate BLOCK]"),
             "{case}: {direct:?}"
         );
-        assert_eq!(snapshot(&scratch), before, "{case}: direct control");
+        // Of these projects only the one without a Git root serves the guard.
+        let before = if case == "no root" {
+            assert_gate_line(&project, project_before, case);
+            snapshot(&scratch)
+        } else {
+            assert_eq!(snapshot(&scratch), before, "{case}: direct control");
+            before
+        };
 
         let output = invoke_with_blocked_writer(&mut command(&project, None, true), case);
         assert_silent(&output, case);
         assert_eq!(snapshot(&scratch), before, "{case}");
-        if case == "unreadable" {
-            mode(&declaration, 0o600);
-            assert_eq!(fs::read_to_string(declaration).unwrap(), ALL);
+    }
+}
+
+/// Each form of a declaration that is there and cannot be used.
+const UNUSABLE: [&str; 9] = [
+    "unreadable",
+    "directory",
+    "truncated",
+    "duplicate",
+    "old schema",
+    "wrong delivery",
+    "linked declaration",
+    "linked harness",
+    "oversize",
+];
+const UNUSABLE_LINE: &str = "[mir] harness/project-hooks.json cannot be used. ";
+
+/// A project below `scratch` whose declaration has this form.
+fn undeclared(scratch: &Path, form: &str) -> PathBuf {
+    let project = scratch.join("project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    let declaration = project.join(DECLARATION);
+    match form {
+        "unreadable" => {
+            write(&declaration, ALL);
+            mode(&declaration, 0o000);
+        }
+        "directory" => fs::create_dir_all(&declaration).unwrap(),
+        "truncated" => write(&declaration, "{"),
+        "duplicate" => write(
+            &declaration,
+            r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"except":[]}"#,
+        ),
+        "old schema" => write(
+            &declaration,
+            ALL.replace("\"schema_version\":4", "\"schema_version\":3"),
+        ),
+        "wrong delivery" => write(&declaration, ALL.replace("\"plugin\"", "\"native\"")),
+        "linked declaration" => {
+            let target = scratch.join("declaration.json");
+            write(&target, ALL);
+            fs::create_dir(project.join("harness")).unwrap();
+            symlink(target, &declaration).unwrap();
+        }
+        "linked harness" => {
+            let outside = scratch.join("outside");
+            write(&outside.join(DECLARATION), ALL);
+            symlink(outside.join("harness"), project.join("harness")).unwrap();
+        }
+        "oversize" => write(
+            &declaration,
+            format!("{ALL}{}", " ".repeat(65_537 - ALL.len())),
+        ),
+        _ => unreachable!("{form}"),
+    }
+    project
+}
+
+fn event(session: Option<&str>, tool: &str, input: serde_json::Value) -> Vec<u8> {
+    let mut event = serde_json::json!({"tool_name": tool, "tool_input": input});
+    if let Some(session) = session {
+        event["session_id"] = session.into();
+    }
+    event.to_string().into_bytes()
+}
+
+/// The text that an allowed call gives to the model.
+fn context_of(output: &Output, label: &str) -> String {
+    assert_eq!(output.status.code(), Some(0), "{label}: {output:?}");
+    if output.stdout.is_empty() {
+        return String::new();
+    }
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    answer["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn an_unusable_declaration_leaves_the_rules_that_need_none() {
+    for form in UNUSABLE {
+        let temp = tempfile::tempdir().unwrap();
+        let scratch = temp.path().canonicalize().unwrap();
+        let project = undeclared(&scratch, form);
+        let run = |event: &[u8]| {
+            let mut command = command(&project, None, true);
+            invoke(&mut command, &scratch, event)
+        };
+        let force = concat!("git pu", "sh --force origin main");
+        for (tool, input) in [
+            ("Write", serde_json::json!({"file_path": "sample.key"})),
+            ("Bash", serde_json::json!({"command": force})),
+        ] {
+            let output = run(&event(Some("one"), tool, input));
+            assert_eq!(output.status.code(), Some(2), "{form} {tool}: {output:?}");
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                stderr.starts_with("[PreToolUse BLOCK] "),
+                "{form}: {stderr}"
+            );
+            assert!(output.stdout.is_empty(), "{form}");
+        }
+        // The bootstrap gate, which would refuse every write here, does not keep the repair away.
+        // A link that leaves the project stays closed for the file tools.
+        if !form.starts_with("linked") {
+            let repair =
+                serde_json::json!({"file_path": project.join(DECLARATION), "content": ALL});
+            assert_silent(&run(&event(Some("one"), "Write", repair)), form);
+        }
+        let restore = serde_json::json!({"command": "git restore harness/project-hooks.json"});
+        assert_silent(&run(&event(Some("one"), "Bash", restore)), form);
+        if form == "unreadable" {
+            mode(&project.join(DECLARATION), 0o600);
         }
     }
+}
+
+#[test]
+fn a_session_hears_once_of_an_unusable_declaration() {
+    let temp = tempfile::tempdir().unwrap();
+    let scratch = temp.path().canonicalize().unwrap();
+    let project = undeclared(&scratch, "truncated");
+    let read = |session| {
+        let event = event(session, "Read", serde_json::json!({}));
+        let mut command = command(&project, Some(&project), true);
+        context_of(&invoke(&mut command, &scratch, &event), "read")
+    };
+    let says = |text: &str| {
+        assert!(text.starts_with(UNUSABLE_LINE), "{text}");
+        assert!(
+            text.contains("git restore harness/project-hooks.json"),
+            "{text}"
+        );
+    };
+    says(&read(Some("one")));
+    assert_eq!(read(Some("one")), "");
+    says(&read(Some("two")));
+    // Two sessions side by side do not remind each other.
+    assert_eq!(read(Some("one")), "");
+    assert_eq!(read(Some("two")), "");
+    // A call that names no session, or one with a line break, is told each time.
+    for session in [None, None, Some("a\nb"), Some("a\nb")] {
+        says(&read(session));
+    }
+    // A refused call shows its stderr to the model, so the line comes there.
+    let refused = invoke(
+        &mut command(&project, Some(&project), true),
+        &scratch,
+        &event(
+            Some("three"),
+            "Write",
+            serde_json::json!({"file_path": "sample.key"}),
+        ),
+    );
+    let stderr = String::from_utf8(refused.stderr).unwrap();
+    assert_eq!(refused.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.lines().last().unwrap().starts_with(UNUSABLE_LINE),
+        "{stderr}"
+    );
+    // The repaired file ends it: the whole guard is back, with the bootstrap gate first.
+    write(&project.join(DECLARATION), ALL);
+    let event = event(Some("four"), "Read", serde_json::json!({}));
+    let mut command = command(&project, Some(&project), true);
+    let stderr = String::from_utf8(invoke(&mut command, &scratch, &event).stderr).unwrap();
+    assert!(stderr.starts_with("[BootstrapGate BLOCK]"), "{stderr}");
+    assert!(!stderr.contains(UNUSABLE_LINE), "{stderr}");
+}
+
+#[test]
+fn a_place_that_cannot_hold_the_sessions_silences_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let scratch = temp.path().canonicalize().unwrap();
+    let project = undeclared(&scratch, "truncated");
+    fs::create_dir(scratch.join("elsewhere")).unwrap();
+    symlink(scratch.join("elsewhere"), project.join(".mir")).unwrap();
+    for _ in 0..2 {
+        let event = event(Some("one"), "Read", serde_json::json!({}));
+        let mut command = command(&project, Some(&project), true);
+        let text = context_of(&invoke(&mut command, &scratch, &event), "linked");
+        assert!(text.starts_with(UNUSABLE_LINE), "{text}");
+    }
+    assert!(
+        !scratch
+            .join("elsewhere/runtime/unusable-declaration-sessions")
+            .exists()
+    );
 }
 
 #[test]
@@ -582,7 +767,7 @@ fn plugin_entry_starts_no_grep() {
     assert!(output.stdout.is_empty());
     assert_eq!(
         output.stderr,
-        b"[PreToolUse BLOCK] deny-list[patch] path: fixture rule\n"
+        refusal("deny-list[patch] path: fixture rule")
     );
 }
 
@@ -643,7 +828,7 @@ fn plugin_pre_tool_use_uses_the_admitted_root() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert_eq!(
         output.stderr,
-        b"[PreToolUse BLOCK] deny-list[event-base] path: synthetic rule\n"
+        refusal("deny-list[event-base] path: synthetic rule")
     );
 
     let direct = invoke(
@@ -654,7 +839,7 @@ fn plugin_pre_tool_use_uses_the_admitted_root() {
     assert_eq!(direct.status.code(), Some(2), "{direct:?}");
     assert_eq!(
         direct.stderr,
-        b"[PreToolUse BLOCK] Write to secret/credential file: sample.key\n"
+        refusal("Write to secret/credential file: sample.key")
     );
 
     for invalid in [run.scratch.join("missing"), invalid_file] {
@@ -699,7 +884,7 @@ fn plugin_pre_tool_use_bounds_stdin() {
     assert!(output.stdout.is_empty());
     assert_eq!(
         output.stderr,
-        b"[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n"
+        refusal("Malformed PreToolUse payload for filter: .tool_name")
     );
 
     write(
@@ -824,9 +1009,12 @@ fn plugin_delegation_matches_the_shared_decision() {
         let output = invoke(account.apply(&mut child), &run.scratch, payload.as_bytes());
         assert_eq!(output.status.code(), Some(code), "{name}: {output:?}");
         assert!(output.stdout.is_empty(), "{name}: {output:?}");
-        assert_eq!(output.stderr, expected.as_bytes(), "{name}");
+        // The shared vector of the malformed event has no last line of the guard's policy.
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let stderr = guard_answer::without_hint(&stderr);
+        assert_eq!(stderr, expected, "{name}");
         assert_eq!(
-            output.stderr.iter().filter(|&&byte| byte == b'\n').count(),
+            stderr.matches('\n').count(),
             // A denial is one line; the skipped account file adds its own before it.
             usize::from(!expected.is_empty()) + usize::from(name.contains("/malformed/")),
             "{name}"
@@ -1082,6 +1270,51 @@ fn plugin_delegation_skips_bad_account_files() {
     );
 }
 
+/// Two JSON objects on one stdout would be a parse failure in the client, which drops both texts.
+#[test]
+fn plugin_joins_an_account_line_and_a_guard_notice_in_one_answer() {
+    let run = delegation_ready_project();
+    write(
+        &run.project.join("config/repos/sample.json"),
+        r#"{"enabled_phases":[{"phase":1}]}"#,
+    );
+    let account = AccountHome::new();
+    let notice =
+        "[PreToolUse WARN] phase 2 is not in enabled_phases for family sample (advisory only)";
+    let answer = |phase: &str| {
+        let mut command = command(&run.project, Some(&run.project), true);
+        command
+            .env("MIR_ENABLED_PHASES_CHECK", "1")
+            .env("MIR_FAMILY_SLUG", "sample")
+            .env("MIR_ACTIVE_PHASE", phase);
+        let output = invoke(account.apply(&mut command), &run.scratch, ORDINARY_EVENT);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        (String::from_utf8(output.stdout).unwrap(), stderr)
+    };
+    let context = serde_json::json!({"hookEventName": "PreToolUse", "additionalContext": notice});
+
+    account.set(None);
+    assert_eq!(answer("1"), (String::new(), String::new()));
+    let (stdout, stderr) = answer("2");
+    assert_eq!(stderr, format!("{notice}\n"));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stdout).unwrap(),
+        serde_json::json!({"hookSpecificOutput": context})
+    );
+
+    account.set(Some("[]"));
+    let (stdout, stderr) = answer("2");
+    assert_eq!(stderr, format!("{notice}\n"));
+    let joined: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(joined["continue"], true);
+    let line = joined["systemMessage"].as_str().unwrap();
+    assert!(line.contains(account.file().to_str().unwrap()), "{line}");
+    assert_eq!(joined["hookSpecificOutput"], context);
+    assert_eq!(joined.as_object().unwrap().len(), 3);
+    assert_eq!(stdout.lines().count(), 1);
+}
+
 #[test]
 fn plugin_delegation_precedes_bootstrap() {
     let run = delegation_ready_project();
@@ -1122,7 +1355,7 @@ fn plugin_delegation_precedes_bootstrap() {
     assert_eq!(allowed.status, direct.status);
     assert_eq!(allowed.stdout, direct.stdout);
     assert_eq!(allowed.stderr, direct.stderr);
-    assert_eq!(snapshot(project), before);
+    assert_gate_line(project, before, "allowed launch");
 
     account.set(Some(&ALLOWED.replace("select", "force_codex")));
     let before = snapshot(project);
@@ -1137,7 +1370,7 @@ fn plugin_delegation_precedes_bootstrap() {
         ]
         .concat(),
     );
-    assert_eq!(snapshot(project), before);
+    assert_gate_line(project, before, "advisory");
 }
 
 #[test]
@@ -1258,7 +1491,13 @@ fn plugin_delegation_refuses_ambiguous_streams() {
                 let label = format!("{tool}/{subagent}/{case}");
                 assert_eq!(output.status.code(), Some(2), "{label}: {output:?}");
                 assert!(output.stdout.is_empty(), "{label}: {output:?}");
-                assert_eq!(output.stderr, MALFORMED, "{label}");
+                // Only a refusal of the guard's policy says how to report it.
+                let stderr = if reaches_guard {
+                    [MALFORMED, guard_answer::HINT.as_bytes()].concat()
+                } else {
+                    MALFORMED.to_vec()
+                };
+                assert_eq!(output.stderr, stderr, "{label}");
                 assert_eq!(
                     snapshot(project) != before,
                     reaches_guard,

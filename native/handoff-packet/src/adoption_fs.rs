@@ -596,36 +596,6 @@ impl Parent {
         self.open(true, append)
     }
 
-    #[cfg(unix)]
-    pub(crate) fn open_append(&self, create: bool) -> io::Result<File> {
-        let flags = if create {
-            libc::O_CREAT | libc::O_EXCL
-        } else {
-            0
-        };
-        self.open_unix(libc::O_WRONLY | libc::O_APPEND | flags)
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn open_existing_private(&self) -> io::Result<File> {
-        self.open_unix(libc::O_WRONLY)
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn open_existing_read_write(&self) -> io::Result<File> {
-        self.open_unix(libc::O_RDWR)
-    }
-
-    #[cfg(all(test, unix))]
-    pub(crate) fn is_nonblocking(file: &File) -> io::Result<bool> {
-        // SAFETY: the descriptor is live and F_GETFL takes no third argument.
-        let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
-        if flags < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(flags & libc::O_NONBLOCK != 0)
-    }
-
     fn open(&self, write: bool, append: bool) -> io::Result<File> {
         #[cfg(unix)]
         {
@@ -839,81 +809,6 @@ impl Parent {
         windows::unlink(self, name, directory)
     }
 }
-#[cfg(unix)]
-pub(crate) struct VerifierDirectory {
-    entry: Parent,
-    directory: File,
-    identity: Identity,
-}
-
-#[cfg(unix)]
-impl Parent {
-    pub(crate) fn has_exact_name(&self) -> io::Result<bool> {
-        visit_directory(&self.directory, |name| Ok(name != self.name)).map(|completed| !completed)
-    }
-
-    pub(crate) fn create_verifier_directory(&self, name: &OsStr) -> io::Result<VerifierDirectory> {
-        if Path::new(name).file_name() != Some(name) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "expected a single basename",
-            ));
-        }
-        let entry = Parent {
-            directory: self.directory.try_clone()?,
-            name: name.to_owned(),
-        };
-        let name = c_name(name)?;
-        // SAFETY: entry holds a live directory fd, with a NUL-terminated basename.
-        if unsafe { libc::mkdirat(entry.directory.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let expected = entry.object_identity(true)?;
-        VerifierDirectory::open(entry, expected)
-    }
-}
-
-#[cfg(unix)]
-impl VerifierDirectory {
-    fn open(entry: Parent, expected: Option<Identity>) -> io::Result<Self> {
-        let directory = open_verifier_directory(&entry.directory, &entry.name)?;
-        let identity = file_identity(&directory)?;
-        if expected != Some(identity) {
-            return Err(io::Error::other("directory identity changed while opening"));
-        }
-        Ok(Self {
-            entry,
-            directory,
-            identity,
-        })
-    }
-
-    pub(crate) fn set_private_mode(&self) -> io::Result<()> {
-        use std::os::unix::fs::PermissionsExt;
-        set_mode(&self.directory, 0o700)?;
-        if self.directory.metadata()?.permissions().mode() & 0o7777 != 0o700 {
-            return Err(io::Error::other("directory mode is not 0700"));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn verify_visible(&self, scratch: &Path, path: &Path) -> io::Result<()> {
-        self.entry.verify_parent(scratch, path)?;
-        self.verify_entry()
-    }
-
-    fn verify_entry(&self) -> io::Result<()> {
-        if self.entry.object_identity(true)? != Some(self.identity) {
-            return Err(io::Error::other("directory identity changed"));
-        }
-        Ok(())
-    }
-}
-
-#[cfg(unix)]
-pub(crate) fn verifier_path_error(path: &Path, error: io::Error) -> io::Error {
-    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
-}
 
 #[cfg(unix)]
 pub(crate) fn visit_directory<E: From<io::Error>>(
@@ -979,59 +874,6 @@ pub(crate) fn open_verifier_directory(parent: &File, name: &OsStr) -> io::Result
             libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         )
     })
-}
-
-#[cfg(all(test, unix))]
-thread_local! {
-    pub(crate) static FAIL_DESCRIPTOR_LISTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-#[cfg(unix)]
-pub(crate) fn close_descriptors_on_exec() -> io::Result<()> {
-    let mark = |fd| {
-        // SAFETY: fcntl reads descriptor flags without taking ownership.
-        let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-        let result = if flags < 0 {
-            Err(io::Error::last_os_error())
-        } else if flags & libc::FD_CLOEXEC != 0 {
-            Ok(())
-        } else {
-            // SAFETY: fcntl takes integer flags and borrows no memory.
-            if unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
-        };
-        match result {
-            Err(error) if error.raw_os_error() == Some(libc::EBADF) => Ok(()),
-            other => other,
-        }
-    };
-    #[cfg(target_os = "macos")]
-    let listing = std::fs::read_dir("/dev/fd");
-    #[cfg(target_os = "linux")]
-    let listing = std::fs::read_dir("/proc/self/fd");
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let listing: io::Result<std::fs::ReadDir> = Err(io::ErrorKind::Unsupported.into());
-    #[cfg(test)]
-    let listing = if FAIL_DESCRIPTOR_LISTING.with(std::cell::Cell::get) {
-        Err(io::Error::other("descriptor enumeration unavailable"))
-    } else {
-        listing
-    };
-    let descriptors = listing.and_then(|entries| {
-        entries
-            .filter_map(|entry| match entry {
-                Ok(entry) => entry.file_name().to_str()?.parse::<i32>().ok().map(Ok),
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<io::Result<Vec<_>>>()
-    });
-    for fd in descriptors?.into_iter().filter(|&fd| fd > 2) {
-        mark(fd)?;
-    }
-    Ok(())
 }
 
 #[cfg(unix)]
@@ -1262,18 +1104,6 @@ impl Drop for StagedFile {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn exact_name_finds_dot_entries() {
-        let temp = tempfile::tempdir().unwrap();
-        for name in [".", ".."] {
-            let entry = Parent {
-                directory: File::open(temp.path()).unwrap(),
-                name: name.into(),
-            };
-            assert!(entry.has_exact_name().unwrap(), "missing {name}");
-        }
-    }
 
     #[test]
     fn source_swap_after_stat_matches_reference_without_touching_link_target() {

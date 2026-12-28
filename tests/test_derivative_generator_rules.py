@@ -1,54 +1,16 @@
 """Behavioral coverage for portable derivative boundaries."""
 
 import json
-import os
 import re
 import shutil
-import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
 import pytest
+from support_derivatives import mirror, put, role, success
+from support_derivatives import rules_project as rules_project
 
 ROOT = Path(__file__).resolve().parents[1]
-def put(root, name, text):
-    path = root / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
-@pytest.fixture
-def rules_project(tmp_path):
-    root = tmp_path.resolve() / "project"
-    root.mkdir()
-    put(root, "CLAUDE.md", "# Contract\nKeep scope.\n")
-    target = root / "scripts/generate_codex_derivatives.py"
-    target.parent.mkdir()
-    shutil.copy2(ROOT / "scripts/generate_codex_derivatives.py", target)
-
-    def run(*args, output=None):
-        env = dict(os.environ)
-        if output is not None:
-            env["CODEX_DERIVATION_OUTPUT_ROOT"] = str(output)
-        return subprocess.run([sys.executable, str(target), *args],
-                              capture_output=True, text=True, env=env)
-
-    return root, run, "portable"
-
-
-def role(root, name="sample", metadata="", body="Keep the supplied scope.\n"):
-    return put(root, f".claude/agents/{name}.md",
-               f"---\nname: {name}\ndescription: Sample role\n{metadata}---\n\n{body}")
-
-
-def mirror(root, name="sample"):
-    return tomllib.loads((root / f".codex/agents/{name}.toml").read_text(encoding="utf-8"))
-
-
-def success(result):
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_unsupported_frontmatter_is_dropped(rules_project):
@@ -82,6 +44,15 @@ def test_read_only_sandbox_uses_exact_denied_tools(rules_project):
     assert mirror(root, "unusual")["sandbox_mode"] == "read-only"
     for name in ("reviewer", "similar"):
         assert "sandbox_mode" not in mirror(root, name)
+
+
+def test_a_backslash_of_a_role_text_is_kept(rules_project):
+    root, run, _ = rules_project
+    body = ('Keep C:\\new\\path and \\d+ and \\\\ and """.\n'
+            'This line ends in one \\\n  and goes on.\n')
+    role(root, body=body)
+    success(run())
+    assert mirror(root)["developer_instructions"].endswith("\n\n" + body)
 
 
 def test_backend_metadata_corpus_remains_valid_toml(rules_project):
@@ -128,6 +99,41 @@ def test_mcp_safe_values_keep_bytes(rules_project, value):
     success(run())
     assert (f'\n[mcp_servers."{value}"]\ncommand = "{value}"\nargs = ["{value}"]\n'
             in (root / ".codex/config.toml").read_text())
+
+
+def test_mcp_environment_is_written_as_it_stands(rules_project):
+    root, run, _ = rules_project
+    env = {"PLAIN": "one", "HOME": "${HOME}/.sample", "EMPTY": "",
+           'a"b\\': 'quote " slash \\ line\nend \x7f caf\u00e9'}
+    put(root, ".mcp.json", json.dumps({"mcpServers": {
+        "first": {"command": "one", "env": env},
+        "second": {"command": "two", "env": {}},
+        "third": {"command": "three", "env": None},
+    }}))
+    success(run())
+    servers = tomllib.loads((root / ".codex/config.toml").read_text())["mcp_servers"]
+    assert servers["first"]["env"] == env
+    assert "env" not in servers["second"]
+    assert "env" not in servers["third"]
+
+
+@pytest.mark.parametrize("env,expected", [
+    ("hidden", "env must be an object"),
+    (["hidden"], "env must be an object"),
+    (False, "env must be an object"),
+    ({"K": 8421}, 'env "K" must be a string'),
+    ({"K": None}, 'env "K" must be a string'),
+    ({"K": ["hidden"]}, 'env "K" must be a string'),
+    ({"K": "hidden\ud800"}, 'env "K" must be valid Unicode'),
+    ({"K\ud800": "hidden"}, "an env name must be valid Unicode"),
+])
+def test_mcp_environment_that_cannot_be_written_is_refused(rules_project, env, expected):
+    root, run, _ = rules_project
+    put(root, ".mcp.json", json.dumps({"mcpServers": {"demo": {"command": "demo", "env": env}}}))
+    result = run()
+    assert result.returncode == 1
+    assert result.stderr == f'ERROR: .mcp.json: server "demo": {expected}\n'
+    assert not (root / ".codex/config.toml").exists()
 
 
 def snapshot(root):

@@ -4,6 +4,8 @@
 #[path = "support/memory_readers.rs"]
 #[allow(dead_code)]
 mod memory_readers;
+#[path = "support/parent_help.rs"]
+mod parent_help;
 
 use handoff_packet::mir_core::{
     audit_log::AuditLog,
@@ -85,11 +87,11 @@ fn mixed_id_list_changes_nothing() {
     assert_eq!(t.run(&retire(&["1", "4"])), json!([0, "retired=2\n", ""]));
 }
 
-/// Every case, at the current schema and at the one before.
+/// Every case, at the current schema and at the two before.
 #[test]
 fn every_case_answers_and_leaves_its_rows() {
     let data = fixture();
-    for schema in ["", data["017"].as_str().unwrap()] {
+    for schema in ["", "018", "017"].map(|version| data[version].as_str().unwrap_or("")) {
         for case_ in data["cases"].as_array().unwrap() {
             let mut t = case(&format!("{schema}{}", case_["sql"].as_str().unwrap_or("")));
             for step in case_["steps"].as_array().unwrap() {
@@ -280,7 +282,9 @@ fn arguments_are_checked_before_the_open() {
         assert!(start.elapsed() < Duration::from_secs(5), "{argv}: waited");
     };
     for case in data["arguments"].as_array().unwrap() {
-        check(&case["argv"], &case["answer"]);
+        let mut answer = case["answer"].clone();
+        answer[1] = parent_help::stdout(answer[1].as_str().unwrap()).into();
+        check(&case["argv"], &answer);
     }
     // Checks of `retire` that its parser leaves to the command.
     for case in data["cases"].as_array().unwrap() {

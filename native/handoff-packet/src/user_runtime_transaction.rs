@@ -149,6 +149,52 @@ fn write_with(
     }
     result
 }
+/// Removes a file that the caller just read as the bytes with this digest. The file moves
+/// aside and is read again there. Bytes that came after the caller's look go back to their
+/// place, and the removal is refused.
+fn remove_proved(
+    identity: &HomeIdentity,
+    relative: &Path,
+    sha256: &str,
+    refusal: &str,
+) -> Result<(), Error> {
+    remove_proved_with(identity, relative, sha256, refusal, |_, _| Ok(()))
+}
+fn remove_proved_with(
+    identity: &HomeIdentity,
+    relative: &Path,
+    sha256: &str,
+    refusal: &str,
+    mut before: impl FnMut(&str, &Path) -> std::io::Result<()>,
+) -> Result<(), Error> {
+    let path = verified_target(identity, relative)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let name = format!(
+        ".mir-remove-{}-{}",
+        std::process::id(),
+        now.map_or(0, |now| now.as_nanos())
+    );
+    let aside = path.with_file_name(&name);
+    before("move", &path).map_err(|e| io(&path, e))?;
+    adoption_fs::Move::prepare(&identity.path, &path, &aside)
+        .and_then(|change| change.rename())
+        .map_err(|e| io(&path, e))?;
+    let removed = read(identity, &relative.with_file_name(&name)).and_then(|bytes| {
+        if bytes.is_none_or(|bytes| sha256_bytes(&bytes) != sha256) {
+            return Err(sync(format!("{refusal}: {}", path.display())));
+        }
+        remove_required(&identity.path, &aside, false).map_err(|e| io(&path, e))
+    });
+    let Err(error) = removed else {
+        return Ok(());
+    };
+    // A link never replaces what somebody put in the place meanwhile, as a rename would.
+    before("return", &path)
+        .and_then(|()| std::fs::hard_link(&aside, &path))
+        .and_then(|()| remove_required(&identity.path, &aside, false))
+        .map_err(|e| sync(format!("{error}; the file is now {}: {e}", aside.display())))?;
+    Err(error)
+}
 // Match os.replace at 0754c36 scripts/install_user_runtime_agents.py:380.
 // executor_text::io_error renders the source with the same codepoint repr.
 fn rename_error(temporary: &Path, path: &Path, e: std::io::Error) -> Error {
@@ -206,11 +252,12 @@ fn restore(plan: &RuntimePlan, snap: &Snapshot) -> Result<(), Error> {
     }
     match &snap.before {
         Some(bytes) => write(&plan.identity, &snap.relative, bytes),
-        None => {
-            let path = verified_target(&plan.identity, &snap.relative)?;
-            crate::user_runtime_mutation::remove_required(&plan.identity.path, &path, false)
-                .map_err(|e| io(&path, e))
-        }
+        None => remove_proved(
+            &plan.identity,
+            &snap.relative,
+            &sha256_bytes(snap.after.as_deref().unwrap_or_default()),
+            "rollback found unexpected file",
+        ),
     }
 }
 fn cleanup(plan: &RuntimePlan, snapshots: &[Snapshot]) -> Result<(), Error> {
@@ -281,13 +328,12 @@ pub(crate) fn transaction_with(
                             plan.identity.path.join(&item.target_relative).display()
                         )));
                     }
-                    let path = verified_target(&plan.identity, &item.target_relative)?;
-                    crate::user_runtime_mutation::remove_required(
-                        &plan.identity.path,
-                        &path,
-                        false,
-                    )
-                    .map_err(|e| io(&path, e))?;
+                    remove_proved(
+                        &plan.identity,
+                        &item.target_relative,
+                        &item.sha256,
+                        "diverged stale managed file; refusing removal",
+                    )?;
                 }
             }
             hook("receipt", i, Path::new(RECEIPT_NAME))?;

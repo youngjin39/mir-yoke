@@ -448,6 +448,49 @@ fn redaction_preserves_long_evidence_and_structured_secrets() {
         json!({"nested":{"API_KEY":"[REDACTED]"},"items":["token=[REDACTED]"]})
     );
 }
+#[test]
+fn every_shape_of_a_credential_loses_its_value() {
+    for (text, value) in [
+        (
+            r#"{"api_key": "plain-private-value"}"#,
+            "plain-private-value",
+        ),
+        ("'password': 'hunter2-private'", "hunter2-private"),
+        (r#""password": "two word secret""#, "word secret"),
+        ("SECRET_KEY=django-private-value", "django-private-value"),
+        (
+            "AWS_SECRET_ACCESS_KEY=aws-private-value",
+            "aws-private-value",
+        ),
+        ("Authorization: Basic dXNlcjpwcml2YXRl", "dXNlcjpwcml2YXRl"),
+    ] {
+        let clean = redact_secret_like_content(text).unwrap();
+        assert!(!clean.contains(value), "{clean}");
+    }
+    assert_eq!(
+        redact_secret_like_content("provider unavailable api_key=test-secret").unwrap(),
+        "provider unavailable api_key=[REDACTED]"
+    );
+    // A word that only names a secret is no credential.
+    for text in [
+        "max_tokens: 4096",
+        "basic setup complete",
+        "the secret ingredient is time",
+    ] {
+        assert_eq!(redact_secret_like_content(text).unwrap(), text);
+    }
+    assert_eq!(
+        redact_structured_value(&json!({
+            "nested": [{"client_secret": "nested-private-value", "token_count": 3}],
+            "summary": "no credential here",
+        }))
+        .unwrap(),
+        json!({
+            "nested": [{"client_secret": "[REDACTED]", "token_count": 3}],
+            "summary": "no credential here",
+        })
+    );
+}
 #[cfg(unix)]
 #[test]
 fn artifact_directory_symlink_is_refused() {

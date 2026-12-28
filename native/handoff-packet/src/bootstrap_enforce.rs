@@ -1,6 +1,7 @@
 //! Protocol 1 port of the pinned incomplete-bootstrap shell policy.
 //! External payload/manifest objects tolerate unknown fields, as jq does.
 use crate::bootstrap_state::{central_context, linked, logical_directory, read_json, regular};
+use crate::project_path::below;
 use regex::Regex;
 use serde_json::Value;
 use std::{
@@ -55,8 +56,7 @@ fn allowed_path(path: &str, root: &Path) -> bool {
         return false;
     };
     let project = root_text.replace('\\', "/");
-    let project = project.strip_suffix('/').unwrap_or(&project);
-    let normalized = if let Some(path) = path.strip_prefix(&format!("{project}/")) {
+    let normalized = if let Some(path) = below(&project, &path) {
         path
     } else {
         if path.starts_with('/') || matches(r"^[A-Za-z]:/", &path) {

@@ -14,9 +14,11 @@ def _read(relative: str) -> str:
 
 
 def test_should_route_one_short_prompt_to_the_project_agent_kit_recipe() -> None:
-    readme = _read("README.md")
+    recipe = _read("recipes/project-agent-kit/README.md")
+    prompt = _read("recipes/project-agent-kit/prompt.txt")
 
-    assert "recipes/project-agent-kit/" in readme
+    assert "recipes/project-agent-kit/" in _read("README.md")
+    assert "(prompt.txt)" in recipe
     for line in (
         "[Prepared project purpose and goals]",
         "Harness: https://github.com/youngjin39/mir-yoke",
@@ -24,7 +26,14 @@ def test_should_route_one_short_prompt_to_the_project_agent_kit_recipe() -> None
         "Initialize a new Git repository and create the verified initial commit.",
         "Do not start development planning or product implementation yet.",
     ):
-        assert line in readme
+        assert line in prompt
+
+
+def test_should_name_mir_init_as_the_ordinary_way_before_the_recipe() -> None:
+    for relative in ("README.md", "BOOTSTRAP.md", "llms.txt"):
+        body = _read(relative)
+        assert body.index("mir-init") < body.index("recipes/project-agent-kit"), relative
+        assert body.index("mir-init") < body.index("starter/"), relative
 
 
 def test_should_define_the_recipe_as_guidance_not_a_consumer_payload() -> None:
@@ -34,17 +43,19 @@ def test_should_define_the_recipe_as_guidance_not_a_consumer_payload() -> None:
     assert "read-only reference" in recipe
     assert "one explicit empty target directory" in recipe
     assert "does not copy Mir Yoke's Git history" in recipe
-    assert "`yoke plan`" in recipe
-    assert "`yoke apply`" in recipe
+    for removed in ("yoke plan", "yoke apply"):
+        assert removed not in recipe
     assert "READY_FOR_DEVELOPMENT_PLANNING" in recipe
 
 
 def test_should_require_concrete_purpose_before_writing() -> None:
-    readme = _read("README.md")
     recipe = _read("recipes/project-agent-kit/README.md")
     normalized_recipe = " ".join(recipe.split())
 
-    assert "Replace the bracketed first line with concrete project purpose and goals" in readme
+    assert (
+        "Replace the bracketed first line with concrete project purpose and goals"
+        in normalized_recipe
+    )
     assert "the bracketed placeholder in `prompt.txt` cannot remain" in normalized_recipe
     assert "stop before writing and ask for it" in normalized_recipe
 
@@ -129,13 +140,12 @@ def test_should_require_the_bounded_common_harness_and_memory_commands() -> None
         assert requirement in combined
 
 
-def test_should_require_task_scoped_context_pull_at_each_fresh_session() -> None:
+def test_should_name_the_context_pull_for_tasks_that_a_past_decision_could_change() -> None:
     recipe = _read("recipes/project-agent-kit/README.md")
     normalized = " ".join(recipe.split())
 
-    assert "fresh session" in normalized
-    assert "task-scoped" in normalized
-    assert "Generated `HARNESS.md`" in normalized
+    assert "Generated `HARNESS.md` must name" in normalized
+    assert "a past decision or memory could change the answer" in normalized
     assert (
         '`scripts/mir.sh context pull "<task query>" --db .mir/memory.db '
         "--project-root .`"
@@ -253,10 +263,8 @@ def test_should_limit_optional_consumer_tools_to_explicit_adoption_surfaces() ->
         "plugins/**",
         "templates/common-harness/**",
         "src/**",
-        "tools/agent_loader/**",
         "tools/autonomous_loop/**",
         "tools/catalog_loader.py",
-        "tools/mir_executor/**",
         "tools/plan_archive/**",
     }
 

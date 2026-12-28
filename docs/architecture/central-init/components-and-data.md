@@ -38,7 +38,7 @@ Conventions:
 The guard's work runs in the `project-hooks` worker: admit the project (the declaration serves `pre-tool-use`), read one
 event of at most 16 MiB, apply the delegation check, then strip trailing LF and NUL bytes, issue the central receipt
 when needed, run the bootstrap gate (any nonzero gate status, 64 included, blocks with 2), run the guard policy, and
-append one invocation-log row. [built] `src/plugin_pre_tool_entry.rs` `fn run`, `fn read_event`; `src/pre_tool_use.rs`
+append one invocation-log row (4.11), also when the gate refuses. [built] `src/plugin_pre_tool_entry.rs` `fn run`, `fn read_event`; `src/pre_tool_use.rs`
 `fn run_for_project`, `fn issue_central_receipt`
 
 ## 2. Modules
@@ -63,17 +63,22 @@ tag): the `use` lines and named functions of the file in the first column.
 | `src/settings_catalog.rs` | Renders the settings catalogue bytes | `fn render` | `plugin_declaration` |
 | `src/central_receipt.rs` | The one writer of the central receipt | `fn issue`, `fn issue_with_console`, `enum Issue` | `init_plan` (`plan_conversion_for_host`), `plugin_declaration`, `plugin_pre_tool_entry`, `account_console`, `adoption_fs`, `digest` |
 | `src/bootstrap_state.rs` | Bootstrap state of a root (greenfield, adoption, central receipt, provider) | `fn evaluate`, `fn central_facts_hold` | `plugin_declaration`, `bootstrap_json`, `digest` |
-| `src/bootstrap_enforce.rs` | Bootstrap gate decision for one tool event; recovery instructions | `fn enforce`, `fn instructions` | `bootstrap_state`, `bootstrap_json` |
-| `src/plugin_pre_tool_entry.rs` | Project root, harness file reader, admission, bounded event read, delegation framing | `fn read_harness_object`, `fn admit_project`, `fn plugin_opted_in`, `fn plugin_project`, `fn read_event`, `fn delegation_decision`, `fn run` | `plugin_declaration`, `delegation_policy` |
-| `src/pre_tool_use.rs` (in `project-hooks`) | The guard: central receipt issue, bootstrap gate, deny-list and path policy | `fn run`, `fn run_for_project` | `central_receipt`, `bootstrap_state`, `bootstrap_enforce`, `checkpoint`, `pre_commit_verification`, `tool_contract_hook` |
+| `src/bootstrap_enforce.rs` | Bootstrap gate decision for one tool event; recovery instructions | `fn enforce`, `fn instructions` | `bootstrap_state`, `bootstrap_json`, `project_path` |
+| `src/plugin_pre_tool_entry.rs` | Project root, harness file reader, admission, bounded event read, delegation framing | `fn read_harness_object`, `fn admit_project`, `fn plugin_opted_in`, `fn plugin_project`, `fn direct_project`, `fn read_event`, `fn delegation_decision`, `fn run` | `plugin_declaration`, `delegation_policy`, `project_path` |
+| `src/project_path.rs` | One spelling of the project path, and what lies below it | `fn clean`, `fn below` | none |
+| `src/shell_read.rs` | Reads a command as Bash does, for the merge gate, the check for raw `codex exec` and the Mir subcommands of a call | `fn runs`, `enum Search` | none |
+| `src/pre_tool_use.rs` (in `project-hooks`) | The guard: central receipt issue, bootstrap gate, deny-list and path policy | `fn run`, `fn run_for_project` | `central_receipt`, `bootstrap_state`, `bootstrap_enforce`, `invocation_log`, `mir_use`, `pre_commit_verification`, `tool_contract_hook`, `project_path`, `shell_read` |
 | `src/guard_launcher.rs` (+ `guard_record_*`, `guard_reprobe`, `guard_supply_state`) | Supervises the worker under a time budget; records supply failures | `fn run_cli`, `fn supervise`, `const DEFAULT_BUDGET`, `const WRITER_ALLOWANCE` | `plugin_pre_tool_entry`, `guard_record_facts`, `guard_record_writer`, `guard_supply_state` |
 | `src/project_hooks.rs` (bin) | Dispatch of plugin and direct jobs | `fn main` | `plugin_declaration`, `plugin_pre_tool_entry`, `session_start_memory`, `central_receipt`, `pre_merge_gate`, `post_edit_memory_sync`, `checkpoint`, `stop_audit`, `prompt_submit`, `post_edit_check` |
 | `src/project_policy.rs` | Reads one family of the project policy, envelope first | `fn read_family`, `enum Family` | `plugin_declaration` |
-| `src/session_start_memory.rs` | Memory index block for the `session-start` side job (Codex sessions) | `fn plugin_block`, `fn codex_session`, `fn memory_block`, `fn session_memory_block` | `plugin_pre_tool_entry`, `plugin_declaration`, `adoption_fs`, `account_home` |
-| `src/pre_merge_gate.rs` (in `project-hooks`) | Merge gate for Bash merge commands | `fn run`, `fn run_for` | `project_policy`, `plugin_pre_tool_entry`, `pre_merge_classify`, `pre_merge_checks`, `tdd_ledger` |
+| `src/session_start_memory.rs` | Memory index block for the `session-start` side job (Codex sessions) | `fn plugin_block`, `fn memory_block`, `fn session_memory_block` | `plugin_pre_tool_entry`, `plugin_declaration`, `adoption_fs`, `account_home` |
+| `src/pre_merge_gate.rs` (in `project-hooks`) | Merge gate for Bash merge commands | `fn run`, `fn run_for` | `project_policy`, `plugin_pre_tool_entry`, `pre_merge_classify`, `pre_merge_checks`, `tdd_ledger`, `mir_cli::check_docs` |
 | `src/post_edit_memory_sync.rs` | Indexes edited files through the account console | `fn run`, `fn policy`, `fn project_root`, `const MAX_PAYLOAD_BYTES` | `account_console`, `digest`, `executor_process_unix`, `python_json` |
 | `src/account_console.rs` | Resolves the account console as the Kit wrapper does | `fn resolve` | `account_home`, `executor_process_unix` |
-| `src/checkpoint.rs` | Compact jobs and the invocation log row | `fn telemetry`, `fn policy` | `project_policy` |
+| `src/checkpoint.rs` | Compact jobs | `fn telemetry`, `fn policy` | `project_policy`, `invocation_log` |
+| `src/invocation_log.rs` | The hook log: its lines, its limit, its path check, the last refusal and repeated problems | `fn hook`, `fn problem`, `fn path_error`, `fn last_refusal`, `fn repeated_problems` | none |
+| `src/mir_use.rs` (in `project-hooks`) | Names the Mir functions of a tool call | `fn of_call` | `mir_front`, `shell_read`, `plugin_pre_tool_entry` |
+| `src/mir_cli/problem.rs` (in `mir`) | `mir problem`: the report of an agent | `fn console` | `invocation_log`, `plugin_pre_tool_entry` |
 
 ## 3. Hook registrations
 
@@ -190,8 +195,10 @@ so `"all"` serves all twelve. The rendered form is
 the nine jobs then the three side jobs; with no exception it equals the shipped central bytes
 `recipes/project-agent-kit/central/harness/project-hooks.json`. [built] `src/plugin_declaration.rs` `fn parse`,
 `fn render_plugin_declaration`; `src/init_plan/convert.rs` `const CENTRAL`. A declaration that cannot be read or parsed
-admits nothing: every plugin job and the guard stay silent, as with no declaration. [built]
-`src/plugin_pre_tool_entry.rs` `fn admit_root`, `fn plugin_opted_in`. The plugin pre-merge gate, and only that job,
+serves no plugin job, as with no declaration. The guard keeps the rules that need no declaration, without the
+bootstrap gate, and tells each session once; `.mir/runtime/unusable-declaration-sessions` names the sessions that
+heard it. [built] `src/plugin_pre_tool_entry.rs` `fn admit_root`, `fn plugin_opted_in`; `src/pre_tool_use.rs`
+`fn run_undeclared`. The plugin pre-merge gate, and only that job,
 writes one stderr line `[merge-gate] the gate did not run: <root>/harness/project-hooks.json cannot be used` and exits
 0 when the file exists but cannot be read (a link at the file or at `harness`, a folder, over 65,536 bytes, a wrong
 first byte), its bytes are not a readable JSON object (not UTF-8, truncated), or it is a JSON object with a `delivery`
@@ -202,7 +209,7 @@ older schema version sees the line on every Bash call; a project holding the leg
 `src/project_hooks.rs` `fn main` (`plugin pre-merge-gate` branch); `tests/project_hooks_plugin_pre_merge.rs`
 `plugin_pre_merge_unusable_declaration_one_line_gate_not_run`, `plugin_pre_merge_line_only_for_an_unusable_declaration`,
 `plugin_pre_merge_unserved_project_is_silent`.
-Whether the pre-merge gate blocks instead of exiting 0 is [open], decided by the owner.
+The merge itself is not refused.
 
 ### 4.3 Project policy `harness/project-policy.json`
 
@@ -210,7 +217,7 @@ Writer: a person, or an agent through the settings catalogue. Readers: each job 
 planner checks every family; the central receipt records its digest. No kind writes it. [built] `src/init_plan/kind.rs`
 `fn plan_kind` (no policy write). Envelope: a JSON object, UTF-8, no duplicate key at the root or at any depth of the
 selected family, `schema_version` exactly the token `1`, every other member an object. A family with an unknown key is
-invalid. Every family and every key is optional; every value is a string. A name no job reads is listed as `unknown` and
+invalid. Every family and every key is optional; every value is a string, in family `documents` a list of strings. A name no job reads is listed as `unknown` and
 ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy.rs` `fn check`
 
 | Family | Key | Values | Default | Runtime reader | Tag |
@@ -221,7 +228,7 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `stop_audit` | `review` | `environment`, `off` | `environment` | `src/stop_audit.rs` | [built] `fn stop_audit` |
 | `prompt_submit` | `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | `src/prompt_submit.rs` | [built] `fn prompt_submit` |
 | `pre_compact` | `handoff` | `refresh`, `preserve` | `refresh` | `src/checkpoint.rs` `fn policy` | [built] `fn pre_compact` |
-| `pre_compact` | `recovery_file` | relative path as above, not the handoff file; only with `handoff: preserve`; for the planner also not, after ASCII lowercase folding and by path components, the invocation log, a path under it or a folder that holds it | absent | `src/checkpoint.rs` `fn policy` | [built] `fn pre_compact`, `fn conflicts_with_log` |
+| `pre_compact` | `recovery_file` | relative path as above, not the handoff file; only with `handoff: preserve`; for the planner also not, after ASCII lowercase folding and by path components, the invocation log, a path under it or a folder that holds it, a path with a `.git` component or one that begins with `.mir/memory.db` | absent | `src/checkpoint.rs` `fn policy` | [built] `fn pre_compact`; `src/project_policy.rs` `fn recovery_conflict` |
 | `session_end` | `handoff` | `refresh`, `preserve` | `refresh` | `src/checkpoint.rs` `fn policy` | [built] `fn session_end` |
 | `post_edit_check` | `credential_detail` | `first_three`, `presence` | `first_three` | `src/post_edit_check.rs` | [built] `fn post_edit_check` |
 | `post_edit_memory_sync` | `scope` | `native`, `adr_markdown` | `native` | `src/post_edit_memory_sync.rs` `fn policy` | [built] `fn post_edit_memory_sync` |
@@ -230,15 +237,22 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `merge_gate` | `missing_sanitize_list` | `warn`, `silent` | `warn` | `src/pre_merge_gate.rs` `fn policy` | [built] `fn merge_gate` |
 | `delegation` | `mode` | `force_codex`, `force_claude`, `select`, `per_project`, `unrestricted`, `user_command_priority` | absent: the account-wide mode | `src/delegation_policy.rs` | [built] `fn delegation` |
 | `memory_write` | `arguments` | `strict` | absent: no check | `src/mir_cli/memory/fact.rs` `fn check_insert` | [built] `fn memory_write` |
-| `plan_cursor` | `section` | `first`, `first_open`, `active` | `first` | `src/mir_cli/loop.rs` `fn section_choice` | [built] `fn plan_cursor` |
+| `plan_cursor` | `section` | `first`, `first_open`, `active`, `marked` | `first` | `src/mir_cli/loop.rs` `fn section_choice` | [built] `fn plan_cursor` |
+| `context_pull` | `max_query_bytes`, `max_results`, `max_answer_bytes` | a count: a whole number of at least 1, as a string without sign or leading zero | absent: no limit of the project | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
+| `context_pull` | `fail_when_only_outdated` | `false`, `true` | `false` | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
+| `context_pull` | `facts` | `all`, `linked_documents` | `all` | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
+| `documents` | `check_paths`, `memory_map_exclude` | a list of project-relative paths; each as `stop_directory`, a `/` at the end is allowed | absent: no path | `src/mir_cli/check_docs.rs` `fn settings` | [built] `fn documents` |
 
 Defaults live only in the catalogue table. [built] `src/settings_catalog.rs` `const POLICY`. The planner and
 `checkpoint` `fn policy` share the `recovery_file` rule. The planner also refuses `policy-invalid` (reason
 `recovery_file conflicts with the invocation log`) a recovery file that, after ASCII lowercase folding and compared by
 path components, is `.mir/runtime/hook-invocations.jsonl`, lies under it, or is a folder that holds it (`.mir`,
-`.mir/runtime`); a sibling such as `.mir/runtime/recovery.md` is accepted. The job accepts these values when it reads
-the policy and refuses only when it writes. [built] `src/init_plan/policy.rs` `fn conflicts_with_log`, `fn pre_compact`;
-`tests/init_policy.rs` `recovery_file_on_the_invocation_log_refused`
+`.mir/runtime`); a sibling such as `.mir/runtime/recovery.md` is accepted. With the reason `recovery_file is in the
+repository or on the memory` it refuses a path with a `.git` component and one that begins with `.mir/memory.db`. The
+job accepts these values when it reads the policy and refuses only when it writes, by the same function; there it also
+refuses to replace a file that is not one snapshot block. [built] `src/project_policy.rs` `fn recovery_conflict`,
+`src/init_plan/policy.rs` `fn pre_compact`, `src/checkpoint.rs` `fn write_recovery`; `tests/init_policy.rs`
+`recovery_file_on_the_invocation_log_refused`, `recovery_file_in_the_repository_or_on_the_memory_refused`
 
 ### 4.4 Kind record `harness/project-kind.json`
 
@@ -287,16 +301,16 @@ In `plugins/mir-lifecycle-hooks/skills/runtime-continuity/`, read by agents; byt
 |---|---|---|
 | `schema` | `mir.settings-catalog@1` | [built] `fn render` |
 | `files` | `jobs` `harness/project-hooks.json`, `policy` `harness/project-policy.json`, `deny_list` `.ai-harness/deny-list.yaml`, `requests` `harness/requests.jsonl` | [built] `fn render` |
-| `settings` | one row per line: 12 job rows, 17 policy rows, 2 deny-list rows | [built] `fn render` |
+| `settings` | one row per line: 12 job rows, 23 policy rows, 2 deny-list rows | [built] `fn render` |
 | `not_selectable` | `["plugins and skills (account scope)"]` | [built] `fn render` |
 
 | Row kind | Members (null members left out) | Classes | Tag |
 |---|---|---|---|
 | `job`, `side-job` | `id` `job:<name>`, `kind`, `event`, `default` `served`, `set` `except`, `agent`, `effect` | `never` for `pre-tool-use`, `confirm` for the other eleven | [built] `fn render`, `const JOBS` |
-| `policy` | `id` `policy:<family>.<key>`, `kind`, `family`, `key`, `values` (`"path"` or a list), `default`, `loosens`, `agent`, `effect` | `confirm` when `loosens` is set (`stop_audit.review` off, `pre_compact.handoff` preserve, `merge_gate.mode` off, `merge_gate.missing_sanitize_list` silent, `delegation.mode` every mode but `force_codex`), else `apply` | [built] `fn render`, `const POLICY` |
+| `policy` | `id` `policy:<family>.<key>`, `kind`, `family`, `key`, `values` (`"path"`, `"paths"`, `"count"` or a list), `default`, `loosens`, `agent`, `effect` | `confirm` when `loosens` is set (`stop_audit.review` off, `pre_compact.handoff` preserve, `merge_gate.mode` off, `merge_gate.missing_sanitize_list` silent, `delegation.mode` every mode but `force_codex`), else `apply` | [built] `fn render`, `const POLICY` |
 | `deny-list` | add row: `id`, `kind`, `fields`, `severity`, `agent`, `effect`; remove row: `id`, `kind`, `agent`, `effect` | `confirm` to add, `never` to remove or downgrade | [built] `fn render` |
 
-Totals: 12 `apply`, 17 `confirm`, 2 `never`. [built] `const JOBS`, `const POLICY`, `fn render`
+Totals: 18 `apply`, 17 `confirm`, 2 `never`. [built] `const JOBS`, `const POLICY`, `fn render`
 
 ### 4.7 Central receipt `.mir/bootstrap-receipt.json`
 
@@ -330,8 +344,9 @@ same bytes give `unchanged`. Members are sorted by key and carry no time. [built
 
 The planner reads `plugin.commit` as channel revision; `post-edit-memory-sync` runs the live account console only when
 `console.executable` names it. [built] `src/init_plan.rs` `fn plan_with_options`; `src/post_edit_memory_sync.rs`
-`fn sync`. No reader uses `observed`. The runtime label (`claude` or `codex`) depends on what each runtime exports to
-hooks. [open] (live check: keep the environment rule, or change it)
+`fn sync`. No reader uses `observed`. The runtime label (`claude` or `codex`) is the CLI whose plugin cache holds the
+running program; a program elsewhere, and every program on Windows, records no runtime. [built]
+`src/guard_record_facts.rs` `fn own_cli`
 
 ### 4.8 Guard digest index and the caller's extra index
 
@@ -416,11 +431,39 @@ already holds every switch key is left untouched. [built] `kind_claude.rs` `fn p
 
 ### 4.11 Invocation log `.mir/runtime/hook-invocations.jsonl`
 
-Writers: the guard (every call), the compact jobs, `project-hooks invocation-log`. Append only, one JSON line
-`{"ts":"<UTC seconds>Z","kind":"hook","name":<string>,"exit_code":<int>,"duration_ms":<int>}`; no schema version, size
-limit or rotation; `create_dir_all` follows links. Only plugin delivery of the compact jobs refuses a link at `.mir`,
-`.mir/runtime` or the file. No reader in the modules read. [built] `src/checkpoint.rs` `fn telemetry`,
-`const TELEMETRY`; `src/project_hooks.rs` `fn plugin_write_path_error`
+One JSON line per entry, appended by two kinds of writers. [built] `src/invocation_log.rs`; `tests/invocation_log.rs`
+
+| Line | Writers | Form |
+|---|---|---|
+| hook call | the guard, the compact jobs, `project-hooks invocation-log` | `{"ts":"<UTC seconds>Z","kind":"hook","name":<string>,"exit_code":<int>,"duration_ms":<int>}`; the guard adds `"use":[...]` and then `"reason":"<id>"` where they apply |
+| report | `mir problem` | `{"ts":"<UTC seconds>Z","kind":"problem","class":"<class>","text":"<sentence>"}` |
+
+- `reason` stands in each line of the guard with exit code 2: one fixed word per rule, `[a-z0-9-]`, at most 40
+  characters. The policy writes `rm-target`, `force-push`, `bypass-flag`, `history-rewrite`, `piped-install`,
+  `admin-rights`, `codex-exec`, `bash-screening`, `pre-commit`, `deny-list`, `deny-list-pattern`,
+  `deny-list-unreadable`, `path-external`, `path-secret`, `path-protected` (Git internal state), `path-inspection`,
+  `safety-pattern`, `payload`, `tool-contract` and `plan-cursor`. Its refusal ends with a line on stderr that names
+  `mir problem --last-refusal`. A refusal of the bootstrap gate is `bootstrap-gate`; it is written only where the
+  declaration serves the guard and `.mir`, `.mir/runtime` and the log are no links. A refusal before the guard (the
+  delegation check, an unreadable event) writes no line. [built] `src/pre_tool_use.rs` `fn block`, `fn run_for_project`
+- `use` names the Mir functions of the call, each once, in order, at most eight: `mir:<subcommand>` for a Bash command
+  that runs `mir` with a known subcommand, `skill:<name>` for a skill of a plugin `mir-*`, `mcp:<tool>` for a tool of
+  `mir-mcp`. Without one the key is absent. [built] `src/mir_use.rs` `fn of_call`
+- `mir problem --about <subject> "<sentence>"` writes the class `report:<subject>`; the subject is lower-cased and has 1
+  to 60 of `a-z 0-9 . _ : -`. `mir problem --last-refusal "<why>"` writes `refusal:<reason>` with the newest `reason` in
+  the last 256 KiB of the log, or of the older log when the log has none. Control characters and line breaks of the
+  sentence become spaces, and it is cut to 300 characters. Status 0 recorded, 1 no project, no real `.mir`, a link on
+  the way or no refusal, 2 usage. The project is `CLAUDE_PROJECT_DIR`, else the Git root. [built]
+  `src/mir_cli/problem.rs` `fn record`
+- No line holds a command, a path, an argument, a file name or a prompt. The sentence of a report is the only free text.
+- A log of more than 4 MiB becomes `.mir/runtime/hook-invocations.1.jsonl` before the next line and replaces the older
+  one. A line or a rename that fails changes no answer of a hook. [built] `fn append`, `fn start_anew`
+- `create_dir_all` follows links for the guard's policy lines and direct jobs. `mir problem`, the bootstrap gate's line
+  and plugin delivery of the compact jobs refuse a link at `.mir`, `.mir/runtime` or the file. [built] `fn path_error`;
+  `src/project_hooks.rs` `fn plugin_write_path_error`
+- Readers: a central job, outside this repository; `mir problem --last-refusal`; and the first lines of a session, which
+  name the classes that the project itself reported at least twice in 14 days, with their count, at most five. The
+  sentence of a report is never shown. [built] `fn repeated_problems`; `src/runtime_continuity.rs`
 
 ### 4.12 Request lines `harness/requests.jsonl`
 
@@ -444,6 +487,7 @@ Control-plane disposition of individual requests remains [planned].
 | File | Reader | Limit and rules | Fields used | Tag |
 |---|---|---|---|---|
 | `.local/state/mir/capability-home` under the account home | `account_console::resolve` | `MIR_CAPABILITY_HOME`, when nonempty, replaces it; else every component of `.local/state/mir` a real directory, the record a regular file holding a path of at most 2047 bytes followed by exactly one LF, so at most 2048 bytes; the path absolute, no control byte, no empty, `.` or `..` component | the capability home path; the console is `active/plugins/mir-lifecycle-hooks/bin/mir` below it, a regular executable file under a real `bin` directory | [built] `src/account_console.rs` `fn resolve_with`, `fn valid_home` |
+| `.local/state/mir/local-source.json` under the account home | capability manager, native-file readers | absent, or a regular file of the account that nobody else can write; `MIR_LOCAL_SOURCE`, when set, replaces the path; exactly `schema_version` 1 and `copies`, an object from `https://` addresses to absolute paths; an address with a final `/` covers everything below it | the machine's own repository and native files for a published address (ADR-80, amendment 2026-12-24) | [built] `src/mir_core/capabilities/native.rs` `fn local_copy_from`; `src/mir/core/capabilities/native.py` `local_copy` |
 | `<capability home>/active.json` | receipt writer | regular file, at most 1,048,576 bytes, JSON | `commit`, `materialized_plugins.mir-lifecycle-hooks` | [built] `src/central_receipt.rs` `fn issue_with_console` |
 | `.claude/projects/<slug>/memory/MEMORY.md` under the account home, then a differing `HOME` | `session-start` side job (Codex sessions only) | first home holding it decides; no link below the home; regular file; at most 8192 bytes shown, cut at a UTF-8 boundary, with a truncation line; nothing off Unix | whole text; the slug is the resolved root with every ASCII character outside `[A-Za-z0-9-]` turned into `-`, none for a non-ASCII root | [built] `src/session_start_memory.rs` `fn memory_block`, `fn slug`, `fn render` |
 
@@ -508,7 +552,9 @@ Not release assets: `run-python`, `run-python-launcher`, `runtime-manifest`, `ad
 [built] `tools/native_release.py` `BINARIES`, `TARGETS`, `fn filename`
 
 Pinning needs a `native-<12 hex>` prerelease of the given commit, exactly the expected assets, one `SHA256-<target>.txt`
-per target, one URL base, matching sizes and digests. [built] `fn pin_release`
+per target, one URL base, matching sizes and digests. [built] `fn pin_release`. With `--built OWNER/REPO` the files are
+those this machine built for its own target, the pins name the address that their prerelease would have, and the pins
+of the other targets stay. [built] `fn built_release`
 
 The readiness check runs every `command` of a `skills-hooks` plugin's `hooks.json` under `/bin/sh` in a scratch install
 with a synthetic event: one double-quoted executable under the plugin root, one `exec`, the warmup, then

@@ -64,7 +64,7 @@
   },
   {
    "id": "017",
-   "sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'",
+   "sql": "DROP TABLE vec_index_meta; ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version>='018'",
    "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=0 removed=0\n",
    "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
    "requests": [
@@ -789,7 +789,7 @@
     ],
     "answer": [
      0,
-     "  #2  lesson  old apple\n",
+     "  #2  fruit  lesson  old apple\n",
      ""
     ]
    },

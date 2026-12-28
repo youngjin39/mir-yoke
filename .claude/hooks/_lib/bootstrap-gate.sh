@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Startup gate shared by SessionStart and mutation hooks.
 
+# Prints nothing for a file that cannot be read: the gate says in its own words what follows.
 _mir_bootstrap_sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{print $1}'
+    sha256sum "$1" 2>/dev/null | awk '{print $1}'
   elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{print $1}'
+    shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'
   else
     return 1
   fi
@@ -107,8 +108,25 @@ _mir_bootstrap_has_unsafe_git_extensions() {
   [ -e "$attributes" ] || [ -L "$attributes" ]
 }
 
+# One spelling for /p, /p/, /p//, //p and /p/./; links and .. stay as written.
+# Git Bash keeps the path as it is: //host names another machine there.
+_mir_bootstrap_clean_path() {
+  local path="$1/"
+  case "${OSTYPE:-}" in msys*|cygwin*) printf '%s\n' "$1"; return ;; esac
+  while :; do
+    case "$path" in
+      *//*) path="${path//\/\///}" ;;
+      */./*) path="${path//\/.\///}" ;;
+      *) break ;;
+    esac
+  done
+  [ "$path" = / ] || path="${path%/}"
+  printf '%s\n' "$path"
+}
+
 mir_bootstrap_gate_state() {
-  local project_dir="${1:-${CLAUDE_PROJECT_DIR:-.}}"
+  local project_dir
+  project_dir="$(_mir_bootstrap_clean_path "${1:-${CLAUDE_PROJECT_DIR:-.}}")"
   local profile="$project_dir/.mir/repo-profile.toml"
   local receipt="$project_dir/.mir/bootstrap-receipt.json"
 
@@ -159,7 +177,9 @@ mir_bootstrap_gate_state() {
       restart_source_url="$(jq -r '.cli.source_url' "$receipt")"
       restart_source_commit="$(jq -r '.cli.source_commit' "$receipt")"
       restart_constraints_hash="$(jq -r '.cli.constraints_sha256' "$receipt")"
-      case "$restart_cli" in "$project_dir"|"$project_dir"/*) status=invalid ;; esac
+      case "$(_mir_bootstrap_clean_path "$restart_cli")" in
+        "$project_dir"|"${project_dir%/}"/*) status=invalid ;;
+      esac
       [ -f "$restart_cli" ] && [ -x "$restart_cli" ] || status=invalid
       restart_actual_cli_hash="$(_mir_bootstrap_sha256 "$restart_cli" 2>/dev/null || true)"
       [ "$restart_actual_cli_hash" = "$restart_cli_hash" ] || status=invalid
@@ -260,8 +280,8 @@ EOF
       local cli_path cli_hash actual_cli_hash runtime_root runtime_manifest runtime_manifest_hash actual_manifest_hash runtime_source_url runtime_source_commit runtime_constraints_hash slim_status boundary marker_rows marker_path marker_text
       cli_path="$(jq -r '.cli.executable // ""' "$receipt" 2>/dev/null)"
       cli_hash="$(jq -r '.cli.sha256 // ""' "$receipt" 2>/dev/null)"
-      case "$cli_path" in
-        "$project_dir"|"$project_dir"/*) status=invalid ;;
+      case "$(_mir_bootstrap_clean_path "$cli_path")" in
+        "$project_dir"|"${project_dir%/}"/*) status=invalid ;;
       esac
       [ -n "$cli_path" ] && [ -f "$cli_path" ] && [ -x "$cli_path" ] || status=invalid
       actual_cli_hash="$(_mir_bootstrap_sha256 "$cli_path" 2>/dev/null || true)"
@@ -363,6 +383,7 @@ _mir_bootstrap_allowed_path() {
   project_normalized="${project_normalized%/}"
   if [ "${normalized#"$project_normalized"/}" != "$normalized" ]; then
     normalized="${normalized#"$project_normalized"/}"
+    normalized="${normalized#"${normalized%%[!/]*}"}"
   else
     case "$normalized" in
       /*|[A-Za-z]:/*) return 1 ;;
@@ -612,8 +633,8 @@ _mir_bootstrap_workdir_allowed() {
 
 mir_bootstrap_gate_enforce() {
   local payload="$1"
-  local project_dir="${2:-${CLAUDE_PROJECT_DIR:-.}}"
-  local state
+  local project_dir state
+  project_dir="$(_mir_bootstrap_clean_path "${2:-${CLAUDE_PROJECT_DIR:-.}}")"
   state="$(mir_bootstrap_gate_state "$project_dir")" && return 0
 
   command -v jq >/dev/null 2>&1 || {

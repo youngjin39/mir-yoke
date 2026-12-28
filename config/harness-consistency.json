@@ -183,7 +183,8 @@
       ]
     },
     "adr_supersession_graph": {
-      "adr_glob": "docs/decisions/adr-*.md"
+      "adr_glob": "docs/decisions/adr-*.md",
+      "adr_archive_glob": "docs/_archive/decisions/adr-*.md"
     },
     "context_path_references": {
       "script": "scripts/verify_context_paths.py",
@@ -254,11 +255,7 @@
       ],
       "archive_exclude": ".claude/hooks/archive/",
       "manual_trigger_allowlist": [
-        ".claude/hooks/sub-agent-policy-gate.sh",
-        ".claude/hooks/pre-merge-gate.sh",
-        ".claude/hooks/tdd-guard.sh",
-        ".claude/hooks/tdd-task-created.sh",
-        ".claude/hooks/tdd-task-completed.sh"
+        ".claude/hooks/sub-agent-policy-gate.sh"
       ]
     },
     "wired_gate_liveness": {
@@ -270,10 +267,7 @@
         ".claude/settings.json",
         ".claude/settings.local.json"
       ],
-      "phase_doc_globs": [
-        "docs/harness-engineering/phase-*.md",
-        "docs/harness-engineering/applications/phase-*.md"
-      ],
+      "phase_doc_globs": [],
       "live_claim_keywords": [
         "land",
         "landed",

@@ -232,9 +232,7 @@ def load_consumer_acknowledgements(path: Path) -> dict[str, str]:
         raise CapabilityConfigError(f"{exc}: {path}") from exc
 
 
-def load_capability_config(
-    path: Path, *, skip_inline_acknowledgements: bool = False, text: str | None = None
-) -> CapabilityConfig:
+def load_capability_config(path: Path, *, text: str | None = None) -> CapabilityConfig:
     try:
         raw = json.loads(path.read_text(encoding="utf-8") if text is None else text)
     except OSError as exc:
@@ -345,7 +343,7 @@ def load_capability_config(
 
     # Older provider configurations still carry an approval; it stays loadable, never approves.
     declared_digest_acknowledgements: dict[str, str] = {}
-    if source_schema_version >= 4 and not skip_inline_acknowledgements:
+    if source_schema_version >= 4:
         acknowledgements = raw.get("active_package_digest_acknowledgements", {})
         if not isinstance(acknowledgements, dict) or not set(acknowledgements) <= set(
             plugin_hooks
@@ -354,7 +352,7 @@ def load_capability_config(
                 "active package digest acknowledgement must name only active packages"
             )
         declared_digest_acknowledgements = _digest_acknowledgements(acknowledgements)
-    elif not skip_inline_acknowledgements and "active_package_digest_acknowledgements" in raw:
+    elif "active_package_digest_acknowledgements" in raw:
         raise CapabilityConfigError(
             "only schema_version 4+ can declare active package digest acknowledgements"
         )

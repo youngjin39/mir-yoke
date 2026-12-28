@@ -55,7 +55,7 @@ pub(crate) fn validate(vectors: &[Vec<f64>], texts: usize) -> Result<()> {
 }
 
 impl<'a> Plan<'a> {
-    /// A negative `limit` is none, as in `memory query`.
+    /// A negative `limit` is none, as in SQLite.
     pub(crate) fn new(c: &Connection, encoder: &'a str, limit: i64) -> rusqlite::Result<Self> {
         let (recorded, table) = (recorded(c)?, c.table_exists(None, "facts_vec")?);
         let own = table && recorded.as_deref() == Some(encoder);

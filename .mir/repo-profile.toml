@@ -8,8 +8,8 @@ repository_type = "public_harness_template"
 rollout_class = "repository_owned"
 overlay_archetype = "public_template"
 status = "active"
-purpose = "Harness-managed central capability supply system for independently owned repositories: Starter, Project Agent Kit recipe, optional CLI, plugins, and versioned Claude/Codex delivery evidence."
-technology_stack = ["python", "uv", "toml", "json", "powershell", "bash"]
+purpose = "Harness-managed central capability supply system for independently owned repositories: account plugins, mir-init, the mir console, shared project jobs, the Starter and the Project Agent Kit."
+technology_stack = ["rust", "python", "uv", "toml", "json", "powershell", "bash"]
 profile_base_commit = "e3207d54189467176a67cba95c141150b9e6e9e8"
 profile_verified_at = "2026-09-24T02:46:18+09:00"
 
@@ -23,14 +23,14 @@ allow_role_override = true
 override_requires_record = true
 
 [paths]
-code_paths = ["tools/", "src/", "scripts/"]
+code_paths = ["native/", "tools/", "src/", "scripts/"]
 non_code_paths = ["docs/", "recipes/", ".ai-harness/", "README.md", "CLAUDE.md", "AGENTS.md"]
 protected_paths = [".env", ".env.*", "secrets/**", ".mir/memory.db*"]
 generated_paths = ["AGENTS.md", "**/AGENTS.md", ".codex/**", ".codex-sync/manifest.json", ".codex-sync/role-ownership.json", "docs/memory-map.md", "tasks/lessons.md"]
 architecture_refs = ["ARCHITECTURE.md", "docs/decisions/"]
 configuration_paths = ["pyproject.toml", "config/", "plugins/", ".claude-plugin/", ".agents/plugins/"]
 verification_paths = ["tests/", "scripts/verify_context_paths.py", "scripts/verify_codex_sync.py", "tools/harness_consistency/"]
-workflow_refs = ["CLAUDE.md", ".ai-harness/", ".claude/", "tasks/intent.json", "tasks/plan.md", "tasks/handoffs/session-handoff-LATEST.md"]
+workflow_refs = ["CLAUDE.md", "CONTRIBUTING.md", ".ai-harness/deny-list.yaml", ".claude/", "tasks/intent.json", "tasks/plan.md", "tasks/handoffs/session-handoff-LATEST.md"]
 exception_refs = [".mir/boundary.md", ".mir-preserve.toml"]
 
 [preserve]
@@ -51,8 +51,8 @@ external_services = []
 delegated_execution_contract = "subagents_codex_first"
 codex_allowed_modes = ["code", "review", "tdd"]
 codex_blocked_modes = []
-review_scope = ["tools/", "src/", "scripts/", "tests/"]
-tdd_scope = ["tools/", "src/", "scripts/"]
+review_scope = ["native/", "tools/", "src/", "scripts/", "tests/"]
+tdd_scope = ["native/", "tools/", "src/", "scripts/"]
 non_code_profile = "common_ai_only"
 
 [gates]

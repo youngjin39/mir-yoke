@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 import pytest
-from test_bootstrap_adoption_cli import _ready_project, _run
+from support_bootstrap import _ready_project, _run
 
 from mir.cli import bootstrap_adoption as adoption_cli
 from mir.core.capabilities import native

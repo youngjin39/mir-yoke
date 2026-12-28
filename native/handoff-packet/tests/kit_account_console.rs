@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/shared_program.rs"]
+mod shared_program;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -87,7 +90,7 @@ glob_include = ["docs/*.md"]
     let home = root.join("capabilities");
     let console = home.join(CONSOLE);
     fs::create_dir_all(console.parent().unwrap()).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_mir"), &console).unwrap();
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), &console);
     let bridge = root.join("bridge");
     fs::create_dir(&bridge).unwrap();
     let converted = Command::new(env!("CARGO_BIN_EXE_mir-init"))

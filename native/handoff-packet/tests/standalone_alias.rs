@@ -151,9 +151,10 @@ fn links_at_or_below_root_and_populated_missing_root_keep_k_behavior() {
         .unwrap();
     std::os::unix::fs::symlink(lib.physical.join("a.md"), lib.physical.join("linked.md")).unwrap();
     let output = lib.sync();
-    assert_eq!(output.0, 1, "{output:?}");
+    assert_eq!(output.0, 0, "{output:?}");
     assert!(
-        format!("{}{}", output.1, output.2).contains("linked.md: symbolic links are not indexed"),
+        format!("{}{}", output.1, output.2)
+            .contains("[skipped] linked.md: symbolic links are not indexed"),
         "{output:?}"
     );
     let c = Connection::open(&lib.db).unwrap();

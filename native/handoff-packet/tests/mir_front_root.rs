@@ -52,8 +52,24 @@ fn frozen_root_records() {
 
 #[test]
 fn known_commands_defer_dispatch() {
-    assert_eq!(SUBCOMMANDS.len(), 15);
+    assert_eq!(SUBCOMMANDS.len(), 18);
     for name in SUBCOMMANDS {
         assert_eq!(root(&[name.into(), "--help".into()]), None, "{name}");
+    }
+}
+
+#[test]
+fn the_front_says_what_each_command_is_for() {
+    let help = |arg: &str| root(&[arg.into()]).unwrap();
+    let (code, text, _) = help("--help");
+    assert_eq!((code, &text), (0, &help("help").1));
+    let text = String::from_utf8(text).unwrap();
+    let start = "usage: mir <subcommand> [args]\n       mir <subcommand> --help\n\nsubcommands:\n";
+    let lines: Vec<_> = text.strip_prefix(start).unwrap().lines().collect();
+    assert_eq!(lines.len(), SUBCOMMANDS.len());
+    for (line, name) in lines.iter().zip(SUBCOMMANDS) {
+        let (named, purpose) = line.split_at(22);
+        assert_eq!(named.trim(), name);
+        assert!(purpose.len() > 20 && line.len() <= 100, "{line}");
     }
 }

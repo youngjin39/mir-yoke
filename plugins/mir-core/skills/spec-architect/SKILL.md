@@ -5,49 +5,12 @@ description: "Build or audit spec/ YAML from requirements or code. Use design fo
 
 # spec-architect
 
-Purpose: start from stated requirements and produce an implementation blueprint that is **complete
-and unambiguous**. "Nothing is missing" is proven by the coverage of a four-layer completeness
-lattice (00). A completeness claim without counts is not permitted.
+Turn stated requirements, or existing code, into an implementation blueprint that is complete and unambiguous. The
+`spec/` YAML tree is the single source of truth and is written for agents; Markdown is derived only on request.
+Completeness is shown by the counts of a four-layer lattice (00). A claim without counts is not permitted.
 
-The primary consumer of the output is an AI agent, not a person. The `spec/` YAML tree is the single
-source of truth; human-readable Markdown is derived only when explicitly requested.
-
-## Contract
-
-| Item | Content |
-|---|---|
-| Input | Natural-language requirements / a requirements document / an existing source repository / any mix |
-| Output | A machine-readable `spec/` tree (index plus shards) — see 04 |
-| Guarantee 1 | Nothing missing — the four lattices are traversed exhaustively and coverage is reported as counts. Unresolved cells surface as questions |
-| Guarantee 2 | No ambiguity — zero forbidden words, every criterion quantified |
-| Guarantee 3 | Implementable — every requirement passes the eight AI-Ready gate items, or its failure is visible in `status` and `gaps.yaml` |
-| Binding | Every item carries a greppable anchor id. Code carries `@spec <id>` comments pointing back |
-| Neutrality | Files and text search only. No dependency on a particular CLI, IDE, or MCP |
-
-What it does not do: write code, invent requirements, or settle a stakeholder's intent by guessing.
-
-## Use When
-
-Turning requirements into something implementable / recovering architecture from an existing
-repository / checking requirements against code / tracing the blast radius of a new requirement /
-checking a single requirement sentence for ambiguity or gaps.
-
-## When NOT to Use
-
-| Request | Skill |
-|---|---|
-| Writing, refactoring, or debugging code | `bluebricks` |
-| Writing or running tests | `testing` |
-| Code review, merge checks | `code-review` |
-| Verifying outputs, checking evidence | `verify` |
-| Direction still open, alternatives to compare | `design` (return here once settled) |
-| UI flows, wireframes | `ui-design` |
-| Harness documents and policy | `governance` |
-
-Also exclude CI/CD setup and general project management except drafting issues from an approved spec.
-
-If the deliverable is code, this is the wrong skill. If the deliverable is an implementable spec,
-this is the right one.
+It writes no code, invents no requirement and does not guess the intent of a stakeholder. An unsettled direction
+goes to the `design` skill first.
 
 ## Reference routing
 
@@ -81,8 +44,6 @@ something else.
 
 ## Triage
 
-The lattices and gates are not an entry toll. Apply them in proportion to the change.
-
 | Size | Application |
 |---|---|
 | Tiny | Skip L1. Check only the axes the change touches, and report coverage for those axes |
@@ -91,18 +52,9 @@ The lattices and gates are not an entry toll. Apply them in proportion to the ch
 
 ## A0 INTAKE — domain
 
-State the basis for the judgement. When it cannot be determined, use GENERIC and apply no
-domain-specific rules. Do not assert a domain by guessing. Per-domain differences are in
-05 §Domain differences.
-
-| Domain | Detection signals |
-|---|---|
-| EMBEDDED | GPIO, I2C, SPI, UART, CAN, RTOS, ISR, firmware, sensors, actuators, motors, periodic tasks, watchdog, MISRA, hardware registers, C/C++ builds |
-| SERVICE | HTTP, REST, gRPC, databases, ORM, queues, caches, containers, k8s, load balancers, auth tokens, microservices |
-| APP | UI frameworks, screen transitions, event handlers, local storage, push notifications |
-| DATA/ML | Pipelines, training, inference, model artifacts, features, batch jobs, datasets |
-| AI_SYSTEM | LLM APIs, prompt templates, embeddings, vector stores, agent loops, tool calls, context assembly, eval sets, guardrails, token cost |
-| HYBRID | Two or more of the above coexist meaningfully |
+`EMBEDDED`, `SERVICE`, `APP`, `DATA/ML`, `AI_SYSTEM`, `HYBRID` (two or more that matter) or `GENERIC`. State the basis from
+the requirements or the code. When it cannot be determined, use `GENERIC` and apply no domain rules. What each domain
+adds is in 05 §Domain differences.
 
 ## Pipeline
 
@@ -148,33 +100,17 @@ C7 Verify    Gates plus the four-layer coverage report; shortfalls to gaps.yaml 
 | MODE-S | 03 §MODE-S in detail (comparison) plus `@spec` anchor drift |
 | MODE-D | 04 §Impact analysis (reverse graph traversal) |
 
-## The completeness lattice — the backbone of this skill
+## Lattice and readiness
 
-Each layer catches a different class of omission. One layer does not substitute for another. Rules
-and judgements are in [00](references/00-completeness.md). Check L3 against ISO/IEC 25010:2023.
+Each layer catches a different kind of omission: L1 missing features, L2 missing paths of a use case (seven axes,
+01 §5.5), L3 quality (ISO/IEC 25010:2023, 01 §6.1), L4 holes in the blueprint. The rules are in
+[00](references/00-completeness.md).
 
-What the lattice produces is **questions, not requirements**. Filling a blank by guessing violates
-X-1. Every cell closes as `filled` / `derived` plus its basis / `na` plus a reason / `tbd` plus a
-question.
-**Attempt derivation before asking.** If the answer follows from existing requirements, code, or
-concepts, close it as `derived` and record the basis. Question count is not a quality metric
-(00 §derived).
+The lattice produces **questions, not requirements**. Derive an answer from existing requirements, code or concepts
+before you ask. Every cell closes as `filled`, `derived` with its basis, `na` with a reason, or `tbd` with a question.
 
-Do not report completeness while unresolved cells remain. Report the four-layer coverage as counts
-(00 §Coverage report).
-
-## AI-Ready Gate
-
-A requirement is `status: ready` only when all eight items in [02](references/02-ai-ready-gate.md) hold.
-
-`status`: `ready` / `incomplete` / `blocked`. Always report the pass rate as counts, for example
-"ready 23 / incomplete 5 / blocked 2".
-
-## L2 — the seven-axis scenario lattice
-
-Give every use case exactly one basic scenario, then apply all seven axes to each step to derive
-alternative scenarios. An axis that does not apply is closed as `n/a` plus a reason. No axis is left
-blank. Detail is in [01 §5.5](references/01-methodology.md).
+A requirement is `status: ready` only when all eight items of [02](references/02-ai-ready-gate.md) hold; otherwise
+`incomplete` or `blocked`. Report both results as counts, for example "ready 23 / incomplete 5 / blocked 2".
 
 ## Output rules (summary; full text in 04)
 
@@ -186,29 +122,14 @@ blank. Detail is in [01 §5.5](references/01-methodology.md).
 - The relation vocabulary is fixed (04 §Graph). No ad-hoc additions; extend it through an ADR.
 - Leave `@spec <id>` comments in code and tests so the graph reaches the code. Injecting anchors
   modifies code, so do it only after the user approves.
-- The feature matrix (`views/features.md`) and `STATE.md` are **projections of the graph**. Never
-  edit them directly; fix the graph and regenerate. The same holds for derived Markdown.
-- Repeated records go in YAML; only small decision tables go in Markdown tables.
 - Tell the user in one line where the output was placed.
 
 ## Session entry and exit
 
-**Entry** — a new session reads in this order. Do not load everything.
-
-| Order | Read | Yields |
-|---|---|---|
-| 1 | `spec/STATE.md` | Feature counts, status, what is blocked, the reading order |
-| 2 | `spec/index.yaml` plus `spec/views/features.md` | The full feature list and its links |
-| 3 | The target feature's node shards plus the matching `graph.yaml` edges | Detail and blast radius |
-
-Open step 3 in order of blast radius: the target node, then its direct edges, then its module's
-crosscutting concepts, then second-order dependencies. If the budget runs out, stop at that point in
-the order rather than truncating arbitrarily.
-
-**Exit** — a session that changed features, requirements, or code updates `graph.yaml`, then the
-affected projections, then `STATE.md`, before it ends. A session that changed nothing writes nothing.
-
-**MODE-Q queries** are answered by graph traversal (04 §Impact analysis).
+A new session reads `spec/STATE.md`, then `spec/index.yaml` and `spec/views/features.md`, then the shards and graph
+edges of its target feature; the order and what to do when the budget runs out are in 04 §Session lifecycle. A
+session that changed features, requirements or code updates `graph.yaml`, the affected projections and `STATE.md`,
+in that order. One that changed nothing writes nothing. MODE-Q queries are answered by graph traversal (04 §Impact analysis).
 
 ## Verification gates
 
@@ -250,7 +171,7 @@ This stop does not veto implementation the owner has already authorized.
 | Read failure | Report the failing path verbatim and separate that area as `unrecovered`. Do not fill it by guessing |
 | Insufficient information | `[TBD: needs confirmation - <what>]` plus `status: incomplete`. Record the id in `gaps.yaml` |
 | Conflict | Do not settle either side. Mark it `DRIFT` and ask |
-| Gate failure | Expose every `GAP-nn`. After three consecutive failures, stop the spec-repair loop and return the list of information needed; this does not veto implementation the owner has already authorized |
+| Gate failure | Expose every `GAP-nn` |
 | Mode undeterminable | Ask once what kind of input this is. In a remote channel, ask with a numbered list |
 | Output tree bloating | When a 04 §Token budget limit is exceeded, split the shard. Do not grow the file |
 
@@ -261,23 +182,17 @@ This stop does not veto implementation the owner has already authorized.
 - X-2 In MODE-R, never create a requirement that the code does not confirm.
 - X-3 During the requirements stage, do not state design decisions such as modules, components,
   classes, or database schemas.
-- X-4 Never quietly edit the user's original text. Preserve it and put the refined form in a
-  separate field.
-- X-5 Never conceal a gate failure. Do not report it as PASS.
-- X-6 Do not draw the system's internal components in a context model.
-- X-7 Do not decompose use cases from a developer's point of view.
-- X-8 Do not draw bidirectional arrows or undirected associations.
-- X-9 Do not write only the basic scenario and omit the alternatives.
-- X-10 Do not produce a quality requirement without a quantified basis.
-- X-11 Do not report completion without confirming that the files were actually created.
-- X-12 Do not put private agent-host paths, session details or runtime-specific tool names in the output.
+- X-4 Preserve the user's original text and put the refined form in a separate field.
+- X-5 Never report a gate failure as PASS, or completion before the files were created.
+- X-6 A context model shows no internal components, no bidirectional arrows and no undirected associations. A use
+  case is a unit of the user, not of the developer.
+- X-12 Keep agent-host paths, session details and tool- or platform-specific syntax out of the output, except evidence
+  paths relative to the target repository (MODE-R `file:line`) and verification commands in their fields.
 - X-13 Never copy the same fact into two files. Reference by id. Relations go only in `graph.yaml`.
-- X-14 Do not put tool- or platform-specific syntax or paths in the spec, except target-repository-relative evidence paths (MODE-R `file:line`) and verification commands in their designated fields.
 - X-15 Never reuse or renumber an id that has already been assigned.
-- X-16 Never edit a projection directly (`STATE.md`, `views/*`, derived Markdown).
-- X-17 Do not redefine intent extraction or the questioning protocol here. The `design` skill owns them.
-- No unapproved transmission: do not send output to an external repository, a remote channel, or an
-  external service.
-- Do not modify code files. Injecting `@spec` anchors happens only as a separate, user-approved request.
+- X-16 Never edit a projection directly (`STATE.md`, `views/*`, derived Markdown); fix the graph and regenerate.
+- X-17 The `design` skill owns intent extraction and the questioning protocol.
+- Send no output to another repository, a remote channel or a service without approval. Code changes only by a
+  separate, user-approved request for `@spec` anchors.
 
 For approved specifications, use the [advisory issue-drafting recipe](references/approved-spec-to-issues.md).

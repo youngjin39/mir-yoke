@@ -5,60 +5,36 @@ description: "Query declared relations for a known anchor and an unresolved ques
 
 # Selective Relation Retrieval
 
-Use selective relation retrieval (SRR) when a known anchor and maintained declared relationships
-can answer an unresolved implementation, verification, or direct-dependency question. Prefer ordinary
-search when the answer location is already known; SRR is not a mandatory preflight for code work.
+Use it when a known anchor and maintained, declared relations can answer an open question: what implements a
+requirement, what verifies it, or what a module depends on directly. It is no preflight for code work. Use ordinary
+search when the location is known, the anchor is unknown, the question is about runtime behavior, or the relation type
+is not declared.
 
-Use one purpose at a time unless multiple unresolved purposes concern the same anchor. A bundle can
-avoid repeated source reads, but its metadata may make the response larger. For direct dependencies,
-use depth 1. Inspect the compact result and stop when the question is answered; do not automatically
-increase depth or edge limits. Treat truncation as incomplete evidence.
+## Rules
 
-Broader `impact` traversal is available only when the task explicitly asks for declared downstream
-impact. Do not add it to implementation or verification bundles automatically, and do not interpret
-it as an upstream dependency query or a complete runtime impact inventory.
+- One purpose for each question. Use a bundle only when several open purposes concern the same anchor.
+- Start at depth 1 for dependencies, read the compact result, and stop when it answers the question. Do not raise
+  depth or limits because a result was cut; a cut result is incomplete evidence.
+- `impact` runs only when the task asks for declared consumers downstream. It is no upstream query and no complete
+  inventory of effects at run time.
+- A relation is a pointer with a source, not proof of a call or of behavior. A missing edge proves no absence. Open
+  the relevant source span before a claim about behavior or an edit, not every file that came back.
+- Retrieval reads only. Never create a graph, extract links, index a store, migrate a database or install a runtime
+  to make it available.
 
-SRR returns bounded evidence with locators, provenance and short authored summaries/reasons when
-available. Start with that compact result. Open only the relevant source span when a behavioral
-claim, ambiguity, contradiction or edit requires it; do not preload every related document.
-The result does not prove runtime calls or inventory completeness. Missing edges do not prove
-absence, and a declared rationale is source evidence rather than an independently verified cause.
+## Command
 
-Use ordinary targeted search and direct reading when the answer location is known, the task is
-symbol-level debugging or runtime investigation, the anchor is unknown, or the question is outside
-the repository's declared relationship types. Do not create a graph, extract links, index a memory
-store, migrate a database, or write records merely to make SRR available.
+`mir relations query` and `mir relations bundle`, where `mir` is the account console on the PATH; a project of the
+Project Agent Kit starts the same console with `scripts/mir.sh`. Name the project with `--root`, from
+its root `--root .`. Do not take `uv run mir` or `.venv/bin/mir`: a program of the project with that name can be
+another or an older one.
 
-## Select the supported provider
-
-Do not invoke bare `mir`, `uv run mir`, or a repository-local `.venv/bin/mir` for SRR. Delivery
-selects one supported executable and the target root before the query. Keep their absolute paths in
-`MIR_SRR_PROVIDER` and `MIR_SRR_ROOT`, then quote both values in every invocation. A Kit-managed
-target may select its own hash-bound `scripts/mir.sh`; another delivery path may select a different
-supported provider. The skill never supplies a host-specific path.
-
-At setup, adoption, or after the selected runtime changes, verify the selection once with
-`"$MIR_SRR_PROVIDER" relations query --help` and confirm that its output advertises `--memory`.
-Do not repeat that preflight for each query. If the selected provider is absent, not executable, or
-does not support the requested SRR adapter, or the relation source is missing,
-use ordinary search and direct source evidence. Do not
-install, upgrade, or substitute another local runtime merely to make SRR available.
-
-## Retrieve declared evidence
+For the YAML graph the tool `relations_query` of the server `mir-mcp` reads the same relations, but not
+the memory. When `mir relations query --help` shows no `--memory`, or the relation source is missing, use
+ordinary search.
 
 When identity, relation or status meaning affects the task, apply `mir-core:ontology` using the project-owned mapping.
-
-When the repository has a compatible adapter and maintained declared relation source or view, read
-[the retrieval reference](references/selective-relations.md) before using it. It defines the portable
-reader's four supported purposes, bounded commands, current-view requirement, and fallback behavior.
-
-Prefer an existing repository-native adapter when it supports the needed relationship.
-The portable `mir relations` reader supports only `implementation`, `verification`, `impact`,
-and `dependencies`. Use a compatible repository-native adapter for relationship families or storage
-that this reader does not support. When evaluating a new question family or designing dynamic
-relation maintenance during ingestion, read
-[the applicability and memory reference](references/applicability-and-memory.md).
-
-For existing Mir memory, read [the memory adapter reference](references/memory-relations.md)
-when selecting `--memory` or handling an authorized explicit relation-ingestion task. Retrieval
-itself remains read-only.
+Prefer an adapter of the repository when it covers the relation. The portable reader knows `implementation`,
+`verification`, `impact` and `dependencies`: read [its reference](references/selective-relations.md) before the first
+use, and [the memory reference](references/memory-relations.md) for `--memory` or for an authorized task that writes
+relations into an existing Mir memory.

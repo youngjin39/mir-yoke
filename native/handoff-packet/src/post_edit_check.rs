@@ -1,5 +1,6 @@
 //! Read-only advisory scanner matching Yoke's post-edit shell reference.
 #![forbid(unsafe_code)]
+use handoff_packet::project_path::below;
 use handoff_packet::project_policy::{Family, read_family};
 use regex::bytes::Regex;
 use serde_json::Value;
@@ -106,7 +107,7 @@ pub fn scan(project: &Path, input: &[u8], detail: CredentialDetail) -> String {
         let Ok(bytes) = fs::read(&lookup) else {
             continue;
         };
-        let display = path.strip_prefix(&format!("{project}/")).unwrap_or(&path);
+        let display = below(&project, &path).unwrap_or(&path);
         let ext = path.rsplit('.').next().unwrap_or(&path);
         let debug = match ext {
             "js" | "ts" | "jsx" | "tsx" => Some((&javascript, "console.log")),

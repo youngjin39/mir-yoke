@@ -1,11 +1,11 @@
 //! `mir memory inspect`, `replace` and `retire`: see, replace and retire single facts.
-use super::{Caller, Error, Output, diagnostic, missing, option_like, python_path};
+use super::{Caller, Error, Output, arguments, diagnostic, missing, option_like, python_path};
 use crate::{
     executor_brief_authority::python_space,
     executor_execute::repr,
     executor_execute_parser::integer_text,
     mir_core::audit_log::{AuditLog, now_iso},
-    mir_core::memory::{distill, predicates, sanitize, store},
+    mir_core::memory::{distill, predicates, provenance, sanitize, store},
     project_policy::{Family, read_family},
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -18,15 +18,21 @@ pub(super) const COMMANDS: [(&str, &str); 3] = [
     (
         "inspect",
         "usage: mir memory inspect [-h] --fact-id FACT_ID [--db DB]\n\noptions:\n  \
-         -h, --help         show this help message and exit\n  --fact-id FACT_ID\n  --db DB\n",
+         -h, --help         show this help message and exit\n  --fact-id FACT_ID  the number that a search shows; also as the only argument\n  --db DB\n",
     ),
     (
         "replace",
         "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n\
          \x20                         --object OBJ [--consent {ephemeral,persistent}]\n\
-         \x20                         [--db DB]\n\noptions:\n  \
-         -h, --help            show this help message and exit\n  --subject SUBJECT\n  \
-         --predicate PREDICATE\n  --object OBJ\n  --consent {ephemeral,persistent}\n  --db DB\n",
+         \x20                         [--method {authored,extracted,measured,inferred,imported}]\n\
+         \x20                         [--source SOURCE] [--db DB]\n\noptions:\n  \
+         -h, --help            show this help message and exit\n  \
+         --subject SUBJECT     whom or what the fact is about, a short name\n  \
+         --predicate PREDICATE\n                        what is said of it, for example uses_database\n  \
+         --object OBJ          the value or the sentence\n  --consent {ephemeral,persistent}\n  \
+         --method {authored,extracted,measured,inferred,imported}\n                        \
+         how the fact was reached\n  \
+         --source SOURCE       where it comes from; only with --method\n  --db DB\n",
     ),
     (
         "retire",
@@ -48,6 +54,11 @@ fn output(code: i32, text: String) -> Output {
     }
 }
 
+fn usage_error((name, help): (&str, &str), message: &str) -> Output {
+    let (usage, _) = help.split_once("\noptions:\n").unwrap_or_default();
+    output(2, format!("{usage}mir memory {name}: error: {message}\n"))
+}
+
 /// The values of each option, or the usage error or help that ends the command.
 fn parse<'a>(
     (name, help): (&str, &'static str),
@@ -55,7 +66,7 @@ fn parse<'a>(
     caller: Caller<'a>,
 ) -> Result<Fields<'a>, Output> {
     let (usage, options) = help.split_once("\noptions:\n").unwrap_or_default();
-    let fail = |message| output(2, format!("{usage}mir memory {name}: error: {message}\n"));
+    let fail = |message: String| usage_error((name, help), &message);
     let named = |text: &'static str| text.split_whitespace().filter(|w| w.starts_with("--"));
     let options: Vec<&str> = named(options).collect();
     let (mut fields, mut unknown) = (Fields::new(), caller.unknown());
@@ -64,7 +75,10 @@ fn parse<'a>(
         let option = if token.starts_with("-h") {
             Some("--help")
         } else if token != "--" && option_like(token) {
-            crate::mir_cli::argparse::resolve(token, &options).map_err(fail)?
+            let allowed = |name: &&str| arguments::allows(name, token);
+            let options: Vec<&str> = options.iter().copied().filter(allowed).collect();
+            let name = crate::mir_cli::argparse::resolve(token, &options).map_err(fail)?;
+            name.and_then(|name| named(help).find(|option| *option == name))
         } else {
             None
         };
@@ -94,6 +108,17 @@ fn parse<'a>(
         }
         fields.entry(option).or_default().push(value);
     }
+    // A search prints `#7`, and only a read takes the number without its option.
+    if name == "inspect"
+        && !fields.contains_key("--fact-id")
+        && let [token] = unknown[..]
+    {
+        let id = token.strip_prefix('#').unwrap_or(token);
+        if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
+            fields.insert("--fact-id", vec![id]);
+            unknown.clear();
+        }
+    }
     let absent: Vec<_> = named(usage).filter(|o| !fields.contains_key(o)).collect();
     if !absent.is_empty() {
         let message = "the following arguments are required: ".to_owned();
@@ -116,7 +141,6 @@ fn problem(option: &str, value: &str) -> Option<String> {
         "--consent" if !matches!(value, "ephemeral" | "persistent") => {
             format!("invalid choice: {quoted} (choose from ephemeral, persistent)")
         }
-        "--object" if value.trim_matches(python_space).is_empty() => "must not be blank".into(),
         "--object" if value.len() > 65_536 => format!("{} bytes, more than 65536", value.len()),
         "--subject" | "--predicate" if !value.starts_with(letter) || !value.chars().all(plain) => {
             format!("not canonical: {quoted} (a-z, 0-9 and -_.:/, first a letter or digit)")
@@ -125,7 +149,7 @@ fn problem(option: &str, value: &str) -> Option<String> {
             let canonical = repr(&predicates::canonicalize(value));
             format!("not canonical: {quoted} (use {canonical})")
         }
-        _ => return None,
+        _ => return arguments::refused([(option, value)]),
     };
     Some(format!("argument {option}: {problem}"))
 }
@@ -168,6 +192,11 @@ pub(super) fn main(
         Err(output) => return Some(Ok(output)),
     };
     let last = |name| fields.get(name).and_then(|values| values.last().copied());
+    let origin = arguments::ORIGIN.map(|name| Some((name, last(name)?)));
+    let origin = match arguments::origin(&origin.into_iter().flatten().collect()) {
+        Ok(origin) => origin,
+        Err(problem) => return Some(Ok(usage_error(command, &problem))),
+    };
     let text = |name| last(name).unwrap_or_default();
     let shown = python_path(last("--db").map_or(explicit_db, Path::new));
     let db = root.join(&shown);
@@ -195,15 +224,17 @@ pub(super) fn main(
         "retire" => retire(conn, &ids, reason, dry_run, clock),
         _ => {
             let triple = ["--subject", "--predicate", "--object"].map(text);
-            replace(conn, triple, last("--consent"), clock)
+            replace(conn, triple, last("--consent"), origin, clock)
         }
     });
     Some(answer.or_else(|e| caller.refused(command.0, [&db, &shown], e)))
 }
 
-/// The columns as they are stored, the names behind both entity ids, and the source.
+/// The columns as they are stored, the names behind both entity ids, the source, and the
+/// reason of a retirement. Only the audit log has that one, and a null would leave no key.
 fn inspect(conn: &Connection, id: &str) -> Answer {
-    let sql = "SELECT json_object('id', f.id, 'status', f.status,
+    let sql = format!(
+        "SELECT json_patch(json_object('id', f.id, 'status', f.status,
          'subject', s.slug, 'subject_entity_id', f.subject_entity_id, 'predicate', f.predicate,
          'object', coalesce(f.object_literal, o.slug), 'object_literal', f.object_literal,
          'object_entity_id', f.object_entity_id, 'polarity', f.polarity,
@@ -211,16 +242,23 @@ fn inspect(conn: &Connection, id: &str) -> Answer {
          'scope', f.scope, 'project_path', f.project_path, 'vec_indexed_at', f.vec_indexed_at,
          'created_from', f.created_from, 'source', json(CASE
            WHEN f.created_from IS NULL THEN json_object('kind', 'manual')
+           WHEN {0} IS NOT NULL THEN json_object('kind', 'method', 'method', {0},
+               'source_ref', c.metadata ->> '$.source_ref')
            WHEN CASE json_valid(c.metadata) WHEN 1 THEN json_type(c.metadata, '$.path') END
              = 'text' THEN json_object('kind', 'file', 'path', c.metadata ->> '$.path',
                'text_hash', c.text_hash)
            ELSE json_object('kind', 'malformed', 'metadata_json', c.metadata,
-             'text_hash', c.text_hash) END))
+             'text_hash', c.text_hash) END)), json_object('retire_reason',
+           (SELECT a.payload ->> '$.reason' FROM audit_log a
+            WHERE f.status = 'rejected' AND a.event = 'memory.retire'
+              AND a.payload ->> '$.fact_id' = f.id ORDER BY a.id DESC LIMIT 1)))
          FROM facts f LEFT JOIN entities s ON s.id = f.subject_entity_id
          LEFT JOIN entities o ON o.id = f.object_entity_id
          LEFT JOIN (SELECT id, text_hash, CAST(metadata_json AS TEXT) AS metadata
-           FROM content_items) c ON c.id = f.created_from WHERE f.id = ?";
-    let fact = conn.query_row(sql, [id], |r| {
+           FROM content_items) c ON c.id = f.created_from WHERE f.id = ?",
+        provenance::METHOD
+    );
+    let fact = conn.query_row(&sql, [id], |r| {
         Ok(String::from_utf8_lossy(r.get_ref(0)?.as_bytes()?).into_owned())
     });
     let Some(fact) = fact.optional()? else {
@@ -273,35 +311,60 @@ fn retire(conn: &Connection, ids: &[String], reason: &str, dry_run: bool, clock:
 
 /// Afterwards `object` is the only active literal value of the pair. `supersede_existing`
 /// goes by time and confidence: there a value from a fast clock would win over this one.
+/// An automatic value (`provenance`) is refused where it would end a stated one, and a stated
+/// value takes the place of an automatic fact with the same text, which nobody had stated.
 fn replace(
     conn: &Connection,
     [subject, predicate, object]: [&str; 3],
     consent: Option<&str>,
+    origin: arguments::Origin,
     clock: Clock,
 ) -> Answer {
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     // The text that a fact would store. A value with an end date is not the same value:
     // `memory gc` would soon leave the pair without any.
     let stored = sanitize::sanitize(object, consent).map_err(distill::WriteError::Helper)?;
-    let sql = "SELECT f.id, f.object_literal IS ? AND f.valid_to IS NULL
-         AND f.polarity IS NOT 'negated' FROM facts f
+    let automatic = origin.is_some_and(|(method, _)| provenance::is_automatic(method));
+    let sql = format!(
+        "SELECT f.id, f.object_literal IS ? AND f.valid_to IS NULL
+         AND f.polarity IS NOT 'negated' AND (? OR {} IS NULL) FROM facts f
          JOIN entities e ON e.id = f.subject_entity_id
          WHERE e.slug = ? AND f.predicate = ? AND f.status = 'active'
-         AND f.object_entity_id IS NULL ORDER BY f.id";
+         AND f.object_entity_id IS NULL ORDER BY f.id",
+        provenance::AUTOMATIC
+    );
     let active = tx
-        .prepare(sql)?
-        .query_map([stored.as_str(), subject, predicate], |r| r.try_into())?
+        .prepare(&sql)?
+        .query_map(params![stored, automatic, subject, predicate], |r| {
+            r.try_into()
+        })?
         .collect::<rusqlite::Result<Vec<(i64, bool)>>>()?;
     let same = active.iter().rfind(|fact| fact.1).map(|fact| fact.0);
     let old = active.iter().filter(|fact| !fact.1).map(|fact| fact.0);
     let old: Vec<i64> = old.collect();
+    let stated = provenance::protected(&tx, automatic, &old)?;
+    if let (Some((method, _)), false) = (origin, stated.is_empty()) {
+        let ids: Vec<String> = stated.iter().map(|id| format!("id={id}")).collect();
+        let ids = ids.join(", ");
+        let line = format!(
+            "error: a value with the method {method} does not replace the stated fact {ids}: \
+             use --method authored if a person or the source document said it, or keep both \
+             with 'mir memory insert'\n"
+        );
+        return Ok(output(2, line));
+    }
     let now = clock();
     let id = match same {
         Some(id) if old.is_empty() => return Ok(output(0, format!("fact id={id} unchanged\n"))),
         Some(id) => id,
         None => {
-            let triple = distill::Triple::new(subject, predicate, object);
-            distill::insert_triple(&tx, &triple, consent.unwrap_or("ephemeral"), || now)?
+            let consent = consent.unwrap_or("ephemeral");
+            let mut triple = distill::Triple::new(subject, predicate, object);
+            if let Some((method, source)) = origin {
+                let source = provenance::record(&tx, method, source, consent, now)?;
+                triple.source_content_id = Some(source);
+            }
+            distill::insert_triple(&tx, &triple, consent, || now)?
         }
     };
     for id in &old {

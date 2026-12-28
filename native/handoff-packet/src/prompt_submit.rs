@@ -5,7 +5,10 @@
 //! Unicode word characters (except underscore) are categories L and N, not the
 //! regex crate's broader Unicode word class (which also admits combining marks).
 //! Unicode database versions beyond the frozen inputs are intentionally unpinned.
-use handoff_packet::project_policy::{Family, read_family};
+use handoff_packet::{
+    mir_core::context::is_korean,
+    project_policy::{Family, read_family},
+};
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::{
@@ -33,15 +36,33 @@ fn command(fields: Map<String, Value>) -> Result<&'static str, &'static str> {
     }
 }
 
-/// Match a standalone ADR, decision ID, or file name anywhere in a plugin prompt.
-fn names_reference(prompt: &str) -> bool {
-    Regex::new(concat!(
-        r"(?i)(?:^|[^\p{L}\d_./-])(?:adr-\d+|d-\d{3,}|",
+/// The standalone ADRs, decision IDs and file names of a plugin prompt, in their order, at most six.
+/// They hold only letters, digits and `_ . / -`, so the advised command needs no quoting.
+fn references(prompt: &str) -> Vec<&str> {
+    let Ok(pattern) = Regex::new(concat!(
+        r"(?i)(?:^|[^\p{L}\d_./-])(adr-\d+|d-\d{3,}|",
         r"/?(?:[\p{L}\d_.-]+/)*[\p{L}\d_.-]+\.",
         r"(?:md|rs|py|sh|ps1|json|jsonl|toml|yaml|yml|ts|tsx|js|jsx|mjs|txt|lock|sql|html|css))",
         r"(?:$|[^\p{L}\d_])",
-    ))
-    .is_ok_and(|pattern| pattern.is_match(prompt))
+    )) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    let mut start = 0;
+    // The separator behind one reference can be the one before the next, so the search goes on there.
+    while found.len() < 6
+        && let Some(reference) = pattern
+            .captures_at(prompt, start)
+            .and_then(|captures| captures.get(1))
+    {
+        // A leading dash would read as an option of the command.
+        let name = reference.as_str().trim_start_matches('-');
+        if !found.contains(&name) {
+            found.push(name);
+        }
+        start = reference.end();
+    }
+    found
 }
 
 pub fn run(
@@ -100,8 +121,18 @@ pub fn run(
     if prompt.trim_start().starts_with(['/', '<']) {
         return (String::new(), "");
     }
-    if plugin_project.is_some() && !names_reference(prompt) {
-        return (String::new(), "");
+    if plugin_project.is_some() {
+        let references = references(prompt);
+        if references.is_empty() {
+            return (String::new(), "");
+        }
+        let advisory = Value::String(advisory(command, &references));
+        return (
+            format!(
+                "{{\"hookSpecificOutput\": {{\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": {advisory}}}}}\n"
+            ),
+            "",
+        );
     }
     let Ok(tokens) = Regex::new(r"[\p{L}\p{N}]+") else {
         return (
@@ -114,24 +145,21 @@ pub fn run(
         .find_iter(&lower)
         .map(|token| token.as_str())
         .filter(|token| {
-            token.chars().count() > 2 && !STOPWORDS.split_whitespace().any(|s| s == *token)
+            // Many Korean words have two syllables.
+            let least = if token.chars().all(is_korean) { 2 } else { 3 };
+            token.chars().count() >= least && !STOPWORDS.split_whitespace().any(|s| s == *token)
         })
         .take(6)
         .collect();
     if terms.is_empty() {
         return (String::new(), "");
     }
-    let mut advisory = format!(
+    (format!("{}\n", advisory(command, &terms)), "")
+}
+
+fn advisory(command: &str, query: &[&str]) -> String {
+    format!(
         "[context-pull] Candidate retrieval: {command} context pull \"{}\"",
-        terms.join(" ")
-    );
-    if plugin_project.is_some() {
-        advisory = format!(
-            "{{\"hookSpecificOutput\": {{\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": {}}}}}\n",
-            Value::String(advisory),
-        );
-    } else {
-        advisory.push('\n');
-    }
-    (advisory, "")
+        query.join(" ")
+    )
 }

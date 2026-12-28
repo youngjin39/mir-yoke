@@ -6,6 +6,8 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use account_home::{AccountHome, STALE_LOCK};
 use serde::Deserialize;
@@ -181,7 +183,7 @@ fn prepare_case(case: &FrozenCase, scratch: &Path, binary: &Path) -> Vec<PathBuf
                     )
                     .unwrap(),
                     "project_hooks" => {
-                        executable::copy(binary, &path).unwrap();
+                        shared_program::link(binary, &path);
                         binary_copies.push(relative.clone());
                     }
                     _ => panic!("unknown fixture source {copy:?}"),
@@ -237,7 +239,7 @@ fn normalize(project: &Path, binary_copies: &[PathBuf], before: &Tree, after: &m
         regex::Regex::new(r#"^\{"ts":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|\+00:00)""#).unwrap()
     });
     static DURATION: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r#""duration_ms":[0-9]+\}$"#).unwrap());
+        LazyLock::new(|| regex::Regex::new(r#""duration_ms":[0-9]+"#).unwrap());
     for log in [INVOCATIONS, BYPASS] {
         let path = project.join(log);
         let Some((_, Entry::File(bytes))) = after.get_mut(&path) else {
@@ -256,7 +258,7 @@ fn normalize(project: &Path, binary_copies: &[PathBuf], before: &Tree, after: &m
                 assert!(DURATION.is_match(&row), "{row:?}");
                 normalized.extend(
                     DURATION
-                        .replace(&row, r#""duration_ms":"@DURATION_MS@"}"#)
+                        .replace(&row, r#""duration_ms":"@DURATION_MS@""#)
                         .bytes(),
                 );
             } else {

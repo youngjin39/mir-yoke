@@ -4,7 +4,7 @@ Subcommands:
   pull <query>  Hybrid retrieval: ExternalStore.search + optional fact union.
   sync          Scan all configured external archives; exit 1 on any failures.
 
-Design pinned in docs/decisions/adr-53-context-assembly-current-only-retrieval-2026-06-05.md
+Rules in force: docs/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md
 """
 
 from __future__ import annotations
@@ -745,7 +745,9 @@ def _older_schema(db_path: Path) -> str | None:
             raw.close()
     except sqlite3.Error:
         return None
-    return version if version is not None and version < latest else None
+    # At 018 only a table is missing that no reader or writer here needs.
+    supported = min(latest, store.OLDEST_SUPPORTED_SCHEMA)
+    return version if version is not None and version < supported else None
 
 
 def main(argv: list[str]) -> int:

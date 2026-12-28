@@ -5,11 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
-from w1_golden import FIXTURES, ROOT, assert_replay, reference_source
+from e02a_binary import build_binary
+from w1_golden import ARCHIVE, ARCHIVED_HOOKS, FIXTURES, ROOT, assert_replay, reference_source
 
 MANIFEST = json.loads((FIXTURES / "manifest.json").read_text())
 RECORDS = json.loads((FIXTURES / "records.json").read_text())
@@ -63,8 +63,12 @@ def test_freeze_completeness_and_provenance():
     required_sources = FAMILIES - {"bootstrap-native"}
     assert required_sources <= MANIFEST["sources"].keys()
     assert all("__pycache__" not in Path(source).parts for source in MANIFEST["sources"])
-    for source, digest in MANIFEST["sources"].items():
-        assert hashlib.sha256(reference_source(source).read_bytes()).hexdigest() == digest, source
+    stale = [
+        source
+        for source, digest in MANIFEST["sources"].items()
+        if hashlib.sha256(reference_source(source).read_bytes()).hexdigest() != digest
+    ]
+    assert not stale
     for record in RECORDS:
         assert set(record["copies"]) <= MANIFEST["sources"].keys()
         assert set(record["expected"]) == {"exit", "stdout", "stderr", "delta", "deleted"}
@@ -90,31 +94,24 @@ def test_freeze_completeness_and_provenance():
     } <= windows
 
 
+def test_archived_hooks_keep_the_bytes_that_the_manifest_pins():
+    assert len(ARCHIVED_HOOKS) == 11
+    for name in sorted(ARCHIVED_HOOKS):
+        source = reference_source(name)
+        assert source == ARCHIVE / name
+        assert not (ROOT / name).exists(), name
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        assert digest == MANIFEST["sources"][name], name
+
+
 @pytest.fixture(scope="session")
-def bootstrap_native(tmp_path_factory):
+def bootstrap_native():
     supplied = os.environ.get("W1_BOOTSTRAP_NATIVE")
     if supplied:
         path = Path(supplied)
         assert path.is_file()
         return path
-    target = Path(os.environ.get("CARGO_TARGET_DIR", tmp_path_factory.mktemp("w1-target")))
-    subprocess.run(
-        [
-            "cargo",
-            "build",
-            "--offline",
-            "--locked",
-            "--manifest-path",
-            str(ROOT / "native/handoff-packet/Cargo.toml"),
-            "--bin",
-            "bootstrap-gate",
-        ],
-        env=dict(os.environ, CARGO_TARGET_DIR=str(target)),
-        check=True,
-        capture_output=True,
-        timeout=180,
-    )
-    return target / "debug/bootstrap-gate"
+    return build_binary("bootstrap-gate")
 
 
 @pytest.mark.skipif(

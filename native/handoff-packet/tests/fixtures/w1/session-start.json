@@ -2,7 +2,7 @@
   "schema": "mir.w1-session-start@1",
   "sources": {
     ".claude/hooks/session-start.sh": "b95082067914f8bfbd89c3cb593f750f0ee04cf297278b56b6dfd21273a56abd",
-    ".claude/hooks/_lib/bootstrap-gate.sh": "0417a7f5128d98ee2a01fbd5088b301aa0e4403f5fa2d71569d99028de15602f",
+    ".claude/hooks/_lib/bootstrap-gate.sh": "c23c97dba4d3bfb4c58e2bd0355c4c11b37782591ceafa538e69f8dc80d7a47c",
     ".claude/hooks/_lib/run-python.sh": "39420540cc96c04a2abaadc252610da3c5260bdad44bfa43f255e71a9fdc67f3",
     "scripts/build_session_upfront_context.py": "70f5b5a455c42a73ac820b5c2a8a5575e7ce75a006a27e84b270875e784c466d"
   },

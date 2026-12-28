@@ -1,85 +1,78 @@
 ---
-title: Windows and WSL Reference Adaptation
-keywords: [windows, wsl, reference, agent, plugin, hook, portability]
+title: Windows and WSL
+keywords: [windows, wsl, agent, plugin, hook, portability]
 created: 2026-09-04
+updated: 2026-12-25
 type: operations
-status: reference-only
 ---
 
-# Windows and WSL Reference Adaptation
+# Windows and WSL
 
-This guide is for an AI agent that opens a Windows-hosted project and uses Mir Yoke as versioned
-Git reference material. It is not a native Windows installer, a parity claim, or permission to copy
-the maintainer checkout into the target.
+For an agent that works with Mir Yoke on a Windows computer. This guide is no installer and gives no
+permission to copy a checkout of Mir Yoke into a project. ADR-92 decides the order of the systems,
+ADR-79 what may be claimed about each.
 
-## Platform lanes
+## Lanes
 
-| Lane | Contract | Evidence boundary |
+| Lane | What it is | What a result says |
 | --- | --- | --- |
-| macOS | Primary central-provider and release lane | Current Yoke checks and runtime receipts may establish readiness. |
-| Linux | Separate Bash compatibility lane | Its result describes Linux only and does not gate macOS. |
-| WSL | Separate Linux/Bash compatibility lane | Use WSL-owned homes, caches, receipts, and storage; do not share native Windows state. |
-| Native Windows | AI-guided reference adaptation | The target owns every generated file and must prove its own behavior. Yoke issues no ready receipt. |
+| macOS | the first platform | Checks and receipts there can prove a computer ready. |
+| Linux | a Bash lane of its own | Its result speaks for Linux only. |
+| WSL | a Linux host of its own | It has its own homes, caches, receipts and storage, and shares no state with Windows. |
+| Native Windows | builds exist, readiness is not proven | The project owns its files and proves its own behavior. Mir Yoke gives no ready receipt. |
 
-A Git clone proves only that reference sources are available. It does not install a user-scoped
-plugin, write an agent home, trust a hook, select a project Profile, or authorize target mutation.
+A Git clone proves only that reference sources are available. It installs no plugin, writes no home,
+trusts no hook, selects nothing for a project and allows no change in it.
 
-## Source map for an adapting agent
+## What exists for native Windows x64
 
-| Needed capability | Read from Yoke | Target action |
-| --- | --- | --- |
-| Role selection | `config/capability-sources.json` | Select the smallest matching Profile pack; do not take the union automatically. |
-| Common skills | `plugins/mir-core/skills/`, `plugins/mir-code/skills/`, `plugins/mir-content/skills/` | Prefer a supported host plugin install. If that is unavailable, adapt only the needed workflow under a target-unique name. |
-| Lifecycle intent | `plugins/mir-lifecycle-hooks/` | Preserve the bounded continuity message, but replace the POSIX command with a reviewed target-owned Windows launcher. |
-| Claude agents | `.claude/agents/README.md` | Yoke delivers no common roles; keep project-owned definitions local. |
-| Codex agents | Project-local generated mirrors | Generate from project-owned Claude roles; keep target-local model and permission policy authoritative. |
-| Claude commands | `.claude/commands/*.md` | Treat as workflow examples. Codex uses the mapped `mir-core:design` or `mir-core:verify` skill intent instead of command aliases. |
-| Hooks | `docs/decisions/adr-90-role-plugins-and-common-hooks.md` and the lifecycle package | Keep target-coupled enforcement local. Never infer protected paths, family identity, or trust from Yoke. |
-| MCP | `.mcp.json.example` | Reference only. Yoke currently owns and registers no MCP server. |
+- The release has Windows builds of the hook programs, `mir-init` and `mir-mcp`. The `mir` console there
+  is the Python package.
+- The lifecycle plugin starts each hook through `hooks/windows_hook.py` with `python3` and
+  `${CLAUDE_PLUGIN_ROOT}`. It runs only `bin/<name>.exe` and holds no event logic.
+- **The guard of the plugin checks no call on Windows.** Keep a guard of the project there.
+  `.claude/hooks/pre-tool-use.sh` and its helpers stay in the package for this reason, as a source for it.
+- `mir test` has no `run`, `show` or `prove` there. The [`mir-init` guide](mir-init.md) names the limits.
+- Automated bootstrap is not supported: `setup.ps1` ends with status 1 before it does anything.
+- No converted project has been observed on Windows.
 
-For the account plugin's launch-only Windows path, see the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
-for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
-with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
-The pinned builds predate plugin delivery. A release must rebind them, and native Windows CI
-and live delivery and trust checks for the nine project jobs are pending.
+The release was not proven on your computer. Check each part in a fresh session before you rely on it.
 
-## Known non-portable assumptions
+## What does not carry over
 
-Review these before taking any file into a native Windows project:
+- A command with POSIX paths, pipes, `scripts/mir.sh` or `scripts/generate_codex_derivatives.sh`.
+- A home, a volume or a path from an example. It is evidence from one computer.
+- An install inside WSL. Claude Code and Codex on Windows do not see it.
 
-- The account plugin's Windows command uses `python3` for the launch-only shim and
-  `${CLAUDE_PLUGIN_ROOT}` for the package path.
-- Capability agent integration invokes Bash and `scripts/generate_codex_derivatives.sh`.
-- Some agents refer to `scripts/mir.sh`, `scripts/loop_driver.sh`, Unix pipelines, or Bash-based
-  verification.
-- macOS host examples may use `<macOS-user-home>` and `<external-volume>` locations; they are
-  evidence from one machine, not portable configuration defaults.
-- WSL paths and user homes belong to the Linux environment. A plugin installed inside WSL is not an
-  installation for a native Windows Claude or Codex process.
+Do not translate these mechanically. First find out whether the project needs the behavior. If it does,
+write the smallest Windows form in the project and record the choice there.
 
-Do not translate these mechanically. First determine whether the target needs the behavior. If it
-does, implement the smallest Windows-native equivalent in the target repository and record that
-choice in the target's own instructions or ADR.
+## Where to read
 
-## AI-agent adaptation procedure
+| For | Read |
+| --- | --- |
+| Which plugins fit | `config/capability-sources.json`, `config/repo-kinds/` |
+| Skills | `plugins/mir-core/skills/`, `plugins/mir-code/skills/`, `plugins/mir-content/skills/`. Prefer the plugin install. Otherwise adapt only the workflow you need, under a name of your own. |
+| Hooks | `plugins/mir-lifecycle-hooks/` and [ADR-90](../decisions/adr-90-role-plugins-and-common-hooks.md). Never take protected paths or trust from Mir Yoke. |
+| MCP | `plugins/mir-mcp/`. `.mcp.json.example` is an inactive example. |
+| Roles | the project's own roles and its generated mirrors; Mir Yoke has no common roles |
 
-1. Read the target's `CLAUDE.md`, `AGENTS.md`, Profile, protected paths, existing hooks, and runtime
-   settings. Target policy wins.
-2. Record the Yoke Git commit used as reference and the selected Profile role. Do not claim an
-   installation merely because the source tree is present.
-3. Inventory existing target skills, agents, command names, hooks, and MCP servers. Stop on a name
-   or behavior collision instead of overwriting it.
-4. Select only the required role plugin and agent material. Preserve repository-unique components.
-5. Replace every POSIX path, launcher, environment-variable expression, and shell command with a
-   target-owned Windows implementation. Do not edit Yoke's macOS provider to add conditional paths.
-6. Keep the common read-only continuity reminder separate from repository-coupled enforcement.
-   Review and trust the exact target hook before execution.
-7. Generate Claude and Codex surfaces through a target-owned Windows script. If the target has no
-   generator, keep the number of files minimal and document their source relationship explicitly.
-8. Run the target's native lint, test, hook, plugin-discovery, and restart checks. Report the result
-   as target evidence, never as Yoke Windows readiness.
+## Procedure
 
-## Prompt for a Windows project agent
+1. Read the project's instructions, profile, protected paths, hooks and settings. Its policy wins.
+2. Record the commit of Mir Yoke that you read. Do not call the presence of sources an install.
+3. List the skills, roles, commands, hooks and MCP servers that exist. Stop at a collision of names or
+   behavior; overwrite nothing.
+4. Select only the plugins that are needed, and keep the parts of the project.
+5. Replace each POSIX path, launcher, variable and shell command by a Windows form that the project
+   owns. Do not edit Mir Yoke for it.
+6. Review and trust the exact hook before it runs.
+7. Generate the files of both CLIs with a script of the project, or keep their number small and write
+   down which file comes from which.
+8. Run the project's own lint, tests, hook, discovery and restart checks. Report them as evidence of the
+   project, never as readiness of Mir Yoke on Windows.
+
+## Prompt for an agent in a Windows project
 
 ```text
 Target: <absolute Windows project path>
@@ -94,10 +87,8 @@ bootstrap or claim Yoke readiness. Verify the resulting project with its native 
 record exactly what was adapted, omitted, and tested.
 ```
 
-## WSL separation rule
+## WSL
 
-If the operator chooses WSL, configure it as a separate Linux host. Clone or pin Yoke inside the
-WSL-visible filesystem, use WSL-local Claude and Codex configuration homes, and assign a WSL-local
-`MIR_CAPABILITY_HOME`. Keep its plugin cache, trust decisions, and receipts distinct from native
-Windows. A future WSL package may automate that lane, but its absence or failure does not alter the
-macOS central provider.
+Treat WSL as a Linux host. Clone Mir Yoke inside the WSL file system, use the homes of Claude Code and
+Codex in WSL, and set a `MIR_CAPABILITY_HOME` of its own. Its cache, trust decisions and receipts stay
+apart from Windows. A failure there says nothing about macOS.

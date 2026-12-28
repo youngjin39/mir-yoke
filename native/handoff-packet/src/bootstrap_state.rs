@@ -226,13 +226,11 @@ fn runtime(root: &Path, cli: &Value) -> bool {
         }
     }
     let cli_name = raw(&cli["executable"], "");
-    let Some(project) = root.to_str() else {
-        return false;
-    };
-    if cli_name == project || cli_name.starts_with(&format!("{project}/")) {
+    let path = Path::new(&cli_name);
+    // Compares the parts of both paths, so no spelling of either hides a program in the project.
+    if path.starts_with(root) {
         return false;
     }
-    let path = Path::new(&cli_name);
     if !executable(path) || !matches_hash(path, &cli["sha256"]) {
         return false;
     }
@@ -445,4 +443,32 @@ pub fn evaluate(root: &Path) -> (Value, i32) {
         json!({"schema":"mir.bootstrap-state@1","supported":true,"state":state,"mode":mode,"shell_exit":code}),
         code,
     )
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    // The programs cannot be started with a receipt in `/`, so this asks the reader itself.
+    #[test]
+    fn every_program_lies_inside_a_project_at_the_root() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let (program, manifest) = (home.join("bin/mir"), home.join("runtime-manifest.json"));
+        fs::create_dir(home.join("bin")).unwrap();
+        fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(&manifest, "{}").unwrap();
+        let hash = |path: &Path| crate::digest::sha256(&fs::read(path).unwrap());
+        let cli = json!({
+            "externalized": true, "executable": program, "sha256": hash(&program),
+            "runtime_manifest": manifest, "runtime_manifest_sha256": hash(&manifest),
+            "source_url": "https://example.invalid/provider", "source_commit": "a".repeat(40),
+            "constraints_sha256": "b".repeat(64),
+        });
+        assert!(runtime(&home.join("project"), &cli));
+        assert!(!runtime(Path::new("/"), &cli));
+    }
 }

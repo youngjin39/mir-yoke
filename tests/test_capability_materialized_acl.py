@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_capability_cli import CopyGit, make_project, runtime_runner
+from support_capability import CopyGit, make_project, runtime_runner
 
 from mir.core.capabilities import CapabilityError, CapabilityManager, manager, private_file
 

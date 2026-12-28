@@ -152,3 +152,75 @@ fn rename_error_surrogate_destination() {
         );
     }
 }
+
+/// The barrier stands between the last look at a file and its removal.
+#[test]
+fn late_bytes_survive_the_removal() {
+    let removal = |edit: &dyn Fn(&str, &Path)| {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        fs::create_dir(home.join("agents")).unwrap();
+        fs::write(home.join("agents/old.md"), b"old").unwrap();
+        let identity = capture_home_identity(&home).unwrap();
+        let relative = Path::new("agents/old.md");
+        let result = remove_proved_with(
+            &identity,
+            relative,
+            &sha256_bytes(b"old"),
+            "refused",
+            |step, path| {
+                edit(step, path);
+                Ok(())
+            },
+        );
+        let mut left: Vec<_> = fs::read_dir(home.join("agents"))
+            .unwrap()
+            .map(|entry| {
+                let path = entry.unwrap().path();
+                let bytes = String::from_utf8(fs::read(&path).unwrap()).unwrap();
+                (path, bytes)
+            })
+            .collect();
+        left.sort();
+        (home.join(relative), result.map_err(|e| e.message), left)
+    };
+
+    let (_, result, left) = removal(&|_, _| ());
+    assert_eq!((result, left), (Ok(()), vec![]));
+
+    let in_place = |step: &str, path: &Path| {
+        if step == "move" {
+            fs::write(path, b"late").unwrap();
+        }
+    };
+    let saved_beside = |step: &str, path: &Path| {
+        if step == "move" {
+            fs::write(path.with_extension("new"), b"late").unwrap();
+            fs::rename(path.with_extension("new"), path).unwrap();
+        }
+    };
+    for edit in [&in_place as &dyn Fn(&str, &Path), &saved_beside] {
+        let (path, result, left) = removal(edit);
+        assert_eq!(result, Err(format!("refused: {}", path.display())));
+        assert_eq!(left, [(path, "late".into())]);
+    }
+
+    // The place is taken again before the late bytes return: both files stay, one is named.
+    let (path, result, left) = removal(&|step, path| {
+        in_place(step, path);
+        if step == "return" {
+            fs::write(path, b"later").unwrap();
+        }
+    });
+    let [(aside, late), (place, later)] = left.as_slice() else {
+        panic!("{left:?}");
+    };
+    assert_eq!((late.as_str(), later.as_str()), ("late", "later"));
+    assert_eq!(*place, path);
+    let start = format!(
+        "refused: {}; the file is now {}: ",
+        path.display(),
+        aside.display()
+    );
+    assert!(result.unwrap_err().starts_with(&start));
+}

@@ -2,18 +2,9 @@ use handoff_packet::executor_transport::{CallOptions, Client};
 use serde_json::{Value, json};
 use std::{process::Command, time::Duration};
 
-fn python() -> String {
-    ["python3", "python"]
-        .into_iter()
-        .find(|p| {
-            Command::new(p)
-                .arg("--version")
-                .output()
-                .is_ok_and(|o| o.status.success())
-        })
-        .expect("Python required")
-        .to_owned()
-}
+#[path = "support/python.rs"]
+mod python;
+use python::python;
 
 #[test]
 fn shared_python_scenarios() {

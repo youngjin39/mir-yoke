@@ -16,7 +16,8 @@ const CLAUDE_LOCAL: &str = ".claude/settings.local.json";
 const CODEX: &str = ".codex/hooks.json";
 const DECLARATION: &str = "harness/project-hooks.json";
 const STOP: &str = ".claude/hooks/mir-stop.sh";
-const STOP_BYTES: &[u8] = include_bytes!("../../../.claude/hooks/mir-stop.sh");
+const STOP_BYTES: &[u8] =
+    include_bytes!("../../../docs/_archive/before-mir-central/.claude/hooks/mir-stop.sh");
 const DOUBLE: &str = "double-pre-tool-guard";
 const INVALID: &str = "guard-index-invalid";
 const MATCHER: &str = "^(Bash|apply_patch|Edit|Write)$";

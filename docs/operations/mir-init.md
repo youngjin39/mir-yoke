@@ -344,12 +344,19 @@ The `post-edit-memory-sync` form does nothing in a project that has no `harness_
 The binary also accepts the side-job forms `project-hooks plugin pre-tool-use`,
 `project-hooks plugin session-start` and `project-hooks plugin pre-merge-gate`; each acts only
 when the declaration serves its job. The plugin's hooks file registers `guard-launcher
-PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `project-hooks` worker,
+PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `project-hooks` worker
+(see [When Codex cannot run the guard](#when-codex-cannot-run-the-guard)),
 `session-start` on `SessionStart` without a matcher, beside the common continuity handler, and
 `pre-merge-gate` on `PreToolUse` with matcher `^Bash$`.
 `session-start` prints the read-only project memory index in a Codex session and refreshes the
 [bootstrap receipt](#bootstrap-receipt); `pre-merge-gate` runs the merge gate of family
-`merge_gate`.
+`merge_gate`. A project that still carries its own `tools/harness_consistency` with
+`config/harness-consistency.json` is checked by that copy; in every other project the gate runs
+[`mir check docs`](#checking-the-documents) and stops at a finding.
+
+The plugin hands a finding of `post-edit-check` or `post-edit-memory-sync` and a warning of the guard to
+the model as `additionalContext` of the hook answer. The person sees the two kinds of findings as
+`systemMessage` too. A refusal of the guard reaches the model on standard error with exit 2.
 
 On Windows every registration runs `hooks/windows_hook.py`, which admits the same binary and
 event pairs as the hooks file. When a native binary is missing, disabled or fails its warm-up,
@@ -357,6 +364,24 @@ it prints `mir-lifecycle-hooks: native <binary> unavailable for <event>` on stan
 the `PreToolUse` and `Stop` pairs, nothing for the others, and exits 0. Off unix the guard
 launcher itself exits 0 without evaluating the call, so the plugin guard does not check any
 call on Windows; this is a current limit.
+
+### When Codex cannot run the guard
+
+The registration of `guard-launcher` has `"onFailure": "block"`. Codex 0.173.0 and later then refuse a
+tool call when Codex does not start the hook, when the hook runs out of time or when it ends with a
+status that is neither 0 nor 2. Without the setting, Codex runs the call. An older Codex and Claude Code
+ignore the key. A missing or switched-off guard program still ends with 0, so it refuses nothing.
+
+Codex keeps the approval of a plugin's hooks for one content of the plugin, and a session reads it once,
+when it starts. So an update of the plugin has these effects:
+
+| Codex session | Until you approve the hooks again | After the approval |
+|---|---|---|
+| open since before the update | every tool call is refused, in every folder | still refused: start the session again |
+| new | every tool call is refused, in every folder | works |
+
+A session that is open since before the first version with this setting keeps the old behaviour. Hooks
+that nobody ever approved do not run and refuse nothing.
 
 ### A project's own values
 
@@ -407,7 +432,7 @@ Family `prompt_submit` is read by `project-hooks prompt-submit`, including its p
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | The command the retrieval advisory names: `[context-pull] Candidate retrieval: <command> context pull "<terms>"`. The plugin adds the advisory only when the prompt names a file, a decision or an ADR. A project whose console is its own `mir` under `uv` selects `uv run mir`. |
+| `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | The command the retrieval advisory names: `[context-pull] Candidate retrieval: <command> context pull "<references>"`. The plugin adds the advisory only when the prompt names a file, a decision or an ADR, and asks for those names; the direct job asks for the first words of the prompt. A project whose console is its own `mir` under `uv` selects `uv run mir`. |
 
 `note: prompt-submit-silent scripts/mir.sh` means the policy file exists, the plan leaves
 `prompt-submit` served with the command `scripts/mir.sh`, and no `scripts/mir.sh` exists or is
@@ -419,7 +444,7 @@ including their plugin forms.
 | Key | Values | Default | Effect |
 |---|---|---|---|
 | `handoff` | `refresh`, `preserve` | `refresh` | In `pre_compact`, `preserve` never creates or changes the canonical handoff: the status line says `preserved` for a file and `absent` when there is none. PostCompact accepts curated text without snapshot markers and checks for markers in the recovery file when configured. |
-| `recovery_file` | a project-relative file with `/` between components, at most 255 bytes, no empty, `.` or `..` component, backslash or NUL | absent | Allowed with `handoff` set to `preserve`. PreCompact atomically replaces this file with the generated snapshot block, including its markers. The canonical handoff path is excluded. Missing parent directories are created. The plan refuses a `pre_compact.recovery_file` that is the invocation log `.mir/runtime/hook-invocations.jsonl`, lies under it, or is a folder above it, ignoring ASCII case, with `policy-invalid` (`recovery_file conflicts with the invocation log`). A link at the path causes a recovery write error, `[PreCompact] ERROR: Failed to write recovery state.` On a case-insensitive volume a recovery file that differs from the handoff path only by case passes the plan and fails with that error when the job writes; choose another path. |
+| `recovery_file` | a project-relative file with `/` between components, at most 255 bytes, no empty, `.` or `..` component, backslash or NUL | absent | Allowed with `handoff` set to `preserve`. PreCompact atomically replaces this file with the generated snapshot block, including its markers. The canonical handoff path is excluded. Missing parent directories are created. The plan refuses a `pre_compact.recovery_file` that is the invocation log `.mir/runtime/hook-invocations.jsonl`, lies under it, or is a folder above it, ignoring ASCII case, with `policy-invalid` (`recovery_file conflicts with the invocation log`), and one with a `.git` component or a path that begins with `.mir/memory.db` (`recovery_file is in the repository or on the memory`). An existing file that is not one snapshot block from its begin marker to its end marker is not replaced. That file or a link at the path causes a recovery write error, `[PreCompact] ERROR: Failed to write recovery state.` On a case-insensitive volume a recovery file that differs from the handoff path only by case passes the plan and fails with that error when the job writes; choose another path. |
 
 Family `session_end` is read by `project-hooks session-end`, including its plugin form.
 
@@ -451,7 +476,8 @@ Family `merge_gate` is read by `project-hooks pre-merge-gate`; its plugin form r
 declaration serves the `pre-merge-gate` side job. When `harness/project-hooks.json` exists but
 cannot be used, the plugin form prints `[merge-gate] the gate did not run: <path> cannot be used`
 on standard error, naming the file, and exits 0; repair the declaration, because until then the
-gate does not run. A `harness/project-hooks.json` that is a JSON object without a `delivery` member
+gate does not run. The guard goes on with the refusals that need no declaration. It leaves out only
+the bootstrap gate, so that the file can be repaired, and tells each session once what is off. A `harness/project-hooks.json` that is a JSON object without a `delivery` member
 is a legacy hook definition, not a plugin declaration: the plugin form stays silent there and
 exits 0.
 
@@ -485,31 +511,108 @@ does not say whether it asks for the check.
 |---|---|---|---|
 | `arguments` | `strict` | none | With `strict`, `mir memory insert` refuses what `mir memory replace` refuses: a subject or predicate that is not canonical, a blank object or one above 65,536 bytes. |
 
+Without the family both commands still refuse what no project can want: a blank subject, predicate or
+object, a subject or predicate that holds a control character or a line end, and a subject that starts
+with a slash or has a part `..`. `mir memory query` refuses a blank question and a `--limit` outside
+1 to 1000. The exit code is 2.
+
+`mir memory insert` and `mir memory replace` store how a fact was reached:
+
+| Option | Values | Effect |
+|---|---|---|
+| `--method` | `authored`, `measured` | The fact is stated, as is every fact without a method and every fact from a Markdown file. |
+| `--method` | `extracted`, `inferred`, `imported` | The fact is automatic. It needs `--source`. |
+| `--source` | one line, at most 300 characters | Where the fact came from: a path, a run, a link. Only together with `--method`. |
+
+An automatic fact never ends a stated one. `mir memory replace` refuses that with exit 2 before it
+writes, and names the facts: use `--method authored` if a person or the source document said the
+value, or keep both with `mir memory insert`. An automatic value ends other automatic ones, and a
+stated value takes the place of any. A value that is active already stays as it is, with the method
+it has; only a stated value replaces an automatic fact with the same text. `mir memory query` and
+`mir context pull` print the method of an automatic fact in brackets, `mir context pull --json` as
+the key `method`, and `mir memory inspect` shows the method and the source of every fact that has one.
+
 Family `plan_cursor` is read by `mir loop next` and `mir loop mark` in the current directory. It is no
 job either: an invalid policy file makes both refuse with exit 1, because the other section of the plan
 could hold finished or old work.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `section` | `first`, `first_open`, `active` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, with `first_open` the first one that has an open step, or with `active` the first one whose heading is `Active`, alone or with a blank and an em dash (U+2014) behind it. Without such a section `next` answers `BLOCKED` with the reason `no_active_section`, and `mark` refuses. With `active`, `mark` never changes a step of another section. |
+| `section` | `first`, `first_open`, `active`, `marked` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, with `first_open` the first one that has an open step, with `active` the first one whose heading is `Active`, alone or with a blank and an em dash (U+2014) behind it, or with `marked` the first one with an open step whose heading holds the word `ACTIVE` or `IN_PROGRESS`, else the one of `first_open`. Without such a section `next` answers `BLOCKED` with the reason `no_active_section`, and `mark` refuses. With `active`, `mark` never changes a step of another section. |
+
+Family `context_pull` is read by `mir context pull` in the project whose memory it searches. It is no
+job either: an invalid policy file makes the pull refuse with exit 2. A count is a whole number of at
+least 1, written as a string: `"max_results": "20"`.
+
+Without the family a pull still refuses, with exit 2 and one line that names the argument, a blank
+query, a `--k` outside 1 to 50, and a `--path` that names nothing inside the project: an absolute or
+blank one, or one with `..`. `max_results` can only lower the 50. When no document matches inside
+the paths that `--path` names, the answer says so and names the call without it; with `--json` the
+line stands in `notices`, and `degraded` is `true`. `--path` names a file or folder from the root of
+the project; an archive may lie in any folder there.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `max_query_bytes` | a count | no limit | A longer query is refused with exit 2 before any work. The line names the limit. |
+| `max_results` | a count | none, `--k` ends at 50 | A larger `--k` is refused in the same way. Without `--k` a pull gives at most this many hits. |
+| `max_answer_bytes` | a count | no limit | A longer answer ends after the last whole hit that fits and says how many hits it left out: in its last line, or in `left_out` with `--json`. |
+| `fail_when_only_outdated` | `false`, `true` | `false` | When every hit is outdated, the answer says so in its first line, or with `only_outdated` in the JSON. With `true` such a pull ends with exit 1, otherwise with 0. |
+| `facts` | `all`, `linked_documents` | `all` | With `linked_documents` an answer holds only facts that the store links to an indexed document, without `--history` to an active one; the others take no place among the results. For a project that keeps a private ledger in the same store. `mir memory query` still finds every fact. |
+
+Family `documents` is read by `mir check docs`, the merge gate and `mir memory render`. An invalid
+policy file ends the two commands with exit 2 and stops the merge. A list holds project-relative
+paths: `"check_paths": ["tasks/plan.md"]`.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `check_paths` | a list of files | none | Further documents that are read like an instruction file. A file of the list that does not exist is a finding. |
+| `memory_map_exclude` | a list of path beginnings | none | Documents that `mir memory render` leaves out of the memory map when the call has no `--exclude-path`. |
+
+### Checking the documents
+
+`mir check docs` checks the project in the current directory and changes nothing. A finding is one
+line, `<file>:<line>: <rule>: <what is wrong>`; `--json` gives one object. It exits with 0 when
+nothing is wrong, 1 with findings, and 2 when it could not run. A warning is no finding.
+
+| Rule | What it reports |
+|---|---|
+| `missing path` | A path that does not exist: in a link of an instruction file or a file below `docs/`, in a code span of an instruction file, in the folder list of `ARCHITECTURE.md`, or in the lists of the Profile that `mir context pull` gives to a session. |
+| `path outside the project` | A relative path that leads out of the project. |
+| `decision status` | A record `docs/decisions/adr-*.md` without a known status, or an accepted one that names a successor. |
+| `decision link` | `supersedes` and `superseded_by` that do not name each other, or name a record that does not exist. |
+| `decision index` | A record that `docs/decisions/README.md` or `INDEX.md` does not name, when there is one. |
+| `link to a computer` | A warning: a link to a file of one computer, such as `~/…`, `file:` or a home folder of macOS or Linux. |
+| `missing path` as a warning | A code span of an instruction file starts with a folder of the project and names something that does not exist, but could also be a name of another kind. |
+| `decision number` | A warning: an instruction file names `ADR-<number>`, and the project has records but none with that number. |
+| `old generated file` | A warning: `docs/memory-map.md` or `tasks/lessons.md` is not what the memory store would write now. |
+
+Instruction files are `AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `llms.txt`, every `CLAUDE.md`, the
+roles and skills below `.claude/`, the two generated files and the files of `check_paths`. Fenced blocks,
+patterns and placeholders are not read, nor is a folder `archive`, `_archive` or `history`. A path
+may be absent when Git ignores it or the Profile declares it as generated, secret, runtime or optional.
+A sentence that says that a path is not there names it without backticks.
 
 ### Global settings
 
 The values that are the same in every project stand in one file,
 `.mir/model-routing/sub-agent-policy.json` under the home of the account (never `HOME`): the
 delegation mode, the model tiers, the default route and the category routes with their efforts, and
-the spawn limits. A project can set its own mode; every other value comes from this file for all
-projects. The hook and the executor read it, and a change counts from the next call on.
+the spawn limits. A project can set its own mode and routes of its own; every other value comes from
+this file for all projects. The hook and the executor read it, and a change counts from the next call on.
 
 | Layer | Place | Who changes it |
 |---|---|---|
-| project | `harness/project-policy.json` | the project |
+| project | `harness/project-policy.json` for the mode, `routes` in `config/model-routing.lock.json` for routes | the project, through the control plane for the lock |
 | account | `.mir/model-routing/sub-agent-policy.json` in the home of the account | the control plane, or a person |
 | release | inside the installed plugin | a new release |
 
 With a valid account file the `policy` in a project's `config/model-routing.lock.json` decides
 nothing: it is a copy for a machine without that file, and it fills no gap of the file. The lock
-still decides what is the project's own: `routes`, `claude` and `agent_criteria`.
+still decides what is the project's own: `routes`, `claude` and `agent_criteria`. A route in `routes`
+stands before a shared one of the same name.
+
+A lock with `"form": "own"` has no such copy. Without a valid account file it answers the project's own
+routes, and `policy-resolve` refuses every other category with exit 2.
 
 A release carries defaults for the whole file. The `SessionStart` job looks after the file, in each
 project whose declaration serves `session-start`. It prints one line at most, which starts with
@@ -531,9 +634,11 @@ touches the file. To get the defaults back, delete the file; the next session wr
 
 `mir settings` shows, for the project around the current folder, the mode, the permission to start
 Codex through a Claude sub-agent, the default route and each category route, every one with the layer
-it comes from. The layer `lock` is the copy above; it shows up only without a valid account file. A
-route from `project` stands in the project's `config/sub-agent-policy.json`, which counts only where
-no shared layer has routes.
+it comes from. The layer `lock` is the copy above; it shows up only without a valid account file, and
+`none` stands in its place where the lock has no copy. A
+route from `project` stands in `routes` of the project's lock, or in its `config/sub-agent-policy.json`,
+which counts only where no shared layer has routes. The values that the project sets in its family
+`context_pull` follow at the end.
 `mir settings --diff-release` lists each value in which the account file differs from the defaults of
 the installed release. The command only reads. To change a value, edit the account file, or let the
 control plane render it.
@@ -546,7 +651,7 @@ keys and deny-list row forms of the installed release, the file each is set in
 (`harness/project-hooks.json`, `harness/project-policy.json` or `.ai-harness/deny-list.yaml`)
 and its class in the member `agent`: an agent writes an `apply` row, writes a `confirm` row only
 after the person agrees, and never writes a `never` row, such as the guard exception or a
-weakened deny-list row. The shipped catalogue has 31 rows: 12 `apply`, 17 `confirm` and 2
+weakened deny-list row. The shipped catalogue has 35 rows: 16 `apply`, 17 `confirm` and 2
 `never`. Every job exception except the guard's is `confirm`, as is adding a deny-list row and
 each policy key with a `loosens` value that switches a check off: `stop_audit.review` (`off`),
 `pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`),
@@ -624,17 +729,21 @@ The draft uses references to the Kit's root `commands` for `test`, `build`, `lin
 `generated_parity`. It ignores `common_harness.commands`. The
 [Kit schema](../../recipes/project-agent-kit/project-agent-kit.schema.json) defines
 the recognized argv. A changed command outside the selected pattern yields
-`stale-kit`. Each proposal uses the integration level and requests approval.
-Review those choices and the claims against the actual wrapper. The draft uses
-the Kit project slug or, without a Kit, the directory name. A project ID starts
+`stale-kit`. Each proposal uses the integration level, the adapter `validator` and the
+admission `auto`, so `mir test run` can start it as it is, one check for each request.
+Review those choices and the claims against the actual wrapper in the plan. In the file, set
+`admission` to `approval` or `off` for a check that nothing may start. The wrapper hides the
+framework, so its exit code is all that a run reads; declare the argv of the framework with
+its own adapter to get counts and names of failed tests. The draft uses
+the Kit project slug or, without a Kit, the slug of `.mir/repo-profile.toml` and
+then the directory name. A project ID starts
 with a lowercase ASCII letter and contains up to 64 lowercase letters, digits,
-dots, underscores or hyphens. For other directory names, supply a reviewed
+dots, underscores or hyphens. When none of the three is one, supply a reviewed
 declaration with a valid project ID. Without eligible commands the draft has
 `checks: []` and lists the gap `no-checks`. A project can declare argv directly.
 
 The draft gives `test` and `build` the claim `product`, `lint` the claim `safety`
-and `generated_parity` the claim `reader`. `test` uses the `steps` adapter and the
-other three use `validator`.
+and `generated_parity` the claim `reader`.
 
 When the declaration cannot be prepared, the plan is `blocked` and `tests` has
 `action: refuse` with one reason:
@@ -644,7 +753,7 @@ When the declaration cannot be prepared, the plan is `blocked` and `tests` has
 | `unsafe-path` | The target cannot be made absolute or is not a directory that can be pinned. |
 | `invalid-kit` | The Kit record does not parse. |
 | `invalid-contract` | The existing declaration does not parse. |
-| `invalid-project` | Neither the Kit slug nor the directory name is a valid project ID. |
+| `invalid-project` | Neither the Kit slug, the Profile slug nor the directory name is a valid project ID. |
 
 `invalid-plan` blocks a plan whose conversion operations cannot be encoded.
 `tests.digest` is the SHA-256 of the tag `test-plan-v1`, the target path, the action,
@@ -658,11 +767,10 @@ For example, a reviewed project test might use
 ]}
 ```
 
-From the project root, send one UTF-8 request to the verified account console.
-Set `MIR_CONSOLE` to its absolute path.
+From the project root, send one UTF-8 request to the account console `mir`.
 
 ```sh
-printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | "$MIR_CONSOLE" test inspect
+printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | mir test inspect
 ```
 
 Exit 0 returns a view of declarations and runs nothing. Each row shows the check, its
@@ -680,19 +788,27 @@ view proves no test outcome.
 ### Run one declared check
 
 ```sh
-printf '%s\n' '{"v":1,"kind":"run","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null}' | "$MIR_CONSOLE" test run
-printf '%s\n' '{"v":1,"kind":"show","run":null}' | "$MIR_CONSOLE" test show
+printf '%s\n' '{"v":1,"kind":"run","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null}' | mir test run
+printf '%s\n' '{"v":1,"kind":"show","run":null}' | mir test show
 ```
 
 `run` starts one check as an ordinary child process of this host in the project's own
 working tree. Nothing isolates it, so it can do what the same command does in your shell.
 Only the declared argv runs, without a shell. An empty `ids` selects the whole level, and a
 selection of more than one check is refused. `test` may name one test: a pytest node ID
-with `::`, a cargo test path or a dotted unittest name. It is refused with `no-exact-test`
-when the declaration already selects tests or hides the framework behind a wrapper.
+with `::`, a cargo test path, a dotted unittest name or, for Flutter, the test file, `::`
+and the name with its groups (`test/cart_test.dart::cart price`). It is refused with
+`no-exact-test` when the declaration already selects tests or hides the framework behind a
+wrapper.
+A cargo path alone builds and starts every target of the crate. Put the target before a
+slash to build that one: `scenarios/cart::price` runs `cart::price` of
+`tests/scenarios.rs`, and `lib/cart::price` runs a test of the library.
+With the adapter `flutter` declare `flutter test` as you type it: the console
+puts `--reporter=json` at the end of the command, `resolved` shows it, and that report
+decides. A script that starts the tests has to pass its arguments on.
 `auto` runs. `approval` and `off` are refused, and the request cannot override them. The
-adapters `flutter` and `steps`, a commit and an overlay are not built. Windows has no
-`run`, `show` or `prove` yet.
+adapter `steps`, a commit and an overlay are not built. Windows has no `run`, `show` or
+`prove` yet.
 
 The child gets a closed stdin, its own process group, the declared deadline and the
 caller's environment without variables whose names look like credentials; `env_removed`
@@ -731,7 +847,7 @@ anything. The record is a local note, not proof against someone who can edit it.
 ### Ask whether a check notices a defect
 
 ```sh
-printf '%s\n' '{"v":1,"kind":"prove","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null,"break":{"revert":["src/price.py"],"base":null}}' | "$MIR_CONSOLE" test prove
+printf '%s\n' '{"v":1,"kind":"prove","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null,"break":{"revert":["src/price.py"],"base":null}}' | mir test prove
 ```
 
 `prove` takes the request of `run` with exactly one ID and a `break`, one of
@@ -761,14 +877,26 @@ Read the failure before you rely on `caught`: a test that imports the product in
 also fails on a syntax error. For a `validator` a non-zero exit is all that can be seen, and
 `gaps` holds `exit-code-only`.
 
-The saved bytes and modes are in the record before the first write. After SIGINT and SIGTERM
-the files are put back before the exit. When the console is killed in another way, the next
-`mir test` call in the same checkout and with the same temporary directory puts them back,
-whatever it asks for except `--help`, and its answer lists them in `restored`. `mir` does not
-remove a record that still holds the only copy of a file, but the system may empty its
-temporary directory after a restart. Restored files are new files with the old bytes and mode
-and a later modification time, so build tools take them for changed. Extended attributes and
-access lists are not kept.
+The earlier bytes and modes are on the disk before the first write, in a directory that only
+its owner can open. It lies on the storage of the project, not in the temporary directory:
+
+| Project | Directory |
+| --- | --- |
+| Git ignores `.mir/runtime`, or there is no repository | `.mir/runtime/mir-test-prove/<run>/` |
+| Any other work tree, and a break that changes a `.gitignore` | `mir-test-prove/<run>/` in the Git folder of this work tree (`git rev-parse --absolute-git-dir`) |
+
+So Git never lists it as an untracked file. The directory goes away once every file is
+restored. It stays when it holds a copy that `saved` names; remove that one yourself. The logs
+and the result stay in the temporary directory as for `run`.
+
+After SIGINT and SIGTERM the files are put back before the exit. When the console is killed in
+another way, the next `mir test` call in the same checkout puts them back, also after the
+system emptied its temporary directory, whatever the call asks for except `--help`, and its
+answer lists them in `restored`. It also finds what an older version left in the temporary
+directory. Until that call, do not move the checkout and do not remove ignored files
+(`git clean -x`). Restored files are new files with the old bytes and mode and a later
+modification time, so build tools take them for changed. Extended attributes and access lists
+are not kept.
 
 A `prove` works alone in its checkout: it is refused with `check-running` while another check
 runs there, and `run` is refused with `prove-running` while it works. Other worktrees of the
@@ -781,7 +909,10 @@ project, a link, a directory, a file with a second hard link, a missing director
 `protected-path` (Git's own files, credentials by name or by the profile's
 `boundaries.secrets`, the declaration, the Kit record), `empty-break` (the bytes of a named
 file would not change), `repeated-path`, `too-large` (over 1 MiB), `too-many-files` (over
-20), `unknown-base`, `binary-patch`, `invalid-patch` and `patch-mismatch`.
+20), `unknown-base`, `binary-patch`, `invalid-patch` and `patch-mismatch`. `no-durable-record`
+says that there is no repository and that `.mir`, `.mir/runtime` or the directory in it is a link
+or a file. When the directory cannot be written after the first run, the answer is
+`record-unavailable` with exit 4 and nothing is broken.
 
 For all four verbs, exit 2 reports invalid input, 3 a refused request (including a
 missing declaration) and 4 an error. `show` ends with 0 for any record that it can read,
@@ -1153,7 +1284,8 @@ path and digest of the declaration and of `harness/project-policy.json` (`null` 
 account plugin's `commit` and the package digest of `mir-lifecycle-hooks` from the account
 release record `active.json` (`plugin` is `null` when those facts are unavailable), the account
 console's path and digest (`null` without a console), and `observed`, the runtimes seen with that
-plugin commit. `post-edit-memory-sync` runs the account console only when the receipt's recorded console path equals the account console this
+plugin commit. A session counts for the runtime whose plugin cache holds the hook program; on
+Windows, or with a program elsewhere, the runtime is unknown and `observed` gets no entry. `post-edit-memory-sync` runs the account console only when the receipt's recorded console path equals the account console this
 host resolves at that moment; the recorded console digest is not checked, so a console replaced
 at the same path keeps the sync running.
 

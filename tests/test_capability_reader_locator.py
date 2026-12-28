@@ -2,63 +2,24 @@
 
 import json
 import os
-from types import SimpleNamespace
 
 import pytest
-from test_capability_generation import legacy_apply as legacy_apply
-from test_capability_reader_consistency import (
+from support_capability_generation import legacy_apply as legacy_apply
+from support_capability_reader import (
     GUARD,
     REAL_REPLACE,
+    SOURCE,
     assert_spy_live,
     busy,
     mark,
     stamp,
 )
-from test_capability_reader_consistency import forbid as forbid
-from test_capability_reader_consistency import reader as reader
+from support_capability_reader import forbid as forbid
+from support_capability_reader import locator as locator
+from support_capability_reader import reader as reader
 
 from mir.cli import capability as capability_cli
 from mir.core.capabilities import manager
-
-SOURCE = "config/capability-sources.json"
-
-
-@pytest.fixture
-def locator(reader, tmp_path, monkeypatch):
-    """A Codex record naming the fixture home; class-level clock so every constructor uses it."""
-    home = reader.home
-    monkeypatch.delenv("MIR_CAPABILITY_HOME", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path / "fallback-user"))
-    codex = tmp_path / "codex"
-    codex.mkdir(exist_ok=True)
-    record = f'[marketplaces.mir-yoke]\nsource_type = "local"\nsource = "{home.active_path}"\n'
-    (codex / "config.toml").write_text(record)
-    monkeypatch.setenv("CODEX_HOME", str(codex))
-    clock = reader.clock
-    for name, value in (("_reader_clock", clock.monotonic), ("_reader_sleep", clock.sleep)):
-        monkeypatch.setattr(manager.CapabilityManager, name, staticmethod(value))
-    arguments = vars(reader.build())["_init_args"] | {"capability_home": None}
-    del reader.built[:]
-    active, previous = home.active_path, home.active_path.with_name(".active.previous")
-
-    def away():
-        reader.writer.begin()
-        REAL_REPLACE(active, previous)
-
-    def back():
-        REAL_REPLACE(previous, active)
-        reader.writer.end()
-
-    def provider_only():
-        """Without a project config the provider's own active config is the only right one."""
-        REAL_REPLACE(home.project_root / SOURCE, tmp_path / "project-config.json")
-
-    def build(**changes):
-        return reader.Reader(**(arguments | changes))
-
-    return SimpleNamespace(
-        home=home, reader=reader, away=away, back=back, build=build, provider_only=provider_only
-    )
 
 
 def located(made):

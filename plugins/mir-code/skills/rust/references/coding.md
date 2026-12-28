@@ -1,5 +1,7 @@
 # Rust coding rules
 
+Inspired by cursor/plugins at 3f7f415 (MIT, pstack by Lauren Tan).
+
 ## Toolchain and safety
 
 Pin an exact stable toolchain release in `rust-toolchain.toml`; use edition 2024
@@ -19,7 +21,8 @@ an unrelated I/O error as “not found” is analogous to catching the wrong exc
 class in another language: it hides the actual failure. Never swallow an error kind.
 
 Match owned enums exhaustively. Do not use wildcard arms that hide new variants.
-Model every valid input shape as a type. For owned serde schemas, use
+Model every valid input shape as a type. Two arguments that share a primitive type
+but mean different things get a type each, checked once at creation. For owned serde schemas, use
 `#[serde(deny_unknown_fields)]`. For external inputs, explicitly document tolerant
 handling, including which unknown fields or variants are accepted and why.
 

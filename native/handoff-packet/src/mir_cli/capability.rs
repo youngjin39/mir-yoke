@@ -7,8 +7,11 @@ use crate::python_json::{Text, Value as PyValue};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
-const COMMANDS: &[&str] = &["status", "check", "sync", "update", "finalize", "attest"];
-const TOP: &str = "usage: mir capability [-h] {status,check,sync,update,finalize,attest} ...\n";
+const COMMANDS: &[&str] = &[
+    "status", "check", "sync", "update", "finalize", "attest", "digest",
+];
+const TOP: &str =
+    "usage: mir capability [-h] {status,check,sync,update,finalize,attest,digest} ...\n";
 
 /// The CLI owns parsing and evidence; the caller owns provider authority and state.
 pub trait Manager {
@@ -29,6 +32,9 @@ pub trait Manager {
 fn usage(command: &str) -> String {
     if command.is_empty() {
         return TOP.into();
+    }
+    if command == "digest" {
+        return "usage: mir capability digest [-h] folder\n".into();
     }
     let pad = " ".repeat(23 + command.len());
     let tail = match command {
@@ -69,8 +75,13 @@ fn help(command: &str) -> Output {
     let mut out = usage(command);
     if command.is_empty() {
         out.push_str(concat!(
-            "\npositional arguments:\n  {status,check,sync,update,finalize,attest}\n",
+            "\npositional arguments:\n  {status,check,sync,update,finalize,attest,digest}\n",
             "\noptions:\n  -h, --help            show this help message and exit\n"
+        ));
+    } else if command == "digest" {
+        out.push_str(concat!(
+            "\npositional arguments:\n  folder      a package, as its source ships it\n",
+            "\noptions:\n  -h, --help  show this help message and exit\n"
         ));
     } else {
         out.push_str(concat!(
@@ -119,6 +130,30 @@ fn help(command: &str) -> Output {
 fn option_like(value: &str) -> bool {
     value.len() > 1 && value.starts_with('-') && value[1..].parse::<f64>().is_err()
 }
+/// The value that a person approves: every name and byte of a package, in one line.
+fn digest(argv: &[&str], path: impl Fn(&Path) -> std::path::PathBuf) -> Output {
+    if argv.iter().any(|word| ["-h", "--help"].contains(word)) {
+        return help("digest");
+    }
+    let Some(at) = argv.iter().position(|word| !option_like(word)) else {
+        return diag("digest", "the following arguments are required: folder");
+    };
+    let rest = [&argv[..at], &argv[at + 1..]].concat();
+    if !rest.is_empty() {
+        let unknown = format!("unrecognized arguments: {}", rest.join(" "));
+        return diag("digest", &unknown);
+    }
+    let folder = path(Path::new(argv[at]));
+    use crate::mir_core::capabilities::files::Tree;
+    match Tree::read(&folder).and_then(|tree| tree.digest()) {
+        Ok(digest) => (0, format!("{digest}\n").into_bytes(), vec![]),
+        Err(error) => (
+            1,
+            vec![],
+            format!("ERROR: {}\n", error.message).into_bytes(),
+        ),
+    }
+}
 /// Dispatch without discovering or creating a provider.
 pub fn main(argv: &[&str], manager: &mut impl Manager) -> Result<Output, Error> {
     main_with_paths(argv, manager, Path::to_owned)
@@ -143,6 +178,9 @@ pub fn main_with_paths(
                 COMMANDS.join(", ")
             ),
         ));
+    }
+    if command == "digest" {
+        return Ok(digest(&argv[1..], path));
     }
     let mut options = vec![
         ("--help", false),
@@ -392,8 +430,7 @@ pub fn main_with_paths(
                 )
             }) =>
         {
-            let message = e.message_text.unwrap_or_else(|| e.message.into());
-            let text = Text::from("ERROR: ").concat(&message).concat(&"\n".into());
+            let text = Text::from(format!("ERROR: {}\n", e.message));
             Ok((
                 1,
                 vec![],

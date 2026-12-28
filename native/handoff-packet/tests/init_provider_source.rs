@@ -62,8 +62,16 @@ repository_type = "public_harness_template"
         include_bytes!("../../../recipes/project-agent-kit/central/harness/project-hooks.json"),
     );
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // An older checkout of the provider still holds the scripts that are in the archive now.
+    let archive = repository.join("docs/_archive/before-mir-central");
     for path in HOOKS {
-        put(path, &fs::read(repository.join(path)).unwrap());
+        let live = repository.join(path);
+        let source = if live.is_file() {
+            live
+        } else {
+            archive.join(path)
+        };
+        put(path, &fs::read(source).unwrap());
     }
     tree
 }

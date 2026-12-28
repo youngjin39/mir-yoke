@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
 #[path = "../src/digest.rs"]
 mod digest;
+#[allow(dead_code)] // These records hold no authored Profile.
+#[path = "support/former_profile.rs"]
+mod former_profile;
 
 fn doc(value: Value) -> Doc {
     Doc::from(value)
@@ -108,17 +111,13 @@ impl Host for Fake<'_> {
             },
         })
     }
-    fn capability_import(&mut self) -> Result<(), Error> {
+    fn capability_main(&mut self, argv: &[String]) -> Result<m::CapabilityOutput, Error> {
         if self.mode == "import" {
-            Err(Error::new(
+            return Err(Error::new(
                 "ModuleNotFoundError",
                 "No module named 'missing_package'",
-            ))
-        } else {
-            Ok(())
+            ));
         }
-    }
-    fn capability_main(&mut self, argv: &[String]) -> Result<m::CapabilityOutput, Error> {
         self.cli_calls.push(json!(argv));
         Ok(m::CapabilityOutput {
             code: if ["output", "silent"].contains(&self.mode) {
@@ -458,7 +457,8 @@ fn files(root: &Path, current: &Path, out: &mut BTreeMap<String, Value>) {
     for entry in fs::read_dir(current).unwrap() {
         let path = entry.unwrap().path();
         if path.is_file() {
-            let bytes = disk(fs::read(&path).unwrap());
+            let body = String::from_utf8(disk(fs::read(&path).unwrap())).unwrap();
+            let bytes = former_profile::contract(&body).into_bytes();
             out.insert(
                 path.strip_prefix(root)
                     .unwrap()

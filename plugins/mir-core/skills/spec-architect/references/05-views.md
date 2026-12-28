@@ -42,29 +42,13 @@ No single view expresses a whole architecture. Do not omit a view the domain req
 Language mapping (C family): interface → header file / module → implementation file /
 provided and required → `#include`
 
-### Design principles (original definitions preserved)
+### Design principles
 
-- **SRP** A module should have one, and only one, reason to change.
-- **OCP** Open for Extension: a module's behaviour must be extensible. Closed for Modification: a
-  module's code must not be modified.
-- **ISP** Clients should not be forced to depend upon interfaces that they do not use. Split a fat
-  interface into several small, cohesive interfaces.
-- **DIP** Depend on interfaces, not implementations.
-- **CRP** A component is the unit of reuse. Classes reused together belong in one component.
-- **CCP** A component is the unit of change. Classes that change together belong in one component.
-- **REP** A component is the unit of release. Classes released together belong in one component.
-- **ADP** A component must not depend on itself, directly or indirectly.
-- **SDP** A component should depend on components more stable than itself.
-- **SAP** A component should depend on components more abstract than itself.
-- **Cohesion** Strength of functional relatedness of elements within a module.
-- **Coupling** Degree of interdependence between two modules.
+Apply SRP, OCP, ISP and DIP to modules; CRP, CCP, REP, ADP, SDP and SAP to components; high cohesion, low coupling.
+A layer exposes a cohesive set of services through a public interface. A lower layer does not depend on an upper
+one; communication upward goes through callbacks.
 
-Layer principles
-- Separation of concern: a layer exposes a cohesive set of services through a public interface.
-- Acyclic downward dependency: a lower layer does not depend on an upper layer's functionality.
-  Upward communication goes through callbacks.
-
-Do not leave these as prose. Push each one down into an executable check in `checks.yaml` (04 §checks).
+Do not leave these as prose. ADP and SDP also hold for modules. Push each one down into an executable check in `checks.yaml` (04 §checks).
 
 ---
 
@@ -143,7 +127,8 @@ Keep write authority to one module per store. If there are several, record the r
 ## Crosscutting concepts — `concepts/<name>.yaml`
 
 Rules that span modules. Without these, each module implements things differently and conceptual
-integrity collapses. **This is the first file an implementing AI agent should read.**
+integrity collapses. Read the concepts that govern the
+target module before you implement in it (order: 04 §Session lifecycle).
 
 ```yaml
 id: error-handling
@@ -246,7 +231,7 @@ here the **system being designed** is the AI system.
 | Concern | What the spec must record |
 |---|---|
 | Non-determinism | Acceptance criteria that assume the same input may produce different output. Judgement criteria and tolerances rather than exact equality |
-| Reproducibility | Model id and version, temperature and seed, prompt version, tool versions pinned. What, once fixed, makes a run reproducible |
+| Reproducibility | Model id and version, prompt version and tool versions pinned, and each setting that the provider accepts (some models refuse temperature or seed). What, once fixed, makes a run reproducible |
 | Evaluation | Location, size, and refresh cadence of the eval set; the passing bar; how regression is judged |
 | Guardrails | Input validation and injection blocking, output filtering, what the user sees when something is blocked |
 | Tool boundary | The list of tools the agent may call, and each one's permission scope and side effects |
@@ -260,6 +245,6 @@ An acceptance criterion example — written to admit non-determinism:
 ```yaml
 acceptance:
   - given: "eval set v3 (120 cases)"
-    when: "run with the model pinned and temperature 0"
+    when: "run with the model, prompt and accepted settings pinned"
     then: "pass rate >= 92%, spread across 3 repeats <= 2 percentage points"
 ```

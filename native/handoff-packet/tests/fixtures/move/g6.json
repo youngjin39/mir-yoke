@@ -36,11 +36,14 @@
       {"sql": "DELETE FROM external_chunks_vec WHERE rowid=(SELECT c.id FROM external_chunks c JOIN external_documents d ON d.id=document_id WHERE relative_path='long.md' AND chunk_index=1)",
        "argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=1 chunks=1 changed=0\nplans: documents=0 chunks=0 changed=0\n", ""],
        "vectors": "apple.md 1/1/1, long.md 2/3/3, pear.md 1/1/1, plum.md 1/1/1"},
-      {"argv": ["backfill-vectors"], "requests": [3], "out": [0, "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""],
+      {"argv": ["backfill-vectors"], "requests": [1], "out": [0, "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""],
        "vectors": "apple.md 1/1/1, long.md 3/3/3, pear.md 1/1/1, plum.md 1/1/1"},
       {"sql": "UPDATE external_documents SET vec_indexed_at=NULL WHERE relative_path='pear.md'",
        "argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=1 chunks=0 changed=0\nplans: documents=0 chunks=0 changed=0\n", ""]},
-      {"argv": ["backfill-vectors"], "requests": [1], "out": [0, "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""]}
+      {"argv": ["backfill-vectors"], "requests": [], "out": [0, "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""]},
+      {"sql": "UPDATE external_documents SET vec_indexed_at=NULL WHERE relative_path='apple.md'; DELETE FROM external_chunks_vec WHERE rowid=(SELECT c.id FROM external_chunks c JOIN external_documents d ON d.id=document_id WHERE relative_path='pear.md')",
+       "argv": ["backfill-vectors", "--limit", "1"], "requests": [1], "out": [0, "notes: vector_coverage=5/5 reindexed=2 unchanged=1\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""],
+       "vectors": "apple.md 1/1/1, long.md 3/3/3, pear.md 1/1/1, plum.md 1/1/1"}
     ],
     "limit": [
       {"write": {"notes/apple.md": "# Apple\n\nnew note!!\n"},
@@ -61,9 +64,9 @@
       {"argv": ["backfill-vectors"], "requests": [1, 3, 1, 1], "out": [0, "notes: vector_coverage=5/5 reindexed=3 unchanged=0\nplans: vector_coverage=1/1 reindexed=1 unchanged=0\n", ""]},
       {"sql": "DELETE FROM external_chunks_vec WHERE rowid<>(SELECT c.id FROM external_chunks c JOIN external_documents d ON d.id=document_id WHERE relative_path='long.md' AND chunk_index=0)",
        "down": "Third part",
-       "argv": ["backfill-vectors", "--batch-size", "2"], "requests": [1, 2, 1, 1, 1], "out": [1, "notes: vector_coverage=3/5 reindexed=2 unchanged=0\n  [failed] long.md: Server error '500 Down' for url '@URL@/v1/embeddings'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\nplans: vector_coverage=1/1 reindexed=1 unchanged=0\n", ""],
+       "argv": ["backfill-vectors", "--batch-size", "2"], "requests": [1, 2, 1, 1], "out": [1, "notes: vector_coverage=3/5 reindexed=2 unchanged=0\n  [failed] long.md: Server error '500 Down' for url '@URL@/v1/embeddings'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\nplans: vector_coverage=1/1 reindexed=1 unchanged=0\n", ""],
        "vectors": "apple.md 1/1/1, long.md 1/3/3, pear.md 1/1/1, plum.md 1/1/1"},
-      {"argv": ["backfill-vectors", "--batch-size", "2"], "requests": [2, 1], "out": [0, "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""],
+      {"argv": ["backfill-vectors", "--batch-size", "2"], "requests": [2], "out": [0, "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""],
        "vectors": "apple.md 1/1/1, long.md 3/3/3, pear.md 1/1/1, plum.md 1/1/1"}
     ],
     "a failed document counts for the limit": [
@@ -90,9 +93,9 @@
       {"argv": ["backfill-vectors", "--dry-run"], "out": [0, "no archives configured\n", ""]}
     ],
     "017": [
-      {"sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'",
-       "argv": ["backfill-vectors", "--dry-run"], "out": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", ""]},
-      {"argv": ["backfill-vectors"], "may_write": true, "out": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", ""]}
+      {"sql": "DROP TABLE vec_index_meta; ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version>='018'",
+       "argv": ["backfill-vectors", "--dry-run"], "out": [2, "memory.db schema 017 is older than this Mir (019) — run 'mir migrate up' first\n", ""]},
+      {"argv": ["backfill-vectors"], "may_write": true, "out": [2, "memory.db schema 017 is older than this Mir (019) — run 'mir migrate up' first\n", ""]}
     ],
     "a hole in the ledger": [
       {"sql": "DELETE FROM schema_migrations WHERE version='014'",
@@ -106,7 +109,7 @@
     ]
   },
   "without": {"never synced": "synced", "no service": "service", "no archives": "archives"},
-  "help": "usage: mir context backfill-vectors [-h] [--dry-run] [--limit N]\n                                    [--batch-size N] [--db DB]\n\nembeds every document again that has a chunk without a vector\n\noptions:\n  -h, --help      show this help message and exit\n  --dry-run       count all that is missing; ask no service and write nothing\n  --limit N       documents to send in this run (default: all)\n  --batch-size N  texts in one request (default: 32)\n  --db DB\n",
+  "help": "usage: mir context backfill-vectors [-h] [--dry-run] [--limit N]\n                                    [--batch-size N] [--db DB]\n\nembeds the chunks that have no vector, one document after the other\n\noptions:\n  -h, --help      show this help message and exit\n  --dry-run       count all that is missing; ask no service and write nothing\n  --limit N       documents to send in this run (default: all)\n  --batch-size N  texts in one request (default: 32)\n  --db DB\n",
   "usage": [
     [["backfill-vectors", "--limit", "0"], "argument --limit: '0' is not a whole number of at least 1"],
     [["backfill-vectors", "--dry-run", "--limit=-1"], "argument --limit: '-1' is not a whole number of at least 1"],

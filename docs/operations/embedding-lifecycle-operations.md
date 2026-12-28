@@ -1,34 +1,26 @@
-# Embedding Lifecycle Operations (self-managed)
+# Embeddings: enable, fill, change
 
-Status: adopted template guidance (2026-07-25). Companion to
-`docs/architecture/embedding-index-lifecycle-shape.md` (the target DB shape)
-and `BOOTSTRAP.md` Step 2 f (the consent-gated setup flow). That pair covers
-*what* the index looks like and *how* it gets enabled; this document covers
-*how to operate it afterwards* — in this repository, with no central service
-doing it for you.
+Vectors are optional and off by default. Text search with SQLite and FTS5 works without them. This
+guide is for the owner of a project that turns them on. The [upgrade guide](harness-engineering-upgrade.md#4-add-embeddings-only-when-retrieval-evidence-justifies-them)
+says when that is worth its cost.
 
-## Ownership — who manages what
+The project owns the settings, the runs, the evidence and the way back. Nobody runs a step for it, and
+a control plane that wants to know the state gets aggregates, never access.
 
-- **This repository owns execution**: adapter code, backfill, shadow
-  evaluation, cutover, rollback, retention, garbage collection, and the
-  evidence for all of it. Nobody else runs these steps.
-- **A central control plane (if this repo belongs to an operator fleet) owns
-  governance only**: a model catalog, compatibility policy, and
-  target-specific directives. It never gains a write path into this
-  repository; status flows upstream as redacted aggregate evidence.
-- **Standalone repositories**: this whole document is yours; skip the
-  upstream-relay notes.
+## Identity rules
 
-## Day-one invariants (recap)
+1. A vector is valid only with the complete fingerprint of its encoder: model and revision, runtime and
+   quantization, dimension, normalization, pooling, and the instructions for a query and a document. A
+   model name is not an identity.
+2. Cache and skip decisions use the fingerprint together with the hash of the content.
+3. A query and a document can need different instructions.
+4. Vectors and raw distances of two fingerprints are never compared. Two models are compared by their
+   rankings, for example with RRF.
+5. One index is active. A change and a way back switch a pointer, and the way back embeds nothing again.
+   Removal of an old index is a step of its own and comes last.
 
-1. A vector is valid only with its complete encoder fingerprint — model
-   identity/revision, dimension, normalization, pooling, instructions. A model
-   name alone is not an identity.
-2. Cache and skip decisions key on `(document_fingerprint, content_hash)`.
-3. Never compare vectors or mix raw distances across fingerprints;
-   cross-model comparison fuses independent rankings (e.g. RRF).
-4. Exactly one `active` version per logical index; cutover and rollback are
-   atomic pointer changes; rollback never re-embeds; GC is explicit and last.
+The console has one vector table for one encoder. It stores the fingerprint and refuses another one
+while vectors exist.
 
 ## Runbooks
 
@@ -60,14 +52,14 @@ mir context sync --reindex-missing-vectors
 ```
 
 `mir context backfill-vectors` makes the same repair without a sync, in parts:
-`--dry-run` prints what is missing and asks no service, `--limit N` stops after
+it sends only the chunks that have no vector. `--dry-run` prints what is missing and asks no service, `--limit N` stops after
 N documents, `--batch-size N` splits the texts of a document into requests of
 at most N (default: 32, also for `mir context sync --embed-batch-size N`). Facts have their own index: `mir memory backfill-vec [--dry-run]
 [--limit LIMIT]` gives each active fact its vector.
 
 Neither repair falls back to FTS. The first reports
 `vector_coverage=indexed/eligible` per archive, leaves fully covered documents
-untouched, and replaces each missing document in its own SQLite transaction.
+untouched, and writes each document with a missing vector in its own SQLite transaction.
 If a later document fails, fix the backend and rerun the command; successful
 documents remain covered. The shared vector table persists the active encoder fingerprint and
 rejects a different fingerprint before another vector is written or used for hybrid retrieval.
@@ -75,59 +67,72 @@ Verify coverage reaches 100% of eligible chunks
 before trusting hybrid retrieval. Ordinary `mir context sync` does not
 backfill vectors.
 
-A changed document loses its vectors when the service does not answer in time or
-embeddings are switched off: its new text is stored for the text search alone. The sync
-then ends with one line, and the edit hook shows it:
+After an edit a chunk keeps its vector as long as its text stands, wherever it moved in the
+document. Only new chunks go to the service, and one encoder made all vectors of the table.
+When the service does not answer in time or embeddings are switched off, the new chunks are
+stored for the text search alone. The sync then ends with one line, and the edit hook shows
+it. It counts the vectors whose text is gone:
 
 ```text
-[degraded] documents without vectors: 1 (guide.md); stored vectors removed: 12; repair: mir context backfill-vectors
+[degraded] documents without vectors: 1 (guide.md); stored vectors removed: 2; repair: mir context backfill-vectors
 ```
+
+An older program may have stored the folder of an archive as a relative path. It is the same
+folder when the configuration names it: the next sync writes the full path and indexes only
+what changed.
 
 `mir memory doctor` asks the embedding service for one vector and reports what it found:
 `embedding` (`ready`, `unavailable` with the reason, or `disabled`), and with the mode
-`required` also `documents_missing_vectors` and `chunk_rows`. `facts_missing_vectors` and
-`fact_index` speak about the facts. The report shows no user name, password or query of an
+`required` also `documents_missing_vectors` and `chunk_rows`. With embeddings enabled
+`chunks_missing_vectors` counts the chunks without a vector in every mode, and
+`facts_missing_vectors` and `fact_index` speak about the facts. `chunk_index` says whether the chunk vectors
+are from the encoder of the configuration; the sync refuses them when they are not. The report shows no user name, password or query of an
 address.
 
-### R3 — Model or runtime change
-A new model — or the same model under a new runtime or quantization — is a
-**new fingerprint**. Never overwrite in place:
-1. Build a candidate index next to the active one; backfill resumably.
-2. Run a shadow comparison against the active index before cutover. This gate
-   is load-bearing: GPU OOM can silently corrupt embeddings while per-vector
-   checks still pass; only corpus-level agreement catches it.
-3. Cut over with an atomic pointer change; keep the previous version intact.
+### R3 — Another model or runtime
 
-### R4 — Rollback
-Flip the pointer back to the previous version. Rollback never requires
-re-embedding. GC of retired versions is a separate, explicit, last step
-(retention ceiling: candidate + active + previous).
+A new model, or the same model with another runtime or quantization, is a new fingerprint. The console
+has no versioned index, no automatic change of the model and no destructive rebuild. A project that
+needs a second model builds it beside the active index, with tools of its own:
 
-### R5 — New machine or environment
-Start a fresh index and re-embed. Never copy a vector DB produced by a
-different runtime or quantization — same model name, different runtime is a
-different fingerprint.
+1. Build the candidate index and fill it in parts that can be resumed.
+2. Compare its rankings with the active index over the whole corpus. This gate carries the load: a
+   process that ran out of GPU memory can write wrong vectors that pass every single check.
+3. Switch the pointer, and keep the former index as it is.
 
-## Verification gates — record these numbers
+A table layout for this is in the
+[archived shape](../_archive/architecture/embedding-index-lifecycle-shape-historical.md).
 
-| Gate | Expectation |
+A small project that accepts text search alone for a while can empty the one index and fill it
+again. This has no way back but the same steps with the old encoder. A sync
+with the new encoder refuses while an old vector exists, also the sync that would remove it, so the
+embedding is off for the first run:
+
+1. Set `enabled = false` in `[memory.embedding]` and `glob_include = ["no-such-file"]` in every archive,
+   then `mir context sync`. It removes the documents of the index with their vectors, never a file.
+2. Put the real settings back with the new fingerprint, then `mir context sync`.
+3. `mir memory doctor --json` says `chunk_index: ready` and `chunks_missing_vectors: 0`.
+
+Facts need none of this: `mir memory backfill-vec` replaces vectors of another encoder.
+
+### R4 — Way back
+
+Point to the former index again. Nothing is embedded again. Keep at most a candidate, the active and the
+former index, and remove older ones in a step of its own.
+
+### R5 — Another computer
+
+Start a fresh index and embed again. Never copy a vector database that another runtime or quantization
+made.
+
+## Numbers to record
+
+| Gate | Expected |
 |---|---|
-| Test call | dimension == 1024, L2 norm ~= 1.0 |
-| Backfill coverage | 100% of eligible chunks |
-| Shadow agreement | same model: ~= 1.0; new model: ranking overlap (RRF), never raw distances |
-| FTS fallback | search still returns results with embedding disabled |
+| Test call | dimension 1024, L2 norm about 1.0 |
+| Coverage | every eligible chunk has a vector |
+| Agreement | same model: about 1.0; another model: overlap of the rankings, never raw distances |
+| Without embeddings | the search still answers |
 
-## Evidence
-
-Per lifecycle run, record: date, encoder fingerprint(s), chunk counts,
-coverage, shadow agreement, and the go/no-go decision — e.g. under
-`tasks/reports/`. Fleet members relay redacted aggregates upstream when
-asked; the fleet reads evidence, it never executes here.
-
-## Tooling
-
-The current CLI supports baseline SQLite+FTS5 indexing, the explicit
-missing-vector backfills above, and the search of facts by meaning
-(`mir memory query --semantic`, or `--hybrid` with the text search). Versioned
-sidecar indexes, automatic model migration, and destructive vector rebuilds are
-not current CLI behavior.
+Record for each run the date, the fingerprints, the number of chunks, the coverage, the agreement and
+the decision, in the project's own evidence log.

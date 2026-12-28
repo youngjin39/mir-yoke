@@ -1,0 +1,139 @@
+{
+ "source": "Written by hand from the behaviour of an older copy of the program, which knew the Korean words, named an empty path scope and refused these arguments.",
+ "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test context_pull_questions.",
+ "recipe": "files is the project before its first sync. words has for each group the references that it selects beside the one of the architecture, and its words: alone, with a particle, and in English. later has English words that the Python reference does not know, and joined has English words with a Korean particle. A step writes files (null removes) and runs mir with argv, or the prompt hook with prompt. out is exit code, standard output and standard error, json some fields of the JSON answer, refs the selected references of the answer, in text or in JSON. hits are the documents of the JSON answer. sql changes the stored rows before the step, and stored is archive, path, category, layer and status of each document. vector tables is the number of tables for chunk vectors in the store. A prompt with refs also runs the pull that the hook names.",
+ "files": {
+  "harness_a.toml": "[memory]\n[[memory.external_archives]]\nslug = \"notes\"\nroot = \"notes\"\n[[memory.external_archives]]\nslug = \"plans\"\nroot = \"plans\"\n",
+  ".mir/repo-profile.toml": "[repo]\nslug = \"cedar\"\n[paths]\narchitecture_refs = [\"docs/plan.md\"]\nconfiguration_paths = [\"settings.toml\"]\nverification_paths = [\"proofs\"]\nworkflow_refs = [\"flow.md\"]\nexception_refs = [\"danger.md\"]\ncode_paths = [\"src\"]\nnon_code_paths = [\"docs\"]\n",
+  "docs/plan.md": "# Plan\n",
+  "settings.toml": "",
+  "proofs/first.md": "# First\n",
+  "flow.md": "# Flow\n",
+  "danger.md": "# Danger\n",
+  "src/seed.txt": "seed\n",
+  "notes/apple.md": "# Apple\n\napple note\n",
+  "notes/pear.md": "# Pear\n\npear note\n",
+  "plans/plum.md": "# Plum\n\nplum plan\n"
+ },
+ "words": {
+  "code": {"refs": ["code_scope src", "verification proofs"], "later": [], "joined": ["script\ub97c", "tool\uc740"], "words": [
+   ["\ubc84\uadf8", "\ubc84\uadf8\ub97c", "bug"],
+   ["\ucf54\ub4dc", "\ucf54\ub4dc\uc5d0\uc11c", "code"],
+   ["\uad6c\ud604", "\uad6c\ud604\uc740", "implementation"]
+  ]},
+  "documentation": {"refs": ["non_code_scope docs", "workflow flow.md"], "later": [], "joined": ["docs\ub97c", "design\uc758"], "words": [
+   ["\ubb38\uc11c", "\ubb38\uc11c\ub97c", "document"],
+   ["\uc124\uacc4", "\uc124\uacc4\uc758", "design"]
+  ]},
+  "configuration": {"refs": ["configuration settings.toml", "workflow flow.md"], "later": ["catalog", "policy"], "joined": ["config\ub97c", "policy\ub294"], "words": [
+   ["\uad6c\uc131", "\uad6c\uc131\uc774", "composition"],
+   ["\uc124\uc815", "\uc124\uc815\uc744", "setting"],
+   ["\ud504\ub85c\ud544", "\ud504\ub85c\ud544\uc5d0", "profile"]
+  ]},
+  "verification": {"refs": ["verification proofs"], "later": ["check", "checks", "contract", "gate", "gates", "verification"], "joined": ["test\ub97c", "gates\uac00"], "words": [
+   ["\uac80\uc99d", "\uac80\uc99d\uc744", "verification"],
+   ["\uac8c\uc774\ud2b8", "\uac8c\uc774\ud2b8\ub97c", "gate"],
+   ["\ud14c\uc2a4\ud2b8", "\ud14c\uc2a4\ud2b8\ub294", "test"]
+  ]},
+  "workflow": {"refs": ["workflow flow.md"], "later": ["delegate", "delegation"], "joined": ["hook\uc740", "merge\ud560"], "words": [
+   ["\ubcd1\ud569", "\ubcd1\ud569\ud560", "merge"],
+   ["\uc704\uc784", "\uc704\uc784\uc744", "delegation"],
+   ["\uc791\uc5c5", "\uc791\uc5c5\uc740", "work"],
+   ["\ud504\ub85c\uc138\uc2a4", "\ud504\ub85c\uc138\uc2a4\uac00", "process"],
+   ["\ud6c5", "\ud6c5\uc744", "hook"]
+  ]},
+  "exception": {"refs": ["exception danger.md"], "later": [], "joined": ["release\ub97c"], "words": [
+   ["\ub7f0\ud0c0\uc784", "\ub7f0\ud0c0\uc784\uc5d0\uc11c", "runtime"],
+   ["\ubc30\ud3ec", "\ubc30\ud3ec\ub97c", "release"],
+   ["\ubcf4\ud638", "\ubcf4\ud638\ub41c", "protection"],
+   ["\ube44\ubc00", "\ube44\ubc00\uc774", "secret"],
+   ["\uc608\uc678", "\uc608\uc678\ub85c", "exception"],
+   ["\uc704\ud5d8", "\uc704\ud5d8\ud55c", "risk"]
+  ]}
+ },
+ "no group": [
+  ["\uc0ac\uacfc \ub098\ubb34\ub294 \uc5b4\ub514\uc5d0 \uc788\ub098\uc694", "where is the apple tree"],
+  ["\uc7ac\uc124\uc815\uc740 \uc5b8\uc81c \ud558\ub098\uc694", "when is the reset: the word for a setting stands inside another word"],
+  ["testing decoders", "an English word counts only as it stands"],
+  ["testing\uc744 \ubc14\uafd4", "a Latin letter behind an English word makes it another word"]
+ ],
+ "steps": {
+  "a korean question": [
+   {"argv": ["context", "sync"], "out": [0, "notes: inserted=2 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n", ""]},
+   {"id": "where do I change the setting", "argv": ["context", "pull", "\uc124\uc815\uc744 \uc5b4\ub514\uc11c \ubc14\uafb8\ub098\uc694"], "out": [0, "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[context-ref] configuration settings.toml\n[context-ref] workflow flow.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n[none] no match in 3 indexed documents and the facts \u2014 try other words or the language of the documents; 'mir context sync' adds new documents, --history shows replaced ones\n", ""]},
+   {"argv": ["context", "pull", "\uc124\uc815\uc744 \uc5b4\ub514\uc11c \ubc14\uafb8\ub098\uc694", "--json"], "refs": ["architecture docs/plan.md", "configuration settings.toml", "workflow flow.md"], "json": {"degraded": false, "notices": ["[none] no match in 3 indexed documents and the facts \u2014 try other words or the language of the documents; 'mir context sync' adds new documents, --history shows replaced ones"], "chunks": []}},
+   {"id": "place of the setting", "argv": ["context", "pull", "\uc124\uc815 \uc704\uce58"], "refs": ["architecture docs/plan.md", "configuration settings.toml", "workflow flow.md"]},
+   {"argv": ["context", "pull", "\uc124\uc815 \uc704\uce58", "--json"], "refs": ["architecture docs/plan.md", "configuration settings.toml", "workflow flow.md"]},
+   {"id": "where is the apple tree", "argv": ["context", "pull", "\uc0ac\uacfc \ub098\ubb34\ub294 \uc5b4\ub514\uc5d0 \uc788\ub098\uc694"], "refs": ["architecture docs/plan.md"]},
+   {"argv": ["context", "pull", "\uc0ac\uacfc \ub098\ubb34\ub294 \uc5b4\ub514\uc5d0 \uc788\ub098\uc694", "--json"], "refs": ["architecture docs/plan.md"]},
+   {"id": "the question as a prompt", "prompt": "\uc124\uc815\uc744 \uc5b4\ub514\uc11c \ubc14\uafb8\ub294\uc9c0 \uc54c\ub824 \uc8fc\uc2dc\uace0 \uadf8 \uacb0\uacfc\ub97c \ud45c\ub85c \uc815\ub9ac\ud574\uc11c \uc774 \ub300\ud654\uc5d0 \ub0a8\uaca8 \uc8fc\uc2dc\uba74 \uace0\ub9d9\uaca0\uc2b5\ub2c8\ub2e4", "refs": ["architecture docs/plan.md", "configuration settings.toml", "workflow flow.md"]},
+   {"id": "where do I change the config, an English word with a particle", "argv": ["context", "pull", "config\ub97c \uc5b4\ub514\uc11c \ubc14\uafb8\ub098\uc694"], "refs": ["architecture docs/plan.md", "configuration settings.toml", "workflow flow.md"]},
+   {"argv": ["context", "pull", "config\ub97c \uc5b4\ub514\uc11c \ubc14\uafb8\ub098\uc694", "--json"], "refs": ["architecture docs/plan.md", "configuration settings.toml", "workflow flow.md"]}
+  ],
+  "a prompt of short korean words": [
+   {"id": "the hook keeps Korean words of two syllables, but no English or mixed token of two characters", "prompt": "\uc124\uc815 \uc704\uce58, ci x\ub97c \uc54c\ub824 \uc8fc\uc2dc\uace0 \uacb0\uacfc\ub97c \ud45c\ub85c \uc815\ub9ac\ud574\uc11c \uc774 \ub300\ud654\uc5d0 \ub0a8\uaca8 \uc8fc\uc2dc\uba74 \uace0\ub9d9\uaca0\uc2b5\ub2c8\ub2e4", "out": [0, "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"\uc124\uc815 \uc704\uce58 \uc54c\ub824 \uc8fc\uc2dc\uace0 \uacb0\uacfc\ub97c \ud45c\ub85c\"\n", ""]},
+   {"id": "the pull that it names", "prompt": "\uc124\uc815 \uc704\uce58, ci x\ub97c \uc54c\ub824 \uc8fc\uc2dc\uace0 \uacb0\uacfc\ub97c \ud45c\ub85c \uc815\ub9ac\ud574\uc11c \uc774 \ub300\ud654\uc5d0 \ub0a8\uaca8 \uc8fc\uc2dc\uba74 \uace0\ub9d9\uaca0\uc2b5\ub2c8\ub2e4", "refs": ["architecture docs/plan.md", "configuration settings.toml", "workflow flow.md"]}
+  ],
+  "an empty path scope": [
+   {"id": "no archive yet", "argv": ["context", "pull", "plum", "--path", "pear.md", "--json"], "json": {"degraded": false, "notices": ["no archives configured \u2014 run 'mir context sync' after adding [[memory.external_archives]] to harness_a.toml"], "chunks": []}},
+   {"argv": ["context", "sync"], "out": [0, "notes: inserted=2 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n", ""]},
+   {"argv": ["context", "pull", "plum", "--path", "pear.md"], "out": [0, "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n[degraded] no document matches inside the requested path scope (pear.md) \u2014 retry without --path, or with --history\n", ""]},
+   {"argv": ["context", "pull", "plum", "--path", "pear.md", "--json"], "json": {"degraded": true, "notices": ["[degraded] no document matches inside the requested path scope (pear.md) \u2014 retry without --path, or with --history"], "facts": [], "chunks": []}},
+   {"id": "both paths", "argv": ["context", "pull", "plum", "--path", "pear.md", "--path", "./apple.md", "--json"], "json": {"degraded": true, "notices": ["[degraded] no document matches inside the requested path scope (pear.md, apple.md) \u2014 retry without --path, or with --history"]}},
+   {"id": "as the line says, without the path", "argv": ["context", "pull", "plum"], "out": [0, "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n[chunk] [active] plans:plum.md@0-18 score=0.016667\n  # Plum\n  \n  plum plan\n", ""]},
+   {"id": "as the line says, with the history", "argv": ["context", "pull", "plum", "--path", "pear.md", "--history"], "out": [0, "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n[chunk] [active] plans:plum.md@0-18 score=0.016667\n  # Plum\n  \n  plum plan\n", ""]},
+   {"id": "a match in the scope", "argv": ["context", "pull", "plum", "--path", "plum.md", "--json"], "json": {"degraded": false, "notices": []}},
+   {"id": "no match and no scope", "argv": ["context", "pull", "kiwi", "--json"], "json": {"degraded": false, "notices": ["[none] no match in 3 indexed documents and the facts \u2014 try other words or the language of the documents; 'mir context sync' adds new documents, --history shows replaced ones"], "chunks": []}},
+   {"argv": ["memory", "insert", "--subject", "plum", "--predicate", "note", "--object", "a blue plum"], "out": [0, "fact id=1\n", ""]},
+   {"id": "a fact belongs to no path", "argv": ["context", "pull", "plum", "--path", "pear.md"], "out": [0, "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n[degraded] no document matches inside the requested path scope (pear.md) \u2014 retry without --path, or with --history\n[fact] #1 [active] plum note [sources:unknown] a blue plum\n", ""]},
+   {"id": "an outdated match is one", "write": {"plans/plum.md": "# Plum\n\nanother plum\n"}, "argv": ["context", "pull", "plum", "--path", "plum.md", "--json"], "json": {"degraded": false, "notices": ["[stale] index entry skipped \u2014 run 'mir context sync'"]}},
+   {"id": "without a Profile a path only orders the hits", "write": {".mir/repo-profile.toml": null}, "argv": ["context", "pull", "kiwi", "--path", "pear.md", "--json"], "json": {"degraded": false, "notices": ["[none] no match in 3 indexed documents and the facts \u2014 try other words or the language of the documents; 'mir context sync' adds new documents, --history shows replaced ones"], "chunks": []}}
+  ],
+  "archives of other folders": [
+   {"write": {"harness_a.toml": "[memory]\n[[memory.external_archives]]\nslug = \"config\"\nroot = \"config\"\n[[memory.external_archives]]\nslug = \"clock\"\nroot = \"./modules/clock\"\n[[memory.external_archives]]\nslug = \"mir\"\nroot = \".mir\"\n[[memory.external_archives]]\nslug = \"docs\"\nroot = \"docs\"\n[[memory.external_archives]]\nslug = \"far\"\nroot = \"../far\"\n", "config/quartz.md": "# Quartz of config\n", "modules/clock/quartz.md": "# Quartz of modules\n", ".mir/quartz.md": "# Quartz of mir\n", "docs/quartz.md": "# Quartz of docs\n", "../far/quartz.md": "# Quartz of far\n"}, "argv": ["context", "sync"], "out": [0, "config: inserted=1 reindexed=0 unchanged=0 deleted=0\nclock: inserted=1 reindexed=0 unchanged=0 deleted=0\nmir: inserted=1 reindexed=0 unchanged=0 deleted=0\ndocs: inserted=2 reindexed=0 unchanged=0 deleted=0\nfar: inserted=1 reindexed=0 unchanged=0 deleted=0\n", ""], "stored": "config:quartz.md - - active, clock:quartz.md - - active, mir:quartz.md - - active, docs:plan.md doc semantic active, docs:quartz.md doc semantic active, far:quartz.md - - active"},
+   {"argv": ["context", "pull", "quartz", "--path", "config", "--json"], "hits": ["config:quartz.md"]},
+   {"argv": ["context", "pull", "quartz", "--path", "config/quartz.md", "--json"], "hits": ["config:quartz.md"]},
+   {"argv": ["context", "pull", "quartz", "--path", "config/*.md", "--json"], "hits": ["config:quartz.md"]},
+   {"argv": ["context", "pull", "quartz", "--path", "modules", "--json"], "hits": ["clock:quartz.md"]},
+   {"argv": ["context", "pull", "quartz", "--path", "modules/clock/quartz.md", "--json"], "hits": ["clock:quartz.md"]},
+   {"argv": ["context", "pull", "quartz", "--path", ".mir", "--json"], "hits": ["mir:quartz.md"]},
+   {"argv": ["context", "pull", "quartz", "--path", "docs", "--json"], "hits": ["docs:quartz.md"]},
+   {"id": "a folder outside the project has no path in it", "argv": ["context", "pull", "quartz", "--path", "far", "--json"], "hits": [], "json": {"degraded": true}},
+   {"id": "a path that starts in the folder of its archive still counts", "argv": ["context", "pull", "quartz", "--path", "quartz.md", "--json"], "hits": ["config:quartz.md", "clock:quartz.md", "mir:quartz.md", "far:quartz.md"]},
+   {"id": "an older program stored the folders as the configuration names them", "sql": "UPDATE external_archives SET root_path='config' WHERE slug='config'; UPDATE external_archives SET root_path='./modules/clock' WHERE slug='clock'; UPDATE external_archives SET root_path='../far' WHERE slug='far'", "argv": ["context", "pull", "quartz", "--path", "config", "--json"], "hits": ["config:quartz.md"]},
+   {"argv": ["context", "pull", "quartz", "--path", "modules/clock", "--json"], "hits": ["clock:quartz.md"]},
+   {"argv": ["context", "pull", "quartz", "--path", "far", "--json"], "hits": []},
+   {"id": "without a Profile the hits of the path come first", "write": {".mir/repo-profile.toml": null}, "argv": ["context", "pull", "quartz", "--path", "modules", "--json", "--k", "1"], "hits": ["clock:quartz.md"], "stored": "config:quartz.md - - active, clock:quartz.md - - active, mir:quartz.md - - active, docs:plan.md doc semantic active, docs:quartz.md doc semantic active, far:quartz.md - - active"}
+  ],
+  "the project is one archive": [
+   {"write": {"harness_a.toml": "[memory]\n[[memory.external_archives]]\nslug = \"whole\"\nroot = \".\"\n", "guides/quartz.md": "# Quartz of guides\n"}, "argv": ["context", "sync"], "out": [0, "whole: inserted=8 reindexed=0 unchanged=0 deleted=0\n", ""]},
+   {"argv": ["context", "pull", "quartz", "--path", "guides", "--json"], "hits": ["whole:guides/quartz.md"]},
+   {"id": "stored by an older program", "sql": "UPDATE external_archives SET root_path='.'", "argv": ["context", "pull", "quartz", "--path", "guides/quartz.md", "--json"], "hits": ["whole:guides/quartz.md"]}
+  ],
+  "bad arguments": [
+   {"argv": ["context", "pull", ""], "out": [2, "context pull refused: the query is blank, it needs at least one word\n", ""]},
+   {"argv": ["context", "pull", " \t\n "], "out": [2, "context pull refused: the query is blank, it needs at least one word\n", ""]},
+   {"id": "before the database is looked for", "argv": ["context", "pull", "", "--json", "--db", ".mir/none.db", "--project-root", "."], "out": [2, "context pull refused: the query is blank, it needs at least one word\n", ""]},
+   {"argv": ["context", "pull", "plum", "--k", "0"], "out": [2, "context pull refused: --k is 0, it must be between 1 and 50\n", ""]},
+   {"argv": ["context", "pull", "plum", "--k", "51"], "out": [2, "context pull refused: --k is 51, it must be between 1 and 50\n", ""]},
+   {"argv": ["context", "pull", "plum", "--k", "-1", "--json"], "out": [2, "context pull refused: --k is -1, it must be between 1 and 50\n", ""]},
+   {"argv": ["context", "pull", "plum", "--k", "99999999999999999999"], "out": [2, "context pull refused: --k is 99999999999999999999, it must be between 1 and 50\n", ""]},
+   {"argv": ["context", "pull", "plum", "--k", "1"], "out": [0, "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\nno archives configured \u2014 run 'mir context sync' after adding [[memory.external_archives]] to harness_a.toml\n", ""]},
+   {"argv": ["context", "pull", "plum", "--k", "50"], "out": [0, "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\nno archives configured \u2014 run 'mir context sync' after adding [[memory.external_archives]] to harness_a.toml\n", ""]},
+   {"argv": ["context", "pull", "plum", "--path", "../escape"], "out": [2, "context pull refused: --path is '../escape', it must name a file or folder inside the project, relative to its root and without '..'\n", ""]},
+   {"argv": ["context", "pull", "plum", "--path", "docs/../../escape", "--json"], "out": [2, "context pull refused: --path is 'docs/../../escape', it must name a file or folder inside the project, relative to its root and without '..'\n", ""]},
+   {"argv": ["context", "pull", "plum", "--path", "/etc"], "out": [2, "context pull refused: --path is '/etc', it must name a file or folder inside the project, relative to its root and without '..'\n", ""]},
+   {"argv": ["context", "pull", "plum", "--path", " "], "out": [2, "context pull refused: --path is ' ', it must name a file or folder inside the project, relative to its root and without '..'\n", ""]},
+   {"id": "beside a path of the project", "argv": ["context", "pull", "plum", "--path", "plum.md", "--path", "../escape", "--history"], "out": [2, "context pull refused: --path is '../escape', it must name a file or folder inside the project, relative to its root and without '..'\n", ""]},
+   {"id": "the project allows fewer", "write": {"harness/project-policy.json": "{\"schema_version\": 1, \"context_pull\": {\"max_results\": \"2\"}}"}, "argv": ["context", "pull", "plum", "--k", "51"], "out": [2, "context pull refused: --k is 51, context_pull.max_results allows 2\n", ""]},
+   {"argv": ["context", "pull", "plum", "--k", "0"], "out": [2, "context pull refused: --k is 0, it must be between 1 and 50\n", ""]},
+   {"id": "the project cannot allow more", "write": {"harness/project-policy.json": "{\"schema_version\": 1, \"context_pull\": {\"max_results\": \"60\"}}"}, "argv": ["context", "pull", "plum", "--k", "51"], "out": [2, "context pull refused: --k is 51, it must be between 1 and 50\n", ""]},
+   {"id": "the hook refuses no prompt", "prompt": "", "out": [0, "", ""]},
+   {"prompt": " \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t ", "out": [0, "", ""]}
+  ],
+  "nothing to sync": [
+   {"id": "no archive, no vector table: a program without the extension still copies the store", "write": {"harness_a.toml": "[memory]\nvector_mode = \"optional\"\n"}, "argv": ["context", "sync"], "out": [0, "no archives configured\n", ""], "vector tables": 0},
+   {"id": "the first archive brings the table", "write": {"harness_a.toml": "[memory]\nvector_mode = \"optional\"\n[[memory.external_archives]]\nslug = \"notes\"\nroot = \"notes\"\n"}, "argv": ["context", "sync"], "out": [0, "notes: inserted=2 reindexed=0 unchanged=0 deleted=0\n", ""], "vector tables": 1}
+  ]
+ }
+}

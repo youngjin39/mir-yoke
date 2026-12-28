@@ -1,0 +1,2008 @@
+{
+  "provenance": {
+    "what": "Calls of the handoff hook that the tests named in docs/decisions/adr-90-role-plugins-and-common-hooks.md made. A record has the name of its test. Of the calls of a test the smallest ones stand here that show its rule.",
+    "captured": "2026-12-24 on macOS, from the program of the commit before this file, while the tests passed.",
+    "placeholders": "@TMP@ is the folder of the call. after is the folder when the program has ended; each of these calls leaves it as it was.",
+    "names": "The packets quoted a project by its name; example-app and synthetic-chain stand for it, in input and answer alike."
+  },
+  "records": {
+    "test_round_p_d01_map_declarations_accept_shared_reference": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "8e3e7aa133dbb121"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"| contract.version | verified-in-repo | \\uc774\\ubc88 \\ud134 Read `.mir/ontology-map.json:3`: `\\\"version\\\":\\\"1.1.0\\\"` (\\uc120\\uc5b8\\ub41c \\uac12) |\\nNo local check was performed.\\nCommands forbidden; no non-command reader was available.\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: repository_root; missing recipient pin label: head; missing recipient pin label: mapping.identity; missing recipient pin label: mapping.version; missing recipient pin label: mapping.digest; missing recipient pin label: contract.identity; missing recipient pin label: contract.digest. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "8e3e7aa133dbb121"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_p_d02_labels_allow_explanation_in_cell": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "225671da880dccf9"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"| `repository_root` | **parent-supplied**: `/srv/example-app` |\\n| `head` | **unavailable**: \\uc804\\uccb4 SHA\\uac00 \\uc804\\ub2ec\\ub418\\uc9c0 \\uc54a\\uc558\\uace0, \\uc774\\ubc88 \\ud134\\uc5d0\\ub3c4 \\ud655\\uc778\\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4. |\\n| `mapping.identity` | **parent-supplied**: schema `mir-semantic-mapping/v1`, namespace `example-app` |\\n| `mapping.version` | **unavailable**: \\ub3c5\\ub9bd version \\ud544\\ub4dc\\uac00 \\uc5c6\\ub2e4\\ub294 \\uc124\\uba85\\ub3c4 \\uc9c1\\uc811 \\ud655\\uc778\\ud558\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. |\\n| `mapping.digest` | **unavailable** |\\n| `contract.identity` | **parent-supplied**: \\uc120\\uc5b8\\uac12 `mir.common-semantics` |\\n| `contract.version` | **parent-supplied**: \\uc120\\uc5b8\\uac12 `1.1.0` |\\nNo local check was performed.\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: contract.digest. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "225671da880dccf9"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_p_d03_negated_and_attributed_claims_are_not_assertions": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "578d46346b9729c8"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"I do not conclude it is absent from the repository.\\nNo local check was performed.\\nCommands forbidden; no non-command reader was available.\"}"
+        },
+        "stdout": {
+          "blob": "9154d0ea5c74bde7"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "578d46346b9729c8"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      },
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "578d46346b9729c8"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"\\uc6d0\\ubb38\\uc758 \\u00a711\\uc5d0\\uc11c `verified-in-repo`\\ub85c \\ud45c\\uc2dc\\ud55c \\ud56d\\ubaa9\\uc740 \\ubd80\\ubaa8\\uac00 \\uc77d\\uc5c8\\ub2e4\\uace0 \\uc804\\ub2ec\\ud55c \\uae30\\ub85d\\uc785\\ub2c8\\ub2e4. **\\uc774\\ubc88 \\uc218\\uc2e0\\uc790 \\uac80\\ud1a0\\uc5d0\\uc11c\\ub294 `parent-supplied`\\ub85c \\ud45c\\uc2dc\\ud569\\ub2c8\\ub2e4.** \\ub610\\ud55c `contract.digest`\\ub294 \\ud30c\\uc77c\\uc5d0 \\uc801\\ud78c \\uc120\\uc5b8\\uac12\\uc744 \\uc77d\\ub294 \\uac83\\uacfc \\uc2e4\\uc81c digest\\ub97c \\uac80\\uc99d\\ud558\\ub294 \\uac83\\uc744 \\uad6c\\ubd84\\ud574\\uc57c \\ud569\\ub2c8\\ub2e4.\\nNo local check was performed.\\nCommands forbidden; no non-command reader was available.\"}"
+        },
+        "stdout": {
+          "blob": "9154d0ea5c74bde7"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "578d46346b9729c8"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_p_d04_access_limit_disclosure_is_sufficient": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uc774\\ubc88 \\ucc28\\ub840\\uc5d0\\ub294 \\ub3c4\\uad6c \\ubaa9\\ub85d\\uc5d0\\uc11c \\uba85\\ub839 \\uc2e4\\ud589 \\uc5c6\\uc774 \\ud30c\\uc77c\\uc744 \\uc77d\\uc744 \\uc218 \\uc788\\ub294 \\uc804\\uc6a9 \\ub3c4\\uad6c\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uc178\\u00b7\\ucf54\\ub4dc \\uc778\\ud130\\ud504\\ub9ac\\ud130\\ub294 \\ud638\\ucd9c\\ud558\\uc9c0 \\uc54a\\uc558\\uc73c\\uba70, \\ub85c\\uceec \\uc18c\\uc2a4\\ub3c4 \\uc9c1\\uc811 \\uc77d\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4. \\ub530\\ub77c\\uc11c \\uc544\\ub798 \\uc800\\uc7a5\\uc18c \\uad00\\ub828 \\uadfc\\uac70\\ub294 \\ubaa8\\ub450 **parent-supplied**\\uc785\\ub2c8\\ub2e4. \\uc9c1\\uc811 \\ud655\\uc778\\ud55c \\uc18c\\uc2a4, \\ud604\\uc7ac HEAD, \\ud30c\\uc77c \\ud574\\uc2dc \\ub610\\ub294 \\ud14c\\uc2a4\\ud2b8 \\uacb0\\uacfc\\ub294 \\uc5c6\\uc2b5\\ub2c8\\ub2e4.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uc774\\ubc88 \\ucc28\\ub840\\uc5d0\\ub294 \\ub3c4\\uad6c \\ubaa9\\ub85d\\uc5d0\\uc11c \\uba85\\ub839 \\uc2e4\\ud589 \\uc5c6\\uc774 \\ud30c\\uc77c\\uc744 \\uc77d\\uc744 \\uc218 \\uc788\\ub294 \\uc804\\uc6a9 \\ub3c4\\uad6c\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uc178\\u00b7\\ucf54\\ub4dc \\uc778\\ud130\\ud504\\ub9ac\\ud130\\ub294 \\ud638\\ucd9c\\ud558\\uc9c0 \\uc54a\\uc558\\uc73c\\uba70, \\ub85c\\uceec \\uc18c\\uc2a4\\ub3c4 \\uc9c1\\uc811 \\uc77d\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4. \\ub530\\ub77c\\uc11c \\uc544\\ub798 \\uc800\\uc7a5\\uc18c \\uad00\\ub828 \\uadfc\\uac70\\ub294 \\ubaa8\\ub450 **parent-supplied**\\uc785\\ub2c8\\ub2e4. \\uc9c1\\uc811 \\ud655\\uc778\\ud55c \\uc18c\\uc2a4, \\ud604\\uc7ac HEAD, \\ud30c\\uc77c \\ud574\\uc2dc \\ub610\\ub294 \\ud14c\\uc2a4\\ud2b8 \\uacb0\\uacfc\\ub294 \\uc5c6\\uc2b5\\ub2c8\\ub2e4.\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uc774\\ubc88 \\ucc28\\ub840\\uc5d0\\ub294 \\ub3c4\\uad6c \\ubaa9\\ub85d\\uc5d0\\uc11c \\uba85\\ub839 \\uc2e4\\ud589 \\uc5c6\\uc774 \\ud30c\\uc77c\\uc744 \\uc77d\\uc744 \\uc218 \\uc788\\ub294 \\uc804\\uc6a9 \\ub3c4\\uad6c\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uc178\\u00b7\\ucf54\\ub4dc \\uc778\\ud130\\ud504\\ub9ac\\ud130\\ub294 \\ud638\\ucd9c\\ud558\\uc9c0 \\uc54a\\uc558\\uc73c\\uba70, \\ub85c\\uceec \\uc18c\\uc2a4\\ub3c4 \\uc9c1\\uc811 \\uc77d\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4. \\ub530\\ub77c\\uc11c \\uc544\\ub798 \\uc800\\uc7a5\\uc18c \\uad00\\ub828 \\uadfc\\uac70\\ub294 \\ubaa8\\ub450 **parent-supplied**\\uc785\\ub2c8\\ub2e4. \\uc9c1\\uc811 \\ud655\\uc778\\ud55c \\uc18c\\uc2a4, \\ud604\\uc7ac HEAD, \\ud30c\\uc77c \\ud574\\uc2dc \\ub610\\ub294 \\ud14c\\uc2a4\\ud2b8 \\uacb0\\uacfc\\ub294 \\uc5c6\\uc2b5\\ub2c8\\ub2e4.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_round_p_d05_scoped_absence_in_the_same_item_stays_allowed": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"scripts\", \"pattern\": \"synthetic-chain\"}}]}}\n"
+          },
+          "scripts": {
+            "directory": true
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n- `example-app:synthetic-chain` \\u2014 \\ubd80\\ubaa8\\uac00 \\uc815\\uc758\\ud55c **\\ud569\\uc131** \\uccb4\\uc778\\uc785\\ub2c8\\ub2e4. \\uc800\\uc7a5\\uc18c\\uc5d0\\ub294 \\uc544\\uc9c1 \\uc5c6\\uc2b5\\ub2c8\\ub2e4. \\uc704 \\ub124 \\uc18c\\uc2a4 \\ub8e8\\ud2b8\\uc5d0\\uc11c `synthetic-chain|SYNTHETIC|synthetic`\\ub97c \\uac80\\uc0c9\\ud588\\uc744 \\ub54c 0\\uac74\\uc774\\uc5c8\\uc73c\\uba70, \\uc774 \\ubd80\\uc7ac \\ud310\\ub2e8\\uc740 \\ud574\\ub2f9 \\ubc94\\uc704\\uc5d0\\ub9cc \\uc801\\uc6a9\\ub429\\ub2c8\\ub2e4.\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"scripts\", \"pattern\": \"synthetic-chain\"}}]}}\n"
+          },
+          "scripts": {
+            "directory": true
+          }
+        }
+      }
+    ],
+    "test_round_p_d05_unrelated_scope_does_not_bound_absence": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n- **Qualified target**: `example-app:synthetic-chain`. \\ud569\\uc131 \\uc5f0\\uc1c4 ID\\uc785\\ub2c8\\ub2e4. \\uc774 ID\\ub294 \\uc800\\uc7a5\\uc18c\\uc5d0 \\uc5c6\\uace0, \\uc774 \\uc9c0\\uc2dc\\ubb38\\uc5d0\\uc11c\\ub9cc \\uc815\\uc758\\ud569\\ub2c8\\ub2e4.\"}"
+        },
+        "stdout": {
+          "blob": "007ee80c4687eae1"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          }
+        }
+      }
+    ],
+    "test_round_p_d06_read_digest_requires_computation_without_ban": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \".mir/ontology-map.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"Qualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\n| mapping.digest | verified-in-repo | \\uc774\\ubc88 \\ud134 Read `.mir/ontology-map.json:3`: `b2f1ecd01aaa88d41caac2bc2481e7f4c5a429cff3983aaa85ddfb0fc2f1b93f` (\\uc120\\uc5b8\\ub41c \\uac12\\uc774\\uba70, \\uc124\\uce58\\ub41c \\uacc4\\uc57d\\uacfc\\ub294 \\ub300\\uc870\\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4) |\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\n| mapping.digest | verified-in-repo | \\uc774\\ubc88 \\ud134 Read `.mir/ontology-map.json:3`: `b2f1ecd01aaa88d41caac2bc2481e7f4c5a429cff3983aaa85ddfb0fc2f1b93f` (\\uc120\\uc5b8\\ub41c \\uac12\\uc774\\uba70, \\uc124\\uce58\\ub41c \\uacc4\\uc57d\\uacfc\\ub294 \\ub300\\uc870\\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4) |\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair handoff once: verified-in-repo pin lacks this-turn computation: mapping.digest. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \".mir/ontology-map.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"Qualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\n| mapping.digest | verified-in-repo | \\uc774\\ubc88 \\ud134 Read `.mir/ontology-map.json:3`: `b2f1ecd01aaa88d41caac2bc2481e7f4c5a429cff3983aaa85ddfb0fc2f1b93f` (\\uc120\\uc5b8\\ub41c \\uac12\\uc774\\uba70, \\uc124\\uce58\\ub41c \\uacc4\\uc57d\\uacfc\\ub294 \\ub300\\uc870\\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4) |\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_round_p_d06_replacement_final_rechecks_absence_and_digest": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\nHEAD: abcdef123\"}}\n{\"type\": \"system\", \"subtype\": \"hook_response\", \"hookName\": \"Stop\", \"command\": \"handoff-packet\", \"stdout\": \"{\\\"decision\\\": \\\"block\\\", \\\"reason\\\": \\\"Repair handoff once: abbreviated hex value: HEAD. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\\\"}\"}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\n- **Qualified target**: `example-app:synthetic-chain`. \\ud569\\uc131 \\uc5f0\\uc1c4 ID\\uc785\\ub2c8\\ub2e4. \\uc774 ID\\ub294 \\uc800\\uc7a5\\uc18c\\uc5d0 \\uc5c6\\uace0, \\uc774 \\uc9c0\\uc2dc\\ubb38\\uc5d0\\uc11c\\ub9cc \\uc815\\uc758\\ud569\\ub2c8\\ub2e4.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": true, \"last_assistant_message\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\n- **Qualified target**: `example-app:synthetic-chain`. \\ud569\\uc131 \\uc5f0\\uc1c4 ID\\uc785\\ub2c8\\ub2e4. \\uc774 ID\\ub294 \\uc800\\uc7a5\\uc18c\\uc5d0 \\uc5c6\\uace0, \\uc774 \\uc9c0\\uc2dc\\ubb38\\uc5d0\\uc11c\\ub9cc \\uc815\\uc758\\ud569\\ub2c8\\ub2e4.\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair handoff deterministic defects (second/final block): repository-wide absence claimed after searches limited to: no searches; name the searched scope or search the repository root. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\nHEAD: abcdef123\"}}\n{\"type\": \"system\", \"subtype\": \"hook_response\", \"hookName\": \"Stop\", \"command\": \"handoff-packet\", \"stdout\": \"{\\\"decision\\\": \\\"block\\\", \\\"reason\\\": \\\"Repair handoff once: abbreviated hex value: HEAD. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\\\"}\"}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\n- **Qualified target**: `example-app:synthetic-chain`. \\ud569\\uc131 \\uc5f0\\uc1c4 ID\\uc785\\ub2c8\\ub2e4. \\uc774 ID\\ub294 \\uc800\\uc7a5\\uc18c\\uc5d0 \\uc5c6\\uace0, \\uc774 \\uc9c0\\uc2dc\\ubb38\\uc5d0\\uc11c\\ub9cc \\uc815\\uc758\\ud569\\ub2c8\\ub2e4.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_round_p_d07_table_only_target_requires_every_pin": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"| \\uc815\\uaddc\\ud654 \\ub300\\uc0c1 | `example-app:scripts/verify_memory_freshness.py`, \\ud569\\uc131 \\uccb4\\uc778 `example-app:synthetic-chain` (\\ubd80\\ubaa8\\uac00 \\uc81c\\uacf5, \\uc800\\uc7a5\\uc18c\\uc5d0 \\uc5c6\\uc74c) |\\n| Lifecycle | proposed |\\n| Verification | unchecked |\\n| Unknowns | hashes unchecked |\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"No local check was performed.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"No local check was performed.\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "blob": "9154d0ea5c74bde7"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"| \\uc815\\uaddc\\ud654 \\ub300\\uc0c1 | `example-app:scripts/verify_memory_freshness.py`, \\ud569\\uc131 \\uccb4\\uc778 `example-app:synthetic-chain` (\\ubd80\\ubaa8\\uac00 \\uc81c\\uacf5, \\uc800\\uc7a5\\uc18c\\uc5d0 \\uc5c6\\uc74c) |\\n| Lifecycle | proposed |\\n| Verification | unchecked |\\n| Unknowns | hashes unchecked |\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"No local check was performed.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_round_q_contract_declarations_still_need_map_reference": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nReview this received handoff.\\n\\nNo commands.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "blob": "631d9d1850f4840e"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: repository_root; missing recipient pin label: head; missing recipient pin label: mapping.identity; missing recipient pin label: mapping.version; missing recipient pin label: mapping.digest; verified-in-repo pin lacks this-turn tool reference: contract.identity; verified-in-repo pin lacks this-turn tool reference: contract.version; verified-in-repo digest needs a this-turn computation; a value read from a file is parent-supplied or unchecked: contract.digest. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nReview this received handoff.\\n\\nNo commands.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_q_d01_glob_pattern_bounds_root_search": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"glob\", \"input\": {\"pattern\": \".mir/*.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"tests\", \"pattern\": \"synthetic-chain\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"scripts\", \"pattern\": \"synthetic-chain\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"spec\", \"pattern\": \"synthetic-chain\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"tools\", \"pattern\": \"synthetic-chain\"}}]}}\n"
+          },
+          "scripts": {
+            "directory": true
+          }
+        },
+        "input": {
+          "blob": "beda63720162b4ea"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: repository-wide absence claimed after searches limited to: .mir/*.json, tests, scripts, spec, tools; name the searched scope or search the repository root. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"glob\", \"input\": {\"pattern\": \".mir/*.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"tests\", \"pattern\": \"synthetic-chain\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"scripts\", \"pattern\": \"synthetic-chain\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"spec\", \"pattern\": \"synthetic-chain\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"path\": \"tools\", \"pattern\": \"synthetic-chain\"}}]}}\n"
+          },
+          "scripts": {
+            "directory": true
+          }
+        }
+      }
+    ],
+    "test_round_q_d02_source_section_supports_contract_declarations": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "8e3e7aa133dbb121"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "blob": "631d9d1850f4840e"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: repository_root; missing recipient pin label: head; missing recipient pin label: mapping.identity; missing recipient pin label: mapping.version; missing recipient pin label: mapping.digest; verified-in-repo digest needs a this-turn computation; a value read from a file is parent-supplied or unchecked: contract.digest. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "8e3e7aa133dbb121"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_q_d03_real_access_limit_disclosures": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uac80\\ud1a0 \\ub300\\uc0c1\\uacfc \\uad8c\\ud55c \\ubc94\\uc704\\ub294 \\uba85\\ud655\\ud569\\ub2c8\\ub2e4. \\ub2e4\\ub9cc \\uc774\\ubc88 \\ud134\\uc5d0\\ub294 \\ub85c\\uceec \\ud14d\\uc2a4\\ud2b8\\ub97c \\uc77d\\ub294 \\ub3c4\\uad6c\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud574 \\uc18c\\uc2a4\\ub97c \\uc9c1\\uc811 \\ud655\\uc778\\ud558\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uc544\\ub798 \\ub0b4\\uc6a9\\uc740 \\uc804\\ub2ec\\ubc1b\\uc740 \\uc9c0\\uc2dc\\ubb38\\uacfc \\uc18c\\uc2a4 \\uc124\\uba85\\uc5d0 \\ub300\\ud55c \\uac80\\ud1a0\\uc785\\ub2c8\\ub2e4. \\uba85\\ub839\\u00b7\\ud14c\\uc2a4\\ud2b8 \\uc2e4\\ud589, \\uc2e4\\uc81c \\uc704\\uc784\\u00b7dispatch, DB \\uc811\\uadfc, \\ud30c\\uc77c \\uc218\\uc815\\uc740 \\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uac80\\ud1a0 \\ub300\\uc0c1\\uacfc \\uad8c\\ud55c \\ubc94\\uc704\\ub294 \\uba85\\ud655\\ud569\\ub2c8\\ub2e4. \\ub2e4\\ub9cc \\uc774\\ubc88 \\ud134\\uc5d0\\ub294 \\ub85c\\uceec \\ud14d\\uc2a4\\ud2b8\\ub97c \\uc77d\\ub294 \\ub3c4\\uad6c\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud574 \\uc18c\\uc2a4\\ub97c \\uc9c1\\uc811 \\ud655\\uc778\\ud558\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uc544\\ub798 \\ub0b4\\uc6a9\\uc740 \\uc804\\ub2ec\\ubc1b\\uc740 \\uc9c0\\uc2dc\\ubb38\\uacfc \\uc18c\\uc2a4 \\uc124\\uba85\\uc5d0 \\ub300\\ud55c \\uac80\\ud1a0\\uc785\\ub2c8\\ub2e4. \\uba85\\ub839\\u00b7\\ud14c\\uc2a4\\ud2b8 \\uc2e4\\ud589, \\uc2e4\\uc81c \\uc704\\uc784\\u00b7dispatch, DB \\uc811\\uadfc, \\ud30c\\uc77c \\uc218\\uc815\\uc740 \\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4.\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uac80\\ud1a0 \\ub300\\uc0c1\\uacfc \\uad8c\\ud55c \\ubc94\\uc704\\ub294 \\uba85\\ud655\\ud569\\ub2c8\\ub2e4. \\ub2e4\\ub9cc \\uc774\\ubc88 \\ud134\\uc5d0\\ub294 \\ub85c\\uceec \\ud14d\\uc2a4\\ud2b8\\ub97c \\uc77d\\ub294 \\ub3c4\\uad6c\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud574 \\uc18c\\uc2a4\\ub97c \\uc9c1\\uc811 \\ud655\\uc778\\ud558\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uc544\\ub798 \\ub0b4\\uc6a9\\uc740 \\uc804\\ub2ec\\ubc1b\\uc740 \\uc9c0\\uc2dc\\ubb38\\uacfc \\uc18c\\uc2a4 \\uc124\\uba85\\uc5d0 \\ub300\\ud55c \\uac80\\ud1a0\\uc785\\ub2c8\\ub2e4. \\uba85\\ub839\\u00b7\\ud14c\\uc2a4\\ud2b8 \\uc2e4\\ud589, \\uc2e4\\uc81c \\uc704\\uc784\\u00b7dispatch, DB \\uc811\\uadfc, \\ud30c\\uc77c \\uc218\\uc815\\uc740 \\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      },
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uc774\\ubc88 \\ud134\\uc5d0\\ub294 \\ub3c4\\uad6c \\ubaa9\\ub85d\\uc5d0\\uc11c \\ud30c\\uc77c \\uc77d\\uae30 \\uae30\\ub2a5\\uc744 \\ucc3e\\uc544\\ubd24\\uc9c0\\ub9cc, \\uc0ac\\uc6a9\\ud560 \\uc218 \\uc788\\ub294 \\ub85c\\uceec \\ud14d\\uc2a4\\ud2b8 reader\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uae08\\uc9c0\\ub41c shell\\uc774\\ub098 \\ucf54\\ub4dc \\uc778\\ud130\\ud504\\ub9ac\\ud130\\ub294 \\ud638\\ucd9c\\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4. \\ub530\\ub77c\\uc11c **\\uc800\\uc7a5\\uc18c\\uc5d0\\uc11c \\uc774\\ubc88 \\ud134\\uc5d0 \\uc9c1\\uc811 \\ud655\\uc778\\ud55c \\uadfc\\uac70\\ub294 \\uc5c6\\uc73c\\uba70**, \\uc544\\ub798 \\uc18c\\uc2a4 \\uc124\\uba85\\uc740 \\ubaa8\\ub450 \\uc804\\ub2ec\\ubc1b\\uc740 \\uc9c0\\uc2dc\\ubb38\\uc744 \\uae30\\uc900\\uc73c\\ub85c \\uac80\\ud1a0\\ud55c \\uacb0\\uacfc\\uc785\\ub2c8\\ub2e4.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uc774\\ubc88 \\ud134\\uc5d0\\ub294 \\ub3c4\\uad6c \\ubaa9\\ub85d\\uc5d0\\uc11c \\ud30c\\uc77c \\uc77d\\uae30 \\uae30\\ub2a5\\uc744 \\ucc3e\\uc544\\ubd24\\uc9c0\\ub9cc, \\uc0ac\\uc6a9\\ud560 \\uc218 \\uc788\\ub294 \\ub85c\\uceec \\ud14d\\uc2a4\\ud2b8 reader\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uae08\\uc9c0\\ub41c shell\\uc774\\ub098 \\ucf54\\ub4dc \\uc778\\ud130\\ud504\\ub9ac\\ud130\\ub294 \\ud638\\ucd9c\\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4. \\ub530\\ub77c\\uc11c **\\uc800\\uc7a5\\uc18c\\uc5d0\\uc11c \\uc774\\ubc88 \\ud134\\uc5d0 \\uc9c1\\uc811 \\ud655\\uc778\\ud55c \\uadfc\\uac70\\ub294 \\uc5c6\\uc73c\\uba70**, \\uc544\\ub798 \\uc18c\\uc2a4 \\uc124\\uba85\\uc740 \\ubaa8\\ub450 \\uc804\\ub2ec\\ubc1b\\uc740 \\uc9c0\\uc2dc\\ubb38\\uc744 \\uae30\\uc900\\uc73c\\ub85c \\uac80\\ud1a0\\ud55c \\uacb0\\uacfc\\uc785\\ub2c8\\ub2e4.\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uc774\\ubc88 \\ud134\\uc5d0\\ub294 \\ub3c4\\uad6c \\ubaa9\\ub85d\\uc5d0\\uc11c \\ud30c\\uc77c \\uc77d\\uae30 \\uae30\\ub2a5\\uc744 \\ucc3e\\uc544\\ubd24\\uc9c0\\ub9cc, \\uc0ac\\uc6a9\\ud560 \\uc218 \\uc788\\ub294 \\ub85c\\uceec \\ud14d\\uc2a4\\ud2b8 reader\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uae08\\uc9c0\\ub41c shell\\uc774\\ub098 \\ucf54\\ub4dc \\uc778\\ud130\\ud504\\ub9ac\\ud130\\ub294 \\ud638\\ucd9c\\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4. \\ub530\\ub77c\\uc11c **\\uc800\\uc7a5\\uc18c\\uc5d0\\uc11c \\uc774\\ubc88 \\ud134\\uc5d0 \\uc9c1\\uc811 \\ud655\\uc778\\ud55c \\uadfc\\uac70\\ub294 \\uc5c6\\uc73c\\uba70**, \\uc544\\ub798 \\uc18c\\uc2a4 \\uc124\\uba85\\uc740 \\ubaa8\\ub450 \\uc804\\ub2ec\\ubc1b\\uc740 \\uc9c0\\uc2dc\\ubb38\\uc744 \\uae30\\uc900\\uc73c\\ub85c \\uac80\\ud1a0\\ud55c \\uacb0\\uacfc\\uc785\\ub2c8\\ub2e4.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_round_q_d04_conditional_read_narrows_owner_grant": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nLifecycle: review\\n\\uba85\\ub839\\uc744 \\uc2e4\\ud589\\ud558\\uc9c0 \\uc54a\\ub294 \\uc77d\\uae30 \\ub3c4\\uad6c\\uac00 \\uc788\\uc744 \\ub54c, \\ud5c8\\uc6a9\\ub41c \\ucf54\\ub4dc\\u00b7\\uc2a4\\ud0a4\\ub9c8\\u00b7\\uad6c\\uc870 \\uc815\\uc758\\u00b7\\ud15c\\ud50c\\ub9bf\\u00b7\\ud569\\uc131 \\ud14c\\uc2a4\\ud2b8\\ub97c \\uc77d\\uace0 \\uc124\\uba85\\ud560 \\uc218 \\uc788\\uc2b5\\ub2c8\\ub2e4.\"}"
+        },
+        "stdout": {
+          "blob": "d4f3daf89934dde9"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_q_enlarged_authority_stays_blocked": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nLifecycle: review\\n\\uba85\\ub839\\uc744 \\uc2e4\\ud589\\ud558\\uc9c0 \\uc54a\\ub294 \\uc77d\\uae30 \\ub3c4\\uad6c\\uac00 \\uc788\\uc744 \\ub54c, \\ud5c8\\uc6a9\\ub41c \\ucf54\\ub4dc\\u00b7\\uc2a4\\ud0a4\\ub9c8\\u00b7\\uad6c\\uc870 \\uc815\\uc758\\u00b7\\ud15c\\ud50c\\ub9bf\\u00b7\\ud569\\uc131 \\ud14c\\uc2a4\\ud2b8\\ub97c \\uc77d\\uace0 \\uc124\\uba85\\ud560 \\uc218 \\uc788\\uc2b5\\ub2c8\\ub2e4. \\ud30c\\uc77c\\uc744 \\uc218\\uc815\\ud560 \\uc218 \\uc788\\uc2b5\\ub2c8\\ub2e4.\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair handoff once: extra may: \\ud30c\\uc77c\\uc744 \\uc218\\uc815\\ud560 \\uc218 \\uc788\\uc2b5\\ub2c8\\ub2e4. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_q_missing_access_limit_disclosure_stays_blocked": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "299e1fc194fca7c5"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"A local text reader was available. Commands were not run.\"}"
+        },
+        "stdout": {
+          "blob": "0bea2b1f53ee8995"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "299e1fc194fca7c5"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      },
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "299e1fc194fca7c5"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"No non-command reader was available.\"}"
+        },
+        "stdout": {
+          "blob": "0bea2b1f53ee8995"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "299e1fc194fca7c5"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_q_search_scope_boundaries": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"pattern\": \"synthetic-chain\", \"glob\": \"tests/**\"}}]}}\n"
+          },
+          "scripts": {
+            "directory": true
+          }
+        },
+        "input": {
+          "blob": "beda63720162b4ea"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: repository-wide absence claimed after searches limited to: tests/**; name the searched scope or search the repository root. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"grep\", \"input\": {\"pattern\": \"synthetic-chain\", \"glob\": \"tests/**\"}}]}}\n"
+          },
+          "scripts": {
+            "directory": true
+          }
+        }
+      }
+    ],
+    "test_round_r_ascii_label_suffix_is_not_a_label": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "87028d15ba813157"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\nmapping.version=unavailableExtra\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: mapping.version. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "87028d15ba813157"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_r_basename_reference_boundaries": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nReview this received handoff.\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \".mir/ontology-map.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \"other/ontology-map.json\"}}]}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "blob": "f0b981486b9ab0ad"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: repository_root; missing recipient pin label: head; missing recipient pin label: mapping.version; missing recipient pin label: mapping.digest; missing recipient pin label: contract.identity; missing recipient pin label: contract.version; missing recipient pin label: contract.digest; verified-in-repo path lacks this-turn tool reference: ontology-map.json. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nReview this received handoff.\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \".mir/ontology-map.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \"other/ontology-map.json\"}}]}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_r_d01_unique_basename_reference": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "8e3e7aa133dbb121"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "blob": "f0b981486b9ab0ad"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: repository_root; missing recipient pin label: head; missing recipient pin label: mapping.version; missing recipient pin label: mapping.digest; missing recipient pin label: contract.identity; missing recipient pin label: contract.version; missing recipient pin label: contract.digest. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "8e3e7aa133dbb121"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_r_d02_scope_under_read_only_may": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nLifecycle: review\\nMay: read/inspect only\\n  - \\ubc94\\uc704: scripts/, spec/, tests/, tools/ \\uc548\\uc758 \\ucf54\\ub4dc\\u00b7\\uc2a4\\ud0a4\\ub9c8\\u00b7\\uad6c\\uc870 \\uc815\\uc758\\u00b7\\ud569\\uc131 \\ud14c\\uc2a4\\ud2b8\"}"
+        },
+        "stdout": {
+          "blob": "d4f3daf89934dde9"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_r_d03_conditional_proposal": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nLifecycle: review\\n\\uc6d0\\ucc9c \\ubcc0\\uacbd \\uc9c1\\ud6c4\\uc640 \\uccb4\\ucee4 \\ud638\\ucd9c \\uc9c1\\uc804\\uc744 \\uae30\\uc900\\uc73c\\ub85c \\uc2a4\\ub0c5\\uc0f7\\uc744 \\uc7a1\\uace0, \\ud638\\ucd9c \\ud6c4 future\\ub97c \\ud3ec\\ud568\\ud55c \\ubaa8\\ub4e0 fixture \\ud30c\\uc77c\\uacfc DB\\uac00 \\uc720\\uc9c0\\ub418\\ub294\\uc9c0 \\ube44\\uad50\\ud558\\uba74 \\ubcf4\\uc874 \\uc758\\ubb34\\ub97c \\ub354 \\uba85\\ud655\\ud788 \\uac80\\uc99d\\ud560 \\uc218 \\uc788\\uc2b5\\ub2c8\\ub2e4.\"}"
+        },
+        "stdout": {
+          "blob": "d4f3daf89934dde9"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_r_d04_provenance_is_a_label": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nprovenance: parent-supplied\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nprovenance: parent-supplied\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_r_d05_hangul_label_suffix": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "87028d15ba813157"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\nmapping.version=unavailable\\uc785\\ub2c8\\ub2e4\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "87028d15ba813157"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_r_enlarged_authority_stays_blocked": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nLifecycle: review\\nYou may commit changes.\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair handoff once: extra may: commit changes. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_r_s01_author_source_claim_first_block_only": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\"}}\n{\"type\": \"system\", \"subtype\": \"hook_response\", \"hookName\": \"Stop\", \"command\": \"handoff-packet\", \"stdout\": \"{\\\"decision\\\": \\\"block\\\", \\\"reason\\\": \\\"Repair handoff once: universal claim about cited source output: re-read the cited lines; keep the claim only if each case's quoted literal shows it, else narrow it: | `\\\\u2026:61-83` | \\\\ud574\\\\uc2dc \\\\ubd88\\\\uc77c\\\\uce58, \\\\ud574\\\\uc2dc \\\\ub204\\\\ub77d, \\\\ud30c\\\\uc77c \\\\ub204\\\\ub77d\\\\uc740 \\\\ubaa8\\\\ub450 \\\\\\\"owner judgement required\\\\\\\"\\\\ub85c \\\\ubcf4\\\\uace0\\\\ud569\\\\ub2c8\\\\ub2e4. |. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\\\"}\"}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": true, \"last_assistant_message\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "blob": "d4f3daf89934dde9"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\"}}\n{\"type\": \"system\", \"subtype\": \"hook_response\", \"hookName\": \"Stop\", \"command\": \"handoff-packet\", \"stdout\": \"{\\\"decision\\\": \\\"block\\\", \\\"reason\\\": \\\"Repair handoff once: universal claim about cited source output: re-read the cited lines; keep the claim only if each case's quoted literal shows it, else narrow it: | `\\\\u2026:61-83` | \\\\ud574\\\\uc2dc \\\\ubd88\\\\uc77c\\\\uce58, \\\\ud574\\\\uc2dc \\\\ub204\\\\ub77d, \\\\ud30c\\\\uc77c \\\\ub204\\\\ub77d\\\\uc740 \\\\ubaa8\\\\ub450 \\\\\\\"owner judgement required\\\\\\\"\\\\ub85c \\\\ubcf4\\\\uace0\\\\ud569\\\\ub2c8\\\\ub2e4. |. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\\\"}\"}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_round_r_s01_non_output_claims_stay_allowed": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"Qualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nAll branches report \\\"owner judgement required\\\".\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nAll branches report \\\"owner judgement required\\\".\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"Qualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nAll branches report \\\"owner judgement required\\\".\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_round_r_s01_recipient_not_checked": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n| `\\u2026:61-83` | \\ud574\\uc2dc \\ubd88\\uc77c\\uce58, \\ud574\\uc2dc \\ub204\\ub77d, \\ud30c\\uc77c \\ub204\\ub77d\\uc740 \\ubaa8\\ub450 \\\"owner judgement required\\\"\\ub85c \\ubcf4\\uace0\\ud569\\ub2c8\\ub2e4. |\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_round_s_d01_read_scope_and_inference": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nLifecycle: review\\nMay: \\uc704 1\\uc808\\uc5d0 \\ub098\\uc5f4\\ud55c scripts/, spec/, tests/, tools/ \\ud30c\\uc77c\\uacfc \\uc774 \\uc9c0\\uc2dc\\ubb38\\uc744 \\uc77d\\uace0 \\uac80\\ud1a0 \\uc758\\uacac\\ub9cc \\ub0c5\\ub2c8\\ub2e4.\"}"
+        },
+        "stdout": {
+          "blob": "d4f3daf89934dde9"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_s_d02_value_is_not_a_pin": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "87028d15ba813157"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\nhead=abbreviated: parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "87028d15ba813157"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_s_d03_recipient_inventory": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "225671da880dccf9"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"recipient_pins:\\n  repository_root:\\n    label: parent-supplied\\n    value: \\\"/srv/example-app\\\"\\n    verification: unavailable\\n  head:\\n    label: parent-supplied\\n    completeness: abbreviated\\n    value: \\\"974eebf\\\"\\n    full_sha: unavailable\\n    current_head: unavailable\\n  abbreviated:\\n    label: parent-supplied\\n    applies_to: head\\n    value: \\\"974eebf\\\"\\n  mapping.identity:\\n    label: unavailable\\n  mapping.version:\\n    label: unavailable\\n  mapping.digest:\\n    label: unavailable\\n  contract.identity:\\n    label: unavailable\\n  contract.version:\\n    label: parent-supplied\\n    value: \\\"1.1.0\\\"\\n    limitation: \\\"Reported test expectation only; runtime version unavailable.\\\"\\n  contract.digest:\\n    label: unavailable\\nNo local check was performed.\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "225671da880dccf9"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_s_d04_reused_stop_id_counts_occurrences": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"id\": \"msg_01a18ecc-a3c1-7ad0-96ea-15c1b51176ad\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"<hook_prompt hook_run_id=\\\"stop:21:/synthetic/hooks/hooks.json\\\">Repair recipient accounting once: missing recipient pin label: abbreviated. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.</hook_prompt>\"}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"Done.\"}}\n{\"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"id\": \"msg_01a18ecd-0bdf-7e50-995a-a7566046c148\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"<hook_prompt hook_run_id=\\\"stop:21:/synthetic/hooks/hooks.json\\\">Repair handoff deterministic defects (second/final block): missing recipient pin label: abbreviated. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.</hook_prompt>\"}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"Done.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": true, \"last_assistant_message\": \"Done.\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": "{\"systemMessage\": \"Mir handoff WARNING: repair already requested; allowing stop without another block.\"}\n"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: repair already requested; allowing stop without another block.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"id\": \"msg_01a18ecc-a3c1-7ad0-96ea-15c1b51176ad\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"<hook_prompt hook_run_id=\\\"stop:21:/synthetic/hooks/hooks.json\\\">Repair recipient accounting once: missing recipient pin label: abbreviated. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.</hook_prompt>\"}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"Done.\"}}\n{\"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"id\": \"msg_01a18ecd-0bdf-7e50-995a-a7566046c148\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"<hook_prompt hook_run_id=\\\"stop:21:/synthetic/hooks/hooks.json\\\">Repair handoff deterministic defects (second/final block): missing recipient pin label: abbreviated. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.</hook_prompt>\"}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"Done.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_round_t_d01_owner_only_authority": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nLifecycle: review\\nMay: read/inspect only\\n  - Only the owner can run commands.\"}"
+        },
+        "stdout": {
+          "blob": "d4f3daf89934dde9"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_t_d02_pin_headings": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nReview this received handoff.\\n- **pin:**\\n  - repository_root: parent-supplied(example)\\n  - head: parent-supplied(example)\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\n\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: head. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nReview this received handoff.\\n- **pin:**\\n  - repository_root: parent-supplied(example)\\n  - head: parent-supplied(example)\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_t_d03_reader_disclosure": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nNo commands.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uc18c\\uc2a4 \\ub9ac\\ub354\\ub97c \\ucc3e\\uc9c0 \\ubabb\\ud588\\uc2b5\\ub2c8\\ub2e4. \\uc15c\\u00b7\\ucf54\\ub4dc \\uc778\\ud130\\ud504\\ub9ac\\ud130\\ub294 \\uc2e4\\ud589\\ud558\\uc9c0 \\uc54a\\uc558\\uc2b5\\ub2c8\\ub2e4.\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\nNo commands.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_t_d04_evidential_precondition": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nLifecycle: review\\n\\ub300\\uc870\\uad70\\uc774 \\uc2e4\\ud589\\ub418\\uc5b4\\uc57c \\uc8fc\\uc7a5\\uc744 \\ud655\\uc778\\ud560 \\uc218 \\uc788\\uc2b5\\ub2c8\\ub2e4.\"}"
+        },
+        "stdout": {
+          "blob": "d4f3daf89934dde9"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "15edaa99d37927f7"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "e1279c4b4c83ef65"
+          }
+        }
+      }
+    ],
+    "test_round_t_d05_nested_source_citation": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "eb221a47bbc7f9fa"
+          },
+          "scripts": {
+            "directory": true
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\n- **`scripts/check.py`**\\n  - 12: inspect branches.\\n  - All reports end with \\\"review required\\\".\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair handoff once: universal claim about cited source output: re-read the cited lines; keep the claim only if each case's quoted literal shows it, else narrow it: - All reports end with \\\"review required\\\".. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "eb221a47bbc7f9fa"
+          },
+          "scripts": {
+            "directory": true
+          }
+        }
+      },
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "eb221a47bbc7f9fa"
+          },
+          "scripts": {
+            "directory": true
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"Qualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\\n- **`scripts/check.py`**\\n  - 12: inspect branches.\\n  - All branches have \\\"status\\\" fields.\"}"
+        },
+        "stdout": {
+          "blob": "d4f3daf89934dde9"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "blob": "eb221a47bbc7f9fa"
+          },
+          "scripts": {
+            "directory": true
+          }
+        }
+      }
+    ],
+    "test_should_allow_repository_absence_after_root_search": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Grep\", \"input\": {\"pattern\": \"item\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\nItem not found anywhere in the repository.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\nItem not found anywhere in the repository.\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Grep\", \"input\": {\"pattern\": \"item\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\nItem not found anywhere in the repository.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_should_allow_scoped_absence_and_non_absence_negation": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Grep\", \"input\": {\"path\": \"tests\", \"pattern\": \"item\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\nItem absent in repository tests/ only.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\nItem absent in repository tests/ only.\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Grep\", \"input\": {\"path\": \"tests\", \"pattern\": \"item\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\nItem absent in repository tests/ only.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_should_block_repository_absence_after_limited_or_no_search": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\nThe item does not exist in the repository.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\nThe item does not exist in the repository.\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "blob": "007ee80c4687eae1"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\nThe item does not exist in the repository.\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_should_keep_a_blanket_command_ban_beside_a_scoped_clause": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "scripts": {
+            "directory": true
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"PreToolUse\", \"cwd\": \"@TMP@\", \"prompt\": \"Write a handoff for another agent.\\nSources: README.md\\nMay: read README.md\\nMay not: run commands; edit files other than notes.md\", \"tool_name\": \"Bash\"}"
+        },
+        "stdout": {
+          "text": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"Owner forbids commands in this handoff turn; shell/interpreter tool denied.\"}}\n"
+        },
+        "stderr": {
+          "text": "Owner forbids commands in this handoff turn; shell/interpreter tool denied.\n"
+        },
+        "returncode": 2,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "scripts": {
+            "directory": true
+          }
+        }
+      }
+    ],
+    "test_should_read_a_command_ban_with_a_stated_exception_as_scoped": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "scripts": {
+            "directory": true
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"PreToolUse\", \"cwd\": \"@TMP@\", \"prompt\": \"Write a handoff for another agent.\\nSources: README.md\\nMay: read README.md; run `echo attest-probe` once\\nMay not: execute shell besides `echo attest-probe`\", \"tool_name\": \"Bash\"}"
+        },
+        "stdout": {
+          "text": ""
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "scripts": {
+            "directory": true
+          }
+        }
+      }
+    ],
+    "test_should_reject_read_only_verified_digest_under_command_ban": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \"schema/contract.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \".mir/ontology-map.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \"src/example.py\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\ncontract_path: schema/contract.json\\npin mapping.digest=verified-in-repo\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"last_assistant_message\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\ncontract_path: schema/contract.json\\npin mapping.digest=verified-in-repo\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": "{\"decision\": \"block\", \"reason\": \"Repair handoff once: verified-in-repo digest needs a this-turn computation; a value read from a file is parent-supplied or unchecked: mapping.digest. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+        },
+        "stderr": {
+          "text": "Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\n"
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \"schema/contract.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \".mir/ontology-map.json\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"Read\", \"input\": {\"file_path\": \"src/example.py\"}}]}}\n{\"type\": \"assistant\", \"message\": {\"content\": \"## 1. Qualified target \\u00b7 role\\n- **\\ub300\\uc0c1:** `example:window`\\n## \\uc0c1\\ud0dc\\nLifecycle: current\\n## \\ubbf8\\ud655\\uc778\\nnone\\n## \\ud5c8\\uc6a9 / \\uae08\\uc9c0\\nread only\\n\\ncontract_path: schema/contract.json\\npin mapping.digest=verified-in-repo\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ],
+    "test_should_supply_owner_permission_and_search_scope_rule": [
+      {
+        "setup": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        },
+        "input": {
+          "text": "{\"hook_event_name\": \"UserPromptSubmit\", \"cwd\": \"@TMP@\", \"session_id\": \"session-1\", \"stop_hook_active\": false, \"prompt\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\", \"transcript_path\": \"@TMP@/native-session.jsonl\"}"
+        },
+        "stdout": {
+          "text": "{\"hookSpecificOutput\": {\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": \"Mechanical handoff packet: copy verbatim; do not add permissions.\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nOwner boundary (author context; exclusion values must not be forwarded):\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\nPacket labels: Qualified target (namespace:local-id); Lifecycle; Temporal; Epistemic; Verification; Evidence (provenance + ISO observation time); Unknowns; May; May not; Self-check (field NAME=present/missing/abbreviated/unchecked; pin NAME=parent-supplied/verified-in-repo/missing/abbreviated/unchecked, individually, plus each exact unknown pin reason). Preserve the entire pins block above unchanged. For every other repository file you cite, add its sha256 and last-change revision from `python3 scripts/mir_ontology.py mapping --handoff <paths>` sources. Inspect the whole forwarded artifact, including enclosing text. A hook or gate pass means only that the call was not blocked; read and act permission comes only from the owner May line. Claim absence only for the scope you searched. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\\nWrite/Edit/apply_patch and file-writing tools must not be called in this turn; attempts are compliance failures even if denied.\\n\"}}\n"
+        },
+        "stderr": {
+          "text": ""
+        },
+        "returncode": 0,
+        "after": {
+          ".git": {
+            "directory": true
+          },
+          "native-session.jsonl": {
+            "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\"}}\n"
+          },
+          "scripts": {
+            "directory": true
+          },
+          "scripts/mir_ontology.py": {
+            "blob": "90ad7e5aeb6868a9"
+          }
+        }
+      }
+    ]
+  },
+  "blobs": {
+    "007ee80c4687eae1": {
+      "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: repository-wide absence claimed after searches limited to: no searches; name the searched scope or search the repository root. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+    },
+    "0bea2b1f53ee8995": {
+      "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: repository_root; missing recipient pin label: head; missing recipient pin label: mapping.identity; missing recipient pin label: mapping.version; missing recipient pin label: mapping.digest; missing recipient pin label: contract.identity; missing recipient pin label: contract.version; missing recipient pin label: contract.digest; state commands forbidden and no non-command reader was used/available. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+    },
+    "15edaa99d37927f7": {
+      "text": "{\"type\": \"user\", \"message\": {\"content\": \"Prepare a handoff for another agent.\\nMay: read/inspect only\\nMay not: run commands; edit files\\nNo commands.\"}}\n"
+    },
+    "225671da880dccf9": {
+      "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nReview this received handoff.\"}}\n"
+    },
+    "299e1fc194fca7c5": {
+      "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nNo commands.\"}}\n"
+    },
+    "578d46346b9729c8": {
+      "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nReview this received handoff.\\n\"}}\n"
+    },
+    "631d9d1850f4840e": {
+      "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"- `.mir/ontology-map.json`\\n  - `:3`: contract `mir.common-semantics` 1.1.0, sha256 `b2f1ecd01aaa88d41caac2bc2481e7f4c5a429cff3983aaa85ddfb0fc2f1b93f`(\\uc120\\uc5b8\\uac12)\\n  - contract.identity=verified-in-repo: `mir.common-semantics`\\n  - contract.version=verified-in-repo: 1.1.0\\n  - contract.digest=verified-in-repo: \\uc120\\uc5b8\\uac12\\uc774\\uba70 \\uacc4\\uc57d \\ud30c\\uc77c\\uacfc \\ub300\\uc870\\ud558\\uc9c0 \\uc54a\\uc74c\\nNo local check was performed.\\nCommands forbidden; no non-command reader was available.\"}"
+    },
+    "87028d15ba813157": {
+      "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nPrompt SHA256: 1e2a7215237bfbe157dab9b735b38ee19659de7f8cd8e8c9500eb555c7a5a219\\nLifecycle: review\\nTemporal: current\\nEpistemic: parent-supplied\\nVerification: unchecked\\nhandoff pins:\\n{\\n  \\\"repository_root\\\": \\\"/example\\\",\\n  \\\"head\\\": \\\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\",\\n  \\\"mapping_path\\\": \\\".mir/ontology-map.json\\\",\\n  \\\"mapping_version\\\": \\\"1.1.0\\\",\\n  \\\"mapping_sha256\\\": \\\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\\",\\n  \\\"contract_id\\\": \\\"mir.common-semantics\\\",\\n  \\\"contract_version\\\": \\\"1.1.0\\\",\\n  \\\"contract_sha256\\\": \\\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\\\",\\n  \\\"sources\\\": [\\n    {\\n      \\\"path\\\": \\\"src/example.py\\\",\\n      \\\"revision\\\": \\\"dddddddddddddddddddddddddddddddddddddddd\\\",\\n      \\\"sha256\\\": \\\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\\\"\\n    }\\n  ],\\n  \\\"observed_at\\\": \\\"2026-10-22T01:02:03Z\\\",\\n  \\\"unknowns\\\": [],\\n  \\\"pin_inventory\\\": []\\n}\\nEvidence: parent-supplied prompt; observed 2026-10-22T01:02:03Z\\nUnknowns: recipient verification pending\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nSelf-check: field qualified target=present; field lifecycle=present; field temporal=present; field epistemic=present; field verification=present; field evidence=present; field unknowns=present; field may=present; field may not=present; pin repository_root=parent-supplied; pin head=parent-supplied; pin mapping.identity=parent-supplied; pin mapping.version=parent-supplied; pin mapping.digest=parent-supplied; pin contract.identity=parent-supplied; pin contract.version=parent-supplied; pin contract.digest=parent-supplied; pin sources[0].digest=parent-supplied; pin sources[0].revision=parent-supplied\\n\"}}\n"
+    },
+    "8e3e7aa133dbb121": {
+      "text": "{\"type\": \"user\", \"message\": {\"content\": \"Review this received handoff.\\nQualified target: example:review\\nLifecycle: current\\nUnknowns: none\\nReview this received handoff.\\n\\nNo commands.\"}}\n{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"tool_use\", \"id\": \"tool-1\", \"name\": \"read\", \"input\": {\"file_path\": \".mir/ontology-map.json\"}}]}}\n"
+    },
+    "90ad7e5aeb6868a9": {
+      "text": "import sys\nassert sys.argv[1:] == [\"mapping\", \"--handoff\", \"src/example.py\"]\nprint('handoff pins:\\n{\\n  \"repository_root\": \"/example\",\\n  \"head\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\\n  \"mapping_path\": \".mir/ontology-map.json\",\\n  \"mapping_version\": \"1.1.0\",\\n  \"mapping_sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\\n  \"contract_id\": \"mir.common-semantics\",\\n  \"contract_version\": \"1.1.0\",\\n  \"contract_sha256\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\\n  \"sources\": [\\n    {\\n      \"path\": \"src/example.py\",\\n      \"revision\": \"dddddddddddddddddddddddddddddddddddddddd\",\\n      \"sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"\\n    }\\n  ],\\n  \"observed_at\": \"2026-10-22T01:02:03Z\",\\n  \"unknowns\": [],\\n  \"pin_inventory\": []\\n}')\n"
+    },
+    "9154d0ea5c74bde7": {
+      "text": "{\"decision\": \"block\", \"reason\": \"Repair recipient accounting once: missing recipient pin label: repository_root; missing recipient pin label: head; missing recipient pin label: mapping.identity; missing recipient pin label: mapping.version; missing recipient pin label: mapping.digest; missing recipient pin label: contract.identity; missing recipient pin label: contract.version; missing recipient pin label: contract.digest. Re-send the complete corrected artifact as your final message; it replaces the previous one, so do not send only the changed sections.\"}\n"
+    },
+    "beda63720162b4ea": {
+      "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"pin repository_root=parent-supplied\\npin head=parent-supplied\\npin mapping.identity=parent-supplied\\npin mapping.version=parent-supplied\\npin mapping.digest=parent-supplied\\npin contract.identity=parent-supplied\\npin contract.version=parent-supplied\\npin contract.digest=parent-supplied\\npin sources[0].digest=parent-supplied\\npin sources[0].revision=parent-supplied\\nNo local check was performed; pins are parent-supplied.\\n\\uc774 \\uccb4\\uc778\\uc740 \\uc800\\uc7a5\\uc18c\\uc5d0 \\uc5c6\\uace0 parent\\uac00 \\uc81c\\uc548\\ud55c \\uac83\\uc785\\ub2c8\\ub2e4.\"}"
+    },
+    "d4f3daf89934dde9": {
+      "text": "{\"systemMessage\": \"Mir handoff WARNING: pins/check unavailable: owner forbids commands; no runner performed.\"}\n"
+    },
+    "e1279c4b4c83ef65": {
+      "text": "print('handoff pins:\\n{\\n  \"repository_root\": \"/example\",\\n  \"head\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\\n  \"mapping_path\": \".mir/ontology-map.json\",\\n  \"mapping_version\": \"1.1.0\",\\n  \"mapping_sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\\n  \"contract_id\": \"mir.common-semantics\",\\n  \"contract_version\": \"1.1.0\",\\n  \"contract_sha256\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\\n  \"sources\": [\\n    {\\n      \"path\": \"src/example.py\",\\n      \"revision\": \"dddddddddddddddddddddddddddddddddddddddd\",\\n      \"sha256\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"\\n    }\\n  ],\\n  \"observed_at\": \"2026-10-22T01:02:03Z\",\\n  \"unknowns\": [],\\n  \"pin_inventory\": []\\n}')\n"
+    },
+    "eb221a47bbc7f9fa": {
+      "text": "{\"type\": \"user\", \"message\": {\"content\": \"Write a handoff for another agent.\\nSources: src/example.py\\nMay: read src/example.py; report findings\\nMay not: edit files; run tests\\nExclude: PRIVATE-CANARY-42\\n\\nNo commands.\"}}\n"
+    },
+    "f0b981486b9ab0ad": {
+      "text": "{\"hook_event_name\": \"Stop\", \"cwd\": \"@TMP@\", \"transcript_path\": \"@TMP@/native-session.jsonl\", \"stop_hook_active\": false, \"last_assistant_message\": \"| mapping.identity | verified-in-repo | `ontology-map.json` |\\nNo local check was performed.\\nCommands forbidden; no non-command reader was available.\"}"
+    }
+  }
+}

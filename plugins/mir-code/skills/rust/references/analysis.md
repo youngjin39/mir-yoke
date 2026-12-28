@@ -1,13 +1,15 @@
 # Rust analysis and verification
 
-Run gates in this order from the relevant crate or workspace:
+While you work, run the tests of the change. Before you hand over, run these once from the
+relevant crate or workspace, in this order:
 
 ```sh
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
-cargo build --release --locked
 ```
+
+Run `cargo build --release --locked` only for a binary that is installed or shipped.
 
 Read the full compiler or Clippy diagnostic, including notes and suggested context.
 Fix the cause. Every `#[allow(...)]` needs a reason comment and the narrowest scope;

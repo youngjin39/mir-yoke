@@ -79,8 +79,8 @@ jobs:
       - if: ${{ !cancelled() }}
         run: >-
           uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider
-          tests/test_delegation_gate_native_parity.py tests/test_policy_resolve_native_parity.py tests/test_handoff_packet_native_parity.py tests/test_executor_target_policy_native_parity.py tests/test_executor_verifier_policy_native_parity.py tests/test_executor_agent_route_policy_native_parity.py tests/test_executor_hooks_config_native_parity.py tests/test_executor_hooks_native_parity.py
-          tests/test_lifecycle_native_commands.py tests/test_windows_parity_adapters.py
+          tests/test_policy_resolve_native_parity.py
+          tests/test_windows_parity_adapters.py
           tests/test_line_endings.py
       # These oracles use Python 3.12 argparse, Unicode and pathlib behavior.
       - if: ${{ !cancelled() }}
@@ -115,7 +115,6 @@ jobs:
           uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider
           tests/test_mir_mcp_native_core.py tests/test_mir_mcp_native_io.py
           tests/test_mir_mcp_native_ontology.py tests/test_mir_mcp_native_relations.py
-          tests/test_mir_mcp_native_dispatch.py
           tests/test_mir_mcp_launcher.py
         env:
           MIR_MCP_NATIVE_BINARY: ${{ github.workspace }}/native/mir-mcp/target/release/mir-mcp
@@ -213,17 +212,15 @@ jobs:
           tests/test_memory_doctor.py
           tests/test_migrations.py
           tests/test_loop_cli.py
-          tests/test_loop_driver.py
           tests/test_capability_cli.py
           tests/test_capability_native_artifacts.py
-          tests/test_capability_native_strict.py
+          tests/test_capability_state_checks.py
           tests/test_capability_mcp.py
           tests/test_capability_security.py
           tests/test_run_python_cli.py
           tests/test_runtime_manifest.py
-          tests/test_executor_native_caller.py
-          tests/test_executor_sync.py
-          tools/mir_executor/tests
+          tests/test_archived_executor.py
+          tests/test_codex_shim.py
 
   portable_plugins:
     name: portable plugins (${{ matrix.cohort }}, ${{ matrix.lane }})
@@ -272,7 +269,6 @@ jobs:
       - run: python tests/test_link_integrity.py
       - run: python tests/test_hook_executability.py
       - run: python tests/test_no_korean_in_user_facing.py
-      - run: python tests/test_phase_doc_completeness.py
 
   windows_native:
     name: native manager, hooks and mir-mcp (Windows, advisory)
@@ -312,16 +308,13 @@ jobs:
           tests/test_capability_security.py
           tests/test_capability_mcp.py
           tests/test_capability_native_artifacts.py
-          tests/test_capability_native_strict.py
           tests/test_capability_legacy_080.py
           tests/test_capability_backup_cleanup.py
-          tests/test_mechanical_handoff.py
           tests/test_compact_lifecycle_hooks.py
           tests/test_lifecycle_windows_launcher.py
           tests/test_hook_executability.py
           tests/test_ontology_runner.py
           tests/test_ontology_skill.py
-          tests/test_capability_gaploop.py
           tests/test_deny_list.py
           tests/test_minimal_starter.py
           tests/test_mir_mcp_windows_guard.py
@@ -358,7 +351,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/handoff-packet/target
       - name: Native parity (Python 3.14)
         if: ${{ !cancelled() }}
-        run: uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider tests/test_delegation_gate_native_parity.py tests/test_policy_resolve_native_parity.py tests/test_handoff_packet_native_parity.py tests/test_executor_target_policy_native_parity.py tests/test_executor_verifier_policy_native_parity.py tests/test_executor_agent_route_policy_native_parity.py tests/test_executor_hooks_config_native_parity.py tests/test_executor_hooks_native_parity.py tests/test_lifecycle_native_commands.py tests/test_windows_parity_adapters.py
+        run: uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider tests/test_policy_resolve_native_parity.py tests/test_windows_parity_adapters.py
         env:
           PYTHONUTF8: '1'
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/handoff-packet/target
@@ -400,7 +393,6 @@ jobs:
           uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider
           tests/test_mir_mcp_native_core.py tests/test_mir_mcp_native_io.py
           tests/test_mir_mcp_native_ontology.py tests/test_mir_mcp_native_relations.py
-          tests/test_mir_mcp_native_dispatch.py
           tests/test_mir_mcp_launcher.py
         env:
           PYTHONUTF8: 1

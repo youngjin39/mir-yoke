@@ -43,7 +43,7 @@ def main():
         "analyze-design": "mir-core:design",
         "audit-design-fit": "mir-core:design",
         "develop-from-design": "mir-core:design",
-        "review-code": "mir-core:verify",
+        "review-code": "mir-code:code-review",
         "verify-against-spec": "mir-core:verify",
     }
     if name == "four-empty-packs":
@@ -66,7 +66,10 @@ def main():
         expected = {f".claude/commands/{key}.md": value for key, value in commands.items()}
         assert raw["commands"]["allowlist"] == expected
         for pack in raw["profiles"]["packs"].values():
-            assert set(pack["commands"]) == set(expected)
+            # A pack has the commands of the plugins that it selects.
+            assert set(pack["commands"]) == {
+                path for path, skill in expected.items() if skill.split(":")[0] in pack["plugins"]
+            }
         for path in expected:
             assert (ROOT / path).is_file()
     elif name == "provider-local-removed":

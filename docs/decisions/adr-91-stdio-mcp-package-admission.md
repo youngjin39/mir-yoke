@@ -20,8 +20,8 @@ were rechecked below. The maintainer cursor is outside this request's two-file w
 This proposal performs no implementation, digest acknowledgement, delivery, or registration.
 
 Yoke supplies shared capabilities under Harness ADR-86 management; consumers retain their own
-policy, data, and execution authority. Agent Hub tools `hub_agents`, `hub_dispatch`, and
-`hub_task` are excluded: they are owner-only, owned by Mir Agent Hub, and not package dependencies.
+policy, data, and execution authority. The tools `hub_agents`, `hub_dispatch`, and `hub_task` are
+excluded: they are owner-only, belong to a private service, and are not package dependencies.
 Current schema 4 admits only `skills` and exact `skills-hooks`, reserves `mcp`, and acknowledges
 only active hook digests [E1]. Native MCP declarations are evidenced [E7]; that does not prove
 Yoke admission or activation. ADR-88's implementation and runtime-evidence gates still apply.
@@ -72,7 +72,7 @@ Other paths are root-relative and ≤4096 bytes each. The map is fixed at `.mir/
 the contract is the bundled byte-pinned common contract. `?` marks optional fields;
 `enum[...]` lists the only choices. All tools share §4.4's input/read/output caps.
 
-| Tool and one-line description | Additional input schema | Compact `data` shape | Bounds |
+| Tool and purpose | Additional input schema | Compact `data` shape | Bounds |
 |---|---|---|---|
 | `ontology_validate`: Validate the common contract and target mapping. | `scope?: enum[contract,mapping,both]=both` | `{valid,contract_version,mapping_version,counts,findings:[{code,pointer}]}` | Fixed map/contract; guarded reference reads only. |
 | `ontology_lookup`: Find term-matching map entries and declared evidence. | `query: string[1,256 bytes]`, `limit?: integer[1,16]=3` | `{contract,matches:[{pointer,score,label,refs}]}` | ≤16 matches; no source excerpts or semantic-identity inference. |
@@ -103,7 +103,7 @@ operation. Do not reimplement checker rules in the server or allow raw checker I
 Add a canonical standalone `plugins/mir-core/skills/selective-relations/scripts/relations_query.py`,
 extracting existing purpose/direction/traversal rules [E4], and copy it identically into
 `mir-mcp/shared/`. Keep it stdlib-only: v1 accepts the documented `edges:` mapping with
-three-string flow-sequence rows; reject unsupported YAML forms, tags, anchors, aliases,
+three-string flow-sequence rows, beside other top-level keys that it skips (amendment of 2026-12-28); reject unsupported YAML forms, tags, anchors, aliases,
 duplicate keys, and multiple documents with `E_FORMAT`. Differential fixtures against the
 existing YAML CLI must prove equivalence on that admitted subset, not full PyYAML parity.
 Canonical helper scripts remain passive skill assets; only `mir-mcp` declares the active server.
@@ -168,7 +168,8 @@ Only `handoff_pins` needs Git; all other tools forbid children. Use existing tru
 Only four suffix templates are allowed: `rev-parse --verify HEAD`,
 `status --porcelain=v1 --untracked-files=all --ignore-submodules=all`,
 `log -1 --format=%H -- <validated-relative-path>`, and
-`diff --quiet --no-ext-diff --no-textconv --ignore-submodules=all HEAD -- <validated-relative-path>`.
+`status --porcelain=v1 --untracked-files=no --ignore-submodules=all -- <validated-relative-path>`
+(amendment of 2026-12-28).
 The last replaces file-body retrieval for modification status. Slots accept validated paths
 only, never options, revisions, shell text, or arbitrary argv. Decode only commits/status booleans.
 
@@ -232,7 +233,7 @@ On macOS (primary), Linux and WSL (separate compatibility lanes), launch exactly
 with spaces. Only `${CLAUDE_PLUGIN_ROOT}` or `${PLUGIN_ROOT}`, respectively, substitutes that
 path [E7]. No shell, wrapper, `-c`, `-m`, interpreter fallback, or install command.
 
-Native Windows activation is refused in v1 per decision 1564223563987427390 and ADR-79.
+Native Windows activation is refused in v1 per owner decision and ADR-79.
 Later admission must specify native interpreter/path/null-device forms, Git/environment
 behavior, filesystem/protection tests, and address POSIX discovery such as
 `mir_ontology_runner.py:9`'s `pwd` import if that runner is used. Require a new reviewed
@@ -247,11 +248,12 @@ and `notifications/initialized` for `2025-11-25`, scoped to the stdio process [E
 era-specific envelopes to identical tool semantics. Reject unsupported versions; no deprecated
 features, HTTP/SSE fallback, or optional capabilities beyond tools.
 
-`tools/list` returns exactly the five tools in §4.2 table order, with one-line descriptions,
+`tools/list` returns exactly the five tools in §4.2 table order, with short descriptions that say
+what a tool returns, when to use it and what its answer does not prove (2026-12-25),
 closed input schemas, `outputSchema`, and `readOnlyHint: true`, `destructiveHint: false`,
-`openWorldHint: false` annotations. No examples, instruction dumps, dynamic tools, or extra
-discovery tools. Compact `structuredContent` with `content: []`
-avoids prose/JSON duplication. A client requiring duplication cannot pass unchanged.
+`openWorldHint: false` annotations. No dynamic tools or extra discovery tools. The server
+instructions hold only what is equal for all tools: the refusal codes and paging. Compact
+`structuredContent` with `content: []` avoids prose/JSON duplication. A client requiring duplication cannot pass unchanged.
 Tool-result cursors are independent of MCP discovery pagination.
 
 **B4 implementation evidence:** deterministically serialize the complete `tools/list` result;
@@ -300,7 +302,7 @@ Apply ADR-88 §2.2 items 4–5 without relaxation:
 - **Source in Mir Harness:** private source is unavailable to other users; public tools belong
   in Yoke under Harness management.
 - **Tools inside `mir-core`:** violates skills-only admission and enlarges ordinary skill-update authority.
-- **Agent Hub tools:** owner-only Agent Hub capabilities outside this public read-only contract.
+- **The `hub_*` tools:** owner-only capabilities of a private service outside this public read-only contract.
 - **Write tools in v1:** require separate mutation, recovery, and authority decisions.
 - **DB relation adapters in v1:** add consistency/WAL/sidecar contracts; v1 denies DB files.
 - **HTTP or SSE:** adds listener/deployment/authentication concerns to local tools.
@@ -325,11 +327,11 @@ evidence remain necessary; source tests and proposed text cannot establish deliv
 Out of scope:
 - native Windows activation;
 - write tools and DB relation adapters;
-- the Agent Hub tools;
+- the `hub_*` tools;
 - generic MCP admission;
 - any change to the `skills-hooks` acknowledgement or update behaviour.
 
-Accepted at release 0.13.32 (owner Discord 1564297975755448493), after implementation
+Accepted at release 0.13.32 (owner decision), after implementation
 f715b19 and e38add3. Runtime attestation on both hosts remains a per-host gate (§4.8).
 
 ## 9. Verification
@@ -411,9 +413,9 @@ checks remain future gates, not current passes.
   compatibility manifests; its [local MCP guide](https://developers.openai.com/plugins/deploy/desktop-only#configure-a-local-mcp-server)
   documents stdio/`${PLUGIN_ROOT}`. Claude's [manifest reference](https://code.claude.com/docs/en/plugins-reference#mcpservers)
   documents JSON references/`${CLAUDE_PLUGIN_ROOT}`.
-- **E8, parent-supplied owner authority/evidence:** Discord 2026-10-26 decisions
-  `1564217596600131598` (Hub exclusion/public tools), `1564220383337517089` (public Yoke
-  source/tools only), `1564223563987427390` (five tools/platform order/ADR).
+- **E8, parent-supplied owner authority/evidence:** decisions of 2026-10-26 on
+  Hub exclusion and public tools, on public Yoke source and tools only, and on five tools, platform
+  order and ADR.
   Harness `tasks/reports/yoke-public-mcp-tool-inventory-2026-10-26.md` is planning evidence,
   not added authority; constraint 12's repository source is independently verified in E6.
 - **E9, official protocol docs retrieved 2026-10-26:** MCP
@@ -428,8 +430,7 @@ checks remain future gates, not current passes.
 
 ## Amendment: 2026-10-27 — Codex launcher form
 
-Design authority is the owner-approved Yoke release chain for this session (Discord
-`1564297975755448493`, `1564320227062186065`, parent-supplied). This amends §4.6 and the
+Design authority is the owner-approved Yoke release chain for this session (parent-supplied). This amends §4.6 and the
 §4.8 attestation launcher for Codex only.
 
 After 0.13.33 was installed, Codex did not start the server. Its log showed that Codex
@@ -451,7 +452,7 @@ consumer renews its own `mir-mcp` acknowledgement.
 
 ## Amendment: 2026-10-27 — Consumer-local hook acknowledgement
 
-Owner decision: Discord `1564336518967857153` (parent-supplied), applying the consumer-local
+Owner decision (parent-supplied), applying the consumer-local
 acknowledgement rule to the hook package. This amends the §8 exclusion of `skills-hooks`
 acknowledgement and update behaviour; §4.8 items 1–2 now apply to both `mcp-stdio` and
 `skills-hooks` packages.
@@ -469,7 +470,7 @@ hook approval from the current consumer configuration, never from a provider con
 
 ## Amendment: 2026-10-27 — Legacy version negotiation and request metadata
 
-Owner decision: Discord `1564465079863484509` (parent-supplied). This amends §4.7; the
+Owner decision (parent-supplied). This amends §4.7; the
 original "Reject unsupported versions" sentence above is kept as history.
 
 Codex CLI 0.164.0 sends a legacy `initialize` requesting `2025-06-18`, then sends
@@ -490,7 +491,7 @@ the key is still refused. The package digest changes, so each consumer renews it
 
 ## Amendment: 2026-10-27 — Caching hints, failure text and per-pin Git failures
 
-Owner decision: Discord `1564607534323732632` (parent-supplied; the recommended options of the
+Owner decision (parent-supplied; the recommended options of the
 Harness items 10 and 11 preparation, each designed against its behavioural intent). This amends
 §4.7 and the Git limits; the original sentences above are kept as history.
 
@@ -516,7 +517,7 @@ The package digest changes, so each consumer renews its own `mir-mcp` acknowledg
 
 ## Amendment: 2026-10-27 — Host-local consumer acknowledgements
 
-Owner decision: Discord `1564633173516755045` (parent-supplied), choosing a git-ignored local
+Owner decision (parent-supplied), choosing a git-ignored local
 file after a Main check showed the earlier recommendation broke opt-in. This amends the
 "Consumer-local hook acknowledgement" amendment and every rule above that names
 `config/capability-sources.json` as the consumer's approval.
@@ -545,8 +546,8 @@ the same way. An approval is host-local state of the consumer that made it.
 
 ## Amendment: 2026-10-28 — Cloud-synced roots and byte-stable checkouts
 
-Owner decisions: Discord `1564632417304838205` (answer 7: refuse OneDrive-like synced storage
-with a warning; answer 6: the same behaviour on every OS) and `1564710844560969759` (start
+Owner decisions (answer 7: refuse OneDrive-like synced storage
+with a warning; answer 6: the same behaviour on every OS; start
 0.13.39), parent-supplied. This is the first of three releases toward a native Windows lane;
 the lane itself (§4.4-§4.8 for `windows`) is a later amendment and stays refused until then.
 
@@ -577,8 +578,8 @@ consumer renews its `mir-lifecycle-hooks` and `mir-mcp` acknowledgements.
 
 ## Amendment: 2026-10-28 — Native Windows manager and hooks (0.13.40)
 
-Owner decisions: Discord `1564632417304838205` (answer 6: the manager and the hooks behave on
-Windows as on other OSes) and `1564744151088627924` (start 0.13.40), parent-supplied. Second of
+Owner decisions (answer 6: the manager and the hooks behave on
+Windows as on other OSes; start 0.13.40), parent-supplied. Second of
 three releases; `mir-mcp` activation on native Windows stays refused (§4.4-§4.8 for `windows`
 remain the next amendment).
 
@@ -702,8 +703,8 @@ of the PC's enrollment (provider, registry, receipt, consumer clone, isolated CL
 applied with `active_integrity: true` and `restart-required` registration.
 ## 2026-11-24 amendment: verified direct native registration
 
-The owner selected option 3-A and retained option 4-B in decision
-1574619779908509879 (2026-11-24 11:56 KST), replying to 1574612185106096202.
+The owner selected option 3-A and retained option 4-B on
+2026-11-24.
 Clients start the Rust binary directly where verified native placement exists.
 Per-call worker process isolation remains unchanged.
 
@@ -737,3 +738,74 @@ discovery/attestation. Direct startup itself does not rehash; changes between
 verification and launch are outside that check's timing guarantee. The Python
 launcher retains its per-start check. This adds no executable layer, rollback
 mechanism or consumer authority.
+
+## Amendment: 2026-12-25 — Descriptions, parameter texts and server instructions
+
+The owner approved the texts of the tools on 2026-12-25. This amends the table heading of §4.2 and the
+sentence of §4.7 on descriptions. A model chooses a tool by its description, so a label of a few words is
+not enough.
+
+- A description has at most 512 bytes. It says what the tool returns, when to use it and what its answer
+  does not prove. It has no example call and no history.
+- A parameter has a description where its name, type and limits leave a question open: `query`, `anchor`,
+  `purpose` and `depth`. `purpose` names what each of its values asks for.
+- The answers to `initialize` and `server/discover` carry `instructions` of at most 512 bytes: what the
+  refusal codes ask of the caller, and how paging works.
+- Names, parameters, types, limits, output schemas and refusal codes are unchanged, and both servers
+  hold the same texts.
+
+The limit of 16,384 bytes for one answer line sets the length. The largest description has 470 bytes
+and the five together 2,301. The `tools/list` line has 15,950 bytes, and 16,207 with a request id
+of 256 plain characters. A longer text needs the same measurement first. An id of that length made of
+characters that JSON must escape can pass the limit, and its answer is then a refusal.
+`tests/support_mcp_protocol.py` holds the limits. The package digest changes, so every host renews its
+approval of `mir-mcp` when it takes the new bytes.
+
+## Amendment: 2026-12-27 — A refusal says what to do, and a match has a name
+
+A comparison of both servers on the maps and graphs of real repositories gave equal answers for every request, and
+showed two gaps that no fixture had. Most repositories declare no graph, and some have no map: the answer was a bare
+`E_IO`, a code that the server instructions do not explain. And an entry without `name` or `label` was called by
+its pointer; no question of those maps has either.
+
+- `E_IO`, `E_FORMAT` and `E_PROTECTED` of the four map tools and `E_IO`, `E_FORMAT` and `E_SCHEMA` of
+  `relations_query` carry one fixed sentence in `data.unknowns` and in the text of the failure, as `E_CLOUD_SYNC`
+  does. A sentence names the file that the tool reads and the next step. It holds no path, value or content of the
+  repository, so the rule "no protected output" of §4.4 stands. Codes, output schemas and server instructions are
+  unchanged.
+- The `label` of a match is the first of `name`, `label`, `question`, `rule` and `id` that is not empty, otherwise
+  the pointer.
+- The recorded transcript of `relations_query` changed in its 17 refusals and nowhere else.
+- What a tool accepts is unchanged here. The next amendment changes it for a graph with a further top-level key and for
+  a map with a protected reference.
+
+## Amendment: 2026-12-28 — No write into the index, other keys of a graph, protected references of a map
+
+The same comparison on real repositories showed three things that this decision had fixed otherwise. The owner decided
+each of them on 2026-12-28.
+
+- **Git.** `git diff` writes new file times into the index of the repository that it reads, also with
+  `--no-optional-locks` (seen with Git 2.54.0). That breaks "no writes anywhere" of §4.4. The question whether a file
+  differs from `HEAD` now goes to `status` with one validated path. The answer differs in one case: a change that is
+  staged while the file has its old content again counts as modified, because the index holds it.
+- **Graph.** `relations_query` skips every top-level key beside `edges:`. A key that comes twice, a further document, a
+  tag, an anchor, an alias and a value that could go on in the next line at column 0 are still `E_FORMAT`, so no line
+  of another key is taken for an edge. The differential fixtures cover both.
+- **Protected references.** One reference to a protected path no longer refuses the whole map. The three map tools put
+  `[protected1]`, `[protected2]` … in its place, one mark for one path. `ontology_validate` names it by its pointer with the
+  warning `W_PROTECTED`; `ontology_impact` reports nothing about whether it still resolves. The path is neither read nor
+  shown, and a search does not find its words. `handoff_pins` reads no reference and goes on. A protected path in the call and a
+  protected map are refused as before, and so is a reference that leaves the root (`E_PATH`).
+
+Input and output schemas, server instructions and refusal codes are unchanged. The sentences for `E_FORMAT` of
+`relations_query` and `E_PROTECTED` of the map tools say the new rules.
+
+## Amendment: 2026-12-28 — The sentences for a wrong folder and for a time-out
+
+An inspection found that the sentence of `E_IO` sent the caller of `handoff_pins` the wrong way: that tool needs no map,
+and most of its `E_IO` come from a wrong `target_root`. A time-out was still a bare code.
+
+- `handoff_pins` has its own sentence for `E_IO`. The other sentences of the four map tools are shared as before.
+- `E_TIMEOUT` carries one sentence for all five tools, also where the server gives up on a call from outside.
+- Both sentences are fixed texts of the program, so §4.4 stands. Codes, schemas and server instructions are unchanged. The
+  package digest changes, so every host renews its approval of `mir-mcp` when it takes the new bytes.

@@ -2,6 +2,7 @@
 //! puts every file back.
 use super::{
     Reply, contract, files,
+    pending::{self, Change, Content, Place},
     record::{self, Run},
     refusal,
     run::{self, Defect},
@@ -11,12 +12,10 @@ use crate::{
     digest::sha256,
     executor_process_unix::interruption,
     executor_verifier::{is_secret, secret_patterns},
-    plugin_pre_tool_entry::secret,
 };
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    fs::{self, File},
+    fs,
     io::{self, Write},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -26,18 +25,6 @@ use std::{
 };
 
 const MOST: usize = 20;
-/// Its presence in a record says that files of the project may still be broken.
-const PENDING: &str = "pending.json";
-
-/// Bytes and mode, None for a file that is not there.
-type Content = Option<(Vec<u8>, u32)>;
-
-#[derive(Serialize, Deserialize)]
-struct Change {
-    path: String,
-    now: Content,
-    broken: Content,
-}
 
 fn content(root: &Path, path: &str) -> Result<Content, &'static str> {
     let Some(bytes) = files::read(root, path)? else {
@@ -48,7 +35,7 @@ fn content(root: &Path, path: &str) -> Result<Content, &'static str> {
     Ok(Some((bytes, mode)))
 }
 
-fn git(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Option<Output> {
+pub(super) fn git(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Option<Output> {
     let mut command = Command::new("git");
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
         command.env_remove(name);
@@ -82,12 +69,7 @@ fn guard(root: &Path, path: &str, secrets: &[String]) -> Result<(), &'static str
     if !contract::relative(path) || files::entry(root, path).is_err() {
         return Err("unsafe-path");
     }
-    let folded = path.to_ascii_lowercase();
-    if folded.split('/').any(|part| part == ".git")
-        || [files::FILE, files::KIT].contains(&folded.as_str())
-        || folded.rsplit('/').next().is_some_and(secret)
-        || is_secret(path, secrets).unwrap_or(true)
-    {
+    if pending::protected(path) || is_secret(path, secrets).unwrap_or(true) {
         return Err("protected-path");
     }
     Ok(())
@@ -225,20 +207,6 @@ fn put(root: &Path, path: &str, id: &str, new: &Content) -> io::Result<()> {
     slot.sync_file()?.sync_all()
 }
 
-/// Everything that a restore needs is on the disk before the first write to the project.
-fn store(dir: &Path, root: &Path, changes: &[Change]) -> io::Result<()> {
-    let part = dir.join("pending.tmp");
-    let journal = serde_json::to_vec(&(root.to_string_lossy(), changes))?;
-    record::write(&part, &journal)?;
-    File::open(&part)?.sync_all()?;
-    fs::rename(part, dir.join(PENDING))?;
-    File::open(dir)?.sync_all()
-}
-
-fn load(dir: &Path) -> Option<(String, Vec<Change>)> {
-    serde_json::from_slice(&fs::read(dir.join(PENDING)).ok()?).ok()
-}
-
 /// Puts back what still has the broken bytes. Newer bytes of somebody else stay, and the
 /// saved ones become a file of the record.
 fn restore(dir: &Path, root: &Path, id: &str, changes: &[Change]) -> Vec<Value> {
@@ -262,7 +230,7 @@ fn restore(dir: &Path, root: &Path, id: &str, changes: &[Change]) -> Vec<Value> 
         } else {
             saved = now.as_ref().map(|(bytes, _)| {
                 let file = dir.join(format!("saved-{i:02}"));
-                let _ = record::write(&file, bytes);
+                let _ = pending::keep(&file, bytes);
                 done &= fs::read(&file).is_ok_and(|kept| kept == *bytes);
                 file.to_string_lossy().into_owned()
             });
@@ -272,35 +240,40 @@ fn restore(dir: &Path, root: &Path, id: &str, changes: &[Change]) -> Vec<Value> 
         rows.push(json!({"path":path,"state":state,"saved":saved}));
     }
     if done {
-        let _ = fs::remove_file(dir.join(PENDING));
+        pending::settle(dir);
     }
     rows
 }
 
-/// Repairs what a killed `prove` of this checkout left.
+/// Repairs what a killed `prove` of this checkout left. It needs no temporary folder.
 pub(super) fn recover() -> Option<Value> {
-    let project = super::project().ok()?;
-    let name = &project.contract.as_ref()?.project;
-    let base = record::directory(name, false).ok()?;
-    let root = project.root.to_string_lossy();
+    let root = std::env::current_dir().ok()?;
+    let durable = Place::all(&root);
+    let contract = super::project().ok().and_then(|project| project.contract);
+    let runs = contract.and_then(|c| record::directory(&c.project, false).ok());
+    let older = runs.clone().map(Place::older);
     let pending = || {
-        let ids = record::ids(&base).unwrap_or_default().into_iter();
-        let found = ids.filter_map(|id| Some((id.clone(), load(&base.join(id))?)));
-        let ours = found.filter(|(_, journal)| journal.0 == root);
-        ours.collect::<Vec<_>>()
+        let places = durable.iter().chain(&older);
+        let mut found: Vec<_> = places.flat_map(|place| place.records(&root)).collect();
+        // The newest break of a file goes first.
+        found.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        found
     };
     if pending().is_empty() {
         return None;
     }
     // A `prove` that lives holds the lock and looks after its own files.
-    let _alone = record::lock(&project.root, true).ok()?;
+    let _alone = record::lock(&root, true).ok()?;
     let mut repaired = Vec::new();
-    for (id, (_, changes)) in pending() {
-        let dir = base.join(&id);
-        let files = restore(&dir, &project.root, &id, &changes);
-        let _ = fs::remove_dir(dir);
+    for (id, dir, changes) in pending() {
+        let files = restore(&dir, &root, &id, &changes);
+        if let Some(runs) = &runs {
+            // The killed run had no time for its logs.
+            let _ = fs::remove_dir(runs.join(&id));
+        }
         repaired.push(json!({"run":id,"files":files}));
     }
+    durable.iter().for_each(Place::tidy);
     (!repaired.is_empty()).then(|| json!(repaired))
 }
 
@@ -336,18 +309,19 @@ pub(super) fn prove(input: &[u8]) -> Result<Reply, &'static str> {
             return Ok((code, reply));
         }
     };
+    let place = Place::choose(root, &changes)?;
     let record = Run::create(&request.project)?;
-    let (dir, id) = (&record.dir, &record.id);
+    let id = &record.id;
     let mut seen = start(&record).inspect_err(|_| record.discard())?;
     let first = json!({"status":seen.status,"counts":seen.result["counts"]});
     let (mut status, mut broken, mut files) = ("already-red", None, Vec::new());
     if seen.status == "passed" {
-        store(dir, root, &changes).map_err(|_| {
-            let _ = fs::remove_dir_all(dir);
+        let saved = place.store(id, root, &changes).map_err(|_| {
+            record.discard();
             "record-unavailable"
         })?;
         let second = damage(root, id, &changes).and_then(|()| start(&record));
-        files = restore(dir, root, id, &changes);
+        files = restore(&saved.dir, root, id, &changes);
         let has = |state: &str| files.iter().any(|file| file["state"] == state);
         broken = Some(second.as_ref().map_or_else(|reason| *reason, |s| s.status));
         status = match &second {

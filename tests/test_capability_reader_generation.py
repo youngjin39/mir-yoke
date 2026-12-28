@@ -7,11 +7,8 @@ import stat
 from contextlib import contextmanager
 
 import pytest
-from test_capability_generation import HOME as HOME
-from test_capability_generation import LEAVES as LEAVES
-from test_capability_generation import generation_home as generation_home
-from test_capability_generation import record as record
-from test_capability_generation import write_record as write_record
+from support_capability_generation import HOME, LEAVES, record, write_record
+from support_capability_generation import generation_home as generation_home
 
 from mir.core.capabilities import manager
 
@@ -229,9 +226,11 @@ def test_reader_observe_reports_guard_presence_without_creating_it(
 
     if kind == "absent":
         # Positive control: a real guard acquisition trips the same spy.
+        home.capability_home = home._capability_home_anchor
+        home.project_root = home.capability_home.parent
         with forbid_writes(monkeypatch) as attempts:
-            with pytest.raises(manager.CapabilityError):
-                with home._converted_apply_guard():
+            with pytest.raises(PermissionError):
+                with home._capability_apply_guard():
                     pass
         assert attempts == ["mkdir"]
         assert not os.path.lexists(guard)

@@ -84,6 +84,27 @@ impl std::fmt::Display for HttpError {
 
 impl std::error::Error for HttpError {}
 
+/// An address in a message loses its user, its password and its query, for a message is
+/// stored and sent on. If an `@` follows the first `?`, either may belong to a password, so
+/// the whole address goes.
+pub(crate) fn without_secrets(message: &str) -> String {
+    let secrets = regex::Regex::new(r"(://)[^?\n]*(?:\?.*@.*|@)|\?.*");
+    let masked = secrets.map(|secrets| secrets.replace_all(message, "$1").into_owned());
+    masked.unwrap_or_else(|e| e.to_string())
+}
+
+/// A text of the service without the key that it got. A quoted line of the service spells a
+/// quote and a backslash with one more backslash.
+fn without_key(text: &str, key: &str) -> String {
+    let backslashes = key.replace('\\', r"\\");
+    let spellings = [backslashes.replace('\'', r"\'"), backslashes, key.into()];
+    let mut text = text.to_owned();
+    for spelling in spellings.iter().filter(|spelling| !spelling.is_empty()) {
+        text = text.replace(spelling, "");
+    }
+    text
+}
+
 /// The caller owns transport, connection policy and any real network authority.
 pub trait Transport {
     fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, HttpError>;
@@ -92,6 +113,7 @@ pub trait Transport {
 
 pub struct OmlxHttpBackend<T> {
     cfg: BackendCfg,
+    key: String,
     headers: BTreeMap<String, String>,
     transport: T,
     closed: bool,
@@ -108,6 +130,7 @@ impl<T: Transport> OmlxHttpBackend<T> {
         headers.insert("content-type".into(), "application/json".into());
         Self {
             cfg,
+            key,
             headers,
             transport,
             closed: false,
@@ -135,6 +158,13 @@ impl<T: Transport> OmlxHttpBackend<T> {
     }
 
     pub fn encode(&mut self, texts: &[String]) -> Result<Vec<Vec<f64>>, HttpError> {
+        self.request(texts).map_err(|mut e| {
+            e.message = without_secrets(&e.message);
+            e
+        })
+    }
+
+    fn request(&mut self, texts: &[String]) -> Result<Vec<Vec<f64>>, HttpError> {
         if self.closed {
             return Err(HttpError::new(
                 "RuntimeError",
@@ -163,6 +193,10 @@ impl<T: Transport> OmlxHttpBackend<T> {
             body: json!({"model": self.cfg.model, "input": texts}),
             timeout: json!({"connect": timeout, "read": timeout,
                 "write": timeout, "pool": timeout}),
+        });
+        let response = response.map_err(|mut e| {
+            e.message = without_key(&e.message, &self.key);
+            e
         })?;
         if !(200..300).contains(&response.status) {
             let kind = match response.status {
@@ -177,7 +211,9 @@ impl<T: Transport> OmlxHttpBackend<T> {
                 format!(
                     "{kind} '{} {}' for url '{url}'\nFor more information check: \
                  https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{}",
-                    response.status, response.reason, response.status
+                    response.status,
+                    without_key(&response.reason, &self.key),
+                    response.status
                 ),
             ));
         }

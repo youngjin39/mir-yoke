@@ -43,14 +43,23 @@ pub(super) struct TestsPlan {
     kit: Option<Vec<u8>>,
 }
 
+fn profile_slug(root: &Path) -> Option<String> {
+    let bytes = read(root, ".mir/repo-profile.toml").ok()??;
+    let profile: toml::Value = std::str::from_utf8(&bytes).ok()?.parse().ok()?;
+    let slug = profile.get("repo")?.get("slug")?.as_str()?;
+    id(slug).then(|| slug.to_owned())
+}
+
 fn draft(
     root: &Path,
     record: Option<&Kit>,
     gaps: &mut Vec<String>,
 ) -> Result<Contract, &'static str> {
+    // Many folders are numbered ("01.demo") and no valid ID; their Profile names the project.
     let project = record
-        .map(|k| k.project.as_str())
-        .or_else(|| root.file_name()?.to_str())
+        .map(|k| k.project.clone())
+        .or_else(|| profile_slug(root))
+        .or_else(|| root.file_name()?.to_str().map(str::to_owned))
         .filter(|p| id(p))
         .ok_or("invalid-project")?;
     let mut checks = Vec::new();
@@ -74,10 +83,13 @@ fn draft(
                 claim: claim.into(),
                 command: Command::Kit { kit: key.into() },
                 cwd: ".".into(),
-                adapter: if key == "test" { "steps" } else { "validator" }.into(),
+                // The wrapper hides the framework, so its exit code is all that a run can read.
+                adapter: "validator".into(),
                 recipe,
                 timeout_s: 180,
-                admission: "approval".into(),
+                // The plan shows the draft before `apply` writes it, and nothing starts a check
+                // without a request that names it.
+                admission: "auto".into(),
             });
         }
     }
@@ -88,7 +100,7 @@ fn draft(
     Ok(Contract {
         v: 1,
         kind: "contract".into(),
-        project: project.into(),
+        project,
         scratch: "private".into(),
         checks,
     })

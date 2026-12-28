@@ -1,4 +1,4 @@
-"""F01-Y: isolated retained-package contracts; capture only from the pinned revision."""
+"""F01-Y: isolated retained-package contracts; run this file to capture them from the work tree."""
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN = ROOT / "tests/fixtures/retained_package_closure.json"
-PIN = "039a188d69512d39f159038edf7d18f9b9b1e4d2"
+ROUTES = ("cli", "mcp")
 # Only this explicitly listed closure is copied; imports cannot borrow other mir modules.
 PROBE = r'''
 import hashlib
@@ -89,18 +89,15 @@ print(json.dumps(result, sort_keys=True))
 '''
 
 
-def stage(destination, manifest, route, pin=None):
+def stage(destination, manifest, route):
     """Materialize exact source files, including every package initializer and resource."""
     paths = dict.fromkeys(manifest["files"][route])
     mapping = {path: path for path in paths}
     mapping.update(manifest["resources"][route])
     for source, target in mapping.items():
-        data = (subprocess.run(
-            ["git", "show", f"{pin}:{source}"], cwd=ROOT, check=True, capture_output=True,
-        ).stdout if pin else (ROOT / source).read_bytes())
         path = destination / target
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        path.write_bytes((ROOT / source).read_bytes())
     (destination / "home").mkdir()
 
 
@@ -123,7 +120,7 @@ def manifest():
     return json.loads(FROZEN.read_text())
 
 
-@pytest.mark.parametrize("route", ["bridge", "cli", "mcp"])
+@pytest.mark.parametrize("route", ROUTES)
 def test_retained_package_contract(tmp_path, manifest, route):
     stage(tmp_path, manifest, route)
     check(probe(tmp_path, manifest, route), manifest["expected"][route])
@@ -131,9 +128,9 @@ def test_retained_package_contract(tmp_path, manifest, route):
 
 # Every retained module, initializer and resource is independently indispensable.
 CASES = json.loads(FROZEN.read_text())
-MUTANTS = [(route, path) for route in ("bridge", "cli", "mcp")
+MUTANTS = [(route, path) for route in ROUTES
            for path in CASES["files"][route]]
-MUTANTS += [(route, path) for route in ("bridge", "cli", "mcp")
+MUTANTS += [(route, path) for route in ROUTES
             for path in CASES["resources"][route].values()]
 
 
@@ -149,10 +146,10 @@ def test_contract_rejects_missing_file(tmp_path, manifest, route, path):
     "src/mir/core/adoption/__init__.py", "src/mir/core/capabilities/__init__.py",
 ])
 def test_contract_rejects_empty_initializer(tmp_path, manifest, path):
-    stage(tmp_path, manifest, "bridge")
+    stage(tmp_path, manifest, "cli")
     (tmp_path / path).write_text("")
     with pytest.raises(AssertionError):
-        check(probe(tmp_path, manifest, "bridge"), manifest["expected"]["bridge"])
+        check(probe(tmp_path, manifest, "cli"), manifest["expected"]["cli"])
 
 
 def capture():
@@ -162,11 +159,13 @@ def capture():
     parser.add_argument("--red", action="store_true")
     args = parser.parse_args()
     manifest = json.loads(FROZEN.read_text())
-    assert manifest["reference_pin"] == PIN
-    for route in ("bridge", "cli", "mcp"):
+    for part in ("routes", "files", "resources"):
+        manifest[part] = {route: manifest[part][route] for route in ROUTES}
+    expected = {}
+    for route in ROUTES:
         target = args.scratch.resolve() / route
         target.mkdir(parents=True, exist_ok=False)
-        stage(target, manifest, route, PIN)
+        stage(target, manifest, route)
         if args.red:
             broken = ("src/mir/core/adoption/__init__.py" if route != "mcp"
                       else "plugins/mir-mcp/shared/relations_query.py")
@@ -177,7 +176,8 @@ def capture():
             check(result, manifest["expected"][route])
         assert result.returncode == 0, result.stderr
         assert result.stderr == ""
-        manifest.setdefault("expected", {})[route] = json.loads(result.stdout)
+        expected[route] = json.loads(result.stdout)
+    manifest["expected"] = expected
     args.output.write_text("{\n" + ",\n".join(
         "  " + json.dumps(key) + ": " + json.dumps(value)
         for key, value in manifest.items()

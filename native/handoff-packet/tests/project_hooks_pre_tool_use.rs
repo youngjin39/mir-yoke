@@ -6,6 +6,10 @@
 mod digest;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/guard_answer.rs"]
+mod guard_answer;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -255,11 +259,12 @@ fn prepare(case: &Case, scratch: &Path, shell: bool) -> Command {
                 mode(&path, *value);
             }
             Entry::Copy { copy, mode: value } => {
-                let source = match copy {
-                    Source::ShippedDenyList => repository().join(DENY_LIST),
-                    Source::ProjectHooks => NATIVE.into(),
-                };
-                executable::copy(source, &path).unwrap();
+                match copy {
+                    Source::ShippedDenyList => {
+                        executable::copy(repository().join(DENY_LIST), &path).unwrap();
+                    }
+                    Source::ProjectHooks => shared_program::link(NATIVE, &path),
+                }
                 mode(&path, *value);
             }
         }
@@ -330,7 +335,13 @@ fn snapshot(project: &Path) -> BTreeMap<String, Value> {
     result
 }
 
-fn normalize_changed(path: &str, mut entry: Value, prior: Option<&Value>, scratch: &Path) -> Value {
+fn normalize_changed(
+    path: &str,
+    mut entry: Value,
+    prior: Option<&Value>,
+    scratch: &Path,
+    shell: bool,
+) -> Value {
     if let Some(text) = entry["text"].as_str() {
         let mut text = normalize(text, scratch);
         if matches!(path, INVOCATION | BYPASS) {
@@ -344,6 +355,12 @@ fn normalize_changed(path: &str, mut entry: Value, prior: Option<&Value>, scratc
                 r#""ts":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|\+00:00)""#,
             )
             .unwrap();
+            // The frozen lines are older than the keys `use` and `reason` of the native guard.
+            let appended = if path == INVOCATION && !shell {
+                guard_answer::without_keys(appended)
+            } else {
+                appended.to_owned()
+            };
             for row in appended.lines() {
                 assert!(timestamp.is_match(row), "{path}: {row}");
                 let value: Value = serde_json::from_str(row).unwrap();
@@ -352,7 +369,7 @@ fn normalize_changed(path: &str, mut entry: Value, prior: Option<&Value>, scratc
                 }
             }
             text = timestamp
-                .replace_all(appended, r#""ts":"@UTC@""#)
+                .replace_all(&appended, r#""ts":"@UTC@""#)
                 .into_owned();
             if path == INVOCATION {
                 let duration = regex::Regex::new(r#""duration_ms":[0-9]+"#).unwrap();
@@ -411,18 +428,24 @@ fn run_case(case: &Case, shell: bool, forbid_grep: bool) -> Expected {
         .output()
         .unwrap();
     assert!(!marker.exists(), "{}: grep marker appeared", case.id);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let stderr = if shell {
+        &stderr
+    } else {
+        guard_answer::without_hint(&stderr)
+    };
     let after = snapshot(&project);
     Expected {
         exit: output.status.code().unwrap(),
         stdout: normalize(&String::from_utf8(output.stdout).unwrap(), &scratch),
-        stderr: normalize(&String::from_utf8(output.stderr).unwrap(), &scratch),
+        stderr: normalize(stderr, &scratch),
         delta: after
             .iter()
             .filter(|(path, entry)| before.get(*path) != Some(*entry))
             .map(|(path, entry)| {
                 (
                     path.clone(),
-                    normalize_changed(path, entry.clone(), before.get(path), &scratch),
+                    normalize_changed(path, entry.clone(), before.get(path), &scratch, shell),
                 )
             })
             .collect(),

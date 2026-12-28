@@ -1,6 +1,8 @@
 #![cfg(unix)]
-#[path = "support/executable.rs"]
-mod executable;
+#[path = "support/parent_help.rs"]
+mod parent_help;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use serde_json::Value;
 use std::{
     ffi::OsString,
@@ -54,7 +56,16 @@ fn linux_records_preserve_exact_bytes_and_raw_path() {
 }
 
 fn check(indices: &[usize]) {
-    let records = expected_records(cfg!(target_os = "linux"));
+    let mut records = expected_records(cfg!(target_os = "linux"));
+    // Both ask `migrate status` for a database that is not there. The records have the error of
+    // SQLite; since 2026-12-24 the answer is the line of the other commands.
+    for i in [1, 2] {
+        let line = "no memory.db at raw-\\udcff.db \u{2014} run `mir migrate up` first\n";
+        let hex: String = line.bytes().map(|b| format!("{b:02x}")).collect();
+        records[i]["exit"] = 2.into();
+        records[i]["stdout"] = hex.into();
+        records[i]["stderr"] = "".into();
+    }
     for &i in indices {
         let r = &records[i];
         let temp = tempfile::tempdir().unwrap();
@@ -70,7 +81,7 @@ fn check(indices: &[usize]) {
         let executable = if r["deleted"] == true {
             std::path::PathBuf::from(env!("CARGO_BIN_EXE_mir"))
         } else {
-            executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+            shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
             mir
         };
         let python =
@@ -100,7 +111,11 @@ fn check(indices: &[usize]) {
             Some(r["exit"].as_i64().unwrap() as i32),
             "exit record {i}"
         );
-        assert_eq!(out.stdout, bytes(&r["stdout"]), "stdout record {i}");
+        let stdout = match String::from_utf8(bytes(&r["stdout"])) {
+            Ok(text) => parent_help::stdout(&text).into_bytes(),
+            Err(raw) => raw.into_bytes(),
+        };
+        assert_eq!(out.stdout, stdout, "stdout record {i}");
         assert_eq!(out.stderr, bytes(&r["stderr"]), "stderr record {i}");
         let cwd = root.join("cwd");
         let raw_db = cwd.join(OsString::from_vec(b"raw-\xff.db".to_vec()));

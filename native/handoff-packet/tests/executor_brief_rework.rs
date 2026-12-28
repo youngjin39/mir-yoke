@@ -1,26 +1,10 @@
 //! Project consumer-entry brief controls using an offline synthetic provider.
 use std::{fs, path::PathBuf, process::Command};
 
-fn python() -> PathBuf {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|name| {
-            let out = Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            // An alias can succeed without printing a path: skip empty or
-            // undecodable output and require the selected interpreter to run.
-            let path = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
-            (out.status.success()
-                && Command::new(&path)
-                    .args(["-c", "pass"])
-                    .output()
-                    .is_ok_and(|check| check.status.success()))
-            .then_some(path)
-        })
-        .expect("Python is required for offline fixture setup")
-}
+#[path = "support/python.rs"]
+mod python;
+use python::python;
+
 // Removes a scratch directory this test created exclusively, also on a panic.
 struct Cleanup(PathBuf);
 impl Drop for Cleanup {
@@ -39,14 +23,14 @@ fn project(case: &str) {
 import runpy,pathlib,sys,json,sqlite3,subprocess
 crate,root=map(pathlib.Path,sys.argv[1:3]); binary=sys.argv[3]; case=sys.argv[4]
 p=runpy.run_path(str(crate.parents[1]/'tests/fixtures/executor_brief_policy_support.py'))
-root=root/'repo'; _,env,args=p['seed'](root,False)
+root=root/'repo'; _,env,args=p['seed'](root)
 payload=p['brief_payload']()
 if case=='missing': payload.pop('version')
 if case.startswith('v1'):
  payload.update(version=1, verification_ids=[], verification_commands=['check'])
 (root/'brief.json').write_text(json.dumps(payload))
 if case in ('saved','v1-resume'):
- args=p['DISPATCH']['resume'](root,'current')
+ args=p['DISPATCH']['resume'](root)
  with sqlite3.connect(root/'tasks/jobs.db') as db:
   opts=json.loads(db.execute('SELECT dispatch_options_json FROM jobs').fetchone()[0]); opts['verify_cmds']=[] if case=='v1-resume' else ['python-tests']
   db.execute('UPDATE jobs SET codex_args=?, dispatch_options_json=?',(json.dumps(['exec','REPLACED RESUME PROMPT'] if case=='saved' else []),json.dumps(opts)))
@@ -138,8 +122,7 @@ fn python_discovery_skips_empty_successful_alias() {
             case,
             child.status.success(),
             fs::read_to_string(&record).ok(),
-            text.lines()
-                .any(|line| line == "Python is required for offline fixture setup"),
+            text.lines().any(|line| line == "this test needs Python"),
         ));
     }
     assert_eq!(

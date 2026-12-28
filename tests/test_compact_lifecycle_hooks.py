@@ -9,9 +9,11 @@ import sys
 from pathlib import Path
 
 import pytest
+from e02a_binary import binary
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOKS = ROOT / ".claude" / "hooks"
+# The stock Kit starts these scripts.
+HOOKS = ROOT / "templates" / "common-harness" / ".claude" / "hooks"
 EVIDENCE = Path(".mir/runtime/hook-invocations.jsonl")
 
 
@@ -19,8 +21,6 @@ def _run_hook(
     name: str,
     project_dir: Path,
     payload: dict[str, object],
-    *,
-    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["CLAUDE_PROJECT_DIR"] = str(project_dir)
@@ -32,7 +32,6 @@ def _run_hook(
         input=json.dumps(payload),
         capture_output=True,
         text=True,
-        timeout=timeout,
         check=False,
     )
 
@@ -350,11 +349,15 @@ def test_should_complete_session_end_within_codex_timeout(tmp_path: Path) -> Non
     handoff.write_text("# Session Handoff\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q"], cwd=project, check=True)
 
-    completed = _run_hook(
-        "session-end.sh",
-        project,
-        {"reason": "other"},
+    completed = subprocess.run(
+        [binary("project-hooks", "W5_PROJECT_HOOKS_BINARY"), "session-end"],
+        cwd=project,
+        env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)},
+        input=json.dumps({"reason": "other"}),
+        capture_output=True,
+        text=True,
         timeout=3,
+        check=False,
     )
 
     assert completed.returncode == 0, completed.stderr

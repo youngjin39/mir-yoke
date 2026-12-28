@@ -1,5 +1,8 @@
-#[path = "support/executable.rs"]
-mod executable;
+#[cfg(unix)]
+#[path = "support/parent_help.rs"]
+mod parent_help;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use serde_json::Value;
 use std::{fs, process::Command};
 
@@ -203,7 +206,7 @@ fn check_family(family: &str) {
         };
         let mir = bin.join(format!("mir{}", std::env::consts::EXE_SUFFIX));
         #[cfg(unix)]
-        executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+        shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
         #[cfg(windows)]
         fs::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
         fs::create_dir(root.join("config")).unwrap();
@@ -248,6 +251,19 @@ fn check_family(family: &str) {
                 .unwrap()
                 .replace(root.to_str().unwrap(), "@ROOT@")
         };
+        let mut r = r.clone();
+        // The reference created an empty database for this refusal and then failed on it. A
+        // read creates none, and says so since 2026-12-24.
+        if r["argv"][0] == "migrate" && r["argv"][1] == "status" && r["setup"] == false {
+            let line = "no memory.db at memory.db \u{2014} run `mir migrate up` first\n";
+            for (key, value) in [
+                ("exit", 2.into()),
+                ("stdout", line.into()),
+                ("stderr", "".into()),
+            ] {
+                r[key] = value;
+            }
+        }
         assert_eq!(
             output.status.code(),
             Some(r["exit"].as_i64().unwrap() as i32),
@@ -256,7 +272,7 @@ fn check_family(family: &str) {
         );
         assert_eq!(
             normalize(output.stdout),
-            r["stdout"].as_str().unwrap(),
+            parent_help::stdout(r["stdout"].as_str().unwrap()),
             "{}",
             r["argv"]
         );
@@ -274,10 +290,9 @@ fn check_family(family: &str) {
                     0
                 ))
                 .unwrap(),
-                "018"
+                "019"
             );
         }
-        // The reference created an empty database for this refusal; a read creates none.
         if r["argv"][0] == "migrate" && r["argv"][1] == "status" && r["setup"] == false {
             assert!(!root.join("memory.db").exists(), "{}", r["argv"]);
         }
@@ -313,7 +328,7 @@ fn missing_managed_interpreter_refuses() {
         .path()
         .join(format!("mir{}", std::env::consts::EXE_SUFFIX));
     #[cfg(unix)]
-    executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
     #[cfg(windows)]
     fs::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
     let out = Command::new(mir)

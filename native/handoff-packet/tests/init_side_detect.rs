@@ -10,7 +10,8 @@ const CLAUDE: &str = ".claude/settings.json";
 const CLAUDE_LOCAL: &str = ".claude/settings.local.json";
 const CODEX: &str = ".codex/hooks.json";
 const STOP: &str = ".claude/hooks/mir-stop.sh";
-const STOP_BYTES: &[u8] = include_bytes!("../../../.claude/hooks/mir-stop.sh");
+const STOP_BYTES: &[u8] =
+    include_bytes!("../../../docs/_archive/before-mir-central/.claude/hooks/mir-stop.sh");
 const DOUBLE: &str = "double-pre-tool-guard";
 const PUBLISHED_MATCHER: &str = "^(Bash|apply_patch|Edit|Write)$";
 const WIDE_MATCHER: &str = "Bash|Edit|Write|MultiEdit|apply_patch|Read";
@@ -305,7 +306,8 @@ fn session_start_note_absent_when_excepted() {
 }
 
 const RESUME: &str = ".claude/hooks/compact-resume.sh";
-const RESUME_BYTES: &[u8] = include_bytes!("../../../.claude/hooks/compact-resume.sh");
+const RESUME_BYTES: &[u8] =
+    include_bytes!("../../../docs/_archive/before-mir-central/.claude/hooks/compact-resume.sh");
 const STOP_COMMAND: &str = r#"bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/mir-stop.sh""#;
 const CODEX_RESUME: &str = r#"project_root="$(git rev-parse --show-toplevel)" && CLAUDE_PROJECT_DIR="$project_root" bash "$project_root/.claude/hooks/compact-resume.sh""#;
 const UNMATCHED_GUARD: &str = "bash .claude/hooks/pre-tool-use.sh";

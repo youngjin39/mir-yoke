@@ -1,8 +1,8 @@
-"""Generate normalized process-byte and durable-state oracles using the Python CLI.
+"""Seed a home for the direct executor and read what a run left there.
 
-Run with a caller-owned scratch directory; no provider, consumer, or memory DB is used.
-Only paths, elapsed durations, generated IDs, UTC timestamps, and platform CRLF
-line endings are normalized. Other bytes retain Python repr and JSON spelling.
+No provider, consumer, or memory DB is used. Only paths, elapsed durations, generated IDs, UTC
+timestamps, and platform CRLF line endings are normalized. Other bytes retain Python repr and
+JSON spelling.
 """
 from __future__ import annotations
 
@@ -17,11 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent
-CASES = ('success', 'error', 'timeout', 'async_success', 'background_success',
-         'cancel_before_start', 'validate_brief_raises', 'provider_replacement', 'input_limit',
-         'hook_order', 'missing_identity', 'partial_identity', 'unknown_change',
-         'timeout_range', 'codex_args_file', 'input_file_limit', 'pre_execute_refusal',
-         'ledger_revalidation')
+PACKAGE = ROOT / 'docs/_archive/before-mir-central/tools/mir_executor'
 
 
 def seed(root: Path, case: str):
@@ -30,7 +26,7 @@ def seed(root: Path, case: str):
     subprocess.run(['git', 'init', '--quiet', str(root)], check=True, capture_output=True)
     package = root / 'tools/mir_executor'
     package.mkdir(parents=True)
-    for source in (ROOT / 'tools/mir_executor').glob('*.py'):
+    for source in PACKAGE.glob('*.py'):
         if source.name != 'local.py':
             shutil.copy2(source, package / source.name)
     tasks = root / 'tasks'
@@ -184,21 +180,3 @@ def snapshot(root, launcher, completed):
                         (root / 'hook-events').read_text(encoding='utf-8').splitlines()]
         if (root / 'hook-events').exists() else [],
     }
-
-
-def run_case(root, case, binary=None):
-    launcher = seed(root, case)
-    command = ([str(binary), '--home-root', str(root)] if binary is not None else
-               [sys.executable, '-m', 'tools.mir_executor'])
-    completed = subprocess.run(command + argv(case), cwd=root,
-                               env=environment(root, case, launcher),
-                               capture_output=True, timeout=45, check=False)
-    return snapshot(root, launcher, completed)
-
-
-def generate(scratch):
-    return {case: run_case(scratch / case, case) for case in CASES}
-
-
-if __name__ == '__main__':
-    print(json.dumps(generate(Path(sys.argv[1]).resolve()), indent=2, ensure_ascii=False))

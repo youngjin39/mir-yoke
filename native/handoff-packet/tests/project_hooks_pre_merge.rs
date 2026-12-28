@@ -604,6 +604,7 @@ fn g24_default_command_without_uv_blocks() {
     let s = scratch();
     gated(&s);
     manifest(&s);
+    fs::create_dir_all(s.project.join("tools/harness_consistency")).unwrap();
     let no_uv = s.home.join("no-uv");
     fs::create_dir_all(&no_uv).unwrap();
     for name in ["codex", "claude", "git"] {
@@ -894,4 +895,55 @@ fn sanitizer_block_comes_before_the_ledger_reads_git() {
         NO_GIT,
     );
     assert_blocked(&run, SANITIZE, "list hit with a ledger");
+}
+
+/// The project with one record per document: what `mir check docs` reads.
+fn documents(s: &Scratch, instruction: &str) {
+    fs::create_dir_all(s.project.join("docs")).unwrap();
+    fs::write(s.project.join("docs/plan.md"), "# Plan\n").unwrap();
+    fs::write(s.project.join("CLAUDE.md"), instruction).unwrap();
+}
+
+const DOCUMENTS: &[u8] =
+    b"[merge-gate] blocked: the document check has findings (1); `mir check docs` lists them\n";
+
+#[test]
+fn without_the_copied_checker_the_gate_checks_the_documents() {
+    let s = scratch();
+    gated(&s);
+    repo(&s, &["src/a.rs"], true);
+    documents(&s, "Read `docs/plan.md`.\n");
+    let run = real_job(&s, &[]);
+    assert_eq!(run.code, Some(0));
+    stderr_is(&run, &[NOLIST, TDD, REVIEW], "nothing to find");
+    documents(&s, "Read `docs/gone.md`.\n");
+    let run = real_job(&s, &[]);
+    assert_eq!(run.code, Some(2));
+    assert_eq!(run.stdout, b"");
+    stderr_is(&run, &[NOLIST, TDD, DOCUMENTS], "a path that is not there");
+    // The settings of the old checker may stay behind without it.
+    manifest(&s);
+    let run = real_job(&s, &[]);
+    assert_eq!(run.code, Some(2));
+    stderr_is(
+        &run,
+        &[NOLIST, TDD, DOCUMENTS],
+        "settings without a checker",
+    );
+    // A checker that is named decides alone, as before. g24 has the one that is there.
+    let run = real_job(&s, &[(OVERRIDE, "exit 0")]);
+    assert_eq!(run.code, Some(0));
+    stderr_is(&run, &[NOLIST, TDD, REVIEW], "a named checker");
+}
+
+#[test]
+fn documents_that_cannot_be_checked_block_the_merge() {
+    let s = scratch();
+    gated(&s);
+    documents(&s, "Read `docs/plan.md`.\n");
+    // The `git` stand-in answers nothing and exits 97.
+    let run = job(&s, "gh pr merge 1", &[], GIT_MAY_RUN);
+    assert_eq!(run.code, Some(2));
+    let line = b"[merge-gate] blocked: the documents could not be checked: Git does not list the files of this directory\n";
+    stderr_is(&run, &[NOLIST, TDD, line], "no list of files");
 }

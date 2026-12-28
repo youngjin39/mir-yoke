@@ -332,15 +332,19 @@ def adr_supersession_graph(project_root: Path, rule_inputs: dict) -> list[Findin
     existing_stems = {path.stem for path in adr_paths}
     frontmatters = {path.stem: _frontmatter_values(path) for path in adr_paths}
     path_by_stem = {path.stem: path for path in adr_paths}
+    archived_stems = {
+        path.stem for path in project_root.glob(rule_inputs["adr_archive_glob"])
+    } if "adr_archive_glob" in rule_inputs else set()
 
     supersedes: dict[str, set[str]] = {}
     superseded_by: dict[str, set[str]] = {}
     dangling_supersedes: dict[str, list[str]] = {}
     for stem, values in frontmatters.items():
-        supersedes[stem], dangling_supersedes[stem] = _resolve_adr_targets(
+        supersedes[stem], dangling = _resolve_adr_targets(
             values.get("supersedes", []),
             existing_stems,
         )
+        dangling_supersedes[stem] = _resolve_adr_targets(dangling, archived_stems)[1]
         superseded_by[stem], _ = _resolve_adr_targets(
             values.get("superseded_by", []),
             existing_stems,

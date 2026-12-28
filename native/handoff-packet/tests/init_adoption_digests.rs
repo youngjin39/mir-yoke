@@ -98,11 +98,12 @@ fn old_public_prompt_submit_copy_is_shipped() {
     let bytes = git(&["cat-file", "blob", &format!("{OLD_PROMPT_COMMIT}:{PROMPT}")]);
     let digest = digest::sha256(&bytes);
     assert_eq!(digest, OLD_PROMPT_DIGEST);
-    let current = fs::read(repository().join(PROMPT)).unwrap();
+    let archive = repository().join("docs/_archive/before-mir-central");
+    let current = fs::read(archive.join(PROMPT)).unwrap();
     assert_ne!(
         digest::sha256(&current),
         digest,
-        "the copy must be an old version"
+        "the copy must be older than the last shipped version"
     );
 
     let tree = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();

@@ -24,7 +24,7 @@ required = false
 # After explicitly enabling this backend, use
 # `mir context backfill-vectors` (archives) and `mir memory backfill-vec` (facts)
 # to fill missing vectors only; both have `--dry-run`.
-# The agent must ASK before installing any server or model (BOOTSTRAP.md Step 2 f).
+# The agent must ASK before installing any server or model (docs/operations/embedding-lifecycle-operations.md).
 # Any OpenAI-compatible /v1/embeddings server works ("omlx_http" is historical).
 # The model below is a recommendation. The current public vector table accepts
 # 1024-dimensional, L2-normalized output only; another `dim` fails before indexing.

@@ -88,7 +88,7 @@ pub(super) fn ids(base: &Path) -> io::Result<Vec<String>> {
 }
 
 /// Removes one run. A directory that holds anything else stays: it was not made here, or it
-/// has the only copy of a file that a `prove` could not put back.
+/// has the only copy of a file that a `prove` of an older version could not put back.
 fn remove(dir: &Path) -> io::Result<()> {
     let mut files = Vec::new();
     for entry in dir.read_dir()? {

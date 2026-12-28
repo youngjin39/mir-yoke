@@ -528,10 +528,7 @@ fn guard_record_lock_wait_is_bounded() {
     state.install(EMPTY.as_bytes());
     let lock = File::open(state.dir()).unwrap();
     // SAFETY: lock owns a live directory descriptor through acquisition.
-    assert_eq!(
-        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
     let (release, hold) = std::sync::mpsc::channel();
     let holder = thread::spawn(move || {
         let _ = hold.recv_timeout(Duration::from_millis(500));
@@ -556,13 +553,11 @@ fn guard_record_lock_wait_is_bounded() {
     record_failure(&facts, &key("r1"), &pins(), launch_failure()).unwrap();
 }
 
+/// Waits for the lock: a child that another test starts holds it until its program runs.
 fn hold(path: &Path) -> File {
     let lock = File::open(path).unwrap();
     // SAFETY: lock owns a live descriptor; closing it releases the lock.
-    assert_eq!(
-        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
     lock
 }
 

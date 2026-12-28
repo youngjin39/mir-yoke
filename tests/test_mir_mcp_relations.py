@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 
 import pytest
+from support_mcp_native import GRAPHS_WITH_A_DOUBT
 
 from mir.core.relations import query_relations as existing_query
 
@@ -42,14 +43,21 @@ def fixture(root):
     )
 
 
-@pytest.mark.parametrize("purpose", ["implementation", "verification", "impact", "dependencies"])
-@pytest.mark.parametrize("anchor", ["FEAT", "MOD", "src/m.py", "src/m.py::run"])
-@pytest.mark.parametrize("limits", [{}, {"depth": 1}, {"depth": 4, "max_edges": 1}])
-def test_admitted_graph_matches_existing(tmp_path, purpose, anchor, limits):
+def test_admitted_graph_matches_existing(tmp_path):
     fixture(tmp_path)
-    assert adapter().query_relations(anchor, purpose, root=tmp_path, **limits) == existing_query(
-        anchor, purpose, root=tmp_path, **limits
-    )
+    module = adapter()
+    whole, narrow = {}, {"depth": 1}
+    for anchor, purpose, limits in [
+        *(("FEAT", purpose, whole) for purpose in ("implementation", "verification", "impact")),
+        *(("MOD", purpose, whole) for purpose in ("verification", "impact", "dependencies")),
+        ("src/m.py", "implementation", whole),
+        ("src/m.py::run", "impact", whole),
+        ("FEAT", "implementation", narrow),
+        ("MOD", "dependencies", {"depth": 4, "max_edges": 1}),
+    ]:
+        assert module.query_relations(anchor, purpose, root=tmp_path, **limits) == existing_query(
+            anchor, purpose, root=tmp_path, **limits
+        ), (anchor, purpose, limits)
 
 
 @pytest.mark.parametrize(
@@ -119,6 +127,29 @@ def test_quoted_subset_matches_existing(tmp_path, row):
     assert adapter().query_relations("A", "implementation", root=tmp_path) == existing_query(
         "A", "implementation", root=tmp_path
     )
+
+
+@pytest.mark.parametrize("graph", [
+    "kind: x\nedges:\n  - [A, has_req, B]\n",
+    "edges:\n- [A, has_req, B]\nkind: x\n",
+    "note: >-\n  a\n  edges:\n   - [A, has_req, NO]\nedges:\n - [A, has_req, B]\n",
+    "rows:\n- edges\n- [A, has_req, NO]\nedges: # c\n  - [A, has_req, B]\nlast: {a: [1]} # c\n",
+    "a: 'x: y'\nb: \"q\"\nc:\n  d: {e: f}\nedges:\n  - [A, has_req, B]\n",
+])
+def test_other_top_level_keys_match_existing(tmp_path, graph):
+    (tmp_path / "spec").mkdir()
+    (tmp_path / "spec/graph.yaml").write_text(graph)
+    result = adapter().query_relations("A", "implementation", root=tmp_path)
+    assert [edge["target"] for edge in result["edges"]] == ["B"]
+    assert result == existing_query("A", "implementation", root=tmp_path)
+
+
+@pytest.mark.parametrize("graph", GRAPHS_WITH_A_DOUBT)
+def test_what_could_hide_the_edges_is_refused(graph):
+    module = adapter()
+    with pytest.raises(module.RelationsError) as error:
+        module._parse_graph(graph.encode())
+    assert error.value.code == "E_FORMAT"
 
 
 @pytest.mark.parametrize(

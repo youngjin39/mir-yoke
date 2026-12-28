@@ -1,15 +1,16 @@
 //! Console and library branches of cli/memory.py.
 use super::argparse::{names, parent_help};
 use super::context_sync::python_path;
-use crate::mir_core::memory::{distill, store};
+use crate::mir_core::memory::{distill, fact_search, provenance, store, subject_search};
 use std::{fmt, path::Path};
+mod arguments;
 mod doctor;
 mod fact;
 
 mod ranked;
 mod vector;
 
-const START: &str = "<!-- mir:generated:start -->";
+pub(crate) const START: &str = "<!-- mir:generated:start -->";
 const END: &str = "<!-- mir:generated:end -->";
 const RENDER_USAGE: &str = concat!(
     "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n",
@@ -138,6 +139,15 @@ fn render_sections(
         sections.push(render_lessons_section(conn)?);
     }
     Ok(sections.join("\n\n"))
+}
+/// The generated part of a document as the console writes it now, read without a change.
+pub(crate) fn generated(db: &Path, target: &str, excluded: &[String]) -> Result<String, Error> {
+    let excluded: Vec<_> = excluded.iter().map(String::as_str).collect();
+    let read = |conn: &rusqlite::Connection| render_sections(conn, target, &excluded);
+    let body = Caller::Console(&[])
+        .with_db(db, false, read)
+        .map_err(Error)?;
+    Ok(format!("{START}\n{body}\n{END}"))
 }
 fn publish(
     body: &str,
@@ -383,6 +393,15 @@ fn render_main(
             true,
         ));
     }
+    // The project's own list, unless the call brings one.
+    let own;
+    if excluded.is_empty() {
+        own = match super::check_docs::settings(root) {
+            Ok(settings) => settings.memory_map_exclude,
+            Err(reason) => return Ok(fail(reason)),
+        };
+        excluded.extend(own.iter().map(String::as_str));
+    }
     let shown = python_path(db);
     let db = root.join(&shown);
     if !db.is_file() {
@@ -442,13 +461,7 @@ impl Error {
                 "IsADirectoryError"
             };
         }
-        let sql = self.0.downcast_ref::<rusqlite::Error>().or_else(|| {
-            match self.0.downcast_ref::<distill::SearchError>() {
-                Some(distill::SearchError::Sql(e)) => Some(e),
-                Some(distill::SearchError::Sanitize(_)) | None => None,
-            }
-        });
-        if sql.is_some() {
+        if self.0.is::<rusqlite::Error>() {
             return "OperationalError";
         }
         if let Some(store::Error::Sql(rusqlite::Error::SqliteFailure(e, _))) =
@@ -477,22 +490,25 @@ const WARNING: &str = "sqlite-vec unavailable, FTS5-only mode: sqlite-vec packag
 /// Every command with its line in the help. The console refuses all others before it
 /// dispatches one, so a command that is missing here cannot run.
 const COMMANDS: &[(&str, &str)] = &[
-    ("insert", "insert a minimal triple"),
+    ("insert", "store a fact: subject, predicate, object"),
     ("inspect", "show one fact and where it came from"),
     ("replace", "put a new value in the place of an active fact"),
     ("retire", "end facts with a reason"),
-    ("query", "FTS5 keyword search"),
+    (
+        "query",
+        "find facts by their words or the name of their subject",
+    ),
     (
         "ingest-md",
-        "ADR-05 S1: ingest a whitelisted markdown file\nfrontmatter",
+        "store the front matter of a decision record as facts",
     ),
     (
         "render",
-        "P50-B: project DB contents into markdown (dry-run by\ndefault)",
+        "write the stored facts as Markdown (a dry run unless\nasked otherwise)",
     ),
     (
         "reconcile-missing",
-        "B2-FOLLOWUP: expire active facts whose source doc no\nlonger exists",
+        "end active facts whose source document no longer exists",
     ),
     ("doctor", "verify the required memory baseline"),
     ("gc", "expire facts whose valid_to date has passed"),
@@ -636,7 +652,7 @@ impl<'a> Caller<'a> {
     }
 }
 
-fn missing(shown: &Path) -> Output {
+pub(super) fn missing(shown: &Path) -> Output {
     let shown = shown.display();
     let line = format!("no memory.db at {shown} \u{2014} run `mir migrate up` first\n");
     (2, line.into_bytes(), vec![])
@@ -668,7 +684,7 @@ const OPTIONS: &[OptionSpec] = &[
         action: Action::Limit,
         name: "--limit",
         metavar: Some("LIMIT"),
-        help: "",
+        help: "1 to 1000 facts (default: 10)",
     },
     OptionSpec {
         action: Action::History,
@@ -696,7 +712,10 @@ fn diagnostic(message: &str, parent: bool) -> Output {
     )
 }
 fn help() -> Output {
-    let mut text = format!("{QUERY_USAGE}\npositional arguments:\n  keyword\n\noptions:\n");
+    let mut text = format!(
+        "{QUERY_USAGE}\npositional arguments:\n  {:15}{}\n\noptions:\n",
+        "keyword", "words of a fact, or the name of its subject"
+    );
     for option in OPTIONS {
         let label = match option.metavar {
             Some(value) => format!("{} {value}", option.name),
@@ -828,6 +847,9 @@ fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
                         })?;
                     // argparse accepts arbitrary precision. SQLite binds an i64.
                     limit = integer.parse().ok();
+                    if let (Caller::Console(_), Some(problem)) = (caller, arguments::limit(limit)) {
+                        return Err(diagnostic(problem, false));
+                    }
                 }
             }
         } else if keyword.is_none() {
@@ -844,6 +866,11 @@ fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
             &format!("unrecognized arguments: {}", unknown.join(" ")),
             true,
         ));
+    }
+    if let (Caller::Console(_), Some(problem)) =
+        (caller, arguments::refused([("keyword", keyword)]))
+    {
+        return Err(diagnostic(&problem, false));
     }
     Ok(Query {
         keyword,
@@ -891,6 +918,13 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
             vec![],
         ));
     }
+    let Some(limit) = limit else {
+        return Ok((
+            1,
+            vec![],
+            b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
+        ));
+    };
     if let Some(rank) = rank {
         let search = ranked::Search {
             keyword,
@@ -901,38 +935,13 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
         return Ok(search.run(&path).unwrap_or_else(|out| out));
     }
     let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
-        let Some(limit) = limit else {
-            return Ok((
-                1,
-                vec![],
-                b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
-            ));
-        };
-        let rows = distill::fts_search(conn, keyword, limit, history)?;
-        let mut out = String::new();
-        if rows.is_empty() {
+        let ids = subject_search::matching(conn, keyword, limit, history, distill::FactScope::All)?;
+        let mut out = fact_search::lines(conn, &ids, history)?;
+        if ids.is_empty() {
             out = format!(
                 "no matches for {}\n",
                 crate::executor_execute::repr(keyword)
             );
-        }
-        for (fid, predicate, body) in rows {
-            let status = if history {
-                let status: Option<String> =
-                    conn.query_row("SELECT status FROM facts WHERE id = ?", [fid], |r| r.get(0))?;
-                format!(
-                    "[{}]  ",
-                    status
-                        .filter(|s| !s.is_empty())
-                        .as_deref()
-                        .unwrap_or("unknown")
-                )
-            } else {
-                String::new()
-            };
-            // Python prints the missing value as `None`.
-            let [predicate, body] = [predicate, body].map(|v| v.unwrap_or_else(|| "None".into()));
-            out.push_str(&format!("  #{fid}  {status}{predicate}  {body}\n"));
         }
         Ok((0, out.into_bytes(), caller.warning(WARNING)))
     };
@@ -970,7 +979,14 @@ fn dispatch(
     }
     let insert = argv.first() == Some(&"insert");
     let action = if insert { "insert" } else { "ingest-md" };
-    let usage = if insert {
+    // Frozen cases pin what the library answers, so only the console knows the two options.
+    let origin = insert && matches!(caller, Caller::Console(_));
+    let usage = if origin {
+        "usage: mir memory insert [-h] --subject SUBJECT --predicate PREDICATE --object\n\
+         \x20                        OBJ [--consent {ephemeral,persistent}]\n\
+         \x20                        [--method {authored,extracted,measured,inferred,imported}]\n\
+         \x20                        [--source SOURCE] [--db DB]\n"
+    } else if insert {
         "usage: mir memory insert [-h] --subject SUBJECT --predicate PREDICATE --object\n\
          \x20                        OBJ [--consent {ephemeral,persistent}] [--db DB]\n"
     } else {
@@ -991,6 +1007,8 @@ fn dispatch(
             "--object",
             "--consent",
             "--db",
+            "--method",
+            "--source",
         ]
     } else {
         &["--help", "--db", "--whitelist"]
@@ -1022,6 +1040,9 @@ fn dispatch(
             let matches: Vec<_> = names
                 .iter()
                 .filter(|n| **n == name || (name.starts_with("--") && n.starts_with(name)))
+                .filter(|n| {
+                    arguments::allows(n, name) && (origin || !arguments::ORIGIN.contains(n))
+                })
                 .collect();
             let name = match matches.as_slice() {
                 [name] => **name,
@@ -1043,7 +1064,17 @@ fn dispatch(
                         crate::executor_execute::repr(value)
                     )));
                 }
-                let text = if insert {
+                let text = if origin {
+                    "\noptions:\n  -h, --help            show this help message and exit\n\
+                     \x20 --subject SUBJECT     whom or what the fact is about, a short name\n\
+                     \x20 --predicate PREDICATE\n\
+                     \x20                       what is said of it, for example uses_database\n\
+                     \x20 --object OBJ          the value or the sentence\n\
+                     \x20 --consent {ephemeral,persistent}\n\
+                     \x20 --method {authored,extracted,measured,inferred,imported}\n\
+                     \x20                       how the fact was reached\n\
+                     \x20 --source SOURCE       where it comes from; only with --method\n  --db DB\n"
+                } else if insert {
                     "\noptions:\n  -h, --help            show this help message and exit\n\
                      \x20 --subject SUBJECT\n  --predicate PREDICATE\n  --object OBJ\n\
                      \x20 --consent {ephemeral,persistent}\n  --db DB\n"
@@ -1106,6 +1137,11 @@ fn dispatch(
         return Ok(diagnostic(&message, true));
     }
     if insert && matches!(caller, Caller::Console(_)) {
+        if let Some(problem) =
+            arguments::refused(fields.iter().map(|(name, value)| (*name, *value)))
+        {
+            return Ok(fail(problem));
+        }
         match fact::check_insert(root, &fields) {
             Ok(None) => (),
             Ok(Some(problem)) => return Ok(fail(problem)),
@@ -1113,6 +1149,10 @@ fn dispatch(
         }
     }
     let consent = fields.get("--consent").copied().unwrap_or("ephemeral");
+    let origin = match arguments::origin(&fields) {
+        Ok(origin) => origin,
+        Err(problem) => return Ok(fail(problem)),
+    };
     let default_db;
     let fallback = if !insert && explicit_db.as_os_str().is_empty() {
         default_db = root.join(".mir/memory.db");
@@ -1131,11 +1171,15 @@ fn dispatch(
     }
     let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
         if insert {
-            let triple = distill::Triple::new(
+            let mut triple = distill::Triple::new(
                 fields["--subject"],
                 fields["--predicate"],
                 fields["--object"],
             );
+            if let Some((method, source)) = origin {
+                let source = provenance::record(conn, method, source, consent, clock())?;
+                triple.source_content_id = Some(source);
+            }
             let id = distill::insert_triple(conn, &triple, consent, &clock)?;
             conn.execute_batch("COMMIT")?;
             return Ok((0, format!("fact id={id}\n").into_bytes(), vec![]));
@@ -1528,10 +1572,18 @@ fn doctor_main(
                 ));
             }
         }
-        if let Some(index) = report["vector"]["fact_index"].as_str()
-            && index != "ready"
-        {
-            text.push_str(&format!("  facts: {index}\n"));
+        for (name, index) in [("facts", "fact_index"), ("chunks", "chunk_index")] {
+            if let Some(index) = report["vector"][index].as_str()
+                && index != "ready"
+            {
+                text.push_str(&format!("  {name}: {index}\n"));
+            }
+        }
+        let chunks = report["vector"]["chunks_missing_vectors"].as_i64();
+        if let Some(missing) = chunks.filter(|missing| *missing > 0) {
+            text.push_str(&format!(
+                "  chunks: {missing} have no vector, run 'mir context backfill-vectors'\n"
+            ));
         }
         text
     };
@@ -1675,7 +1727,7 @@ fn doctor(
         let version = store::schema_version(conn)?;
         let latest = store::latest_schema_version();
         report["memory"]["schema_version"] = json!(version);
-        if version != latest {
+        if !store::is_supported_schema(version.as_deref()) {
             let repr = |v: &Option<String>| {
                 v.as_deref()
                     .map_or("None".into(), crate::executor_execute::repr)
@@ -1720,7 +1772,15 @@ fn doctor(
                     "mirdoctor00000000000000000000000000000000",
                 );
                 distill::insert_triple(conn, &triple, "ephemeral", &clock)?;
-                if distill::fts_search(conn, &triple.object_literal, 1, false)?.is_empty() {
+                if distill::fts_search(
+                    conn,
+                    &triple.object_literal,
+                    1,
+                    false,
+                    distill::FactScope::All,
+                )?
+                .is_empty()
+                {
                     return Err(
                         std::io::Error::other("inserted fact was not returned by FTS5").into(),
                     );
@@ -1809,7 +1869,8 @@ fn doctor(
                     let relative: String = row.get(1)?;
                     let start = usize::try_from(row.get::<_, i64>(2)?)?;
                     let end = usize::try_from(row.get::<_, i64>(3)?)?;
-                    let file = Path::new(&path).join(relative);
+                    // An older program stored the folder as a path of the project.
+                    let file = root.join(&path).join(relative);
                     let bytes = std::fs::read(&file).map_err(|e| {
                         std::io::Error::other(
                             crate::executor_brief_profile::python_os_error_message(

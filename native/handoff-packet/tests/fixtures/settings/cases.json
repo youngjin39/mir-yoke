@@ -24,6 +24,15 @@
     "stderr": ""
   },
   {
+    "name": "a route of the project's own beside the account file",
+    "project": {
+      "config/model-routing.lock.json": "{\"policy\": {\"routing\": {\"by_category\": {\"edge\": {\"model\": \"copy-edge\"}}}}, \"routes\": {\"headline_ideas\": {\"model\": \"own-model\", \"effort\": \"low\", \"tier\": \"economy\"}}}"
+    },
+    "account": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"account-edge\", \"reasoning_effort\": \"high\"}}}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\nrouting.by_category.headline_ideas: own-model low (project)\n",
+    "stderr": ""
+  },
+  {
     "name": "a route without a value of its own takes the default route",
     "account": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"low\"}, \"by_category\": {\"edge\": {\"reasoning_effort\": \"high\"}, \"unit\": {}}}}",
     "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model low (account)\nrouting.by_category.edge: account-model high (account)\nrouting.by_category.unit: account-model low (account)\n",
@@ -44,6 +53,23 @@
     "account": "{\"delegation\": {\"mode\": \"select\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"account-edge\", \"reasoning_effort\": \"high\"}}}}",
     "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: force_claude (project)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\n",
     "stderr": ""
+  },
+  {
+    "name": "the limits of a pull that the project sets",
+    "project": {
+      "harness/project-policy.json": "{\"schema_version\":1,\"context_pull\":{\"fail_when_only_outdated\":\"true\",\"max_results\":\"20\",\"max_query_bytes\":\"2048\"}}"
+    },
+    "folder": "src/deep",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\ncontext_pull.max_query_bytes: 2048 (project)\ncontext_pull.max_results: 20 (project)\ncontext_pull.fail_when_only_outdated: true (project)\n",
+    "stderr": ""
+  },
+  {
+    "name": "invalid limits of a pull are named",
+    "project": {
+      "harness/project-policy.json": "{\"schema_version\":1,\"context_pull\":{\"max_results\":20,\"max_query_bytes\":\"2048\"}}"
+    },
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stderr": "[mir settings] harness/project-policy.json (context_pull): invalid max_results\n"
   },
   {
     "name": "the lock's copy without an account file",

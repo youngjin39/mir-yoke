@@ -16,7 +16,9 @@ Claude Code and Codex CLI each merge a **global** rules file with the **project-
 project's `CLAUDE.md` / `AGENTS.md` are self-sufficient for the harness. These global-baseline
 files are optional: they carry universal coding discipline (think before coding, simplicity first,
 surgical changes, goal-driven execution, remote-channel etiquette) that you likely want on EVERY
-repo. They contain no project-, machine-, or deployment-specific content — safe to adopt as-is.
+repo. One section is no universal rule: "Main and Sub-agent Delegation" needs a computer with Mir,
+because it names the account file `~/.mir/model-routing/sub-agent-policy.json`, `mir settings`, files of a
+Mir project and the Codex plugin. Leave that section out elsewhere.
 
 ## Use
 

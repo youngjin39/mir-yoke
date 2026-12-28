@@ -3,6 +3,10 @@
 
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/guard_answer.rs"]
+mod guard_answer;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use serde_json::Value;
 use std::{
@@ -73,6 +77,15 @@ fn registers_one_silent_guard_command() {
     assert_eq!(guard["commandWindows"].as_str(), Some(WINDOWS));
     assert!(guard["timeout"].as_u64().unwrap() >= 8);
     assert_eq!(guard["type"].as_str(), Some("command"));
+    // Codex runs a tool call when it refuses to start a hook, for example in a session that was
+    // open while the plugin changed. This setting makes Codex refuse the call instead.
+    assert_eq!(guard["onFailure"].as_str(), Some("block"));
+    let others = hooks.iter().filter(|hook| hook["onFailure"].is_null());
+    assert_eq!(
+        others.count(),
+        hooks.len() - 1,
+        "only the guard stops a call"
+    );
 }
 
 enum Binary {
@@ -156,8 +169,8 @@ fn run_in(binary: Binary, env: &[(&str, &str)], setup: &[(String, String)], even
     match binary {
         Binary::Stub => executable::copy(&real, &launcher).unwrap(),
         Binary::Built => {
-            executable::copy(LAUNCHER, &launcher).unwrap();
-            executable::copy(WORKER, plugin.join("bin/project-hooks")).unwrap();
+            shared_program::link(LAUNCHER, &launcher);
+            shared_program::link(WORKER, plugin.join("bin/project-hooks"));
         }
         Binary::Absent => {}
         Binary::Linked => symlink(&real, &launcher).unwrap(),
@@ -257,7 +270,8 @@ fn registered_guard_undeclared_is_silent() {
         verdict["stdout"].as_str().unwrap()
     );
     assert_eq!(
-        String::from_utf8_lossy(&run.output.stderr),
+        // The frozen verdict is older than the last line of a refusal.
+        guard_answer::without_hint(&String::from_utf8_lossy(&run.output.stderr)),
         verdict["stderr"].as_str().unwrap()
     );
     assert!(!run.event_marked);

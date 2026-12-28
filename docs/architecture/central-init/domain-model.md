@@ -40,7 +40,7 @@ Conventions:
 | central declaration | The shipped declaration bytes that serve every job: `{"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": []}`. | `CENTRAL` in `src/init_plan/convert.rs` (from `recipes/project-agent-kit/central/harness/project-hooks.json`) | [built] |
 | delivery | How a job reaches a project. "Account delivery" means the account plugin runs it because the declaration serves it. | declaration member `delivery`; route name "opt-in" in `src/init_plan/convert.rs` `fn plan_opt_in` | [built] |
 | project policy | The file `harness/project-policy.json`: per job family, values a central job uses instead of its defaults. | `fn read_family` in `src/project_policy.rs`; `FAMILIES` in `src/init_plan/policy.rs` | [built] |
-| family | One top-level object of the project policy, read by one or two jobs (`stop_audit`, `prompt_submit`, `pre_compact`, `session_end`, `post_edit_check`, `post_edit_memory_sync`, `merge_gate`) or by the delegation check and the executor (`delegation`), by `mir memory insert` (`memory_write`) or by `mir loop` (`plan_cursor`). | `FAMILIES` in `src/init_plan/policy.rs` | [built] |
+| family | One top-level object of the project policy, read by one or two jobs (`stop_audit`, `prompt_submit`, `pre_compact`, `session_end`, `post_edit_check`, `post_edit_memory_sync`, `merge_gate`) or by the delegation check and the executor (`delegation`), by `mir memory insert` (`memory_write`), by `mir loop` (`plan_cursor`), by `mir context pull` (`context_pull`) or by `mir check docs` and `mir memory render` (`documents`). | `FAMILIES` in `src/init_plan/policy.rs` | [built] |
 | kind | A repository kind shipped as one file `config/repo-kinds/<id>.json`: the plugins it switches on, the jobs a new declaration leaves to the project, and three more members (section 3.3). | `RepoKind` in `src/repo_kind.rs` | [built] |
 | kind record | The file `harness/project-kind.json` that records which kind a repository was set up as. | `RECORD`, `struct Record`, `fn recorded` in `src/init_plan/kind.rs` | [built] |
 | plugin switch | One per-repository on or off entry for a shipped plugin: an `enabledPlugins` member `<plugin>@<marketplace>` in `.claude/settings.json`, and a `[plugins."<key>"]` table with `enabled` in `.codex/config.toml`. | `fn switches`, `fn plan_switches` in `src/init_plan/kind_claude.rs` and `src/init_plan/kind_codex.rs` | [built] |
@@ -134,7 +134,7 @@ Conventions:
 | X-08 | request lines `harness/requests.jsonl` | CTX-3 to CTX-4 | an agent in the repository, by the steps in `references/project-settings.md` | none in this repository | [built] The Harness fleet observer counts valid and invalid lines (`native/mir-hooks/src/fleet_observe/measure/harness.rs`, `measure_requests`). [planned] The control plane answers individual requests. |
 | X-09 | the caller's extra index | CTX-4 to `mir-init` (file given with `--guard-index`) | CTX-4 | `fn extra_index`, `src/init_plan/guard_copy.rs`; `fn read_guard_index`, `src/mir_init.rs` | [built] |
 | X-10 | kind choice and provider revision | CTX-4 to `mir-init` (`--kind`, `--provider-revision`) | CTX-4 or a person | `fn run`, `src/mir_init.rs` | [built] |
-| X-11 | kind record and receipt, read only | CTX-3 to CTX-4 | not written by CTX-4 | none in this repository | [built] Harness compares the recorded kind with its registry (`native/mir-hooks/src/mir_core/fleet/repo_checks/agents.rs`, `repo_kinds`) and audits the central-form receipt (`native/mir-hooks/src/fleet_bootstrap_adoption/report.rs`, `audit_central`). |
+| X-11 | kind record and receipt, read only | CTX-3 to CTX-4 | not written by CTX-4 | none in this repository | [built] Harness compares the recorded kind with its registry (`native/mir-hooks/src/mir_core/fleet/repo_checks/agents.rs`, `repo_kinds`). [removed] Its audit of the central-form receipt left with the old adoption report. |
 
 The order and checks of each crossing at run time are in `flows-and-invariants.md`; the file
 formats are in `components-and-data.md`.
@@ -168,13 +168,13 @@ formats are in `components-and-data.md`.
 |---|---|---|
 | DM-01 | A valid declaration is at most 65,536 bytes, starts with `{` after whitespace, has exactly the members `schema_version` (4), `delivery` (`"plugin"`), `jobs` (`"all"` or a list of unique names) and `except` (a list of unique names). | [built] `fn parse`, `src/plugin_declaration.rs`; test `rejects_invalid_declaration_bytes` |
 | DM-02 | `except` wins over `jobs`: a job is served only when selected and not excepted. The same rule selects the three side jobs. | [built] `fn parse`; test `exceptions_win_and_unknown_names_keep_first_occurrence_order` |
-| DM-03 | A declaration that is not valid serves no job: every plugin job and side job stays silent for that project, except the one line of DM-06. | [built] `fn plugin_opted_in`, `fn admit_root`, `src/plugin_pre_tool_entry.rs` |
+| DM-03 | A declaration that cannot be used (DM-06 says when) serves no job: every plugin job and side job stays silent for that project, except the one line of DM-06 and the guard. The guard keeps every rule that needs no declaration, which is all but the bootstrap gate, and says so once in each session. Without the gate the file can be repaired from the session. An absent declaration serves nothing and says nothing. | [built] `fn declared`, `fn admit_root`, `src/plugin_pre_tool_entry.rs`; `fn run_undeclared`, `src/pre_tool_use.rs`; tests `an_unusable_declaration_leaves_the_rules_that_need_none`, `a_session_hears_once_of_an_unusable_declaration` |
 | DM-04 | Names that are neither plugin jobs nor side jobs change no delivery. | [built] `fn parse` |
 | DM-05 | `--except` accepts only plugin and side job names, each once, and never all nine plugin jobs. | [built] `fn run`, `src/mir_init.rs` |
 | DM-06 | A declaration that exists but cannot be used (cannot be read, not a readable JSON object, or a JSON object with a `delivery` member that fails the parse) gives one line on standard error, `[merge-gate] the gate did not run: <root>/harness/project-hooks.json cannot be used`, from the plugin pre-merge gate and only that job; its exit status stays 0 and stdin and the policy stay unread. An absent declaration, one that does not serve the job, and a readable JSON object without `delivery` (a legacy hook definition) stay silent. A project whose declaration carries `delivery` with an older schema version sees the line on every Bash call; one holding the legacy definition sees nothing. | [built] `fn main` (`plugin pre-merge-gate` branch), `src/project_hooks.rs`; test `plugin_pre_merge_unusable_declaration_one_line_gate_not_run` in `tests/project_hooks_plugin_pre_merge.rs` |
 
-Whether the pre-merge gate blocks on an unusable declaration instead of exiting 0: [open] owner.
-For the other plugin jobs an unusable declaration is the same as none (DM-03).
+The pre-merge gate does not block on an unusable declaration: the guard tells the session that the
+check before a merge is off. For the other plugin jobs an unusable declaration is the same as none (DM-03).
 
 ### 3.2 Project policy
 
@@ -197,8 +197,8 @@ For the other plugin jobs an unusable declaration is the same as none (DM-03).
 | DM-08 | The envelope is valid only with `schema_version` equal to the integer 1, no duplicate key, and every other member an object. | [built] `fn read_family`; test `checks_the_whole_envelope_before_selecting_a_family` in `src/project_policy.rs` |
 | DM-09 | Each job validates only its own family; inside it an unknown key, a duplicate key or a value outside the allowed set makes the family invalid, so an older binary declines instead of undoing a restriction. | [built] `fn read_family`; test `only_the_selected_family_is_closed_and_validated` |
 | DM-10 | With an invalid family the job writes nothing and declines visibly. An invalid `delegation` family is named in one line and the account-wide mode applies. | [built] `src/stop_audit.rs` (policy message), `src/checkpoint.rs`, `src/pre_merge_gate.rs`; `fn delegation`, `src/delegation_policy.rs` |
-| DM-11 | The planner's family table and the settings catalogue list the same 17 keys with the same values. | [built] test `catalog_policy_values_are_accepted_and_others_refused` in `src/settings_catalog.rs`; test `catalog_policy_equals_plan_table` in `tests/settings_catalog.rs` |
-| DM-12 | The planner refuses with `policy-invalid` a `pre_compact.recovery_file` that, after ASCII lowercase folding and compared by path components, is the hook invocation log `.mir/runtime/hook-invocations.jsonl`, lies under it, or is a folder that holds it (`.mir`, `.mir/runtime`); a sibling such as `.mir/runtime/recovery.md` is accepted. The job accepts these values when it reads the policy and refuses only when it writes. | [built] `fn conflicts_with_log`, `fn pre_compact`, `src/init_plan/policy.rs`; test `recovery_file_on_the_invocation_log_refused` in `tests/init_policy.rs` |
+| DM-11 | The planner's family table and the settings catalogue list the same 21 keys with the same values. | [built] test `catalog_policy_values_are_accepted_and_others_refused` in `src/settings_catalog.rs`; test `catalog_policy_equals_plan_table` in `tests/settings_catalog.rs` |
+| DM-12 | The planner refuses with `policy-invalid` a `pre_compact.recovery_file` that, after ASCII lowercase folding and compared by path components, is the hook invocation log `.mir/runtime/hook-invocations.jsonl`, lies under it, or is a folder that holds it (`.mir`, `.mir/runtime`); a sibling such as `.mir/runtime/recovery.md` is accepted. It also refuses a path with a `.git` component and one that begins with `.mir/memory.db`. The job accepts these values when it reads the policy and refuses only when it writes. | [built] `fn recovery_conflict`, `src/project_policy.rs`; `fn pre_compact`, `src/init_plan/policy.rs`; tests `recovery_file_on_the_invocation_log_refused` and `recovery_file_in_the_repository_or_on_the_memory_refused` in `tests/init_policy.rs` |
 
 ### 3.3 Kind and kind record
 
@@ -284,9 +284,9 @@ say whether that is intended.
 | DM-28 | The post-edit memory sync runs the account console that resolves now, and only when the receipt's `console.executable` names that same path. | [built] `src/post_edit_memory_sync.rs` (console branch) |
 
 `observed` and `plugin.package_sha256` have no reader in this repository [built] (only
-`src/central_receipt.rs` and the plan's channel line read the receipt's plugin commit). Whether
-the runtime label the session-start job records is right in each CLI depends on what each CLI
-exports to hook commands: [open] live check.
+`src/central_receipt.rs` and the plan's channel line read the receipt's plugin commit). The
+session-start job takes the runtime from the plugin cache that holds its program, and records
+none for a program elsewhere [built] (`src/guard_record_facts.rs` `fn own_cli`).
 
 ### 3.5 Guard registration
 

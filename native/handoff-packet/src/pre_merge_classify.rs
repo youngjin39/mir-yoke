@@ -1,16 +1,25 @@
 //! Merge-gate classifier: does a shell command run `gh pr merge`, also as arguments of another
-//! command? Heredocs are removed first, then comments; the rest is split into POSIX-like words.
+//! command? The shell reader finds what Bash would run. A second look finds the words anywhere:
+//! heredocs are removed first, then comments; the rest is split into POSIX-like words.
+use handoff_packet::shell_read::{Search, runs};
 
 enum Token {
     Word(Vec<u8>),
     Sep,
 }
 
-/// `Ok(true)` when three consecutive words are exactly `gh`, `pr`, `merge`; `Err(())` when the
-/// command has an unterminated quote or a trailing lone backslash.
+/// `Ok(true)` when Bash would run `gh pr merge` or when three consecutive words are exactly `gh`,
+/// `pr`, `merge`; `Err(())` when the command has an unterminated quote or a trailing lone backslash.
 pub fn pr_merge_hit(command: &str) -> Result<bool, ()> {
+    let read = runs(command, Search::Merge).ok_or(());
+    if read == Ok(true) {
+        return read;
+    }
     let text = strip_heredocs(command);
-    let tokens = tokens(text.as_bytes())?;
+    // The reader knows more quotes than this look.
+    let Ok(tokens) = tokens(text.as_bytes()) else {
+        return read;
+    };
     Ok(tokens.windows(3).any(|w| {
         matches!(w, [Token::Word(a), Token::Word(b), Token::Word(c)]
             if a == b"gh" && b == b"pr" && c == b"merge")

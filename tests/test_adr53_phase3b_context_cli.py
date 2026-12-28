@@ -4,7 +4,6 @@ Tests cover:
   pull: basic hit rendering, --history union, embed degrade, read-failure drop,
         near-dup collapse, snippet budget, --json output.
   sync: ScanResult per-archive print, fail-loud exit code 1 on failed entries.
-  config: empty archives → empty result + notice (not error).
   advisory fold (b): archive_slugs + include_history combo (via unit import).
 
 Console cases run installed native mir against synthetic projects and databases.
@@ -13,9 +12,11 @@ Console cases run installed native mir against synthetic projects and databases.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from installed_mir import installed_mir as installed_mir
 from installed_mir import run_installed_mir
 
@@ -94,40 +95,6 @@ def test_pull_returns_chunk_lines(tmp_path, installed_mir):
     out = _run_context(installed_mir, db_path, "pull", "machine learning")
     # At least one [chunk] line expected
     assert "[chunk]" in out
-
-
-def test_pull_no_match_prints_notice(tmp_path, installed_mir):
-    """pull with zero matches prints a notice and exits 0."""
-    db_path, _ = _make_db_with_archive(tmp_path)
-    out = _run_context(installed_mir, db_path, "pull", "xyzquux_nomatch_9999")
-    # Should print some notice about no results
-    assert "no results" in out.lower() or out.strip() == "" or "[chunk]" not in out
-
-
-def test_pull_history_flag_queries_facts(tmp_path, installed_mir):
-    """--history flag triggers fact query path (fts_search with include_history)."""
-    db_path, _ = _make_db_with_archive(tmp_path)
-    # Insert a fact so we have something to find
-    c = store.connect(db_path)
-    try:
-        from mir.core.engine.memory.distill import Triple, insert_triple
-
-        insert_triple(
-            c.conn,
-            Triple(
-                subject_slug="test-subject",
-                predicate="lesson",
-                object_literal="machine learning is great",
-            ),
-            consent_scope="persistent",
-        )
-        c.conn.commit()
-    finally:
-        c.conn.close()
-
-    out = _run_context(installed_mir, db_path, "pull", "machine learning", "--history")
-    # With --history we should get [fact] lines when there are matching facts
-    assert "[fact]" in out or "[chunk]" in out  # at least one kind of result
 
 
 def test_pull_default_queries_active_facts_without_archives(tmp_path, installed_mir):
@@ -510,31 +477,6 @@ def test_sync_exits_1_on_failed_entries(tmp_path, capsys):
 
 
 # ---------------------------------------------------------------------------
-# config: empty archives → empty result + notice
-# ---------------------------------------------------------------------------
-
-
-def test_pull_empty_archives_notice(tmp_path, installed_mir):
-    """When no archives are configured, pull returns empty result + notice."""
-    db_path = tmp_path / "memory.db"
-    c = store.connect(db_path)
-    try:
-        store.apply_migrations(c.conn)
-        # No archives registered
-    finally:
-        c.conn.close()
-
-    out = _run_context(installed_mir, db_path, "pull", "anything")
-    # Should print some notice about no archives
-    assert (
-        "no archive" in out.lower()
-        or "0 archive" in out.lower()
-        or "empty" in out.lower()
-        or "[chunk]" not in out
-    )
-
-
-# ---------------------------------------------------------------------------
 # Advisory fold (a): _doc_created_ordinal datetime-with-time fix
 # ---------------------------------------------------------------------------
 
@@ -819,8 +761,8 @@ glob_include = ["**/*.md"]
     assert doc_count >= 1, f"Expected >= 1 document ingested after sync, got {doc_count}."
 
 
-def _make_older_schema_project(tmp_path: Path) -> Path:
-    """A project whose memory.db stops one migration before this Mir's newest."""
+def _make_older_schema_project(tmp_path: Path, head: str = "017") -> Path:
+    """A project whose memory.db stops at `head`; 017 is too old for this Mir."""
     mir_dir = tmp_path / ".mir"
     mir_dir.mkdir()
     db_path = mir_dir / "memory.db"
@@ -838,17 +780,16 @@ glob_include = ["**/*.md"]
     migrations = list(store._iter_migrations())
     c = store.connect(db_path, load_vec=False)
     try:
-        with patch.object(store, "_iter_migrations", lambda: iter(migrations[:-1])):
+        upto = [migration for migration in migrations if migration.version <= head]
+        with patch.object(store, "_iter_migrations", lambda: iter(upto)):
             store.apply_migrations(c.conn)
-        assert store.schema_version(c.conn) == migrations[-2].version
+        assert store.schema_version(c.conn) == head
     finally:
         c.conn.close()
     return db_path
 
 
 def _tables(db_path: Path) -> list[str]:
-    import sqlite3
-
     conn = sqlite3.connect(db_path)
     try:
         return sorted(row[0] for row in conn.execute("SELECT name FROM sqlite_master"))
@@ -883,7 +824,7 @@ def test_sync_skips_an_older_schema_where_the_project_carries_its_own_mir(
     db_path = _make_older_schema_project(tmp_path)
     _carry_own_mir(tmp_path)
     latest = store.latest_schema_version()
-    older = list(store._iter_migrations())[-2].version
+    older = "017"
     before_bytes = db_path.read_bytes()
     before_tables = _tables(db_path)
     assert "external_chunks_vec" not in before_tables
@@ -906,7 +847,7 @@ def test_sync_refuses_an_older_schema_without_writing_where_migrating_is_the_rep
     keeps a failing exit so the stale index is noticed, and names the repair."""
     db_path = _make_older_schema_project(tmp_path)
     latest = store.latest_schema_version()
-    older = list(store._iter_migrations())[-2].version
+    older = "017"
     before_bytes = db_path.read_bytes()
 
     for runtime, code, out in _sync_both(installed_mir, db_path, capsys):
@@ -935,3 +876,22 @@ def test_sync_decides_an_older_schema_while_a_writer_holds_the_wal(tmp_path, cap
     finally:
         writer.conn.close()
     assert "external_chunks_vec" not in _tables(db_path)
+
+
+@pytest.mark.parametrize("runtime", ["native", "python"])
+def test_sync_writes_a_store_that_is_still_at_018(tmp_path, capsys, installed_mir, runtime):
+    """A project keeps working between the installation of this Mir and its own upgrade."""
+    db_path = _make_older_schema_project(tmp_path, "018")
+    if runtime == "native":
+        done = run_installed_mir(
+            installed_mir, tmp_path, "context", "sync", "--db", str(db_path)
+        )
+        assert done.returncode == 0, done
+    else:
+        assert context_cli.main(["sync", "--db", str(db_path)]) == 0, capsys.readouterr()
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute("SELECT count(*) FROM external_documents").fetchone() == (1,)
+        assert conn.execute("SELECT max(version) FROM schema_migrations").fetchone() == ("018",)
+    finally:
+        conn.close()

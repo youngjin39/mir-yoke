@@ -1,110 +1,92 @@
-# New-machine global setup
+# Set up a computer
 
-Use this check before an AI forms a project from Mir Yoke on another computer.
-Global adoption is a separate user decision: the four-file Starter has no runtime
-prerequisite, and the Project Agent Kit does not require a host-global Mir CLI
-([ADR-81](../decisions/adr-81-minimal-starter-support-boundary.md),
-[ADR-83](../decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md)).
-Cloning Yoke installs nothing. Never copy the maintainer's home configuration.
+A computer gets one install for each account that works on it. After that, a project joins with
+[`mir-init`](mir-init.md), and an update of the computer reaches every project from the next session
+on. Cloning Mir Yoke installs nothing. A home folder is written only after its owner agreed to a
+concrete plan. The home configuration of another person is never copied.
 
-## 1. Select the OS and inspect prerequisites
+## 1. Look at the system
 
-| OS | Prerequisites for the optional global layer | Execution boundary |
+| System | Needed | What to expect |
 | --- | --- | --- |
-| macOS | Git, Python 3.12+, uv, Bash, Claude Code CLI and Codex CLI/desktop with plugin support | Primary automation lane. |
-| Linux | The same tools, installed for the Linux user | Separate compatibility lane; not executed by the maintainer on that OS for this guide. |
-| WSL | The same Linux tools inside WSL | Separate Linux lane; use its own homes, caches, trust and receipts, never native Windows state. Not executed by the maintainer on that OS for this guide. |
-| Native Windows | Git and native Claude/Codex tools for selected workflows; Python/uv only for adapted Python tooling | AI-guided reference adaptation only; no ready receipt. PowerShell steps below were not executed by the maintainer on that OS. |
+| macOS | Git, Python 3.12 or newer, uv, Bash, Claude Code, and Codex with plugin support | The first platform: releases are built, installed and proven here. |
+| Linux | The same tools for the Linux user | A lane of its own. The commands below were not run by the maintainer on Linux. |
+| WSL | The same tools inside WSL | A Linux lane with its own homes, caches, trust and receipts, never those of Windows. The commands below were not run by the maintainer there. |
+| Native Windows | Git, the native Claude Code and Codex, and Python | See [section 7](#7-native-windows). |
 
-Python version: [pyproject.toml](../../pyproject.toml); automation dependencies:
-[ADR-74](../decisions/adr-74-portable-bootstrap-capability-sources-and-memory.md#consequences).
-The lifecycle plugin invokes `python3` through POSIX shell expansion. Native Windows
-must adapt that launcher rather than assume it works. Node is not a Yoke runtime
-requirement: install it only if the chosen CLI distribution or an approved MCP
-server requires it. Obtain Git, Python/uv and the CLIs from their official installers;
-complete their own authentication without copying credentials into Yoke.
+Get the tools from their official installers and sign in to each one itself. Copy no credential into
+Mir Yoke.
 
-| Surface | macOS / Linux / WSL default | Native Windows PowerShell default |
+| What | macOS, Linux, WSL | Native Windows |
 | --- | --- | --- |
-| Claude global instructions | `~/.claude/CLAUDE.md` | `$HOME\.claude\CLAUDE.md` |
-| Claude global settings | `~/.claude/settings.json` | `$HOME\.claude\settings.json` |
-| Codex global instructions | `~/.codex/AGENTS.md` | `$HOME\.codex\AGENTS.md` |
-| Codex global settings / MCP | `~/.codex/config.toml` | `$HOME\.codex\config.toml` |
-| Claude user MCP | CLI-managed user configuration; not `settings.json` or project `.mcp.json` | Native CLI-managed user configuration |
+| Instructions of Claude Code | `~/.claude/CLAUDE.md` | `$HOME\.claude\CLAUDE.md` |
+| Settings of Claude Code | `~/.claude/settings.json` | `$HOME\.claude\settings.json` |
+| Instructions of Codex | `~/.codex/AGENTS.md` | `$HOME\.codex\AGENTS.md` |
+| Settings and MCP of Codex | `~/.codex/config.toml` | `$HOME\.codex\config.toml` |
+| MCP of Claude Code | in its user configuration, written by its command line, not in `settings.json` | the same |
 
-Detect explicit `CLAUDE_CONFIG_DIR` / `CODEX_HOME` overrides before choosing paths.
-Ask the user to supply the reviewed Yoke tag/commit and checkout path, runtime homes,
-selected Profile/role pack, storage/cache root if customized, and any MCP binding.
-Do not infer these from another machine.
+Look for `CLAUDE_CONFIG_DIR` and `CODEX_HOME` before you choose a path. Ask the owner for the reviewed
+commit or tag of Mir Yoke, the homes, the place for caches, the selection of plugins and any MCP
+binding. Do not infer them from another computer.
 
-## 2. Show changes, back up, and obtain confirmation
+## 2. Show the plan, back up, get agreement
 
-Before **any** host installation, registration or write, the AI must show the user:
+Before any install, registration or write, show the owner:
 
-| Planned change | Required review |
+| Planned change | What must be shown |
 | --- | --- |
-| Tool installation, marketplace and plugin registration | Exact source revision, selected packages, runtime scopes and destinations; inventory existing providers and same-name raw skills first. |
-| Global instructions/settings/MCP | Existing effective values and proposed merged diff; preserve unrelated rules, policies and bindings. Never blindly overwrite. |
-| Backup and recovery | A user-approved local backup location for each existing file and affected CLI-managed registration; keep secrets out of transcripts and repositories. Record absent files as absent. |
-| Optional agents/commands or managed canary integration | Exact files and receipts written; distinguish home changes from project changes. |
+| Tools, marketplace, plugins | The exact source commit, the packages, the scope and the targets. List existing providers and raw skills of the same name first. |
+| Global instructions, settings, MCP | The values in force and the merged difference. Unrelated rules, policies and bindings stay. |
+| Backup and way back | A local place for a copy of each file that exists and of each registration that a CLI manages. Secrets stay out of transcripts and repositories. A missing file is recorded as missing. |
+| Commands for Claude Code | The files and the receipt that are written, apart from changes in a project. |
 
-Get the user's confirmation for that concrete plan before writing. Then make the
-backups before applying the approved merge or invoking a mutating CLI. Stop on
-collisions or conflicting policy. Restore only affected approved changes if a
-check fails; retain incomplete evidence. Existing hosts must first follow the
-[global plugin migration inventory](global-plugin-migration.md#1-establish-the-host-inventory).
+Write only after the owner agreed to this plan, and make the backups first. Stop at a collision or a
+conflicting policy. When a check fails, restore only the approved changes that it concerns and keep the
+evidence. A computer that already has repositories needs the
+[inventory](global-plugin-migration.md#1-establish-the-host-inventory) before the first plugin.
 
 ## 3. Install user-scope capabilities in both CLIs
 
-Choose **one** path. Commands in this section are for macOS/Linux/WSL, run from a
-reviewed, immutable Yoke checkout. Linux and WSL commands were not executed by the
-maintainer on those OSes. These examples document command syntax; this guide's
-maintenance did not install anything into a real user home.
+Work from a reviewed checkout of Mir Yoke at a fixed commit.
 
-| Path | Use and ownership |
-| --- | --- |
-| Managed provider (fleet / existing enrolled projects) | Follow [migration steps 1–4](global-plugin-migration.md). A named, owner-approved canary must have valid target-owned capability configuration/Profile and generator inputs. `sync` can write its lock, agents, commands and Codex derivatives as well as user-scope plugin state. It is not a global-only dry run. |
-| Explicit global-only install | Register a reviewed pinned local marketplace with the native CLIs as below. This does not enroll a consumer or create managed capability readiness receipts. Do not replace an existing managed provider with this path. |
-
-Managed commands (replace `<canary-root>` with the explicitly authorized project):
+The capability manager pins the release, checks every program against
+[the lock](../../.mir/capability-lock.json), places it in the capability home, and registers the
+plugins at user scope in both CLIs. `<root>` is one repository that carries a capability configuration
+and is approved for this. `sync` also writes the lock and the commands into that repository.
 
 ```bash
-uv run mir capability status --project-root '<canary-root>' --json
-uv run mir capability sync --project-root '<canary-root>' --json
-# Only after reviewing the proposal, backups and user confirmation:
-uv run mir capability sync --project-root '<canary-root>' --apply --json
+uv run mir capability status --project-root '<root>' --json
+uv run mir capability sync --project-root '<root>' --json
+# after the review, the backups and the agreement:
+uv run mir capability sync --project-root '<root>' --apply --json
 ```
 
-Global-only commands (replace `<pinned-yoke-checkout>`; retain that checkout at its
-reviewed revision for the local marketplace, without automatic branch updates):
+The hook package and the MCP package need an approval of their exact bytes first:
+[Activate one pinned provider](global-plugin-migration.md#3-activate-one-pinned-provider).
+
+The plugins can also be registered straight from the checkout, with the commands of the two CLIs. This
+gives the skills. It gives no hook jobs and no `mir-init`, because the checkout holds no programs, and
+it makes no receipt. Do not replace a managed install with it.
 
 ```bash
-claude plugin marketplace add '<pinned-yoke-checkout>' --scope user
-codex plugin marketplace add '<pinned-yoke-checkout>' --json
+claude plugin marketplace add '<checkout>' --scope user
 claude plugin install mir-core@mir-yoke --scope user
+codex plugin marketplace add '<checkout>' --json
 codex plugin add mir-core@mir-yoke --json
-claude plugin install mir-lifecycle-hooks@mir-yoke --scope user
-codex plugin add mir-lifecycle-hooks@mir-yoke --json
 ```
 
-For a code Profile, also install `mir-code@mir-yoke` with the same two install
-commands; for content, `mir-content@mir-yoke`; hybrid work may select both.
-Use [capability-sources.json](../../config/capability-sources.json) for the exact
-Profile selection. Do not copy common skills into `.claude/skills` or `.agents/skills`.
-The lifecycle package registers the four common handlers. Keep those registrations in the
-plugin and do not paste them into settings; other repository-coupled hooks remain local
-([ADR-90](../decisions/adr-90-role-plugins-and-common-hooks.md)).
-Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
-for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
-with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
-The published pins predate plugin delivery. A release must rebind them before the nine
-jobs can run through the plugin. Live delivery of the nine project jobs and hook-trust behavior
-in either CLI remain unobserved.
+`mir-code` is for code, `mir-content` for knowledge and writing.
+[capability-sources.json](../../config/capability-sources.json) has the selections. Do not copy a
+common skill into `.claude/skills` or `.agents/skills`.
 
-Optional host-wide Claude commands use the separate dry-run installer:
+The lifecycle plugin registers its hooks itself. Do not paste them into settings. A project takes the
+project jobs with its declaration. Do not register the same job locally and through the declaration.
 
-On POSIX, first build and pin the native binary in this provider checkout (requires
-the repository Rust toolchain and Cargo dependencies). From the checkout root:
+### Commands for Claude Code
+
+`scripts/install_user_runtime_agents.py` installs the common commands. Mir Yoke has no common roles: a
+project owns its roles. On macOS, Linux and WSL, build the installer in this checkout first and pin its
+bytes. The launcher ends with status 3 when the bytes differ from the pin.
 
 ```bash
 (cd native/handoff-packet && cargo build --locked --release --bin user-runtime-install)
@@ -118,110 +100,68 @@ binary.with_suffix('.json').write_text(json.dumps({
     'path': binary.as_posix(), 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
 }) + '\n')
 PY
-```
-
-The launcher uses this checkout-local path and SHA-256 pin, following the executor
-launcher identity contract. Missing or incompatible bytes fail with status 3;
-rebuild and repin to repair them. It does not resolve published native-artifacts.
-Windows retains the Python implementation until the shared Windows filesystem
-layer is integrated (owner decision 1571132453584638016).
-
-```bash
 python3 scripts/install_user_runtime_agents.py \
   --claude-home "$HOME/.claude" --codex-home "$HOME/.codex"
 ```
 
-Review its JSON and repeat with `--apply` only after confirmation and backup.
-Use actual overridden homes when applicable. It installs the Profile-selected
-command union and refuses unmanaged divergence. Mir Yoke supplies no common roles; projects own
-their local roles and generated mirrors. Explicit apply retires only receipt-proved unchanged
-stale roles and keeps edited and unmanaged files. Codex
-command intent uses existing plugin skills. Its receipt is separate from plugin
-activation ([ADR-89 §2.1](../decisions/adr-89-dual-runtime-capability-management.md#21-one-management-contract-runtime-native-delivery)).
+The last command writes nothing and prints JSON. Repeat it with `--apply` after the review and the
+backup. It refuses links and files that somebody else changed, removes only unchanged files that its
+own receipt names, and keeps the rest. Codex reaches the same work through the skills. Windows uses the
+Python form of the installer.
 
 ## 4. Merge global rules and settings
 
-| File / setting | Action |
+| File or setting | What to do |
 | --- | --- |
-| `global-rules/CLAUDE.global.md` | Review and merge applicable sections into Claude global instructions. |
-| `global-rules/AGENTS.global.md` | Merge the equivalent rules into Codex global instructions. Keep both runtimes' intent consistent. |
-| Claude `enabledPlugins`, `extraKnownMarketplaces`; Codex `[marketplaces]`, `[plugins]` | Let the user-scope installation own these records. Do not redeclare them in a settings template, project/local settings or generated global settings merge. Preserve installer-owned state. |
-| Codex `[features] hooks = true` | Yoke's current generator enables hooks. If needed by the selected runtime, merge this one key into the existing table; also review/trust the exact plugin hook in a fresh session. Enablement alone is not execution evidence. |
-| Claude `hooks`; Codex hook files | Do not duplicate the plugin hook. Keep target enforcement and other stateful hooks in the target's canonical generation path. Choose one delivery route per project job. |
-| `~/.mir/model-routing/sub-agent-policy.json` | Install nothing by hand. The first session of a project that opted in to the lifecycle plugin writes the defaults of the release here when the file does not exist; name this file in the plan of §2. A file that a person or the control plane wrote stays as it is ([Global settings](mir-init.md#global-settings)). |
-| MCP bindings | Optional owner-selected entries only; see §5. No server is required by Yoke. |
-| Model, reasoning effort, approvals, permissions/sandbox, collaboration limits, language, UI and storage preferences | Operator policy or personal choice; leave to the user. Do not transplant Yoke maintainer defaults or weaken policy to pass setup. |
+| `global-rules/CLAUDE.global.md` and `global-rules/AGENTS.global.md` | Optional. Review them and merge what fits into the instructions of each CLI, with the same intent in both ([guide](../../global-rules/README.md)). |
+| Claude Code `enabledPlugins`, `extraKnownMarketplaces`; Codex `[marketplaces]`, `[plugins]` | Written by the install. Do not repeat them in a template. |
+| Codex `[features] hooks = true` | Merge this one key when the CLI needs it. Review and trust the plugin hooks in a fresh session. A switched-on feature is no proof that a hook ran. |
+| Claude Code `hooks`, hook files of Codex | Do not copy a plugin hook into them. |
+| `~/.mir/model-routing/sub-agent-policy.json` | Write nothing by hand. The first session of a declared project writes the defaults of the release when the file is missing. Name the file in the plan of section 2. A file that a person or the control plane wrote stays ([Global settings](mir-init.md#global-settings)). |
+| Model, effort, approvals, permissions, sandbox, language, interface, storage | The owner's choice. Carry no maintainer value over and weaken no policy to pass the setup. |
 
-The global baselines are optional and project instructions remain self-sufficient
-([global-rules](../../global-rules/README.md)). Global policy ownership follows
-[ADR-85](../decisions/adr-85-global-policy-inheritance-and-agent-contracts.md).
-Apart from the shared delegation and routing values in the table, Yoke supplies no universal
-global settings file.
+## 5. MCP servers
 
-## 5. Optional global MCP and Memory Keeper
+Mir Yoke has one MCP server: the package `mir-mcp` with five read-only tools over stdio. It is chosen
+apart from the other plugins and needs its own approval
+([guide](global-plugin-migration.md#the-mcp-package)). Its registration is for the whole account; a
+repository kind says for which projects the tools are on.
 
-Yoke owns/registers **no MCP server**, and publishes no `mir-mcp` package. Global
-MCP here means an operator-approved host binding, separate from Yoke packages.
-Project-specific endpoints and policy remain target-owned. Do not activate the
-stale `codex mcp-server` example; that transport was removed (ADR-85 amendment).
-
-**Parity rule: both CLIs must reach the same MCP bindings.** For each binding,
-record its name, transport, endpoint or executable/args, environment-variable
-names, tool scope and authentication method. The user supplies all real values;
-review each server independently. Keep credentials in the runtime's approved
-local credential mechanism, never in this repository or command transcript.
-
-Example for a user-approved Streamable HTTP service, after §2 approval:
+Every other server is the owner's choice. **Both CLIs must reach the same bindings.** Record the name,
+the transport, the endpoint or the command, the names of the environment variables, the tools and the
+way to sign in. The owner supplies the values. Credentials stay in the credential store of the CLI,
+never in a repository or a transcript.
 
 ```bash
-claude mcp add --scope user --transport http shared-service '<shared-services-url>'
-codex mcp add shared-service --url '<shared-services-url>'
+claude mcp add --scope user --transport http '<name>' '<url>'
+codex mcp add '<name>' --url '<url>'
 ```
 
-Codex's equivalent merged `config.toml` entry is:
+For a stdio server both CLIs take the same command after `--`:
+`claude mcp add --scope user <name> -- <command> <args...>` and
+`codex mcp add <name> -- <command> <args...>`.
 
-```toml
-[mcp_servers.shared-service]
-url = "<shared-services-url>"
-```
-
-Choose the CLI or the merged entry, not duplicate registrations. For an approved
-stdio server, both `claude mcp add --scope user <name> -- <command> <args...>` and
-`codex mcp add <name> -- <command> <args...>` accept the same executable/arguments;
-Codex uses `command` and `args` under `[mcp_servers.<name>]`. Use the server's
-verified local launch command, not an invented Yoke server. See the
-[official Codex MCP reference](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
-
-Memory Keeper is an independent **opt-in**, same-host on-demand stdio supply.
-Use the existing host environment and the [knowledge-supply schema and client](../../plugins/mir-core/skills/ontology/references/knowledge-supply.md).
-The user supplies `<mk-supply-config>` outside the repository, with an approved
-server command/args, working directory and timeout. The host-local schema template
-below contains only placeholders; replace them with a separately verified server
-launch configuration (the server is not shipped by Yoke):
+The Memory Keeper is an optional supply of knowledge on the same computer, and Mir Yoke does not ship
+it. Its file is `~/.mir/knowledge-supply.json`, or the one that `MIR_KNOWLEDGE_SUPPLY_CONFIG` names:
 
 ```json
-{"memory_keeper":{"command":["<mk-server-executable>","<mk-server-argument>"],"cwd":"<mk-server-working-directory>","timeout_sec":30}}
+{"memory_keeper":{"command":["<server>","<argument>"],"cwd":"<folder>","timeout_sec":30}}
 ```
 
-Select it using
-`MIR_KNOWLEDGE_SUPPLY_CONFIG=<mk-supply-config>` or the documented
-`~/.mir/knowledge-supply.json` default. Do not add that host file to Git. Remote
-MK supply is unsupported; the HTTP example above is not an MK configuration.
-The consumer client owns its on-demand child, so do not add a second resident MK
-server merely to imitate plugin installation. Context packs are evidence, not
-authority; missing supply does not block local work.
+Keep the file out of Git. The client starts and ends the server itself. Its answers are evidence, not
+authority, and work goes on without them. See
+[knowledge supply](../../plugins/mir-core/skills/ontology/references/knowledge-supply.md).
 
-## 6. Restart and verify
+## 6. Restart and check
 
-| Check in fresh Claude **and** Codex sessions | Pass evidence |
+Open a fresh session of each CLI.
+
+| Check in both CLIs | What counts |
 | --- | --- |
-| Global instructions | The runtime can identify the merged global rule and distinguish it from project instructions. |
-| Plugins / skills | Exactly one enabled installed copy per selected package; Claude scope is `user`; actual session catalog exposes all selected namespaced skills. Files or plugin listing alone do not prove discovery. |
-| Lifecycle hook | Review/trust the current definition and observe its fixed continuity line at `SessionStart` in each runtime. Record `mir-lifecycle-hooks:SessionStart` only after observation. |
-| MCP, if selected | Compare effective bindings and connect in each runtime; inspect advertised tools and perform an approved read-only probe. A configured list alone does not prove a live connection. With no selected servers, record intentionally empty for both. |
-
-Inventory commands (macOS/Linux/WSL; Linux/WSL not executed by the maintainer on
-those OSes):
+| Instructions | The session knows the merged global rule and tells it from a project rule. |
+| Plugins and skills | One enabled copy of each selected package, in Claude Code at user scope, and the session itself lists the skills. Files and a plugin list prove no discovery. |
+| Hooks | The hook definition was reviewed and trusted, and the continuity line of `mir-lifecycle-hooks` was seen at the start of the session. |
+| MCP, when chosen | The bindings are equal, both CLIs connect, and one approved read-only call answers. |
 
 ```bash
 claude plugin list --json
@@ -230,49 +170,25 @@ claude mcp list
 codex mcp list --json
 ```
 
-For the managed path only, use [migration step 4](global-plugin-migration.md#4-restart-and-prove-activation):
-`uv run mir capability attest --project-root '<canary-root>' --runtime <runtime> --observed-skill <name> --observed-hook mir-lifecycle-hooks:SessionStart --apply --json`.
-Run inside each restarted runtime (`claude-code`, `codex-cli-desktop`) with its
-runtime-exported session ID; repeat `--observed-skill` for **every** actually
-observed selected skill. Never manufacture a session ID or infer the catalog from
-source files. Then run:
+Then record the observations of a managed install:
+[Restart and prove activation](global-plugin-migration.md#4-restart-and-prove-activation). Now
+`mir-init plan <project>` works for the first project.
 
-```bash
-uv run mir capability finalize --project-root '<canary-root>' --apply --after-restart --json
-uv run mir capability status --project-root '<canary-root>' --json
-```
+## 7. Native Windows
 
-Current ADR-89 requires both runtime receipts; ADR-76's older Codex-only policy
-is historical. Capability readiness does not verify optional MCP connections or
-complete a project's bootstrap. The maintainer-only
-`scripts/verify_plugin_cli_activation.py` installs isolated fixtures and verifies
-inventory/digests across two consumer directories; it is not a home setup command
-or a substitute for live-session discovery.
+`setup.ps1` ends with status 1 and installs nothing, and Windows has no ready receipt.
 
-## 7. Native Windows: AI-guided steps
+1. Read the versions of the native CLIs, their homes, instructions, settings and MCP bindings.
+2. Show the merged plan and the backups, and wait for the agreement.
+3. Adapt only what is needed, with the [Windows guide](windows-wsl-reference-adaptation.md). The Bash
+   commands above prove nothing about Windows.
+4. Give both CLIs the same MCP bindings, and check discovery, hooks and connections there.
+5. Report what was adapted, left out and not tested. With WSL, use the Linux lane and its own homes.
 
-1. Inspect the actual native CLI versions and `$HOME\.claude`, `$HOME\.codex`
-   (or explicit overrides), existing instructions, settings and MCP bindings.
-2. Show a merged plan and backup locations; obtain confirmation before writes.
-   Merge the two `global-rules/` baselines into the PowerShell paths in §1.
-3. Assess native plugin support and adapt only the needed components using the
-   [Windows reference procedure](windows-wsl-reference-adaptation.md). Replace
-   POSIX launchers with reviewed target-owned Windows equivalents. Do not run the
-   Bash commands above as a claim of native Windows installation readiness.
-4. Merge approved MCP entries into native CLI-owned configuration and
-   `$HOME\.codex\config.toml`, preserving the same binding semantics in both CLIs.
-   Verify native discovery, hook execution and MCP connection locally.
-5. Report adapted, omitted and untested surfaces. `setup.ps1` exits 1 without
-   installation; native Windows has **no ready receipt**. If the user selects
-   WSL instead, return to the separate Linux lane and its own homes.
+## For an agent that forms a project
 
-## For an AI forming a project from this repository
-
-- Detect the OS/lane and read the target contract before any mutation.
-- Check global instructions, settings, selected plugin/skill/hook state and
-  approved MCP parity in both CLIs. Record missing or intentionally omitted items.
-- If the requested global layer is missing, propose this guide's exact steps,
-  merged changes and backups to the user; obtain confirmation before writing.
-- Keep optional global adoption separate from Starter/Kit completion. If the
-  user declines, report that choice and continue the authorized project flow
-  under its existing requirements. Never silently install into a user home.
+- Find the system and read the target's contract before you change anything.
+- Check instructions, settings, plugins, skills, hooks and MCP in both CLIs. Say what is missing.
+- When the account layer is wanted and missing, propose the steps above with their difference and
+  backups. Never install into a home folder silently.
+- When the owner declines, say so and go on with the project under its own requirements.

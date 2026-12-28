@@ -165,11 +165,41 @@ pub fn row(text: &str) -> Result<Vec<String>> {
     }
     Ok(values)
 }
+/// The key of a line at column 0. A value that YAML could continue there is refused.
+fn top_key(line: &str) -> Result<&str> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let (key, rest) = line.split_once(':').unwrap_or_default();
+    let first = |c: char| c.is_ascii_alphabetic() || c == '_';
+    if !key.starts_with(first)
+        || !key.chars().all(plain)
+        || !(rest.is_empty() || rest.starts_with(' '))
+    {
+        return Err(error("E_FORMAT"));
+    }
+    let value = rest
+        .split(" #")
+        .next()
+        .unwrap_or_default()
+        .trim_matches(' ');
+    let closing = match value.chars().next() {
+        Some('&' | '*' | '!') => return Err(error("E_FORMAT")),
+        Some('[') => ']',
+        Some('{') => '}',
+        Some(quote @ ('"' | '\'')) => quote,
+        _ => return Ok(key),
+    };
+    if value.len() < 2 || !value.ends_with(closing) {
+        return Err(error("E_FORMAT"));
+    }
+    Ok(key)
+}
 pub fn parse_graph(raw: &[u8]) -> Result<Vec<Edge>> {
     let bad = || error("E_FORMAT");
     let text = std::str::from_utf8(raw).map_err(|_| bad())?;
     let mut edges = Vec::new();
-    let (mut found, mut empty, mut indent) = (false, false, None);
+    // The block that a line belongs to: none yet, another key (skipped), or the edges.
+    let (mut block, mut keys) = (None, HashSet::new());
+    let (mut empty, mut indent) = (false, None);
     for (index, line) in text.split('\n').enumerate() {
         if line.contains('\t') || line.trim_end_matches('\r').contains('\r') {
             return Err(bad());
@@ -179,20 +209,26 @@ pub fn parse_graph(raw: &[u8]) -> Result<Vec<Edge>> {
         if stripped.is_empty() || stripped.starts_with('#') {
             continue;
         }
-        if !found {
-            let header = line
-                .split('#')
-                .next()
-                .unwrap_or_default()
-                .trim_end_matches(' ');
-            if !header.starts_with("edges:")
-                || !["", "[]"].contains(&header[6..].trim_start_matches(' '))
-            {
+        if !line.starts_with([' ', '-']) || line.starts_with("--") {
+            let key = top_key(line)?;
+            if !keys.insert(key) {
                 return Err(bad());
             }
-            found = true;
-            empty = header.contains("[]");
+            block = Some(key);
+            if key == "edges" {
+                let header = line.split('#').next().unwrap_or_default();
+                let value = header.trim_end_matches(' ')[6..].trim_start_matches(' ');
+                if !["", "[]"].contains(&value) {
+                    return Err(bad());
+                }
+                empty = value == "[]";
+            }
             continue;
+        }
+        match block {
+            None => return Err(bad()),
+            Some("edges") => (),
+            Some(_) => continue,
         }
         let leading = line.len() - line.trim_start_matches(' ').len();
         if indent.is_none() {
@@ -212,7 +248,7 @@ pub fn parse_graph(raw: &[u8]) -> Result<Vec<Edge>> {
             return Err(error("E_LIMIT"));
         }
     }
-    if !found || (edges.is_empty() && !empty) {
+    if !keys.contains("edges") || (edges.is_empty() && !empty) {
         return Err(bad());
     }
     Ok(edges)

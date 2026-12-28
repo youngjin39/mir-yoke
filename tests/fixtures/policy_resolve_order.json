@@ -1,0 +1,29 @@
+{
+  "about": "Which file answers `mir policy resolve`. Mir Harness and Mir Yoke each run these cases against their own program; the two copies of this file are the same bytes.",
+  "account": {"routing": {"default": {"model": "account-default", "reasoning_effort": "medium"}, "by_category": {"unit": {"model": "account-unit", "reasoning_effort": "high"}}}},
+  "lock": {
+    "policy": {"routing": {"default": {"model": "copy-default", "reasoning_effort": "low"}, "by_category": {"unit": {"model": "copy-unit", "reasoning_effort": "low"}, "retired": {"model": "copy-retired", "reasoning_effort": "low"}}}},
+    "routes": {"headline_ideas": {"model": "own-headlines", "effort": "low", "tier": "economy"}, "shared_effort": {"model": "own-model", "tier": "standard"}}
+  },
+  "cases": [
+    {"name": "the account file decides a shared route", "category": "unit", "answer": ["account-unit", "high"]},
+    {"name": "a route of the project's own answers", "category": "headline_ideas", "answer": ["own-headlines", "low"]},
+    {"name": "a missing field of an own route comes from the default route", "category": "shared_effort", "answer": ["own-model", "medium"]},
+    {"name": "an own route stands before a shared one of the same name", "category": "unit", "lock": {"policy": {}, "routes": {"unit": {"model": "own-unit", "effort": "xhigh"}}}, "answer": ["own-unit", "xhigh"]},
+    {"name": "the default route has a name", "category": "default", "answer": ["account-default", "medium"]},
+    {"name": "an unknown name is an error that names the known ones", "category": "unti", "error": "[mir policy] unknown category: unti; known: default, headline_ideas, shared_effort, unit\n"},
+    {"name": "the copy in the lock fills no gap of the account file", "category": "retired", "error": "[mir policy] unknown category: retired; known: default, headline_ideas, shared_effort, unit\n"},
+    {"name": "without an account file the copy in the lock answers", "category": "unit", "account": null, "answer": ["copy-unit", "low"]},
+    {"name": "own routes need no account file", "category": "headline_ideas", "account": null, "answer": ["own-headlines", "low"]},
+    {"name": "an unreadable account file is named and the copy in the lock answers", "category": "unit", "account": "{", "answer": ["copy-unit", "low"], "warns": true},
+    {"name": "an unreadable lock is named and the account file answers", "category": "unit", "lock": "{", "answer": ["account-unit", "high"], "warns": true},
+    {"name": "routes that are no object are named and the account file answers", "category": "unit", "lock": {"routes": []}, "answer": ["account-unit", "high"], "warns": true},
+    {"name": "settings without any category answer with their default route", "category": "unit", "account": {"routing": {"default": {"model": "only-default"}}}, "lock": null, "answer": ["only-default", ""]},
+    {"name": "a lock of the own form changes nothing for a valid account file", "category": "unit", "lock": {"form": "own", "routes": {}}, "answer": ["account-unit", "high"]},
+    {"name": "an own route of the own form needs no account file", "category": "mine", "account": null, "lock": {"form": "own", "routes": {"mine": {"model": "own-mine", "effort": "low"}}}, "answer": ["own-mine", "low"], "warns": true},
+    {"name": "a lock of the own form never answers for a missing account file", "category": "unit", "account": null, "lock": {"form": "own", "routes": {"mine": {"model": "own-mine", "effort": "low"}}}, "refused": true},
+    {"name": "nor for its default route", "category": "default", "account": null, "lock": {"form": "own", "routes": {"mine": {"model": "own-mine", "effort": "low"}}}, "refused": true},
+    {"name": "nor without any own route", "category": "unit", "account": null, "lock": {"form": "own", "routes": {}}, "refused": true},
+    {"name": "nor for a damaged account file", "category": "unit", "account": "{", "lock": {"form": "own", "routes": {}}, "refused": true}
+  ]
+}

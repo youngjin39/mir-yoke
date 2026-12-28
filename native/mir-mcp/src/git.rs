@@ -9,7 +9,7 @@ pub enum Query<'a> {
     Head,
     Status,
     Log(&'a str),
-    Diff(&'a str),
+    Modified(&'a str),
 }
 
 fn relative(value: &str) -> Option<String> {
@@ -265,7 +265,7 @@ pub fn run(io: &mut Guard, query: Query<'_>) -> Result<Option<Value>, &'static s
     if Instant::now() >= deadline {
         return Err("E_TIMEOUT");
     }
-    if let Query::Log(path) | Query::Diff(path) = query
+    if let Query::Log(path) | Query::Modified(path) = query
         && (relative(path).as_deref() != Some(path) || io.path(path, true).is_err())
     {
         return Err("E_GIT");
@@ -282,13 +282,12 @@ pub fn run(io: &mut Guard, query: Query<'_>) -> Result<Option<Value>, &'static s
             "--ignore-submodules=all",
         ],
         Query::Log(path) => vec!["log", "-1", "--format=%H", "--", path],
-        Query::Diff(path) => vec![
-            "diff",
-            "--quiet",
-            "--no-ext-diff",
-            "--no-textconv",
+        // `git diff` would answer too, but it rewrites the index of the project.
+        Query::Modified(path) => vec![
+            "status",
+            "--porcelain=v1",
+            "--untracked-files=no",
             "--ignore-submodules=all",
-            "HEAD",
             "--",
             path,
         ],
@@ -329,17 +328,10 @@ pub fn run(io: &mut Guard, query: Query<'_>) -> Result<Option<Value>, &'static s
         command.creation_flags(0x08000000);
     }
     let (output, status) = capture(command.spawn().map_err(|_| "E_GIT")?, deadline)?;
-    if matches!(query, Query::Diff(_)) {
-        return Ok(match status.code() {
-            Some(0) => Some(Value::Bool(false)),
-            Some(1) => Some(Value::Bool(true)),
-            _ => None,
-        });
-    }
     if !status.success() {
         return Ok(None);
     }
-    if matches!(query, Query::Status) {
+    if matches!(query, Query::Status | Query::Modified(_)) {
         return Ok(Some(Value::Bool(!output.is_empty())));
     }
     if !output.is_ascii() {

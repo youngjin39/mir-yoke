@@ -16,14 +16,19 @@ const FIELDS: [(&str, &str); 5] = [
     ("exception", "exception_refs"),
 ];
 const CODE_TERMS: &str = "bug code implementation script source src tool tools";
-const CONFIG_TERMS: &str = "config configuration json profile settings toml yaml";
+const CONFIG_TERMS: &str = "catalog config configuration json policy profile settings toml yaml";
 const EXCEPTION_TERMS: &str = "exception production protected release risk runtime secret";
+const VERIFICATION_TERMS: &str =
+    "check checks contract gate gates test tests tdd validation verification verify";
 const GROUPS: [(&str, &str); 6] = [
     ("code", CODE_TERMS),
     ("documentation", "adr design doc docs readme"),
     ("configuration", CONFIG_TERMS),
-    ("verification", "test tests tdd validation verify"),
-    ("workflow", "dispatch hook merge process workflow"),
+    ("verification", VERIFICATION_TERMS),
+    (
+        "workflow",
+        "delegate delegation dispatch hook merge process workflow",
+    ),
     ("exception", EXCEPTION_TERMS),
 ];
 use crate::executor_brief_render::python_value_repr;
@@ -117,7 +122,7 @@ pub fn query_terms(query: &str) -> Result<BTreeSet<String>> {
     Ok(matches
         .iter()
         .map(|m| folded[m.start..m.end].to_owned())
-        .filter(|s| s.chars().count() > 1)
+        .filter(|s| s.chars().count() > 1 || super::korean_words::is_word(s))
         .collect())
 }
 pub fn query_matches_ref(terms: &BTreeSet<String>, kind: &str, path: &str) -> bool {
@@ -425,11 +430,22 @@ pub fn build_profile_task_context(
     };
     let code = scopes("code_paths");
     let docs = scopes("non_code_paths");
-    let terms = query_terms(query)?;
+    let mut terms = query_terms(query)?;
+    // An English word with a Korean particle on it counts as that word.
+    let joined = |word: &&str| {
+        let mut rest = terms.iter().filter_map(|term| term.strip_prefix(word));
+        rest.any(|rest| rest.starts_with(super::is_korean))
+    };
+    let words = GROUPS
+        .iter()
+        .flat_map(|(_, words)| words.split_whitespace());
+    let named: Vec<_> = words.filter(joined).map(str::to_owned).collect();
+    terms.extend(named);
     let signalled = GROUPS
         .iter()
         .filter(|(_, words)| words.split_whitespace().any(|s| terms.contains(s)))
         .map(|(kind, _)| *kind)
+        .chain(super::korean_words::groups(&terms))
         .collect::<BTreeSet<_>>();
     let mut selected = Vec::new();
     add(&mut selected, "architecture", &groups[0].1);

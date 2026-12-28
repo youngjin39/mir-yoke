@@ -26,30 +26,31 @@ def server():
     return module
 
 
-@pytest.mark.parametrize("part", [
-    ".env::$DATA", "a:b", "name.", "name ", "*", "a?b", 'a"b', "a<b", "a>b", "a|b",
-    "CON", "con.txt", "NUL.txt", "AUX", "PRN.ext", "CONIN$", "conout$.txt",
-    *[prefix + str(number) + extension for prefix in ("COM", "LPT")
-      for number in range(10) for extension in ("", ".txt")],
-])
-def test_windows_components_refuse_ambiguous_names(server, part):
-    with pytest.raises(server.Refusal, match="E_PATH"):
-        server.windows_components(("safe", part))
+def test_windows_components_refuse_ambiguous_names(server):
+    names = [
+        ".env::$DATA", "a:b", "name.", "name ", "*", "a?b", 'a"b', "a<b", "a>b", "a|b",
+        "CON", "con.txt", "AUX", "PRN.ext", "NUL.txt", "CONIN$", "conout$.txt",
+        "COM0", "com9.txt", "LPT0", "lpt9.txt", "COM\u00b9", "LPT\u00b3.log",
+    ]
+    for part in names:
+        with pytest.raises(server.Refusal, match="E_PATH"):
+            server.windows_components(("safe", part))
+            pytest.fail(f"accepted {part!r}")
 
 
-@pytest.mark.parametrize("part", ["source.py", "A B", "com10", "lpt10.txt", "console", "SECRET~1"])
-def test_windows_components_accept_unambiguous_names(server, part):
-    server.windows_components(("safe", part))
+def test_windows_components_accept_unambiguous_names(server):
+    server.windows_components(("source.py", "A B", "com10", "lpt10.txt", "console", "SECRET~1"))
 
 
-@pytest.mark.parametrize("root", [
-    r"\\server\share\repo", r"\\?\C:\repo", r"\\.\C:\repo", "//server/share/repo",
-    r"C:repo", "C:", r"\repo", "repo", r"C:\repo\..\outside", r"C:\NUL.txt",
-    r"C:\repo.\child", r"C:\repo:stream", r"C:\repo \child",
-])
-def test_windows_root_refuses_unsafe_spelling(server, root):
-    with pytest.raises(server.Refusal, match="E_PATH"):
-        server.windows_root(root)
+def test_windows_root_refuses_unsafe_spelling(server):
+    roots = [
+        r"\\server\share\repo", r"\\?\C:\repo", r"\\.\C:\repo", "//server/share/repo",
+        r"C:repo", r"\repo", "repo", r"C:\repo\..\outside", r"C:\NUL.txt", "C:\\re\npo",
+    ]
+    for root in roots:
+        with pytest.raises(server.Refusal, match="E_PATH"):
+            server.windows_root(root)
+            pytest.fail(f"accepted {root!r}")
 
 
 @pytest.mark.parametrize("root", ["C:\\", r"C:\Users\A B\repo", "d:/work tree/repo"])

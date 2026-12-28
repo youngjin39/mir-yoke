@@ -1,5 +1,7 @@
 #![cfg(unix)]
 #![forbid(unsafe_code)]
+#[path = "support/console_captures.rs"]
+mod console_captures;
 #[path = "support/executable.rs"]
 mod executable;
 #[allow(dead_code)]
@@ -7,6 +9,8 @@ mod executable;
 mod external_replay;
 #[path = "move_j2/package.rs"]
 mod package;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use package::*;
 use std::{fs, os::unix::fs::symlink};

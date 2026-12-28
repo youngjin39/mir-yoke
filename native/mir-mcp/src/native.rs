@@ -57,12 +57,44 @@ fn execute(args: &Value) -> Result<Value, &'static str> {
     pagination::page(data, args, &hash, error, io.profile_protections)
 }
 pub static TIMED_OUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The same for every tool, also where the parent gives up on a worker. `mir_mcp.py` holds it too.
+pub const TIMED_OUT_REASON: &str = "The call ran out of its ten seconds: there is no answer, which is not an empty answer. Ask for less in one call, for example fewer paths, or read the files yourself.";
+/// What a caller can do about a refusal whose code leaves that open. Fixed texts: no file content
+/// and no path of the project gets into them. `mir_mcp.py` holds the same texts.
+fn reason(tool: &str, code: &str) -> Option<&'static str> {
+    Some(match (tool == "relations_query", code) {
+        (_, "E_TIMEOUT") => TIMED_OUT_REASON,
+        (true, "E_IO") => {
+            "target_root or the graph file cannot be read. A project without spec/graph.yaml declares no relations: search directly."
+        }
+        (true, "E_FORMAT") => {
+            "The graph file does not have the form that this tool reads: a top-level `edges:` with one `- [source, relation, target]` on each line. `mir relations query` reads more forms; or search the file."
+        }
+        (true, "E_SCHEMA") => {
+            "No edge of the graph names this anchor exactly as written, or an argument is unknown or out of its limits."
+        }
+        (false, "E_IO") if tool == "handoff_pins" => {
+            "target_root, or a file of the project that this call needs, cannot be read. Check the path. A project without a map still gets its pins."
+        }
+        (false, "E_IO") => {
+            "target_root or .mir/ontology-map.json cannot be read. Without that file the project has no map: read its documents instead."
+        }
+        (false, "E_FORMAT") => {
+            "The map, its contract or the Profile does not have the form that this tool reads. Open the file itself."
+        }
+        (false, "E_PROTECTED") => {
+            "The call names a protected path, or the map itself is one. Ask about another path. A protected reference inside the map refuses nothing: it reads `[protected1]`."
+        }
+        _ => return None,
+    })
+}
 pub fn call(name: &str, args: &Value) -> Value {
     // A filesystem call can block without returning to Guard::tick. Bound the
     // entire operation, then terminate after flushing a timeout response so an
     // abandoned reader can never overlap a later request.
     let cloud_root = args["target_root"].as_str().map(std::path::PathBuf::from);
     let args = args.clone();
+    let tool = name.to_owned();
     let name = name.to_owned();
     let completed = bounded(std::time::Duration::from_secs(10), move || {
         if name == "handoff_pins" {
@@ -84,6 +116,8 @@ pub fn call(name: &str, args: &Value) -> Value {
                     .and_then(|p| std::fs::canonicalize(p).ok())
                     .and_then(|p| crate::guard::cloud_reason(&p).ok().flatten());
                 reason.map_or(Value::Null, |reason| json!({"unknowns":[format!("target_root is inside a cloud-synced folder ({reason}); Mir does not run there. Move the repository to a local folder.")]}))
+            } else if crate::ontology::TOOLS.contains(&tool.as_str()) {
+                reason(&tool, code).map_or(Value::Null, |reason| json!({"unknowns":[reason]}))
             } else {
                 Value::Null
             };

@@ -1,9 +1,9 @@
 //! Library-only policy resolution. Unknown external fields are retained like Python.
 use crate::delegation_policy::{Delegation, account_document, account_file_in, delegation};
 use crate::executor_local::{Error, LocalConfig};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -136,6 +136,24 @@ impl Policy {
                 .map(str::to_owned)
         };
         json!({"model":field("model", "default_model"), "reasoning_effort":field("reasoning_effort", "default_reasoning_effort")})
+    }
+    /// The line about a name that no route has. `default` names the default route; settings
+    /// without any category have nothing to compare with, and their default route answers.
+    pub(crate) fn unknown_category(&self, category: &str) -> Option<String> {
+        let categories = object(&self.data["routing"]["by_category"]);
+        let mut known: BTreeSet<&str> = categories
+            .as_object()
+            .into_iter()
+            .flat_map(|map| map.keys().map(String::as_str))
+            .collect();
+        if known.is_empty() || category == "default" || known.contains(category) {
+            return None;
+        }
+        known.insert("default");
+        let known = Vec::from_iter(known).join(", ");
+        Some(format!(
+            "[mir policy] unknown category: {category}; known: {known}\n"
+        ))
     }
     /// The built-in review takes the category `final_review` where the settings hold one. Without
     /// it, and for the other built-in operations, the route names nothing and the default applies.
@@ -289,12 +307,18 @@ pub fn load(root: &Path, account_home: &Path, environment: &BTreeMap<String, Str
 pub(crate) const PROJECT: &str = "project";
 pub(crate) const ACCOUNT: &str = "account";
 pub(crate) const LOCK: &str = "lock";
+/// No layer has them: no valid account file, and a lock that says it holds no copy.
+pub(crate) const NOWHERE: &str = "none";
+/// The `form` of a lock with the project's own values alone.
+const OWN_FORM: &str = "own";
 
 /// The policy of one project, with what decided its mode and its routes.
 pub(crate) struct Resolved {
     pub(crate) policy: Policy,
     pub(crate) delegation: Delegation,
     pub(crate) routing_layer: &'static str,
+    /// The names of the project's own `routes`.
+    pub(crate) own: BTreeSet<String>,
 }
 
 /// `account` is the file in the account file's place; `warning` holds the lines about its choice.
@@ -307,11 +331,11 @@ pub(crate) fn resolve_layers(
     let delegation = delegation(root, Some(account), launcher);
     warning.push_str(&delegation_warning(&delegation));
     let loaded = load_data(root, account, read, &mut warning);
-    let (data, routing_layer) = loaded.unwrap_or_else(|error| {
+    let (data, routing_layer, own) = loaded.unwrap_or_else(|error| {
         warning.push_str(&format!(
             "[mir policy] unreadable sub-agent policy ({error}); using default routes\n"
         ));
-        (json!({}), PROJECT)
+        (json!({}), PROJECT, BTreeSet::new())
     });
     let mut policy = Policy::with_mode(&data, delegation.mode);
     policy.warning.insert_str(0, &warning);
@@ -319,6 +343,7 @@ pub(crate) fn resolve_layers(
         policy,
         delegation,
         routing_layer,
+        own,
     }
 }
 
@@ -360,27 +385,68 @@ pub(crate) fn account_values(account: &Path, warning: &mut String) -> Option<Val
     }
 }
 
+/// The project's own `routes` in its lock, as category routes: there an effort is `effort`.
+fn own_routes(lock: &Value) -> Result<Map<String, Value>, String> {
+    let Some(routes) = lock.get("routes") else {
+        return Ok(Map::new());
+    };
+    let routes = routes
+        .as_object()
+        .ok_or("model-routing lock `routes` must be a JSON object")?;
+    let route = |own: &Value| json!({"model": own["model"], "reasoning_effort": own["effort"]});
+    Ok(routes
+        .iter()
+        .map(|(name, own)| (name.clone(), route(own)))
+        .collect())
+}
+
 /// One precedence/merge implementation for the routes; query admission supplies a stricter
-/// reader without changing mutation-library diagnostics. A valid account file supplies every
-/// shared value, and the `policy` copy in the project's lock counts only without one. The
-/// project's local file lies below both. The mode in these files decides nothing. The second
-/// value names the layer of the routes.
+/// reader without changing mutation-library diagnostics. The project's own `routes` come first.
+/// A valid account file supplies every shared value, and the `policy` copy in the project's lock
+/// counts only without one; a lock of the own form has no copy. The project's local file lies below
+/// both. The mode in these files
+/// decides nothing. The second value names the layer of the shared routes, the third the
+/// project's own ones.
 pub(crate) fn load_data(
     root: &Path,
     account: &Path,
     read: impl Fn(&Path) -> Result<Value, String>,
     warning: &mut String,
-) -> Result<(Value, &'static str), String> {
+) -> Result<(Value, &'static str, BTreeSet<String>), String> {
     let lock_path = root.join("config").join("model-routing.lock.json");
     let local_path = root.join("config").join("sub-agent-policy.json");
+    let mut own = Map::new();
+    let mut without = PROJECT;
     let shared = match account_values(account, warning) {
-        Some(values) => Some((values, ACCOUNT)),
-        None if lock_path.is_file() => {
-            let policy = read(&lock_path)?["policy"].take();
-            if !policy.is_object() {
-                return Err("model-routing lock `policy` must be a JSON object".into());
+        Some(values) => {
+            if lock_path.is_file() {
+                match read(&lock_path).and_then(|lock| own_routes(&lock)) {
+                    Ok(routes) => own = routes,
+                    Err(reason) => {
+                        let file = lock_path.display();
+                        warning.push_str(&format!("[mir policy] {file} (routes): {reason}\n"));
+                    }
+                }
             }
-            Some((policy, LOCK))
+            Some((values, ACCOUNT))
+        }
+        None if lock_path.is_file() => {
+            let mut lock = read(&lock_path)?;
+            own = own_routes(&lock)?;
+            if lock["form"] == OWN_FORM {
+                without = NOWHERE;
+                let file = account.display();
+                warning.push_str(&format!(
+                    "[mir policy] no shared values from {file}; the lock holds no copy of them\n"
+                ));
+                None
+            } else {
+                let policy = lock["policy"].take();
+                if !policy.is_object() {
+                    return Err("model-routing lock `policy` must be a JSON object".into());
+                }
+                Some((policy, LOCK))
+            }
         }
         None => None,
     };
@@ -389,12 +455,24 @@ pub(crate) fn load_data(
     } else {
         json!({})
     };
-    Ok(match shared {
+    let (mut data, layer) = match shared {
         // `routing` comes whole from the uppermost layer that has it.
         Some((values, layer)) if values.get("routing").is_some() => (merge(&local, &values), layer),
         Some((values, _)) => (merge(&local, &values), PROJECT),
-        None => (local, PROJECT),
-    })
+        None if local.get("routing").is_some() => (local, PROJECT),
+        None => (local, without),
+    };
+    let names = own.keys().cloned().collect();
+    if !own.is_empty() {
+        let mut routing = object(&data["routing"]);
+        let mut categories = object(&routing["by_category"]);
+        if let Some(categories) = categories.as_object_mut() {
+            categories.extend(own);
+        }
+        routing["by_category"] = categories;
+        data["routing"] = routing;
+    }
+    Ok((data, layer, names))
 }
 
 pub(crate) fn validate_agent_name(name: &str) -> Result<Option<Operation>, String> {
@@ -518,94 +596,15 @@ fn read_only(operation: Option<Operation>, fields: &BTreeMap<String, String>) ->
             tools.contains(&"Write") && tools.contains(&"Edit")
         })
 }
-pub(crate) enum AgentReadError {
-    Policy(String),
-    #[cfg(unix)]
-    Account(crate::account_executor::DispatchGateError),
-}
-
-impl From<String> for AgentReadError {
-    fn from(message: String) -> Self {
-        Self::Policy(message)
+fn agent_text(path: &Path) -> Result<Option<String>, String> {
+    if !path.is_file() {
+        return Ok(None);
     }
-}
-
-impl From<&str> for AgentReadError {
-    fn from(message: &str) -> Self {
-        Self::Policy(message.into())
-    }
-}
-
-impl AgentReadError {
-    pub(crate) fn legacy_message(self) -> String {
-        match self {
-            Self::Policy(message) => message,
-            #[cfg(unix)]
-            Self::Account(_) => unreachable!("the legacy reader returns policy errors"),
-        }
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn account_error(self) -> crate::account_executor::DispatchGateError {
-        match self {
-            Self::Policy(message) => crate::account_executor::DispatchGateError::Policy(message),
-            Self::Account(error) => error,
-        }
-    }
-}
-
-pub(crate) type ReadAgent<'a> = dyn Fn(&Path) -> Result<Option<Vec<u8>>, AgentReadError> + 'a;
-
-#[cfg(unix)]
-#[derive(Clone, Copy)]
-pub(crate) struct StagedAgentCriteria<'a>(pub Option<&'a serde_json::Map<String, Value>>);
-
-#[derive(Clone, Copy)]
-pub(crate) enum AgentReader<'a> {
-    Legacy,
-    // Built only by the Unix account executor; Windows keeps it for the lifetime.
-    #[cfg_attr(not(unix), allow(dead_code))]
-    Account(&'a ReadAgent<'a>),
-    #[cfg(unix)]
-    AccountSnapshot(&'a ReadAgent<'a>, StagedAgentCriteria<'a>),
-}
-
-impl<'a> AgentReader<'a> {
-    pub(crate) fn checked_reader(self) -> Option<&'a ReadAgent<'a>> {
-        match self {
-            Self::Legacy => None,
-            Self::Account(read) => Some(read),
-            #[cfg(unix)]
-            Self::AccountSnapshot(read, _) => Some(read),
-        }
-    }
-
-    fn text(self, path: &Path) -> Result<Option<(String, Option<String>)>, AgentReadError> {
-        let (text, raw_hash) = if let Some(read) = self.checked_reader() {
-            let Some(raw) = read(path)? else {
-                return Ok(None);
-            };
-            let hash = crate::digest::sha256(&raw);
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut raw.as_slice(), &mut text)
-                .map_err(|e| e.to_string())?;
-            (text, Some(hash))
-        } else if path.is_file() {
-            (
-                fs::read_to_string(path).map_err(|e| {
-                    crate::executor_text::io_error(e, path, crate::executor_text::IoOperation::Read)
-                })?,
-                None,
-            )
-        } else {
-            return Ok(None);
-        };
-        // Native text parsing normalizes newlines. The legacy hash does too.
-        Ok(Some((
-            text.replace("\r\n", "\n").replace('\r', "\n"),
-            raw_hash,
-        )))
-    }
+    let text = fs::read_to_string(path).map_err(|e| {
+        crate::executor_text::io_error(e, path, crate::executor_text::IoOperation::Read)
+    })?;
+    // Native text parsing normalizes newlines. The hash does too.
+    Ok(Some(text.replace("\r\n", "\n").replace('\r', "\n")))
 }
 /// Refuse a named target with no definition; a built-in operation needs none.
 pub fn require_agent_definition(root: &Path, name: &str) -> Result<(), String> {
@@ -624,35 +623,9 @@ pub fn require_agent_definition(root: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(unix)]
-pub(crate) fn require_agent_definition_with_reader(
-    root: &Path,
-    name: &str,
-    reader: AgentReader<'_>,
-) -> Result<(), AgentReadError> {
-    if validate_agent_name(name)?.is_none()
-        && reader
-            .text(&root.join(".claude/agents").join(format!("{name}.md")))?
-            .is_none()
-    {
-        return Err(format!("no definition for target agent {}", python_repr(name)).into());
-    }
-    Ok(())
-}
-
 /// Local routes win, while repository read-only constraints still apply. A built-in operation comes
 /// back without model and effort: the caller passes it to `Policy::review_route`.
-pub fn narrow_agent_route(root: &Path, name: &str, route: Value) -> Result<Value, String> {
-    narrow_agent_route_with_reader(root, name, route, AgentReader::Legacy)
-        .map_err(AgentReadError::legacy_message)
-}
-
-pub(crate) fn narrow_agent_route_with_reader(
-    root: &Path,
-    name: &str,
-    mut route: Value,
-    reader: AgentReader<'_>,
-) -> Result<Value, AgentReadError> {
+pub fn narrow_agent_route(root: &Path, name: &str, mut route: Value) -> Result<Value, String> {
     let operation = validate_agent_name(name)?;
     if let Some(op) = operation.filter(|op| name == op.target()) {
         let mut builtin = op.builtin(name);
@@ -665,12 +638,15 @@ pub(crate) fn narrow_agent_route_with_reader(
         .join(".claude")
         .join("agents")
         .join(format!("{name}.md"));
-    let fields = if let Some((text, _)) = reader.text(&definition)? {
+    let fields = if let Some(text) = agent_text(&definition)? {
         agent_fields(&text)?.0
     } else if operation.is_some() {
         BTreeMap::new()
     } else {
-        return Err(format!("no definition for target agent {}", python_repr(name)).into());
+        return Err(format!(
+            "no definition for target agent {}",
+            python_repr(name)
+        ));
     };
     if read_only(operation, &fields) {
         route["sandbox"] = json!("read-only");
@@ -683,16 +659,6 @@ pub fn agent_route(
     name: &str,
     policy: &Policy,
 ) -> Result<(Option<Value>, String), String> {
-    agent_route_with_reader(root, name, policy, AgentReader::Legacy)
-        .map_err(AgentReadError::legacy_message)
-}
-
-pub(crate) fn agent_route_with_reader(
-    root: &Path,
-    name: &str,
-    policy: &Policy,
-    reader: AgentReader<'_>,
-) -> Result<(Option<Value>, String), AgentReadError> {
     let operation = validate_agent_name(name)?;
     if let Some(op) = operation.filter(|op| name == op.target()) {
         return Ok((Some(policy.review_route(op.builtin(name))), String::new()));
@@ -700,11 +666,14 @@ pub(crate) fn agent_route_with_reader(
     let mut definition = std::path::PathBuf::from(".claude")
         .join("agents")
         .join(format!("{name}.md"));
-    let Some((mut text, mut raw_hash)) = reader.text(&root.join(&definition))? else {
+    let Some(mut text) = agent_text(&root.join(&definition))? else {
         if let Some(op) = operation {
             return Ok((Some(policy.review_route(op.builtin(name))), String::new()));
         }
-        return Err(format!("no definition for target agent {}", python_repr(name)).into());
+        return Err(format!(
+            "no definition for target agent {}",
+            python_repr(name)
+        ));
     };
     let (fields, mut instructions) = agent_fields(&text)?;
     let backend = fields
@@ -712,7 +681,10 @@ pub(crate) fn agent_route_with_reader(
         .map(String::as_str)
         .unwrap_or("");
     if !matches!(backend, "codex" | "claude") {
-        return Err(format!("agent {} has no executable backend", python_repr(name)).into());
+        return Err(format!(
+            "agent {} has no executable backend",
+            python_repr(name)
+        ));
     }
     let readonly = read_only(operation, &fields);
     let mut sandbox = readonly.then_some("read-only".to_owned());
@@ -726,10 +698,9 @@ pub(crate) fn agent_route_with_reader(
         let codex_definition = std::path::PathBuf::from(".codex")
             .join("agents")
             .join(format!("{name}.toml"));
-        if let Some((codex_text, codex_hash)) = reader.text(&root.join(&codex_definition))? {
+        if let Some(codex_text) = agent_text(&root.join(&codex_definition))? {
             definition = codex_definition;
             text = codex_text;
-            raw_hash = codex_hash;
             let parsed: toml::Value = text.parse::<toml::Value>().map_err(|e| e.to_string())?;
             if let Some(value) = parsed
                 .get("developer_instructions")
@@ -748,22 +719,12 @@ pub(crate) fn agent_route_with_reader(
                         format!("agent {} has invalid sandbox_mode", python_repr(name))
                     })?;
                 let widens = declared == "danger-full-access"
-                    && match reader {
-                        #[cfg(unix)]
-                        AgentReader::AccountSnapshot(..) => {
-                            return Err(AgentReadError::Account(
-                                crate::account_executor::DispatchGateError::Compatibility,
-                            ));
-                        }
-                        _ => {
-                            LocalConfig::load(root)
-                                .map_err(|e| e.to_string())?
-                                .raw()
-                                .get("codex_sandbox_default")
-                                .and_then(Value::as_str)
-                                != Some("danger-full-access")
-                        }
-                    };
+                    && LocalConfig::load(root)
+                        .map_err(|e| e.to_string())?
+                        .raw()
+                        .get("codex_sandbox_default")
+                        .and_then(Value::as_str)
+                        != Some("danger-full-access");
                 if !readonly && !widens {
                     sandbox = Some(declared.into())
                 }
@@ -772,33 +733,24 @@ pub(crate) fn agent_route_with_reader(
         if sandbox.is_none() {
             sandbox = Some("workspace-write".into())
         }
-        let criteria =
-            match reader {
-                #[cfg(unix)]
-                AgentReader::AccountSnapshot(_, criteria) => criteria.0.cloned(),
-                _ => {
-                    let lock = root.join("config").join("model-routing.lock.json");
-                    let lock = if lock.is_file() {
-                        read(&lock).unwrap_or(json!({}))
-                    } else {
-                        json!({})
-                    };
-                    let criteria = lock.get("agent_criteria").cloned().unwrap_or(json!({}));
-                    let criteria = criteria
-                        .as_object()
-                        .ok_or("model-routing lock `agent_criteria` must be a JSON object")?;
-                    criteria
-                        .get(name)
-                        .map(|entry| {
-                            entry.as_object().cloned().ok_or_else(|| {
+        let lock = root.join("config").join("model-routing.lock.json");
+        let lock = if lock.is_file() {
+            read(&lock).unwrap_or(json!({}))
+        } else {
+            json!({})
+        };
+        let criteria = lock.get("agent_criteria").cloned().unwrap_or(json!({}));
+        let criteria = criteria
+            .as_object()
+            .ok_or("model-routing lock `agent_criteria` must be a JSON object")?
+            .get(name)
+            .map(|entry| {
+                entry.as_object().ok_or_else(|| {
                     format!("model-routing lock `agent_criteria[{name}]` must be a JSON object")
                 })
-                        })
-                        .transpose()?
-                }
-            };
+            })
+            .transpose()?;
         let category = criteria
-            .as_ref()
             .and_then(|entry| entry.get("category"))
             .and_then(Value::as_str)
             .unwrap_or(DEFAULT_CATEGORY);
@@ -809,7 +761,7 @@ pub(crate) fn agent_route_with_reader(
     Ok((
         Some(
             json!({"target_agent":name,"execution_backend":backend,"model":model,
-        "reasoning_effort":effort,"definition_path":definition.to_str().ok_or("agent path is not UTF-8")?.replace('\\', "/"),"definition_sha256":raw_hash.unwrap_or_else(|| crate::digest::sha256(text.as_bytes())),
+        "reasoning_effort":effort,"definition_path":definition.to_str().ok_or("agent path is not UTF-8")?.replace('\\', "/"),"definition_sha256":crate::digest::sha256(text.as_bytes()),
         "base_instructions":instructions,"sandbox":sandbox}),
         ),
         String::new(),

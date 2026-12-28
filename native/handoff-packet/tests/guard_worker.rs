@@ -6,6 +6,12 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/guard_answer.rs"]
+mod guard_answer;
+#[path = "support/refusal_text.rs"]
+mod refusal_text;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use account_home::{AccountHome, STALE_LOCK};
 
@@ -67,12 +73,18 @@ impl Verdict {
             [stdout_prefix.as_bytes(), self.stdout.as_bytes()].concat(),
             "{label}: stdout"
         );
-        assert_eq!(output.stderr, self.stderr.as_bytes(), "{label}: stderr");
+        // The frozen verdict is older than the last line of a refusal.
+        let stderr = std::str::from_utf8(&output.stderr).unwrap();
+        assert_eq!(
+            guard_answer::without_hint(stderr),
+            self.stderr,
+            "{label}: stderr"
+        );
     }
 }
 
 fn protocol() -> Protocol {
-    serde_json::from_str(FIXTURE).unwrap()
+    serde_json::from_str(&refusal_text::current(FIXTURE)).unwrap()
 }
 
 fn write(path: &Path, bytes: impl AsRef<[u8]>) {
@@ -228,7 +240,7 @@ fn normalize_logs(project: &Path, before: &Tree, after: &mut Tree) {
         Regex::new(r#"^\{"ts":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|\+00:00)""#).unwrap()
     });
     static DURATION: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#""duration_ms":[0-9]+\}$"#).unwrap());
+        LazyLock::new(|| Regex::new(r#""duration_ms":[0-9]+"#).unwrap());
     for (log, invocation) in [
         (".mir/runtime/hook-invocations.jsonl", true),
         ("tasks/audit/suggest_bypass.jsonl", false),
@@ -250,7 +262,7 @@ fn normalize_logs(project: &Path, before: &Tree, after: &mut Tree) {
                 assert!(DURATION.is_match(&row), "{row:?}");
                 normalized.extend(
                     DURATION
-                        .replace(&row, r#""duration_ms":"@DURATION_MS@"}"#)
+                        .replace(&row, r#""duration_ms":"@DURATION_MS@""#)
                         .bytes(),
                 );
             } else {
@@ -280,7 +292,7 @@ fn compare_trees(actual: &Tree, expected: &Tree, label: &str) {
 fn guard_worker_fixtures_are_consumed() {
     assert_eq!(
         sha256_bytes(FIXTURE.as_bytes()),
-        "7cfa11d53fe35d6d69258bc45ea80f0d89a416fe4c997f22c9e85868f885fd69"
+        "59951a0107256f2fd8e41278d1a17e58dd728b58c7af5049af0757523ec31e5f"
     );
     let protocol = protocol();
     assert_eq!(protocol.schema_version, 1);
@@ -415,13 +427,16 @@ fn prepare(case: &FrozenCase, scratch: &Path) {
                 mode
             }
             Setup::Copy { copy, mode } => {
-                let source = match copy.as_str() {
-                    "shipped_deny_list" => Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../.ai-harness/deny-list.yaml"),
-                    "project_hooks" => BINARY.into(),
+                match copy.as_str() {
+                    "shipped_deny_list" => executable::copy(
+                        Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../.ai-harness/deny-list.yaml"),
+                        &path,
+                    )
+                    .unwrap(),
+                    "project_hooks" => shared_program::link(BINARY, &path),
                     _ => panic!("unknown fixture source {copy:?}"),
-                };
-                executable::copy(source, &path).unwrap();
+                }
                 mode
             }
         };

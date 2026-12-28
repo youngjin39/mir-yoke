@@ -98,7 +98,10 @@ pub(super) fn run(
             reuse: BTreeSet::new(),
         });
     }
+    let orphans = super::orphaned_contracts(&inputs, composition.as_ref())?;
     if check {
+        plan.changes
+            .extend(orphans.into_iter().map(|path| (path, "orphan")));
         if super::role_ownership::only_unrecorded(&plan.changes, kept_unproved) {
             return Ok(0);
         }
@@ -119,6 +122,10 @@ pub(super) fn run(
     }
 
     plan.apply(&project)?;
+    for path in orphans {
+        let source = print_path(&path.with_file_name("CLAUDE.md"));
+        eprintln!("kept {} ({source} is gone)", print_path(&path));
+    }
     Ok(0)
 }
 

@@ -2,7 +2,7 @@
 
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value, value::RawValue};
-use std::{collections::BTreeMap, fmt};
+use std::{collections::BTreeMap, fmt, path::Path};
 
 #[derive(Debug, PartialEq)]
 pub enum Family<T> {
@@ -118,6 +118,19 @@ pub fn read_family<T>(
         Ok(value) => Family::Valid(value),
         Err(reason) => Family::Invalid(reason),
     }
+}
+
+/// Why the recovery file of `pre_compact` may not lie here. The plan refuses it, and the job
+/// when it writes. The case of the letters does not count, as on most volumes of a Mac.
+pub fn recovery_conflict(path: &str) -> Option<&'static str> {
+    let folded = path.to_ascii_lowercase();
+    let requested = Path::new(&folded);
+    let log = Path::new(crate::invocation_log::LOG);
+    if requested.starts_with(log) || log.starts_with(requested) {
+        return Some("recovery_file conflicts with the invocation log");
+    }
+    (folded.split('/').any(|part| part == ".git") || folded.starts_with(".mir/memory.db"))
+        .then_some("recovery_file is in the repository or on the memory")
 }
 
 #[cfg(test)]

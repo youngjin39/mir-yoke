@@ -113,6 +113,9 @@ def test_should_return_nonstarter_classification_when_provider_sources_are_inspe
     assert adr_89 in historical["exclude"]
     assert adr_90 in current["include"]
     assert adr_90 in historical["exclude"]
+    assert set(current["include"]) == set(historical["exclude"])
+    for number in ("91-stdio-mcp-package-admission", "92-central-platform-account-delivery"):
+        assert f"docs/decisions/adr-{number}.md" in current["include"], number
 
 
 # @spec FR-001 FR-003
@@ -158,10 +161,10 @@ def test_staged_payload_retires_python_tdd_helper() -> None:
     boundary = json.loads((ROOT / "config/adopter-boundary.json").read_text())
     staged = build_adopter_payload(ROOT, manifest, boundary)
     paths = {item["path"]: item for item in staged["files"]}
-    assert ".claude/hooks/tdd-matrix-guard.py" not in paths
-    for name in ("tdd-guard.sh", "pre-commit-verification.sh"):
-        entry = paths[f".claude/hooks/{name}"]
-        assert (entry["classification"], entry["disposition"]) == ("reference", "remove")
+    for name in ("tdd-matrix-guard.py", "tdd-guard.sh", "post-edit-self-ingest.sh"):
+        assert f".claude/hooks/{name}" not in paths
+    entry = paths[".claude/hooks/pre-commit-verification.sh"]
+    assert (entry["classification"], entry["disposition"]) == ("reference", "remove")
 
 
 # @spec FR-001 FR-003

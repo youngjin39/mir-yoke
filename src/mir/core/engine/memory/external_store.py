@@ -1,6 +1,6 @@
 """External archive indexer — path-only + embedding + FTS5 (ADR 1).
 
-design v0.6 §5 · decisions/adr-01-external-store.md.
+Rules in force: docs/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md, section 2.2.
 
 Mir memory.db keeps only ``(archive, document, chunk)`` rows plus
 ``external_chunks_vec`` (sqlite-vec) and ``external_chunks_fts`` (FTS5
