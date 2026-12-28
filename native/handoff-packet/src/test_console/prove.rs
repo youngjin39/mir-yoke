@@ -12,7 +12,6 @@ use crate::{
     digest::sha256,
     executor_process_unix::interruption,
     executor_verifier::{is_secret, secret_patterns},
-    plugin_pre_tool_entry::secret,
 };
 use serde_json::{Value, json};
 use std::{
@@ -70,11 +69,7 @@ fn guard(root: &Path, path: &str, secrets: &[String]) -> Result<(), &'static str
     if !contract::relative(path) || files::entry(root, path).is_err() {
         return Err("unsafe-path");
     }
-    let folded = path.to_ascii_lowercase();
-    if pending::protected(path)
-        || folded.rsplit('/').next().is_some_and(secret)
-        || is_secret(path, secrets).unwrap_or(true)
-    {
+    if pending::protected(path) || is_secret(path, secrets).unwrap_or(true) {
         return Err("protected-path");
     }
     Ok(())

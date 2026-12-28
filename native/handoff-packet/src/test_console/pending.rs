@@ -1,7 +1,7 @@
 //! What a restore needs while files of the project are broken. It lies on the storage of the
 //! project, because the system may empty its temporary folder after a kill or a restart.
 use super::{contract, files, prove::git, record};
-use crate::{adoption_fs, invocation_log::unplain};
+use crate::{adoption_fs, invocation_log::unplain, plugin_pre_tool_entry::secret};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -26,10 +26,12 @@ pub(super) struct Change {
     pub broken: Content,
 }
 
-/// Git's own files and the declaration are never broken, so no record can name them.
+/// Git's own files, credentials and the declaration are never broken, so no record can name them.
 pub(super) fn protected(path: &str) -> bool {
     let folded = path.to_ascii_lowercase();
-    folded.split('/').any(|part| part == ".git") || [files::FILE, files::KIT].contains(&&*folded)
+    folded.split('/').any(|part| part == ".git")
+        || folded.rsplit('/').next().is_some_and(secret)
+        || [files::FILE, files::KIT].contains(&&*folded)
 }
 
 /// The Git folder of this work tree alone: a linked one and a submodule name theirs in a file.

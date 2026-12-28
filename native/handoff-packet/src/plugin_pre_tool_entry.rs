@@ -117,7 +117,7 @@ pub enum Declared {
     Nothing,
     /// A declaration that cannot be read or does not hold.
     Unusable,
-    Jobs(PluginDeclaration),
+    Jobs(Box<PluginDeclaration>),
 }
 
 #[doc(hidden)]
@@ -128,7 +128,7 @@ pub fn declared(project: &Path) -> Declared {
         Err(_) => return Declared::Unusable,
     };
     if let Some(declaration) = PluginDeclaration::parse(&bytes) {
-        return Declared::Jobs(declaration);
+        return Declared::Jobs(Box::new(declaration));
     }
     match serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes) {
         Ok(object) if !object.contains_key("delivery") => Declared::Nothing,

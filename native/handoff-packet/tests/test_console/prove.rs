@@ -686,7 +686,11 @@ fn a_record_that_came_with_the_files_is_not_obeyed() {
     fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
     // No `prove` breaks these files.
     fs::create_dir_all(case.root.join(".git/hooks")).unwrap();
-    for path in [".git/hooks/pre-commit", "src/../src/price.txt"] {
+    for path in [
+        ".git/hooks/pre-commit",
+        "src/.env.local",
+        "src/../src/price.txt",
+    ] {
         fs::write(&pending, journal(&case, path)).unwrap();
         assert_eq!(case.view().get("restored"), None, "{path}");
         let text = fs::read_to_string(case.root.join(path)).unwrap();
