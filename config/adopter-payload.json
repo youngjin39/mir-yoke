@@ -221,7 +221,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "AGENTS.md",
-      "sha256": "64bcf52575d197fdd95d4c6cfc32ba2236467be32a69fd76007a33d350c81881"
+      "sha256": "38bcb40f65de0dee3128239fdbe0f38c4a8d8f08858186729817f9c14becf372"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CLAUDE.md",
-      "sha256": "34ecf2f8961ea9cafeff19bb80bba14580ba1c4b103e25b542c58a2f258a30a1"
+      "sha256": "4c91f37a182e4bf7cc51dd748ab341abb448b97ddceda3ad7013c72c06fe8dad"
     },
     {
       "classification": "reference",
@@ -8579,7 +8579,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/generate_y_e18_p2.py",
-      "sha256": "b8a6f248460c1632778243840963da6b27212347e58ac4a20e5db27376b33d0e"
+      "sha256": "2ba4ce02d629d0ed9a18167ba18373736e2f09f3c5ad1c38a2c4a21c724f9d83"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15341,7 +15341,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/whole-tree.txt",
-      "sha256": "447d58493407287f17efc98258e1a19a66b45b9d99e13e12a8fb15f28e13b9f7"
+      "sha256": "2ef4a635a49aa2319356658695a9f1fff08105f17bcb44841c38be17d2cd79b1"
     },
     {
       "classification": "template-maintainer-tool",

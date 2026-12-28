@@ -46,6 +46,9 @@ class CapabilityManager:
                                        registration={'status': 'active'}))))
 manager = oracle/'src/mir/core/capabilities/manager.py'
 manager.write_text(manager.read_text() + provider)
+# Input seam: the pinned reference ends at migration 018. It applies today's 019 with its own code.
+migration = 'src/mir/core/engine/memory/migrations/019_vec_index_meta.sql'
+shutil.copy2(Path(__file__).resolve().parents[4]/migration, oracle/migration)
 wrapper = oracle/'capture_p2.py'
 wrapper.write_text('''import sys, pathlib, sysconfig, socket, time
 root = pathlib.Path(__file__).resolve().parent
