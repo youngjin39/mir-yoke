@@ -160,9 +160,13 @@ fn stable(name: &str, mut entry: Value) -> Value {
     }
     entry
 }
-/// Three wordings that the native programs changed since 2026-12-25: the first text of each
+/// Four wordings that the native programs changed since 2026-12-25: the first text of each
 /// pair is that of the frozen shell records, the second the native one. All other bytes of a record stay the reference.
-const WORDING: [[&str; 2]; 3] = [
+const WORDING: [[&str; 2]; 4] = [
+    [
+        "- No active plan cursor.",
+        "- No `tasks/plan.md` here; the instructions of the project name the current work.",
+    ],
     [
         "\n[mir] recovery context truncated at 8192 bytes\n",
         CONTEXT_CUT,
