@@ -505,8 +505,7 @@ mod tests {
     }
 }
 
-const EXECUTOR_REFUSAL: &str =
-    "mir: account executor unavailable; sync Mir capabilities for this account\n";
+const EXECUTOR_REFUSAL: &str = "mir: this mir has no executor; the one of an account is bin/mir of the installed plugin mir-lifecycle-hooks\n";
 
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -532,7 +531,8 @@ fn main() {
         handoff_packet::account_executor::launch(&args[1..]);
     }
     if args.first().is_some_and(|family| family == "executor") {
-        // Only the console of an account has an executor; every other one, and Windows, says so.
+        // Only the console inside the installed plugin has an executor; every other one, also the
+        // `mir` on PATH, and Windows, says so.
         let _ = std::io::stderr().write_all(EXECUTOR_REFUSAL.as_bytes());
         std::process::exit(127);
     }
