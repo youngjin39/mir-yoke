@@ -71,6 +71,20 @@ def test_doctor_reports_ready_fts_baseline(tmp_path, capsys):
     assert not (tmp_path / ".mir" / "bootstrap-receipt.json").exists()
 
 
+def test_doctor_accepts_a_store_that_is_still_at_018(tmp_path, capsys):
+    db_path = _ready_project(tmp_path)
+    capsys.readouterr()
+    with sqlite3.connect(db_path) as conn:
+        conn.executescript(
+            "DROP TABLE vec_index_meta; DELETE FROM schema_migrations WHERE version='019'"
+        )
+    conn.close()
+
+    assert memory_cli.main(["doctor", "--project-root", str(tmp_path), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert (report["status"], report["memory"]["schema_version"]) == ("ready", "018")
+
+
 def test_doctor_does_not_create_a_missing_database(tmp_path, capsys):
     _write_memory_config(tmp_path)
     db_path = tmp_path / ".mir" / "memory.db"

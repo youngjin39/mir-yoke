@@ -1,7 +1,8 @@
 //! Connection and migration parity with memory/store.py (explicit bundled vec loading).
 //! BORROWED-FROM: codenamev/claude_memory@d0e523cd06d6adeae4744d89736f79564d9db41d
 //! lib/claude_memory/store/sqlite_store.rb#SqliteStore (MIT).
-use rusqlite::{Connection as Sqlite, OpenFlags, TransactionBehavior};
+use super::migration_head::{ARCHIVE_GLOBS, Kind, look};
+use rusqlite::{Connection as Sqlite, OpenFlags, Transaction, TransactionBehavior};
 use std::{
     ffi::CString,
     fmt,
@@ -22,6 +23,8 @@ pub enum Error {
     Nul(std::ffi::NulError),
     InvalidAlias(String),
     Snapshot(&'static str),
+    /// The line of a refused migration.
+    Migration(String),
 }
 impl Error {
     pub fn python_hierarchy(&self) -> Vec<&'static str> {
@@ -50,6 +53,7 @@ impl Error {
             Self::Nul(_) => "ValueError",
             Self::InvalidAlias(_) => "ValueError",
             Self::Snapshot(_) => "ReadOnlySnapshotUnavailable",
+            Self::Migration(_) => "RuntimeError",
         }
     }
 }
@@ -66,6 +70,7 @@ impl fmt::Display for Error {
             Self::Nul(_) => f.write_str("embedded null character"),
             Self::InvalidAlias(alias) => write!(f, "invalid SQL alias: {alias}"),
             Self::Snapshot(message) => f.write_str(message),
+            Self::Migration(line) => f.write_str(line.trim_end()),
         }
     }
 }
@@ -75,7 +80,7 @@ impl std::error::Error for Error {
             Self::Sql(e) => e,
             Self::Io(e) => e,
             Self::Nul(e) => e,
-            Self::InvalidAlias(_) | Self::Snapshot(_) => return None,
+            Self::InvalidAlias(_) | Self::Snapshot(_) | Self::Migration(_) => return None,
         })
     }
 }
@@ -245,7 +250,8 @@ pub fn migrations() -> Vec<MigrationEntry> {
         "015_external_store.sql",
         "016_mir_sign_nonces.sql",
         "017_adr53_context_metadata.sql",
-        "018_external_archive_history_globs.sql"
+        "018_external_archive_history_globs.sql",
+        "019_vec_index_meta.sql"
     )
 }
 pub fn discover(root: &Path) -> Result<Vec<MigrationEntry>, Error> {
@@ -299,53 +305,93 @@ pub fn apply_entries(conn: &Sqlite, entries: &[MigrationEntry]) -> Result<Vec<St
         conn.execute_batch("COMMIT")?;
     }
     conn.execute_batch(SCHEMA_MIGRATIONS_DDL)?;
-    let before: std::collections::HashSet<String> = conn
-        .prepare("SELECT version FROM schema_migrations")?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
+    let before = applied_versions(conn)?;
     let mut applied = Vec::new();
-    for m in entries {
-        if before.contains(&m.version) {
-            continue;
-        }
+    for m in entries.iter().filter(|m| !before.contains(&m.version)) {
         // Another session can have applied it since the look above.
-        let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-        let applied_meanwhile: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version=?)",
-            [&m.version],
-            |r| r.get(0),
-        )?;
-        if applied_meanwhile {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        if applied_versions(&tx)?.contains(&m.version) {
             continue;
         }
-        for statement in complete_statements(&m.body)? {
-            tx.execute(&statement, [])?;
-        }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(std::io::Error::other)?;
-        tx.execute(
-            concat!(
-                "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ",
-                "strftime('%Y-%m-%dT%H:%M:%S', ?, 'unixepoch') || printf('.%06d+00:00', ?))"
-            ),
-            rusqlite::params![
-                m.version,
-                m.name,
-                now.as_secs().to_string(),
-                now.subsec_micros()
-            ],
-        )?;
+        run_statements(&tx, m)?;
+        record(&tx, m)?;
         tx.commit()?;
         applied.push(m.version.clone());
     }
     Ok(applied)
 }
+fn applied_versions(conn: &Sqlite) -> Result<std::collections::HashSet<String>, Error> {
+    let mut statement = conn.prepare("SELECT version FROM schema_migrations")?;
+    let versions = statement.query_map([], |r| r.get(0))?;
+    Ok(versions.collect::<Result<_, _>>()?)
+}
+fn run_statements(conn: &Sqlite, m: &MigrationEntry) -> Result<(), Error> {
+    for statement in complete_statements(&m.body)? {
+        conn.execute(&statement, [])?;
+    }
+    Ok(())
+}
+fn record(conn: &Sqlite, m: &MigrationEntry) -> Result<(), Error> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(std::io::Error::other)?;
+    conn.execute(
+        concat!(
+            "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ",
+            "strftime('%Y-%m-%dT%H:%M:%S', ?, 'unixepoch') || printf('.%06d+00:00', ?))"
+        ),
+        rusqlite::params![
+            m.version,
+            m.name,
+            now.as_secs().to_string(),
+            now.subsec_micros()
+        ],
+    )?;
+    Ok(())
+}
+/// Brings a store to the last migration in one transaction. `Error::Migration` is a refusal and
+/// wrote nothing. A store that needs nothing is not locked.
 pub fn apply_migrations(conn: &Sqlite) -> Result<Vec<String>, Error> {
-    apply_entries(conn, &migrations())
+    if !conn.is_autocommit() {
+        conn.execute_batch("COMMIT")?;
+    }
+    let entries = migrations();
+    let kind = look(conn)?.map_err(Error::Migration)?;
+    if kind == Kind::Common && conn.table_exists(None, "schema_migrations")? {
+        let before = applied_versions(conn)?;
+        if entries.iter().all(|m| before.contains(&m.version)) {
+            return Ok(Vec::new());
+        }
+    }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    // Another session can have changed the store since that look.
+    let kind = look(&tx)?.map_err(Error::Migration)?;
+    tx.execute_batch(SCHEMA_MIGRATIONS_DDL)?;
+    let before = applied_versions(&tx)?;
+    let mut applied = Vec::new();
+    for m in &entries {
+        let renamed = kind == Kind::Harness018 && m.name == ARCHIVE_GLOBS;
+        if !renamed && before.contains(&m.version) {
+            continue;
+        }
+        run_statements(&tx, m)?;
+        if renamed {
+            // The row stays in its place: `ledger` checks the order.
+            tx.execute(
+                "UPDATE schema_migrations SET name=?1 WHERE version=?2",
+                [&m.name, &m.version],
+            )?;
+        } else {
+            record(&tx, m)?;
+        }
+        applied.push(m.version.clone());
+    }
+    tx.commit()?;
+    Ok(applied)
 }
 
-/// One existing database at exactly 017 or 018, held under the exclusive memory lease.
+/// One existing database of a known kind, held under the exclusive memory lease: exactly 017, 018 of
+/// either Mir program, or 019.
 pub struct ExistingDatabase {
     lease: MemoryLease,
     admitted: SnapshotState,
@@ -370,7 +416,7 @@ pub fn admit_existing(path: &Path, lock_root: &Path) -> Result<ExistingDatabase,
     } else {
         path.to_owned()
     };
-    let current = matches!(ledger::inspect(&target)?, ledger::Schema::Current018(_));
+    let current = ledger::admit(&target)?;
     Ok(ExistingDatabase {
         lease,
         admitted,
@@ -380,7 +426,7 @@ pub fn admit_existing(path: &Path, lock_root: &Path) -> Result<ExistingDatabase,
 }
 
 impl ExistingDatabase {
-    /// Opens the admitted file, never a new or another one. An exact 018 opens read-only,
+    /// Opens the admitted file, never a new or another one. An exact 019 opens read-only,
     /// so that `apply_migrations` on it cannot write. Drop the connection before `self`.
     pub fn connect(&self, vec_loading: VecLoading) -> Result<Connection, Error> {
         let path = self.lease.database();
@@ -419,6 +465,10 @@ pub fn schema_version(conn: &Sqlite) -> Result<Option<String>, Error> {
 }
 pub fn latest_schema_version() -> Option<String> {
     migrations().last().map(|m| m.version.clone())
+}
+/// 018 is read and written like the last one: it lacks only a table that no command here uses.
+pub fn is_supported_schema(version: Option<&str>) -> bool {
+    version == Some("018") || version == latest_schema_version().as_deref()
 }
 
 pub fn current_fact_filter_sql(alias: &str) -> Result<String, Error> {
@@ -756,8 +806,8 @@ impl Writer {
     }
 }
 
-/// The write of an ordinary command on an existing database at exactly 017 or 018: facts
-/// are the same in both. `body` runs once, after the lease, the file and the ledger are
+/// The write of an ordinary command on an existing database at exactly 017, 018 or 019: facts
+/// are the same in all. `body` runs once, after the lease, the file and the ledger are
 /// admitted, and the lease ends after the connection has closed.
 pub fn write<T>(
     path: &Path,

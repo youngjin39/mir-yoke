@@ -178,6 +178,11 @@
               "018",
               "018_external_archive_history_globs.sql",
               "2001-02-03T04:05:06.000000+00:00"
+            ],
+            [
+              "019",
+              "019_vec_index_meta.sql",
+              "2001-02-03T04:05:06.000000+00:00"
             ]
           ],
           "objects": [
@@ -383,6 +388,12 @@
               "index",
               "sqlite_autoindex_sessions_1",
               "sessions",
+              null
+            ],
+            [
+              "index",
+              "sqlite_autoindex_vec_index_meta_1",
+              "vec_index_meta",
               null
             ],
             [
@@ -630,6 +641,12 @@
               "tool_calls",
               "tool_calls",
               "CREATE TABLE tool_calls (\n  id              INTEGER PRIMARY KEY,\n  content_item_id INTEGER REFERENCES content_items(id),\n  tool_name       TEXT NOT NULL,\n  tool_input      TEXT,\n  tool_result     TEXT,\n  is_error        INTEGER DEFAULT 0,\n  timestamp       TEXT NOT NULL,\n  gate_status     TEXT,                           -- 'ok' | 'blocked' | 'error'\n  gate_rule_id    TEXT,\n  gate_reason     TEXT\n)"
+            ],
+            [
+              "table",
+              "vec_index_meta",
+              "vec_index_meta",
+              "CREATE TABLE vec_index_meta (\n  key TEXT PRIMARY KEY,\n  value TEXT NOT NULL\n)"
             ],
             [
               "trigger",
@@ -715,6 +732,11 @@
               "018",
               "018_external_archive_history_globs.sql",
               "2001-02-03T04:05:06.000000+00:00"
+            ],
+            [
+              "019",
+              "019_vec_index_meta.sql",
+              "2001-02-03T04:05:06.000000+00:00"
             ]
           ],
           "objects": [
@@ -920,6 +942,12 @@
               "index",
               "sqlite_autoindex_sessions_1",
               "sessions",
+              null
+            ],
+            [
+              "index",
+              "sqlite_autoindex_vec_index_meta_1",
+              "vec_index_meta",
               null
             ],
             [
@@ -1167,6 +1195,12 @@
               "tool_calls",
               "tool_calls",
               "CREATE TABLE tool_calls (\n  id              INTEGER PRIMARY KEY,\n  content_item_id INTEGER REFERENCES content_items(id),\n  tool_name       TEXT NOT NULL,\n  tool_input      TEXT,\n  tool_result     TEXT,\n  is_error        INTEGER DEFAULT 0,\n  timestamp       TEXT NOT NULL,\n  gate_status     TEXT,                           -- 'ok' | 'blocked' | 'error'\n  gate_rule_id    TEXT,\n  gate_reason     TEXT\n)"
+            ],
+            [
+              "table",
+              "vec_index_meta",
+              "vec_index_meta",
+              "CREATE TABLE vec_index_meta (\n  key TEXT PRIMARY KEY,\n  value TEXT NOT NULL\n)"
             ],
             [
               "trigger",

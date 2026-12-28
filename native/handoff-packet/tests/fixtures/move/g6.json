@@ -93,9 +93,9 @@
       {"argv": ["backfill-vectors", "--dry-run"], "out": [0, "no archives configured\n", ""]}
     ],
     "017": [
-      {"sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'",
-       "argv": ["backfill-vectors", "--dry-run"], "out": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", ""]},
-      {"argv": ["backfill-vectors"], "may_write": true, "out": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", ""]}
+      {"sql": "DROP TABLE vec_index_meta; ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version>='018'",
+       "argv": ["backfill-vectors", "--dry-run"], "out": [2, "memory.db schema 017 is older than this Mir (019) — run 'mir migrate up' first\n", ""]},
+      {"argv": ["backfill-vectors"], "may_write": true, "out": [2, "memory.db schema 017 is older than this Mir (019) — run 'mir migrate up' first\n", ""]}
     ],
     "a hole in the ledger": [
       {"sql": "DELETE FROM schema_migrations WHERE version='014'",

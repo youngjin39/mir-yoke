@@ -7,6 +7,7 @@ pub mod external_store;
 pub(crate) mod fact_search;
 pub(crate) mod fact_vectors;
 pub mod family;
+pub mod migration_head;
 pub mod predicates;
 pub mod provenance;
 pub(crate) mod question;

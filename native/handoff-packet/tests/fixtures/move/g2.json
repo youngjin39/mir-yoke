@@ -61,7 +61,7 @@
   },
   {
    "id": "017",
-   "sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'"
+   "sql": "DROP TABLE vec_index_meta; ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version>='018'"
   },
   {
    "id": "live WAL",

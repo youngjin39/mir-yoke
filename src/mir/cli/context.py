@@ -745,7 +745,9 @@ def _older_schema(db_path: Path) -> str | None:
             raw.close()
     except sqlite3.Error:
         return None
-    return version if version is not None and version < latest else None
+    # At 018 only a table is missing that no reader or writer here needs.
+    supported = min(latest, store.OLDEST_SUPPORTED_SCHEMA)
+    return version if version is not None and version < supported else None
 
 
 def main(argv: list[str]) -> int:

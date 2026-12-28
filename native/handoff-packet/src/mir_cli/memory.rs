@@ -1727,7 +1727,7 @@ fn doctor(
         let version = store::schema_version(conn)?;
         let latest = store::latest_schema_version();
         report["memory"]["schema_version"] = json!(version);
-        if version != latest {
+        if !store::is_supported_schema(version.as_deref()) {
             let repr = |v: &Option<String>| {
                 v.as_deref()
                     .map_or("None".into(), crate::executor_execute::repr)

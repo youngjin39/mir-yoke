@@ -356,8 +356,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   catalogue: on one computer it took over two minutes, and the status answered `no-answer`.
 - `mir policy resolve` gives a category of the project's own the route that the project declares. It gave the default
   route without a word. A name that no route has is an error with exit 2, and `default` names the default route.
-- `mir migrate up` refuses a store of the other Mir program by the name of its last migration. Both programs have a
-  migration 018, and it called such a store up to date.
+- The two Mir programs had a different migration 018 each. They now share one row of numbers: 018 adds the history patterns
+  of an archive, 019 the metadata of the vector index. `mir migrate up` brings a store of either program to 019 in one
+  transaction. It refuses a store whose list of migrations does not match its tables, and leaves that file unchanged.
+  A store at 018 is still read and written.
 - The handoff text names a command that the project has: `mir ontology` where there is no `scripts/mir.sh`.
 - `mir-mcp` says what to do after a wrong folder in `handoff_pins` and after a time-out.
 - An order of the owner in a handoff turn holds when the client writes a row of its own, such as the end of a background

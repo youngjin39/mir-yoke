@@ -12,9 +12,11 @@ Console cases run installed native mir against synthetic projects and databases.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from installed_mir import installed_mir as installed_mir
 from installed_mir import run_installed_mir
 
@@ -759,8 +761,8 @@ glob_include = ["**/*.md"]
     assert doc_count >= 1, f"Expected >= 1 document ingested after sync, got {doc_count}."
 
 
-def _make_older_schema_project(tmp_path: Path) -> Path:
-    """A project whose memory.db stops one migration before this Mir's newest."""
+def _make_older_schema_project(tmp_path: Path, head: str = "017") -> Path:
+    """A project whose memory.db stops at `head`; 017 is too old for this Mir."""
     mir_dir = tmp_path / ".mir"
     mir_dir.mkdir()
     db_path = mir_dir / "memory.db"
@@ -778,17 +780,16 @@ glob_include = ["**/*.md"]
     migrations = list(store._iter_migrations())
     c = store.connect(db_path, load_vec=False)
     try:
-        with patch.object(store, "_iter_migrations", lambda: iter(migrations[:-1])):
+        upto = [migration for migration in migrations if migration.version <= head]
+        with patch.object(store, "_iter_migrations", lambda: iter(upto)):
             store.apply_migrations(c.conn)
-        assert store.schema_version(c.conn) == migrations[-2].version
+        assert store.schema_version(c.conn) == head
     finally:
         c.conn.close()
     return db_path
 
 
 def _tables(db_path: Path) -> list[str]:
-    import sqlite3
-
     conn = sqlite3.connect(db_path)
     try:
         return sorted(row[0] for row in conn.execute("SELECT name FROM sqlite_master"))
@@ -823,7 +824,7 @@ def test_sync_skips_an_older_schema_where_the_project_carries_its_own_mir(
     db_path = _make_older_schema_project(tmp_path)
     _carry_own_mir(tmp_path)
     latest = store.latest_schema_version()
-    older = list(store._iter_migrations())[-2].version
+    older = "017"
     before_bytes = db_path.read_bytes()
     before_tables = _tables(db_path)
     assert "external_chunks_vec" not in before_tables
@@ -846,7 +847,7 @@ def test_sync_refuses_an_older_schema_without_writing_where_migrating_is_the_rep
     keeps a failing exit so the stale index is noticed, and names the repair."""
     db_path = _make_older_schema_project(tmp_path)
     latest = store.latest_schema_version()
-    older = list(store._iter_migrations())[-2].version
+    older = "017"
     before_bytes = db_path.read_bytes()
 
     for runtime, code, out in _sync_both(installed_mir, db_path, capsys):
@@ -875,3 +876,22 @@ def test_sync_decides_an_older_schema_while_a_writer_holds_the_wal(tmp_path, cap
     finally:
         writer.conn.close()
     assert "external_chunks_vec" not in _tables(db_path)
+
+
+@pytest.mark.parametrize("runtime", ["native", "python"])
+def test_sync_writes_a_store_that_is_still_at_018(tmp_path, capsys, installed_mir, runtime):
+    """A project keeps working between the installation of this Mir and its own upgrade."""
+    db_path = _make_older_schema_project(tmp_path, "018")
+    if runtime == "native":
+        done = run_installed_mir(
+            installed_mir, tmp_path, "context", "sync", "--db", str(db_path)
+        )
+        assert done.returncode == 0, done
+    else:
+        assert context_cli.main(["sync", "--db", str(db_path)]) == 0, capsys.readouterr()
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute("SELECT count(*) FROM external_documents").fetchone() == (1,)
+        assert conn.execute("SELECT max(version) FROM schema_migrations").fetchone() == ("018",)
+    finally:
+        conn.close()

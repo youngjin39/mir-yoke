@@ -570,7 +570,7 @@ fn console_parent(
             })
             .and_then(|_| closed_database(&db));
         let verified = match ledger::inspect(&db) {
-            Ok(ledger::Schema::Current018(verified)) => verified,
+            Ok(ledger::Schema::Current(verified)) => verified,
             Ok(ledger::Schema::Legacy017) => return Ok(older_schema_outcome(&root, "017")),
             Err(store::Error::Snapshot(_)) => {
                 return Ok((2, UNVERIFIED.into(), String::new()));

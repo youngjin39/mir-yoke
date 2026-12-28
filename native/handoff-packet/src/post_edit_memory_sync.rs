@@ -457,7 +457,12 @@ fn refusal(root: &Path, timeout: Duration) -> Option<String> {
     }
     match ledger::is_current(&db, &store::lock_root(), timeout.as_secs_f64().min(5.0)) {
         Ok(true) => None,
-        Ok(false) => Some("memory.db schema 017 is older than this Mir (018)".into()),
+        Ok(false) => {
+            let latest = store::latest_schema_version().unwrap_or_default();
+            Some(format!(
+                "memory.db schema 017 is older than this Mir ({latest})"
+            ))
+        }
         Err(e) => Some(e.to_string()),
     }
 }

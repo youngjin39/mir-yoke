@@ -21,9 +21,7 @@ fn fixture() -> Value {
 fn seed(db: &Path, head: &Value) {
     let conn = Connection::open(db).unwrap();
     let mut entries = store::migrations();
-    if head == "017" {
-        assert_eq!(entries.pop().unwrap().version, "018");
-    }
+    entries.retain(|m| m.version.as_str() <= head.as_str().unwrap_or("019"));
     store::apply_entries(&conn, &entries).unwrap();
     conn.execute_batch("UPDATE schema_migrations SET applied_at='fixed'")
         .unwrap();
@@ -83,7 +81,7 @@ fn run(data: &Value, case: &Value, id: &str) -> Value {
             }
             if wal {
                 assert!(root.join("memory.db-wal").metadata().unwrap().len() > 32);
-                if id == "018-wal-writer" {
+                if id.ends_with("wal-writer") {
                     conn.execute_batch("BEGIN IMMEDIATE").unwrap();
                 }
                 holder = Some(conn);
@@ -164,7 +162,7 @@ fn run(data: &Value, case: &Value, id: &str) -> Value {
         before == after,
         "{id}: unexpected database or sidecar changes"
     );
-    if id == "018-wal-writer" {
+    if id.ends_with("wal-writer") {
         assert!(elapsed.as_secs_f64() >= 4.9, "{id}: {elapsed:?}");
     }
     actual
@@ -232,9 +230,9 @@ fn writer_rechecks_schema_before_configuration() {
     for change in ["remove", "replace", "rename"] {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("memory.db");
-        seed(&db, &json!("018"));
-        let Schema::Current018(verified) = inspect(&db).unwrap() else {
-            panic!("expected 018");
+        seed(&db, &Value::Null);
+        let Schema::Current(verified) = inspect(&db).unwrap() else {
+            panic!("expected 019");
         };
         match change {
             "remove" => fs::remove_file(&db).unwrap(),
@@ -302,7 +300,7 @@ fn daily_sync_runs_on_a_deployed_database() {
         let reader = Connection::open(&db).unwrap();
         assert_eq!(
             store::schema_version(&reader).unwrap().as_deref(),
-            Some("018")
+            Some("019")
         );
         let initial = outcome(run(["context", "sync"]));
         eprintln!("deployed-shape initial {initial}");
@@ -381,7 +379,7 @@ fn alias_above_database_parent_is_pinned_between_ledger_opens() {
     let root = base.join("project");
     fs::create_dir(&root).unwrap();
     let db = root.join("memory.db");
-    seed(&db, &json!("018"));
+    seed(&db, &Value::Null);
     let alias = base.join("alias");
     std::os::unix::fs::symlink(&base, &alias).unwrap();
     let read = |conn: store::Connection| {
@@ -391,13 +389,13 @@ fn alias_above_database_parent_is_pinned_between_ledger_opens() {
             })
             .unwrap()
     };
-    let Schema::Current018(plain) = inspect(&db).unwrap() else {
-        panic!("expected 018")
+    let Schema::Current(plain) = inspect(&db).unwrap() else {
+        panic!("expected 019")
     };
     let physical = read(plain.connect_sync(&store::lock_root()).unwrap());
     let via = alias.join("project/memory.db");
-    let Schema::Current018(verified) = inspect(&via).unwrap() else {
-        panic!("expected 018")
+    let Schema::Current(verified) = inspect(&via).unwrap() else {
+        panic!("expected 019")
     };
     fs::remove_file(alias).unwrap();
     assert_eq!(

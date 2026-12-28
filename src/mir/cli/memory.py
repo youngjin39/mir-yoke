@@ -450,7 +450,7 @@ def run_doctor(project_root: Path, *, db_override: Path | None = None) -> tuple[
         actual_version = store.schema_version(conn)
         latest_version = store.latest_schema_version()
         memory["schema_version"] = actual_version
-        if actual_version != latest_version:
+        if not store.is_supported_schema(actual_version):
             report["errors"].append(
                 f"schema version {actual_version!r} is not latest {latest_version!r}"
             )

@@ -1,6 +1,9 @@
 //! Argparse-compatible migrate CLI, library only; no live dispatch.
 use super::memory::Output;
-use crate::{executor_execute::repr, mir_core::memory::store};
+use crate::{
+    executor_execute::repr,
+    mir_core::memory::{migration_head, store},
+};
 use std::path::{Path, PathBuf};
 
 const TOP: &str = "usage: mir migrate [-h] {up,status} ...\n";
@@ -42,7 +45,7 @@ fn help(action: &str) -> Output {
     } else if action == EXISTING_ONLY {
         concat!(
             "\noptions:\n  -h, --help       show this help message and exit\n  --db DB\n",
-            "  --existing-only  upgrade an existing database at exactly 017, or confirm 018\n",
+            "  --existing-only  upgrade an existing database at 017 or 018, or confirm 019\n",
             "  --lock-root DIR  absolute lock directory that every reader and writer shares\n",
         )
     } else {
@@ -200,8 +203,8 @@ fn run(
             ),
         );
     }
-    let read = installed.map(|(_, read)| read);
-    let read = read.filter(|_| action == "status");
+    let look = installed.map(|(_, read)| read);
+    let read = look.filter(|_| action == "status");
     let admit = installed.map(|(admit, _)| admit).filter(|_| {
         let mut options = argv.iter().take_while(|a| **a != "--");
         action == "up" && options.any(|a| *a == "--existing-only")
@@ -321,6 +324,22 @@ fn run(
                 (vec![], Ok(String::new()))
             }));
         }
+        // `connect` changes the journal mode of the file, so a refusal comes before it. A store
+        // that cannot be read now gets the same look inside the transaction.
+        if admit.is_none()
+            && let Some(look) = look
+        {
+            let ask = |c: &store::Connection| -> Answer {
+                let kind = migration_head::look(&c.conn).map_err(store::Error::Sql);
+                let line = kind.map(|kind| kind.err().unwrap_or_default());
+                (vec![], line)
+            };
+            if let Ok(Some((_, Ok(line)))) = look(path, &ask)
+                && !line.is_empty()
+            {
+                return Err(store::Error::Migration(line));
+            }
+        }
         // Declared first: the connection closes, and removes its sidecars, under the lease.
         let admitted;
         let c = if let (Some(admit), Some(root)) = (admit, lock_root) {
@@ -332,12 +351,6 @@ fn run(
         } else {
             connect(path)?
         };
-        if action != "status"
-            && let Some(line) = other_program(&c.conn)
-        {
-            refusal = Some((2, vec![], line.into_bytes()));
-            return Ok((vec![], Ok(String::new())));
-        }
         Ok(report(&c))
     })();
     if let Some(refusal) = refusal {
@@ -345,26 +358,15 @@ fn run(
     }
     let (stderr, error) = match result {
         Ok((stderr, Ok(stdout))) => return (0, stdout.into_bytes(), stderr),
+        Ok((_, Err(store::Error::Migration(line)))) | Err(store::Error::Migration(line)) => {
+            return (2, vec![], line.into_bytes());
+        }
         Ok((stderr, Err(e))) => (stderr, e),
         Err(e) if admitting => return refused(e),
         Err(e) => (vec![], e),
     };
     failure(plain(error));
     (1, vec![], stderr)
-}
-/// Mir Harness and Mir Yoke each have a migration 018 of their own, so the highest version does not
-/// say whose store this is; its name does. `None` when the names agree or there is none to compare.
-fn other_program(conn: &rusqlite::Connection) -> Option<String> {
-    let own = store::migrations().pop()?;
-    let sql = "SELECT name FROM schema_migrations WHERE version = ?1";
-    let name: String = conn.query_row(sql, [&own.version], |row| row.get(0)).ok()?;
-    (name != own.name).then(|| {
-        format!(
-            "migration refused, nothing applied: migration {} of this memory DB is {name}, of this \
-             program {}; the other Mir program (Mir Harness or Mir Yoke) made it\n",
-            own.version, own.name
-        )
-    })
 }
 /// The lines of one command. Only `up` writes.
 fn versions(c: &store::Connection, up: bool) -> Result<String, store::Error> {

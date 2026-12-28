@@ -1,7 +1,7 @@
 {
   "source": "Synthetic projects only. The base is c863ed2e. The daily outcomes and states are the values of that revision.",
   "replay": "cargo test --locked --offline --test move_k6 -- --nocapture",
-  "recipe": "A migrated 018 store with two archives under the template name, one indexed file in each and one new file in the first. Run mir context sync with an empty environment, then the same command again. The backfill route is a review with --reindex-missing-vectors. It records the ids and scans nothing, so the version markers stay withdrawn. calls counts the connections to a loopback encoder. same compares the bytes of the database and its sidecars before and after the run.",
+  "recipe": "A migrated store with two archives under the template name, one indexed file in each and one new file in the first. Run mir context sync with an empty environment, then the same command again. The backfill route is a review with --reindex-missing-vectors. It records the ids and scans nothing, so the version markers stay withdrawn. calls counts the connections to a loopback encoder. same compares the bytes of the database and its sidecars before and after the run.",
   "vectors": {
     "absent":"No external_chunks_vec table.", "empty":"A vec0 table without rows.", "some":"One vector for each indexed file.",
     "plain":"An ordinary external_chunks_vec table with one row and no shadow table.",

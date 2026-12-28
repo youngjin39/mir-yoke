@@ -87,11 +87,11 @@ fn mixed_id_list_changes_nothing() {
     assert_eq!(t.run(&retire(&["1", "4"])), json!([0, "retired=2\n", ""]));
 }
 
-/// Every case, at the current schema and at the one before.
+/// Every case, at the current schema and at the two before.
 #[test]
 fn every_case_answers_and_leaves_its_rows() {
     let data = fixture();
-    for schema in ["", data["017"].as_str().unwrap()] {
+    for schema in ["", "018", "017"].map(|version| data[version].as_str().unwrap_or("")) {
         for case_ in data["cases"].as_array().unwrap() {
             let mut t = case(&format!("{schema}{}", case_["sql"].as_str().unwrap_or("")));
             for step in case_["steps"].as_array().unwrap() {

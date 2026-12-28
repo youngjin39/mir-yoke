@@ -53,7 +53,7 @@ def test_017_applies_and_columns_exist(tmp_path: Path):
     try:
         applied = store.apply_migrations(c.conn)
         assert "017" in applied, f"017 not in applied: {applied}"
-        assert store.schema_version(c.conn) == "018"
+        assert store.schema_version(c.conn) == "019"
 
         cols = _table_columns(c.conn, "external_documents")
         assert "status" in cols, "status column missing from external_documents"

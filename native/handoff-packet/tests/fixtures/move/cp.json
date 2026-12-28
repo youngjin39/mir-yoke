@@ -559,7 +559,7 @@
   "relative folders": [
    {"settings": "on", "argv": ["context", "sync"], "out": [0, "notes: inserted=3 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n", ""], "requests": [1, 3, 1, 1], "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"},
    {"id": "an older program stored the folders as the configuration names them", "settings": "off", "sql": "UPDATE external_archives SET root_path=slug", "argv": ["context", "pull", "plum", "--db", "project/.mir/memory.db"], "cwd": "..", "out": [0, "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n[chunk] [active] plans:plum.md@0-18 score=0.016667\n  # Plum\n  \n  plum plan\n", ""]},
-   {"argv": ["memory", "doctor", "--project-root", "project"], "cwd": "..", "out": [0, "memory doctor: ready\n  db: .mir/memory.db\n  schema: 018\n  archives: 2\n  vector: unavailable\n", ""]},
+   {"argv": ["memory", "doctor", "--project-root", "project"], "cwd": "..", "out": [0, "memory doctor: ready\n  db: .mir/memory.db\n  schema: 019\n  archives: 2\n  vector: unavailable\n", ""]},
    {"settings": "on", "argv": ["context", "sync"], "out": [0, "notes: inserted=0 reindexed=0 unchanged=3 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n", ""], "requests": [], "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"},
    {"id": "a folder that really is another one", "sql": "UPDATE external_archives SET root_path='plans' WHERE slug='notes'", "argv": ["context", "sync"], "out": [0, "notes: inserted=0 reindexed=3 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n", ""], "requests": [], "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"}
   ],
@@ -1031,7 +1031,7 @@
     ],
     "out": [
      0,
-     "schema_version: 018\n",
+     "schema_version: 019\n",
      ""
     ]
    }

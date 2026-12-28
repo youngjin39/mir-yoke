@@ -55,7 +55,7 @@ impl Case {
         } else {
             "memory.db"
         });
-        seed(&db, case["head"].as_str().unwrap_or("018"));
+        seed(&db, case["head"].as_str().unwrap_or("019"));
         let c = Connection::open(&db).unwrap();
         if ["wal", "live", "leftover"].iter().any(|k| case[*k] == true) {
             c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
@@ -212,10 +212,10 @@ fn check(case: &Value) {
     } else {
         assert_eq!(locks, [0], "{id}");
     }
-    if want != "upgraded" {
+    if !want.starts_with("upgraded") {
         assert!(
             after == before,
-            "{id}: a refusal or an exact 018 must write nothing"
+            "{id}: a refusal or an exact 019 must write nothing"
         );
         return;
     }
@@ -234,7 +234,7 @@ fn check(case: &Value) {
     assert_eq!(actual["archives"], json!(["docs family:sample"]), "{id}");
     assert!(matches!(
         ledger::inspect(&t.db).unwrap(),
-        Schema::Current018(_)
+        Schema::Current(_)
     ));
     // Once: the second run reads the same files and leaves them alone.
     let before = t.files();
@@ -312,7 +312,7 @@ fn another_file_is_never_opened_after_admission() {
     let data = &fixture()["swaps"];
     let cases = data["cases"].as_array().unwrap().iter();
     for id in cases.map(|v| v.as_str().unwrap()).chain(["removed"]) {
-        for head in ["017", "018"] {
+        for head in ["017", "018", "019"] {
             let mut t = Case::new(&json!({"head": head}));
             let admitted = admit_existing(&t.db, &t.locks).unwrap();
             let other = t.dir.path().join("other");

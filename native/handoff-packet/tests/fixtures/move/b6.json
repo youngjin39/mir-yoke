@@ -50,14 +50,15 @@
       "sync": [1, "", "ReadOnlySnapshotUnavailable: unverified memory.db schema\n"]
     }
   },
-  "older": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", ""],
+  "older": [2, "memory.db schema 017 is older than this Mir (019) — run 'mir migrate up' first\n", ""],
   "states": [
     {"id": "closed", "want": "answer"},
     {"id": "closed WAL", "wal": "closed", "want": "answer"},
     {"id": "live WAL", "wal": "live", "want": "answer"},
     {"id": "leftover WAL", "wal": "leftover", "want": "answer"},
     {"id": "hot journal", "files": {"-journal": "x"}, "want": "answer"},
-    {"id": "017", "sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'", "want": "answer", "sync": "older"},
+    {"id": "018", "sql": "DROP TABLE vec_index_meta; DELETE FROM schema_migrations WHERE version='019'", "want": "answer"},
+    {"id": "017", "sql": "DROP TABLE vec_index_meta; ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version>='018'", "want": "answer", "sync": "older"},
     {"id": "no lock directory", "setup": "absent", "want": "answer"},
     {"id": "lock directory not writable", "setup": "0500", "want": "answer"},
     {"id": "lock directory open to others", "setup": "0777", "want": "answer"},
@@ -71,7 +72,7 @@
     {"id": "hole", "sql": "DELETE FROM schema_migrations WHERE version='014'", "want": "unverified"},
     {"id": "hole, leftover WAL", "wal": "leftover", "sql": "DELETE FROM schema_migrations WHERE version='014'", "want": "unverified"},
     {"id": "hole, closed WAL", "wal": "closed", "sql": "DELETE FROM schema_migrations WHERE version='014'", "want": "unverified", "without": "sync"},
-    {"id": "unknown version", "sql": "INSERT INTO schema_migrations VALUES('019','019_future.sql','fixed')", "want": "unverified"},
+    {"id": "unknown version", "sql": "INSERT INTO schema_migrations VALUES('020','020_future.sql','fixed')", "want": "unverified"},
     {"id": "empty file", "files": {"": ""}, "want": "empty"},
     {"id": "corrupt", "files": {"": "not a database"}, "want": "corrupt"}
   ]
