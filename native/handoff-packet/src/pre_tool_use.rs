@@ -467,7 +467,19 @@ fn screen_path(
     if matches!(tool, "apply_patch" | "ApplyPatch") {
         root_gate(root, path)
             .map_err(|()| block(PATH_INSPECTION, "patch path safety inspection failed"))??;
-        return deny(root, path, path, "path", output);
+        // A rule of the project names its paths from the root. A patch may name the same file by its
+        // full path, so both forms are looked at.
+        deny(root, path, path, "path", output)?;
+        let named = expand(path);
+        let relative = |base: &Path, target: &Path| {
+            let below = target.strip_prefix(base).ok()?.to_str()?;
+            (!below.is_empty() && below != path).then(|| below.to_owned())
+        };
+        let below = relative(root, &named).or_else(|| {
+            let base = resolve(root).ok()?;
+            relative(&base, &resolve(&base.join(&named)).ok()?)
+        });
+        return below.map_or(Ok(()), |v| deny(root, &v, &v, "path", output));
     }
     let resolved_root =
         resolve(root).map_err(|_| block(PATH_INSPECTION, "project path resolution failed"))?;

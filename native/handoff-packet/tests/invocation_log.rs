@@ -701,3 +701,25 @@ fn a_session_names_the_problems_that_its_project_reported_twice() {
         The centre collects these and repairs what is common; this line gives no authority to change anything.\n";
     assert_eq!(session(), plain + line);
 }
+
+#[test]
+fn a_path_rule_of_the_project_holds_for_every_name_of_the_file() {
+    let project = Project::new();
+    let rule = "deny:\n  - id: upstream\n    pattern: '^([^/[:space:]]+/)*upstream/'\n    severity: block\n    reason: Read only.\n";
+    write(&project.root.join(".ai-harness/deny-list.yaml"), rule);
+    let full = |path: &str| project.root.join(path).to_str().unwrap().to_owned();
+    for path in [
+        "upstream/a.py",
+        "docs/../upstream/a.py",
+        &full("upstream/a.py"),
+    ] {
+        for event in [patch(path), write_to(path)] {
+            let (output, _) = project.guard(&[], &event);
+            assert_eq!(output.status.code(), Some(2), "{path}: {output:?}");
+        }
+    }
+    for path in ["docs/a.py", &full("docs/a.py")] {
+        let (output, _) = project.guard(&[], &patch(path));
+        assert_eq!(output.status.code(), Some(0), "{path}: {output:?}");
+    }
+}
