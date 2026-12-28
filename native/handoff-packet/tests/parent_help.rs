@@ -1,6 +1,8 @@
 //! The help of a parent names every command, and each named command answers for itself.
 #![cfg(unix)]
-use std::process::{Command, Output};
+use serde_json::json;
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
 
 fn mir(args: &[&str]) -> Output {
     let home = tempfile::tempdir().unwrap();
@@ -8,6 +10,24 @@ fn mir(args: &[&str]) -> Output {
     command.args(args).env_clear();
     command.env("HOME", home.path()).env("TMPDIR", home.path());
     command.current_dir(home.path()).output().unwrap()
+}
+fn asked(name: &str, request: &str) -> Output {
+    let home = tempfile::tempdir().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mir"));
+    command.args(["test", name]).env_clear();
+    command.env("HOME", home.path()).env("TMPDIR", home.path());
+    command
+        .current_dir(home.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(request.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
 }
 fn stdout(args: &[&str]) -> String {
     let out = mir(args);
@@ -60,6 +80,27 @@ options:
         assert_eq!(stdout(&["test", option]), help);
     }
     for name in ["inspect", "run", "show", "prove"] {
+        let own = stdout(&["test", name, "--help"]);
+        assert_eq!(own, stdout(&["test", name, "-h"]));
+        assert!(
+            own.starts_with(&format!("usage: mir test {name} [-h]\n")),
+            "{own}"
+        );
+        let example = own
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("printf '%s\\n' '"));
+        let end = format!("' | mir test {name}");
+        let request: serde_json::Value =
+            serde_json::from_str(example.unwrap().strip_suffix(&end).unwrap()).unwrap();
+        assert_eq!([&request["v"], &request["kind"]], [&json!(1), &json!(name)]);
+        // The example is a request that this command understands: only the project is missing.
+        let out = asked(name, &request.to_string());
+        let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            [&reply["op"], &reply["reason"]],
+            [name, "missing-contract"],
+            "{own}"
+        );
         let out = mir(&["test", name]);
         let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!([&reply["op"], &reply["reason"]], [name, "invalid-request"]);

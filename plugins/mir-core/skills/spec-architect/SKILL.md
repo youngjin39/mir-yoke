@@ -133,7 +133,7 @@ in that order. One that changed nothing writes nothing. MODE-Q queries are answe
 
 ## Verification gates
 
-Apply on every run. Record every shortfall in `gaps.yaml` as `GAP-nn` and tell the user.
+Apply the gates of the steps that this run performed. Record every shortfall in `gaps.yaml` as `GAP-nn` and tell the user.
 Readiness and completeness judgments are advisory to Main and the owner.
 Only deterministic required checks and explicit owner decisions block implementation.
 After three consecutive failures, stop the spec-repair loop and return the additional information needed.

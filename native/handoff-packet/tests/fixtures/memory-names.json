@@ -19,7 +19,7 @@
    ],
    "answer": [
     0,
-    "  #9  lantern-wick-first  depends_on  None\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
+    "  #9  lantern-wick-first  depends_on  adr-9-lamp-oil\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
     ""
    ]
   },
@@ -32,7 +32,7 @@
    ],
    "answer": [
     0,
-    "  #9  lantern-wick-first  depends_on  None\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
+    "  #9  lantern-wick-first  depends_on  adr-9-lamp-oil\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
     ""
    ]
   },
@@ -45,7 +45,7 @@
    ],
    "answer": [
     0,
-    "  #9  lantern-wick-first  depends_on  None\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
+    "  #9  lantern-wick-first  depends_on  adr-9-lamp-oil\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
     ""
    ]
   },
@@ -58,7 +58,7 @@
    ],
    "answer": [
     0,
-    "  #9  lantern-wick-first  depends_on  None\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
+    "  #9  lantern-wick-first  depends_on  adr-9-lamp-oil\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
     ""
    ]
   },
@@ -97,7 +97,7 @@
    ],
    "answer": [
     0,
-    "  #9  lantern-wick-first  depends_on  None\n  #7  other-wicker-basket  note  Reeds from the lantern maker.\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
+    "  #9  lantern-wick-first  depends_on  adr-9-lamp-oil\n  #7  other-wicker-basket  note  Reeds from the lantern maker.\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
     ""
    ]
   },
@@ -149,7 +149,7 @@
    ],
    "answer": [
     0,
-    "  #8  lantern  note  A glass that holds a flame.\n  #7  other-wicker-basket  note  Reeds from the lantern maker.\n  #9  lantern-wick-first  depends_on  None\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
+    "  #8  lantern  note  A glass that holds a flame.\n  #7  other-wicker-basket  note  Reeds from the lantern maker.\n  #9  lantern-wick-first  depends_on  adr-9-lamp-oil\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
     ""
    ]
   },
@@ -179,7 +179,7 @@
    ],
    "answer": [
     0,
-    "  #8  lantern  note  A glass that holds a flame.\n  #7  other-wicker-basket  note  Reeds from the lantern maker.\n  #9  lantern-wick-first  depends_on  None\n",
+    "  #8  lantern  note  A glass that holds a flame.\n  #7  other-wicker-basket  note  Reeds from the lantern maker.\n  #9  lantern-wick-first  depends_on  adr-9-lamp-oil\n",
     ""
    ]
   },
@@ -192,7 +192,7 @@
    ],
    "answer": [
     0,
-    "  #9  lantern-wick-first  depends_on  None\n  #8  lantern  note  A glass that holds a flame.\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
+    "  #9  lantern-wick-first  depends_on  adr-9-lamp-oil\n  #8  lantern  note  A glass that holds a flame.\n  #1  lantern-wick-first  lesson  Trim it before you light the lamp.\n",
     ""
    ]
   },

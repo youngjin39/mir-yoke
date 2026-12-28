@@ -2277,6 +2277,28 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
         python_case("shared-events-root-exec", SOURCE_3);
     }
     #[test]
+    fn a_hook_may_name_its_script_from_the_project_folder() {
+        for (mode, tail) in [
+            ("supported-root-path", ".claude/hooks/end.sh --tail"),
+            ("shared-events-root-exec", "scripts/end.sh"),
+        ] {
+            let [plain, quoted, bare] = ["", "\"$CLAUDE_PROJECT_DIR\"/", "$CLAUDE_PROJECT_DIR/"]
+                .map(|prefix| {
+                    let root = setup(mode);
+                    let hooks = json!({"PreToolUse":[{"hooks":[{"type":"command",
+                        "command":format!("{prefix}{tail}")}]}]});
+                    let settings = json!({"hooks":hooks}).to_string();
+                    put(root.path(), ".claude/settings.json", &settings);
+                    let out = scratch();
+                    let to = out.path().join("output");
+                    ok(run(root.path(), &["--output-root", to.to_str().unwrap()]));
+                    read(out.path(), "output/.codex/hooks.json")
+                });
+            assert!(plain.contains("git rev-parse --show-toplevel"), "{plain}");
+            assert_eq!([&quoted, &bare], [&plain, &plain]);
+        }
+    }
+    #[test]
     fn shared_events_root_exec_refusals_and_empty_hooks() {
         let mode = "shared-events-root-exec";
         let root = setup(mode);

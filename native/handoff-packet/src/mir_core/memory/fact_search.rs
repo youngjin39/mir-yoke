@@ -46,13 +46,14 @@ pub(crate) fn merge(text: &[i64], vectors: &[i64]) -> Vec<i64> {
     scores.into_iter().map(|(id, _)| id).collect()
 }
 
-/// The lines of plain `memory query`. A fact without a text shows `None`, and an automatic
-/// one its method.
+/// The lines of plain `memory query`. A fact about another thing shows the name of that thing, a
+/// fact without either shows `None`, and an automatic one its method.
 pub(crate) fn lines(c: &Connection, ids: &[i64], history: bool) -> Result<String> {
     let mut fact = c.prepare(&format!(
-        "SELECT f.status,f.predicate,f.object_literal,{AUTOMATIC},
+        "SELECT f.status,f.predicate,COALESCE(f.object_literal,o.slug,o.canonical_name),{AUTOMATIC},
             COALESCE(s.slug,s.canonical_name,'unknown-subject')
-         FROM facts f LEFT JOIN entities s ON s.id=f.subject_entity_id WHERE f.id=?"
+         FROM facts f LEFT JOIN entities s ON s.id=f.subject_entity_id
+         LEFT JOIN entities o ON o.id=f.object_entity_id WHERE f.id=?"
     ))?;
     let line = |id: &i64| {
         fact.query_row([id], |r| {

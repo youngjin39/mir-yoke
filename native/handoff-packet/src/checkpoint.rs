@@ -385,12 +385,14 @@ fn snapshot(project: &Path, deadline: Instant) -> (String, String) {
             })
             .collect();
         body.push_str(&if items.is_empty() {
-            "- No open item was read from `tasks/plan.md`; read the plan itself.".into()
+            "- No open item was read from `tasks/plan.md`; the instructions of the project name the current work.".into()
         } else {
             items.join("\n")
         });
     } else {
-        body.push_str("- No active plan cursor.");
+        body.push_str(
+            "- No `tasks/plan.md` here; the instructions of the project name the current work.",
+        );
     }
     body.push_str("\n\n### Working Tree\n");
     let status = git(project, &["rev-parse", "--is-inside-work-tree"], deadline)
