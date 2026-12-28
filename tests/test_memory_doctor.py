@@ -237,7 +237,7 @@ vector_mode = "off"
     assert not outside.exists()
 
 
-def test_archive_symlink_escape_is_rejected(tmp_path, installed_mir):
+def test_archive_symlink_escape_is_not_indexed(tmp_path, installed_mir):
     _write_memory_config(tmp_path)
     outside = tmp_path.parent / f"{tmp_path.name}-outside.md"
     outside.write_text("secret symlink content", encoding="utf-8")
@@ -250,9 +250,16 @@ def test_archive_symlink_escape_is_rejected(tmp_path, installed_mir):
         connection.conn.close()
 
     result = run_installed_mir(installed_mir, tmp_path, "context", "sync", "--db", str(db_path))
-    assert result.returncode == 1, (result.stdout, result.stderr)
-    assert result.stderr == b""
-    assert b"symbolic links are not indexed" in result.stdout
+    # The sync names the link and goes on; what it points to never gets into the index.
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert b"escape.md" in result.stdout + result.stderr, (result.stdout, result.stderr)
+    connection = store.connect(db_path)
+    try:
+        rows = connection.conn.execute("SELECT relative_path FROM external_documents")
+        paths = [row[0] for row in rows]
+    finally:
+        connection.conn.close()
+    assert paths and not any("escape" in path for path in paths), paths
 
 
 def test_required_vector_mode_blocks_fts_only_index(tmp_path, capsys):
