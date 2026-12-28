@@ -3,6 +3,7 @@
 use crate::compact_snapshot::{self, BEGIN, END, read_handoff};
 use handoff_packet::{
     invocation_log,
+    mir_cli::r#loop::{DONE_STATUSES, parse_step_line},
     project_policy::{Family, read_family, recovery_conflict},
 };
 use regex::Regex;
@@ -372,7 +373,11 @@ fn snapshot(project: &Path, deadline: Instant) -> (String, String) {
         );
         let items: Vec<_> = plan
             .lines()
-            .filter(|line| pattern.as_ref().is_ok_and(|re| re.is_match(line)))
+            // `mir loop` decides about a line that it reads, the pattern about every other one.
+            .filter(|line| match parse_step_line(line) {
+                Ok(Some(step)) => !DONE_STATUSES.contains(&step.status.as_str()),
+                _ => pattern.as_ref().is_ok_and(|re| re.is_match(line)),
+            })
             .take(10)
             .map(|line| {
                 if let Some(tail) = line.strip_prefix("- [ ] ") {

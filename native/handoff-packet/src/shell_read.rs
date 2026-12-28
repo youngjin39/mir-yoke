@@ -6,7 +6,11 @@
 //! ones of `shell_texts` are: not `tar --to-command` or `tmux new-session`.
 //!
 //! Two repositories hold this file with the same bytes; a change in one belongs in the other, too.
-use std::{fs, ops::Range, path::Path};
+use std::{
+    fs,
+    ops::Range,
+    path::{Path, PathBuf},
+};
 
 /// The longest spelling first.
 const OPERATORS: &[&str] = &[
@@ -194,8 +198,30 @@ fn options<'a>(args: &'a [String], words: &[String]) -> impl Iterator<Item = (&'
         .map(|pair| (pair[0].as_str(), pair[1].as_str()))
 }
 
-/// The branch that is checked out in this folder, read without starting Git.
+/// The folder of the next command after this start, if it is a `cd`. One that is not there, such as
+/// a variable, changes nothing.
+pub fn follows_cd(start: &Start, folder: &mut PathBuf) -> bool {
+    if start.name != "cd" {
+        return false;
+    }
+    let to = start.args.iter().find(|v| !v.starts_with('-'));
+    if let Some(to) = to.map(|v| folder.join(v)).filter(|v| v.is_dir()) {
+        *folder = to;
+    }
+    true
+}
+
+/// The folder in which `git` works: this one, or the one of its `-C`. `words` is what `git` gives.
+pub fn git_folder(start: &Start, words: &[String], folder: &Path) -> PathBuf {
+    options(start.args, words)
+        .filter(|(option, _)| *option == "-C")
+        .fold(folder.to_path_buf(), |folder, (_, to)| folder.join(to))
+}
+
+/// The branch that is checked out in the work tree of this folder, read without starting Git.
 fn checked_out(folder: &Path) -> Option<String> {
+    let folder = folder.canonicalize().ok()?;
+    let folder = folder.ancestors().find(|v| v.join(".git").exists())?;
     let mut git = folder.join(".git");
     if git.is_file() {
         // A linked work tree names its folder in a file.
@@ -218,12 +244,7 @@ fn checked_out(folder: &Path) -> Option<String> {
 /// or of `git -C`.
 pub fn forces_protected(root: &Path, command: &str, protected: impl Fn(&str) -> bool) -> bool {
     let found = starts(command, root.to_path_buf(), |start, folder| {
-        if start.name == "cd" {
-            // A folder that is not there, such as a variable, changes nothing.
-            let to = start.args.iter().find(|v| !v.starts_with('-'));
-            if let Some(to) = to.map(|v| folder.join(v)).filter(|v| v.is_dir()) {
-                *folder = to;
-            }
+        if follows_cd(start, folder) {
             return false;
         }
         let words = git(start.name, start.args);
@@ -276,10 +297,7 @@ pub fn forces_protected(root: &Path, command: &str, protected: impl Fn(&str) -> 
         if !force || names.len() > 1 && !named.any(current) {
             return false;
         }
-        let folder = options(start.args, words)
-            .filter(|(option, _)| *option == "-C")
-            .fold(folder.clone(), |folder, (_, to)| folder.join(to));
-        checked_out(&folder).is_some_and(|v| protected(&v))
+        checked_out(&git_folder(start, words, folder)).is_some_and(|v| protected(&v))
     });
     found == Some(true)
 }

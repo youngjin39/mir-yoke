@@ -343,6 +343,20 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- The write guard judges a forced push by the branch of the folder in which the session works: another work tree, or a folder
+  inside one. It looked at the root of the project only, so `git push -f` on `main` passed from any subfolder.
+- The write guard refuses a `git clean -x` or `-X` that would delete `.mir/memory.db`. Git ignores that file and no commit holds
+  it. A dry run, `-e .mir` and a clean of named folders without the database pass.
+- The write guard refuses a download that a shell runs without a pipe, such as `sh -c "$(curl …)"` and `bash <(curl …)`, and
+  one that goes to `/bin/bash` or `env bash`. Only a pipe to the bare name of the shell was refused.
+- The write guard no longer takes the option of `docker build --rm -f ./Dockerfile .` for a removal, and a delegated session may
+  read `tasks/plan.md` with `2>/dev/null` in the command.
+- A settings file nested many thousand levels deep, which the evidence of an adoption names, no longer ends the guard. It is
+  refused as unreadable.
+- `mir memory ingest-md` stores a document again that `reconcile-missing` had ended and that came back unchanged. It answered
+  `no_op[unchanged]`, and the text stayed out of every search.
+- `mir memory reconcile-missing --db` from another folder no longer ends the facts of documents that are still in their project.
+- The snapshot of a compaction names every open step that `mir loop` reads, such as `Step 2: text | TODO`.
 - The write guard finds a forced or recursive removal by its words: a target in quotes, in second place, after `--`, with
   `-rfv`, the long options or `${HOME}`. An exact path below a folder `tmp` passes in quotes. `git commit -n` counts like
   its long form, and secret names, `.git` and `.mir/memory.db` are protected in any case of the letters.

@@ -9,7 +9,10 @@ use handoff_packet::{
     },
     posix_ere,
     project_path::{below, clean},
-    shell_read::{Search, forces_protected, runs, without_carried, without_json_tool},
+    shell_read::{
+        Search, follows_cd, forces_protected, git, git_folder, runs, starts, without_carried,
+        without_json_tool,
+    },
 };
 use serde_json::Value;
 use std::{
@@ -295,6 +298,86 @@ const STORE: &str =
 /// Whether a path in lower case names the memory database or a file beside it.
 fn memory_store(path: &str) -> bool {
     path.starts_with(".mir/memory.db") || path.contains("/.mir/memory.db")
+}
+/// Whether a `git clean` takes the memory database of the project away. Git ignores that file, so
+/// `-x` and `-X` delete it, and no commit holds it.
+fn cleans_memory(root: &Path, folder: &Path, command: &str) -> bool {
+    let Ok(store) = resolve(&root.join(".mir/memory.db")) else {
+        return false;
+    };
+    if !store.is_file() {
+        return false;
+    }
+    let found = starts(command, folder.to_path_buf(), |start, folder| {
+        if follows_cd(start, folder) {
+            return false;
+        }
+        let words = git(start.name, start.args);
+        if words.first().is_none_or(|v| v != "clean") {
+            return false;
+        }
+        let (mut force, mut dry, mut ignored, mut only, mut kept) =
+            (false, false, false, false, false);
+        let keeps = |v: &str| {
+            let kept = [
+                ".mir",
+                ".mir/*",
+                ".mir/**",
+                ".mir/memory.db",
+                ".mir/memory.db*",
+            ];
+            kept.contains(&v.trim_start_matches('/').trim_end_matches('/'))
+        };
+        let mut targets = Vec::new();
+        let mut rest = words[1..].iter().map(String::as_str);
+        while let Some(word) = rest.next() {
+            match word {
+                "--" => targets.extend(rest.by_ref()),
+                "--force" => force = true,
+                "--dry-run" => dry = true,
+                "--exclude" => kept |= rest.next().is_some_and(keeps),
+                _ if word.starts_with("--") => {
+                    kept |= word.strip_prefix("--exclude=").is_some_and(keeps);
+                }
+                _ => match word.strip_prefix('-') {
+                    Some(flags) => {
+                        // The value of `-e` is the rest of its word, or the next word.
+                        let (flags, value) = flags.split_once('e').unwrap_or((flags, "-"));
+                        force |= flags.contains('f');
+                        dry |= flags.contains('n');
+                        ignored |= flags.contains(['x', 'X']);
+                        only |= flags.contains('X');
+                        let value = if value.is_empty() {
+                            rest.next()
+                        } else {
+                            Some(value)
+                        };
+                        kept |= value.is_some_and(keeps);
+                    }
+                    None => targets.push(word),
+                },
+            }
+        }
+        // With `-X` an exclusion names one more file to delete.
+        if !force || dry || !ignored || kept && !only {
+            return false;
+        }
+        let folder = git_folder(start, words, folder);
+        if targets.is_empty() {
+            targets.push(".");
+        }
+        targets
+            .iter()
+            .any(|v| resolve(&folder.join(v)).is_ok_and(|v| store.starts_with(v)))
+    });
+    found == Some(true)
+}
+/// The command without the redirections that write to no file: `2>/dev/null`, `2>&1`.
+fn without_quiet(command: &str) -> String {
+    regex::Regex::new(r"(?:[0-9]*>&[0-9-]|[0-9&]*>>?[ \t]*/dev/null)([\s;|&)]|$)").map_or_else(
+        |_| command.into(),
+        |quiet| quiet.replace_all(command, "$1").into(),
+    )
 }
 /// What the rules for a target say, or `Err` when it cannot be inspected.
 fn root_gate(root: &Path, path: &str) -> Result<Gate, ()> {
@@ -614,7 +697,7 @@ fn policy(
                 ));
             }
         } else if tool == "Bash" {
-            let command = tin_extract(&["command"]).unwrap_or_default();
+            let command = without_quiet(&tin_extract(&["command"]).unwrap_or_default());
             if safety(&command, r"tasks/plan\.md")?
                 && safety(
                     &command,
@@ -643,12 +726,21 @@ fn policy(
         let text = &*without_json_tool(&text);
         if safety(
             text,
-            r"rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.|\.\./)",
+            r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.|\.\./)",
         )? || runs(&command, Search::Removal) == Some(true)
         {
             return Err(block(
                 "rm-target",
                 "Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.",
+            ));
+        }
+        // The folder of the session: another work tree, or a folder in one.
+        let folder = root.join(expand(&cwd));
+        let folder = if folder.is_dir() { &*folder } else { root };
+        if cleans_memory(root, folder, &command) {
+            return Err(block(
+                PATH_PROTECTED,
+                "This `git clean` deletes the memory database .mir/memory.db, which Git ignores and no commit holds. Keep it with `git clean -x -e .mir`, or name the folders to clean.",
             ));
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
@@ -658,7 +750,7 @@ fn policy(
         )? && safety(
             text,
             &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)"),
-        )? || forces_protected(root, &command, |v| {
+        )? || forces_protected(folder, &command, |v| {
             v.rsplit('/').next().is_some_and(|v| PROTECTED.contains(&v))
         }) {
             return Err(block(
@@ -679,8 +771,13 @@ fn policy(
             ),
             (
                 "piped-install",
-                r"(curl|wget)[^|]*\|[[:space:]]*(bash|sh|zsh|python[0-9.]*)([^[:alnum:]_-]|$)",
+                r"(curl|wget)[^|]*\|[[:space:]]*((/[^[:space:];&|]*/)?(env[[:space:]]+)?(bash|sh|zsh)|python[0-9.]*)([^[:alnum:]_-]|$)",
                 "Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.",
+            ),
+            (
+                "piped-install",
+                r"(^|[^[:alnum:]_.-])(bash|sh|zsh|source|eval)[[:space:]]+(-[[:alpha:]]+[[:space:]]+)*.?([$<][(]|`)[[:space:]]*(curl|wget)[[:space:]]",
+                "A shell that runs a download is always refused. Tell the user the source and what it installs; the user runs it.",
             ),
             (
                 "admin-rights",

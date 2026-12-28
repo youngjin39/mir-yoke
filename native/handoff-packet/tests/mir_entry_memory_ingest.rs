@@ -236,6 +236,84 @@ fn argument_errors_match_python_argparse() {
     );
 }
 
+const LASTING: &str = "---\ntitle: Lasting decision\nkeywords: [walnut]\n---\nbody\n";
+
+/// `reconcile-missing` ends the facts of a deleted document. The same text brings them back.
+#[test]
+fn a_document_that_comes_back_has_its_facts_again() {
+    let project = Project::new();
+    let path = project.root.join(ADR);
+    let said = |args: &[&str]| {
+        let out = project.run(args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    fs::write(&path, LASTING).unwrap();
+    assert!(said(&["ingest-md", ADR]).starts_with("ingested: facts+=2 "));
+    fs::remove_file(&path).unwrap();
+    assert_eq!(said(&["reconcile-missing"]).trim_end(), "expired=2");
+    assert!(said(&["query", "walnut"]).starts_with("no matches"));
+
+    fs::write(&path, LASTING).unwrap();
+    let again = said(&["ingest-md", ADR]);
+    assert!(again.starts_with("ingested: facts+=2 "), "{again}");
+    assert!(said(&["query", "walnut"]).contains("walnut"));
+    // The old facts stay expired, and that is no reason to store the text again.
+    let again = said(&["ingest-md", ADR]);
+    assert!(again.starts_with("no_op[unchanged]"), "{again}");
+}
+
+/// A fact that is no longer current from the start, or a collection, is no return of a document.
+#[test]
+fn a_document_of_history_is_stored_once() {
+    let project = Project::new();
+    let relation = "status: rejected\nmemory_relations: [[REQ-1, depends_on, CAP-A]]\n---\nbody\n";
+    let texts = [
+        LASTING.to_owned(),
+        LASTING.replace("---\nbody", "status: archived\n---\nbody"),
+        LASTING.replace("---\nbody\n", relation),
+    ];
+    for text in texts {
+        fs::write(project.root.join(ADR), &text).unwrap();
+        let first = project.run(&["ingest-md", ADR]);
+        assert!(first.stdout.starts_with(b"ingested: "), "{first:?}");
+        assert!(project.run(&["gc"]).status.success());
+        for _ in 0..2 {
+            let again = project.run(&["ingest-md", ADR]);
+            assert!(again.stdout.starts_with(b"no_op[unchanged]"), "{again:?}");
+        }
+    }
+}
+
+/// A document is missing when it is gone, not when the command starts in another folder.
+#[test]
+fn reconcile_from_another_folder_ends_no_fact_of_a_present_document() {
+    let project = Project::new();
+    let path = project.root.join(ADR);
+    fs::write(&path, LASTING).unwrap();
+    assert!(project.run(&["ingest-md", ADR]).status.success());
+    let elsewhere = project.root.with_file_name("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let count = |args: &[&str]| {
+        let out = Command::new(&project.mir)
+            .args(["memory", "reconcile-missing", "--db"])
+            .arg(project.db())
+            .args(args)
+            .env_clear()
+            .env("HOME", &project.root)
+            .env("TMPDIR", project.mir.parent().unwrap())
+            .current_dir(&elsewhere)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+    };
+    assert_eq!(count(&["--dry-run"]), "dry_run: would_expire=0");
+    assert_eq!(count(&[]), "expired=0");
+    fs::remove_file(&path).unwrap();
+    assert_eq!(count(&[]), "expired=2");
+}
+
 #[test]
 fn query_runs_without_bound_python() {
     let project = Project::new();

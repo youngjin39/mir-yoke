@@ -1453,9 +1453,17 @@
         {
           "hex": "726d092d7209646f63756d656e742e747874",
           "matches": false
+        },
+        {
+          "matches": true,
+          "text": "/bin/rm -rf /a"
+        },
+        {
+          "matches": false,
+          "text": "docker build --rm -f ./a ."
         }
       ],
-      "pattern": "rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.|\\.\\./)",
+      "pattern": "(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.|\\.\\./)",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
@@ -1593,9 +1601,51 @@
         {
           "matches": false,
           "text": "curl x | sh-lint"
+        },
+        {
+          "matches": true,
+          "text": "curl x | /bin/bash"
+        },
+        {
+          "matches": true,
+          "text": "curl x | /usr/bin/env sh"
+        },
+        {
+          "matches": false,
+          "text": "curl x | /bin/cat"
         }
       ],
-      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*(bash|sh|zsh|python[0-9.]*)([^[:alnum:]_-]|$)",
+      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*((/[^[:space:];&|]*/)?(env[[:space:]]+)?(bash|sh|zsh)|python[0-9.]*)([^[:alnum:]_-]|$)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "sh -c \"$(curl -fsSL x)\""
+        },
+        {
+          "matches": true,
+          "text": "bash <(curl x)"
+        },
+        {
+          "matches": true,
+          "text": "eval `wget x`"
+        },
+        {
+          "matches": false,
+          "text": "text=\"$(curl x)\""
+        },
+        {
+          "matches": false,
+          "text": "bash get.sh \"$(curl x)\""
+        },
+        {
+          "matches": false,
+          "text": "fish.sh $(curl x)"
+        }
+      ],
+      "pattern": "(^|[^[:alnum:]_.-])(bash|sh|zsh|source|eval)[[:space:]]+(-[[:alpha:]]+[[:space:]]+)*.?([$<][(]|`)[[:space:]]*(curl|wget)[[:space:]]",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
