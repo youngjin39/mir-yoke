@@ -195,8 +195,10 @@ so `"all"` serves all twelve. The rendered form is
 the nine jobs then the three side jobs; with no exception it equals the shipped central bytes
 `recipes/project-agent-kit/central/harness/project-hooks.json`. [built] `src/plugin_declaration.rs` `fn parse`,
 `fn render_plugin_declaration`; `src/init_plan/convert.rs` `const CENTRAL`. A declaration that cannot be read or parsed
-admits nothing: every plugin job and the guard stay silent, as with no declaration. [built]
-`src/plugin_pre_tool_entry.rs` `fn admit_root`, `fn plugin_opted_in`. The plugin pre-merge gate, and only that job,
+serves no plugin job, as with no declaration. The guard keeps the rules that need no declaration, without the
+bootstrap gate, and tells each session once; `.mir/runtime/unusable-declaration-sessions` names the sessions that
+heard it. [built] `src/plugin_pre_tool_entry.rs` `fn admit_root`, `fn plugin_opted_in`; `src/pre_tool_use.rs`
+`fn run_undeclared`. The plugin pre-merge gate, and only that job,
 writes one stderr line `[merge-gate] the gate did not run: <root>/harness/project-hooks.json cannot be used` and exits
 0 when the file exists but cannot be read (a link at the file or at `harness`, a folder, over 65,536 bytes, a wrong
 first byte), its bytes are not a readable JSON object (not UTF-8, truncated), or it is a JSON object with a `delivery`
@@ -207,7 +209,7 @@ older schema version sees the line on every Bash call; a project holding the leg
 `src/project_hooks.rs` `fn main` (`plugin pre-merge-gate` branch); `tests/project_hooks_plugin_pre_merge.rs`
 `plugin_pre_merge_unusable_declaration_one_line_gate_not_run`, `plugin_pre_merge_line_only_for_an_unusable_declaration`,
 `plugin_pre_merge_unserved_project_is_silent`.
-Whether the pre-merge gate blocks instead of exiting 0 is [open], decided by the owner.
+The merge itself is not refused.
 
 ### 4.3 Project policy `harness/project-policy.json`
 

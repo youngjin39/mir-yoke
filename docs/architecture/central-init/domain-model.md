@@ -168,13 +168,13 @@ formats are in `components-and-data.md`.
 |---|---|---|
 | DM-01 | A valid declaration is at most 65,536 bytes, starts with `{` after whitespace, has exactly the members `schema_version` (4), `delivery` (`"plugin"`), `jobs` (`"all"` or a list of unique names) and `except` (a list of unique names). | [built] `fn parse`, `src/plugin_declaration.rs`; test `rejects_invalid_declaration_bytes` |
 | DM-02 | `except` wins over `jobs`: a job is served only when selected and not excepted. The same rule selects the three side jobs. | [built] `fn parse`; test `exceptions_win_and_unknown_names_keep_first_occurrence_order` |
-| DM-03 | A declaration that is not valid serves no job: every plugin job and side job stays silent for that project, except the one line of DM-06. | [built] `fn plugin_opted_in`, `fn admit_root`, `src/plugin_pre_tool_entry.rs` |
+| DM-03 | A declaration that cannot be used (DM-06 says when) serves no job: every plugin job and side job stays silent for that project, except the one line of DM-06 and the guard. The guard keeps every rule that needs no declaration, which is all but the bootstrap gate, and says so once in each session. Without the gate the file can be repaired from the session. An absent declaration serves nothing and says nothing. | [built] `fn declared`, `fn admit_root`, `src/plugin_pre_tool_entry.rs`; `fn run_undeclared`, `src/pre_tool_use.rs`; tests `an_unusable_declaration_leaves_the_rules_that_need_none`, `a_session_hears_once_of_an_unusable_declaration` |
 | DM-04 | Names that are neither plugin jobs nor side jobs change no delivery. | [built] `fn parse` |
 | DM-05 | `--except` accepts only plugin and side job names, each once, and never all nine plugin jobs. | [built] `fn run`, `src/mir_init.rs` |
 | DM-06 | A declaration that exists but cannot be used (cannot be read, not a readable JSON object, or a JSON object with a `delivery` member that fails the parse) gives one line on standard error, `[merge-gate] the gate did not run: <root>/harness/project-hooks.json cannot be used`, from the plugin pre-merge gate and only that job; its exit status stays 0 and stdin and the policy stay unread. An absent declaration, one that does not serve the job, and a readable JSON object without `delivery` (a legacy hook definition) stay silent. A project whose declaration carries `delivery` with an older schema version sees the line on every Bash call; one holding the legacy definition sees nothing. | [built] `fn main` (`plugin pre-merge-gate` branch), `src/project_hooks.rs`; test `plugin_pre_merge_unusable_declaration_one_line_gate_not_run` in `tests/project_hooks_plugin_pre_merge.rs` |
 
-Whether the pre-merge gate blocks on an unusable declaration instead of exiting 0: [open] owner.
-For the other plugin jobs an unusable declaration is the same as none (DM-03).
+The pre-merge gate does not block on an unusable declaration: the guard tells the session that the
+check before a merge is off. For the other plugin jobs an unusable declaration is the same as none (DM-03).
 
 ### 3.2 Project policy
 

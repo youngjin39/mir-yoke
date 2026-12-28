@@ -24,6 +24,12 @@ use std::{
 const JOB: &str = "pre-tool-use";
 /// The last line of a refusal of the policy.
 const REPORT_HINT: &str = "If this refusal is wrong: mir problem --last-refusal \"<why>\"\n";
+/// What a session hears once about a declaration that cannot be used.
+const UNUSABLE_DECLARATION: &str = "[mir] harness/project-hooks.json cannot be used. The hooks of Mir are off in this project, the check before a merge included; the guard keeps only the refusals that need no declaration. Repair the file, or take the last committed one back with `git restore harness/project-hooks.json`, and tell the user.";
+/// The sessions that heard it. Above the limit the list starts anew.
+const SAID: &str = ".mir/runtime/unusable-declaration-sessions";
+const MAX_SAID: u64 = 16 * 1024;
+const MAX_SESSION: usize = 200;
 // The words of the rules that several places apply.
 const BOOTSTRAP_GATE: &str = "bootstrap-gate";
 const PATH_EXTERNAL: &str = "path-external";
@@ -982,14 +988,10 @@ fn issue_central_receipt(root: &Path) {
 pub fn run_for_project(
     root: &Path,
     default_cwd: &Path,
-    mut input: Vec<u8>,
+    input: Vec<u8>,
     verify: impl FnOnce() -> u8,
 ) -> (u8, String) {
-    // Bash command substitution strips trailing LF before all consumers.
-    while input.last() == Some(&b'\n') {
-        input.pop();
-    }
-    input.retain(|b| *b != 0);
+    let input = framed(input);
     issue_central_receipt(root);
     let gate_started = Instant::now();
     let (message, code) = handoff_packet::bootstrap_enforce::enforce(&input, root);
@@ -1006,10 +1008,83 @@ pub fn run_for_project(
         }
         return (2, String::new());
     }
+    rules(root, default_cwd, &input, verify)
+}
+
+/// Bash command substitution strips trailing LF before all consumers.
+fn framed(mut input: Vec<u8>) -> Vec<u8> {
+    while input.last() == Some(&b'\n') {
+        input.pop();
+    }
+    input.retain(|b| *b != 0);
+    input
+}
+
+/// The guard of a project whose declaration cannot be used. The bootstrap gate compares the
+/// declaration with its receipt, so it would refuse the very edit that repairs the file: it stays
+/// out. Every other rule needs no declaration and holds.
+pub fn run_undeclared(
+    root: &Path,
+    default_cwd: &Path,
+    input: Vec<u8>,
+    verify: impl FnOnce() -> u8,
+) -> (u8, String) {
+    let input = framed(input);
+    let news = first_in_session(root, &input);
+    let (code, mut notices) = rules(root, default_cwd, &input, verify);
+    if news && code != 0 {
+        let _ = writeln!(io::stderr(), "{UNUSABLE_DECLARATION}");
+    } else if news {
+        if !notices.is_empty() {
+            notices.push('\n');
+        }
+        notices.push_str(UNUSABLE_DECLARATION);
+    }
+    (code, notices)
+}
+
+/// Whether this session has not heard yet of the declaration. The file names the sessions that did,
+/// one in a line. Without a session or a plain place for the file the line comes with every call.
+fn first_in_session(root: &Path, input: &[u8]) -> bool {
+    let session = tool_documents_and_name(input)
+        .and_then(|(documents, _)| stream_extract(&documents, false, &["session_id"]))
+        .filter(|session| {
+            (1..=MAX_SESSION).contains(&session.len()) && !session.contains(char::is_control)
+        });
+    let Some(session) = session else {
+        return true;
+    };
+    let places = [(".mir", true), (".mir/runtime", true), (SAID, false)];
+    if invocation_log::unplain(root, &places).is_some() {
+        return true;
+    }
+    let path = root.join(SAID);
+    let small = fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_SAID);
+    let mut said = if small {
+        fs::read_to_string(&path).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    if said.lines().any(|line| line == session) {
+        return false;
+    }
+    said.push_str(&session);
+    said.push('\n');
+    let _ = fs::create_dir_all(root.join(".mir/runtime"));
+    let _ = fs::write(&path, said);
+    true
+}
+
+fn rules(
+    root: &Path,
+    default_cwd: &Path,
+    input: &[u8],
+    verify: impl FnOnce() -> u8,
+) -> (u8, String) {
     let started = Instant::now();
     let mut output = String::new();
     let mut used = Vec::new();
-    let (code, reason) = match policy(root, default_cwd, &input, &mut output, &mut used, verify) {
+    let (code, reason) = match policy(root, default_cwd, input, &mut output, &mut used, verify) {
         Ok(()) => (0, None),
         Err(refusal) => {
             output.push_str(&refusal.message);

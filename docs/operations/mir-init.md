@@ -476,7 +476,8 @@ Family `merge_gate` is read by `project-hooks pre-merge-gate`; its plugin form r
 declaration serves the `pre-merge-gate` side job. When `harness/project-hooks.json` exists but
 cannot be used, the plugin form prints `[merge-gate] the gate did not run: <path> cannot be used`
 on standard error, naming the file, and exits 0; repair the declaration, because until then the
-gate does not run. A `harness/project-hooks.json` that is a JSON object without a `delivery` member
+gate does not run. The guard goes on with the refusals that need no declaration. It leaves out only
+the bootstrap gate, so that the file can be repaired, and tells each session once what is off. A `harness/project-hooks.json` that is a JSON object without a `delivery` member
 is a legacy hook definition, not a plugin declaration: the plugin form stays silent there and
 exits 0.
 

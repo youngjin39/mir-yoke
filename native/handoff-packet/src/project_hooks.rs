@@ -20,7 +20,8 @@ mod tool_contract_hook;
 use handoff_packet::invocation_log;
 use handoff_packet::plugin_declaration::{PLUGIN_JOBS, PluginDeclaration};
 use handoff_packet::plugin_pre_tool_entry::{
-    self, direct_project, plugin_opted_in, plugin_project, read_harness_object,
+    self, Declared, Service, declared, direct_project, plugin_opted_in, plugin_project,
+    read_harness_object,
 };
 use std::{
     env,
@@ -175,8 +176,12 @@ fn main() -> ExitCode {
         return plugin_pre_tool_entry::run(
             job == "pre-tool-use-worker-v1",
             plugin_pre_tool_entry::extract_tool_name,
-            |project, root, input| {
-                pre_tool_use::run_for_project(project, root, input, || {
+            |project, root, service, input| {
+                let guard = match service {
+                    Service::Declared => pre_tool_use::run_for_project,
+                    Service::Unusable => pre_tool_use::run_undeclared,
+                };
+                guard(project, root, input, || {
                     plugin_pre_commit_verification(project)
                 })
             },
@@ -242,28 +247,12 @@ fn main() -> ExitCode {
         let Some(root) = plugin_project() else {
             return ExitCode::SUCCESS;
         };
-        let declaration = read_harness_object(&root, "project-hooks.json").and_then(|bytes| {
-            let Some(bytes) = bytes else {
-                return Ok(None);
-            };
-            match PluginDeclaration::parse(&bytes) {
-                Some(declaration) => Ok(Some(declaration)),
-                None if serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(
-                    &bytes,
-                )
-                .is_ok_and(|object| !object.contains_key("delivery")) =>
-                {
-                    Ok(None)
-                }
-                None => Err("not a plugin declaration"),
-            }
-        });
-        return match declaration {
-            Ok(Some(declaration)) if declaration.serves_pre_merge_gate() => {
+        return match declared(&root) {
+            Declared::Jobs(declaration) if declaration.serves_pre_merge_gate() => {
                 ExitCode::from(pre_merge_gate::run_for(&root))
             }
-            Ok(_) => ExitCode::SUCCESS,
-            Err(_) => {
+            Declared::Jobs(_) | Declared::Nothing => ExitCode::SUCCESS,
+            Declared::Unusable => {
                 let line = format!(
                     "[merge-gate] the gate did not run: {} cannot be used\n",
                     root.join("harness").join("project-hooks.json").display()

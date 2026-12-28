@@ -421,15 +421,7 @@ fn assert_silent(output: &Output, case: &str) {
 fn plugin_pre_tool_use_is_silent_without_admission() {
     for case in [
         "absent",
-        "unreadable",
-        "directory",
-        "invalid",
-        "duplicate",
-        "old schema",
-        "wrong delivery",
-        "linked declaration",
-        "linked harness",
-        "oversize",
+        "legacy definition",
         "unselected",
         "excepted from all",
         "excepted from explicit list",
@@ -447,40 +439,7 @@ fn plugin_pre_tool_use_is_silent_without_admission() {
         let declaration = project.join(DECLARATION);
         match case {
             "absent" => {}
-            "unreadable" => {
-                write(&declaration, ALL);
-                mode(&declaration, 0o000);
-                assert_eq!(
-                    File::open(&declaration).unwrap_err().kind(),
-                    io::ErrorKind::PermissionDenied
-                );
-            }
-            "directory" => fs::create_dir_all(&declaration).unwrap(),
-            "invalid" => write(&declaration, "{"),
-            "duplicate" => write(
-                &declaration,
-                r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"except":[]}"#,
-            ),
-            "old schema" => write(
-                &declaration,
-                ALL.replace("\"schema_version\":4", "\"schema_version\":3"),
-            ),
-            "wrong delivery" => write(&declaration, ALL.replace("\"plugin\"", "\"native\"")),
-            "linked declaration" => {
-                let target = scratch.join("declaration.json");
-                write(&target, ALL);
-                fs::create_dir(project.join("harness")).unwrap();
-                symlink(target, &declaration).unwrap();
-            }
-            "linked harness" => {
-                let outside = scratch.join("outside");
-                write(&outside.join(DECLARATION), ALL);
-                symlink(outside.join("harness"), project.join("harness")).unwrap();
-            }
-            "oversize" => write(
-                &declaration,
-                format!("{ALL}{}", " ".repeat(65_537 - ALL.len())),
-            ),
+            "legacy definition" => write(&declaration, r#"{"hooks":{}}"#),
             "unselected" => write(&declaration, ONLY.replace(JOB, "pre-compact")),
             "excepted from all" => write(&declaration, ALL.replace("[]", r#"["pre-tool-use"]"#)),
             "excepted from explicit list" => {
@@ -518,11 +477,194 @@ fn plugin_pre_tool_use_is_silent_without_admission() {
         let output = invoke_with_blocked_writer(&mut command(&project, None, true), case);
         assert_silent(&output, case);
         assert_eq!(snapshot(&scratch), before, "{case}");
-        if case == "unreadable" {
-            mode(&declaration, 0o600);
-            assert_eq!(fs::read_to_string(declaration).unwrap(), ALL);
+    }
+}
+
+/// Each form of a declaration that is there and cannot be used.
+const UNUSABLE: [&str; 9] = [
+    "unreadable",
+    "directory",
+    "truncated",
+    "duplicate",
+    "old schema",
+    "wrong delivery",
+    "linked declaration",
+    "linked harness",
+    "oversize",
+];
+const UNUSABLE_LINE: &str = "[mir] harness/project-hooks.json cannot be used. ";
+
+/// A project below `scratch` whose declaration has this form.
+fn undeclared(scratch: &Path, form: &str) -> PathBuf {
+    let project = scratch.join("project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    let declaration = project.join(DECLARATION);
+    match form {
+        "unreadable" => {
+            write(&declaration, ALL);
+            mode(&declaration, 0o000);
+        }
+        "directory" => fs::create_dir_all(&declaration).unwrap(),
+        "truncated" => write(&declaration, "{"),
+        "duplicate" => write(
+            &declaration,
+            r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"except":[]}"#,
+        ),
+        "old schema" => write(
+            &declaration,
+            ALL.replace("\"schema_version\":4", "\"schema_version\":3"),
+        ),
+        "wrong delivery" => write(&declaration, ALL.replace("\"plugin\"", "\"native\"")),
+        "linked declaration" => {
+            let target = scratch.join("declaration.json");
+            write(&target, ALL);
+            fs::create_dir(project.join("harness")).unwrap();
+            symlink(target, &declaration).unwrap();
+        }
+        "linked harness" => {
+            let outside = scratch.join("outside");
+            write(&outside.join(DECLARATION), ALL);
+            symlink(outside.join("harness"), project.join("harness")).unwrap();
+        }
+        "oversize" => write(
+            &declaration,
+            format!("{ALL}{}", " ".repeat(65_537 - ALL.len())),
+        ),
+        _ => unreachable!("{form}"),
+    }
+    project
+}
+
+fn event(session: Option<&str>, tool: &str, input: serde_json::Value) -> Vec<u8> {
+    let mut event = serde_json::json!({"tool_name": tool, "tool_input": input});
+    if let Some(session) = session {
+        event["session_id"] = session.into();
+    }
+    event.to_string().into_bytes()
+}
+
+/// The text that an allowed call gives to the model.
+fn context_of(output: &Output, label: &str) -> String {
+    assert_eq!(output.status.code(), Some(0), "{label}: {output:?}");
+    if output.stdout.is_empty() {
+        return String::new();
+    }
+    let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    answer["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn an_unusable_declaration_leaves_the_rules_that_need_none() {
+    for form in UNUSABLE {
+        let temp = tempfile::tempdir().unwrap();
+        let scratch = temp.path().canonicalize().unwrap();
+        let project = undeclared(&scratch, form);
+        let run = |event: &[u8]| {
+            let mut command = command(&project, None, true);
+            invoke(&mut command, &scratch, event)
+        };
+        let force = concat!("git pu", "sh --force origin main");
+        for (tool, input) in [
+            ("Write", serde_json::json!({"file_path": "sample.key"})),
+            ("Bash", serde_json::json!({"command": force})),
+        ] {
+            let output = run(&event(Some("one"), tool, input));
+            assert_eq!(output.status.code(), Some(2), "{form} {tool}: {output:?}");
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                stderr.starts_with("[PreToolUse BLOCK] "),
+                "{form}: {stderr}"
+            );
+            assert!(output.stdout.is_empty(), "{form}");
+        }
+        // The bootstrap gate, which would refuse every write here, does not keep the repair away.
+        // A link that leaves the project stays closed for the file tools.
+        if !form.starts_with("linked") {
+            let repair =
+                serde_json::json!({"file_path": project.join(DECLARATION), "content": ALL});
+            assert_silent(&run(&event(Some("one"), "Write", repair)), form);
+        }
+        let restore = serde_json::json!({"command": "git restore harness/project-hooks.json"});
+        assert_silent(&run(&event(Some("one"), "Bash", restore)), form);
+        if form == "unreadable" {
+            mode(&project.join(DECLARATION), 0o600);
         }
     }
+}
+
+#[test]
+fn a_session_hears_once_of_an_unusable_declaration() {
+    let temp = tempfile::tempdir().unwrap();
+    let scratch = temp.path().canonicalize().unwrap();
+    let project = undeclared(&scratch, "truncated");
+    let read = |session| {
+        let event = event(session, "Read", serde_json::json!({}));
+        let mut command = command(&project, Some(&project), true);
+        context_of(&invoke(&mut command, &scratch, &event), "read")
+    };
+    let says = |text: &str| {
+        assert!(text.starts_with(UNUSABLE_LINE), "{text}");
+        assert!(
+            text.contains("git restore harness/project-hooks.json"),
+            "{text}"
+        );
+    };
+    says(&read(Some("one")));
+    assert_eq!(read(Some("one")), "");
+    says(&read(Some("two")));
+    // Two sessions side by side do not remind each other.
+    assert_eq!(read(Some("one")), "");
+    assert_eq!(read(Some("two")), "");
+    // A call that names no session, or one with a line break, is told each time.
+    for session in [None, None, Some("a\nb"), Some("a\nb")] {
+        says(&read(session));
+    }
+    // A refused call shows its stderr to the model, so the line comes there.
+    let refused = invoke(
+        &mut command(&project, Some(&project), true),
+        &scratch,
+        &event(
+            Some("three"),
+            "Write",
+            serde_json::json!({"file_path": "sample.key"}),
+        ),
+    );
+    let stderr = String::from_utf8(refused.stderr).unwrap();
+    assert_eq!(refused.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.lines().last().unwrap().starts_with(UNUSABLE_LINE),
+        "{stderr}"
+    );
+    // The repaired file ends it: the whole guard is back, with the bootstrap gate first.
+    write(&project.join(DECLARATION), ALL);
+    let event = event(Some("four"), "Read", serde_json::json!({}));
+    let mut command = command(&project, Some(&project), true);
+    let stderr = String::from_utf8(invoke(&mut command, &scratch, &event).stderr).unwrap();
+    assert!(stderr.starts_with("[BootstrapGate BLOCK]"), "{stderr}");
+    assert!(!stderr.contains(UNUSABLE_LINE), "{stderr}");
+}
+
+#[test]
+fn a_place_that_cannot_hold_the_sessions_silences_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let scratch = temp.path().canonicalize().unwrap();
+    let project = undeclared(&scratch, "truncated");
+    fs::create_dir(scratch.join("elsewhere")).unwrap();
+    symlink(scratch.join("elsewhere"), project.join(".mir")).unwrap();
+    for _ in 0..2 {
+        let event = event(Some("one"), "Read", serde_json::json!({}));
+        let mut command = command(&project, Some(&project), true);
+        let text = context_of(&invoke(&mut command, &scratch, &event), "linked");
+        assert!(text.starts_with(UNUSABLE_LINE), "{text}");
+    }
+    assert!(
+        !scratch
+            .join("elsewhere/runtime/unusable-declaration-sessions")
+            .exists()
+    );
 }
 
 #[test]
