@@ -63,3 +63,40 @@ fn crlf_pull_console_matches_python_bytes() {
     assert_eq!(out.stdout, pull[key].as_str().unwrap().as_bytes());
     assert!(out.stderr.is_empty(), "{out:?}");
 }
+
+/// The limit of an answer counts the indentation of each line, so a passage of many short lines can
+/// be over it and still have fewer bytes than are left.
+#[test]
+fn many_short_lines_at_the_limit_of_an_answer_end_no_pull() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    fs::create_dir(root.join("notes")).unwrap();
+    for note in 0..8 {
+        let lines = (0..99).map(|line| format!("{note}-{line:02}xy\n"));
+        let text = format!("apple\n{}", lines.collect::<String>());
+        fs::write(root.join(format!("notes/{note}.md")), text).unwrap();
+    }
+    let config = "[[memory.external_archives]]\nslug = \"notes\"\nroot = \"notes\"\n";
+    fs::write(root.join("harness_a.toml"), config).unwrap();
+    let c = store::connect(&root.join("memory.db"), None).unwrap();
+    store::apply_migrations(&c.conn).unwrap();
+    drop(c);
+    let mir = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_mir"))
+            .args(args)
+            .args(["--db", "memory.db"])
+            .current_dir(&root)
+            .env("TMPDIR", &root)
+            .env("HOME", &root)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    mir(&["context", "sync"]);
+    let answer = mir(&["context", "pull", "apple"]);
+    // Six passages fit, and the seventh is the last one.
+    assert_eq!(answer.matches("[chunk] ").count(), 7, "{answer}");
+    let end = answer.trim_end();
+    assert!(end.ends_with("\u{2026}[truncated]"), "{answer}");
+}

@@ -319,13 +319,8 @@ fn cleans_memory(root: &Path, folder: &Path, command: &str) -> bool {
         let (mut force, mut dry, mut ignored, mut only, mut kept) =
             (false, false, false, false, false);
         let keeps = |v: &str| {
-            let kept = [
-                ".mir",
-                ".mir/*",
-                ".mir/**",
-                ".mir/memory.db",
-                ".mir/memory.db*",
-            ];
+            // The database alone is not enough: its last facts can be in `memory.db-wal`.
+            let kept = [".mir", ".mir/*", ".mir/**", ".mir/memory.db*"];
             kept.contains(&v.trim_start_matches('/').trim_end_matches('/'))
         };
         let mut targets = Vec::new();
@@ -701,7 +696,7 @@ fn policy(
             if safety(&command, r"tasks/plan\.md")?
                 && safety(
                     &command,
-                    r"(>>?|[[:space:]]tee([[:space:]]|$)|sed[[:space:]]+-i|[[:space:]]truncate([[:space:]]|$)|[[:space:]]dd([[:space:]]|$)|[[:space:]]cp([[:space:]]|$)|[[:space:]]mv([[:space:]]|$))",
+                    r"(>>?|(^|[[:space:];&|(])(tee|truncate|dd|mv)([[:space:]]|$)|sed[[:space:]]+(-[[:alnum:]]+[[:space:]]+)*-i|[[:space:]]cp([[:space:]]|$)|(^|[;&|(])cp[[:space:]][^;&|]*tasks/plan\.md[^[:space:]]?[[:space:]]*($|[;&|)]))",
                 )?
             {
                 return Err(block(

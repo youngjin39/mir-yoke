@@ -379,6 +379,7 @@ fn a_cleaning_that_takes_the_memory_is_refused() {
         "git clean -fdx -- ./",
         "git clean -fdx -e target",
         "git clean -fdX -e .mir",
+        "git clean -fdx -e .mir/memory.db",
     ];
     fs::create_dir(project.root.join("src")).unwrap();
     // Without a database there is nothing to lose.
@@ -400,6 +401,7 @@ fn a_cleaning_that_takes_the_memory_is_refused() {
         "git clean -fdx -e .mir",
         "git clean -fdx --exclude=.mir",
         "git clean -fdx --exclude .mir/",
+        "git clean -fdx -e '.mir/memory.db*'",
         "git clean -fdx target build/out",
         // Git cleans only below its own folder.
         "cd src; git clean -fdx",
@@ -482,6 +484,14 @@ fn a_delegated_reader_of_the_plan_passes() {
         ("sed -i s/a/b/ tasks/plan.md 2>/dev/null", 2),
         ("echo x > /dev/null; echo y > tasks/plan.md", 2),
         ("cat a >/dev/nullx tasks/plan.md", 2),
+        // The program can be the first word, and the redirection says nothing about it.
+        ("cp a tasks/plan.md 2>/dev/null", 2),
+        ("cp a tasks/plan.md", 2),
+        ("true;cp a 'tasks/plan.md'; ls", 2),
+        ("mv a tasks/plan.md 2>&1", 2),
+        ("tee tasks/plan.md < a > /dev/null", 2),
+        ("sed -E -i s/a/b/ tasks/plan.md", 2),
+        ("cp tasks/plan.md a 2>/dev/null", 0),
     ] {
         let (output, _) = project.guard(&env, &bash(command));
         assert_eq!(output.status.code(), Some(code), "{command}: {output:?}");

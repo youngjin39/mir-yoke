@@ -1347,11 +1347,11 @@ fn answer(
             if avail <= 0 {
                 break;
             }
+            // Many short lines are over the limit only with their indentation: like a Python
+            // slice, the cut then ends where the passage does.
             let bytes = snippet.as_bytes();
-            let text = format!(
-                "{}{SUFFIX}",
-                String::from_utf8_lossy(&bytes[..avail as usize])
-            );
+            let end = bytes.len().min(avail as usize);
+            let text = format!("{}{SUFFIX}", String::from_utf8_lossy(&bytes[..end]));
             remaining -= indented_len(&text) as isize + 1;
             chunk["snippet"] = json!(text);
         }

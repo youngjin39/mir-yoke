@@ -1439,9 +1439,17 @@
         {
           "matches": false,
           "text": "echo alpha - notes.txt"
+        },
+        {
+          "matches": true,
+          "text": "cp a tasks/plan.md "
+        },
+        {
+          "matches": false,
+          "text": "cp tasks/plan.md a"
         }
       ],
-      "pattern": "(>>?|[[:space:]]tee([[:space:]]|$)|sed[[:space:]]+-i|[[:space:]]truncate([[:space:]]|$)|[[:space:]]dd([[:space:]]|$)|[[:space:]]cp([[:space:]]|$)|[[:space:]]mv([[:space:]]|$))",
+      "pattern": "(>>?|(^|[[:space:];&|(])(tee|truncate|dd|mv)([[:space:]]|$)|sed[[:space:]]+(-[[:alnum:]]+[[:space:]]+)*-i|[[:space:]]cp([[:space:]]|$)|(^|[;&|(])cp[[:space:]][^;&|]*tasks/plan\\.md[^[:space:]]?[[:space:]]*($|[;&|)]))",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
