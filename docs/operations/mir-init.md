@@ -1077,6 +1077,8 @@ The `shared-events-root-exec` mode keeps every event except `StopFailure` and wr
 bare `.claude/` or `scripts/` paths in a repository-root command, preserving UTF-8
 and object order. It refuses missing settings or missing/null `hooks`; settings and
 `hooks` must be objects, and path suffixes must match `[A-Za-z0-9._/-]+` to be wrapped.
+Both root modes also take a path after `"$CLAUDE_PROJECT_DIR"/` or `$CLAUDE_PROJECT_DIR/`
+and give the same result as for the bare path.
 
 With `"identity": "family-if-profile-absent"` inside `derivatives`, an absent
 Profile may use `.mir/harness-config.json`, for example `{"family_slug":"synthetic"}`.

@@ -53,6 +53,15 @@ const VERBS: [Verb; COMMANDS.len()] = {
     [inspect, NOT_BUILT, NOT_BUILT, NOT_BUILT]
 };
 const ABOUT: &str = "Reads one JSON request from standard input and answers with one line of JSON.";
+/// In the order of the commands: a request that works after the names are filled in.
+const EXAMPLES: [&str; COMMANDS.len()] = [
+    r#"{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}"#,
+    r#"{"v":1,"kind":"run","project":"<project>","contract":"<contract>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["<check>"],"test":null}"#,
+    r#"{"v":1,"kind":"show","run":null}"#,
+    r#"{"v":1,"kind":"prove","project":"<project>","contract":"<contract>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["<check>"],"test":null,"break":{"revert":["<file>"],"base":null}}"#,
+];
+const NAMES: &str =
+    "The answer of `mir test inspect` names the project, its contract and the checks.";
 const GAPS: [&str; 3] = ["no-snapshot", "no-host-policy", "backend-unavailable"];
 
 fn refusal(op: &str, reason: &str, gaps: Vec<String>) -> Reply {
@@ -214,6 +223,19 @@ pub fn console(args: &[OsString]) -> i32 {
         return if written.is_err() { 4 } else { 0 };
     }
     let verb = COMMANDS.iter().position(|command| command.0 == op);
+    let help = |a: &OsString| a == "-h" || a == "--help";
+    if let (Some(i), [_, option]) = (verb, args)
+        && help(option)
+    {
+        let text = format!(
+            "usage: mir test {op} [-h]\n\n{}\n\n{ABOUT}\n{NAMES}\n\nexample, from the project root:\n  \
+             printf '%s\\n' '{}' | mir test {op}\n\noptions:\n  \
+             -h, --help            show this help message and exit\n",
+            COMMANDS[i].1, EXAMPLES[i]
+        );
+        let written = io::stdout().write_all(text.as_bytes());
+        return if written.is_err() { 4 } else { 0 };
+    }
     let (op, verb) = verb.map_or(("inspect", None), |i| (op, Some(VERBS[i])));
     let verb = verb.filter(|_| args.len() == 1).ok_or("invalid-request");
     #[cfg(unix)]

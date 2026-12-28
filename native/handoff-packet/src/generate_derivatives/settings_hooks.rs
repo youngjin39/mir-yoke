@@ -180,10 +180,7 @@ fn render_approval(inputs: &Inputs<'_>) -> Result<String, Failure> {
                     .get("command")
                     .and_then(Value::as_str)
                     .ok_or_else(|| invalid("hook command must be a string"))?;
-                let path = command
-                    .strip_prefix("\"$CLAUDE_PROJECT_DIR\"/")
-                    .or_else(|| command.strip_prefix("$CLAUDE_PROJECT_DIR/"))
-                    .unwrap_or(command);
+                let path = from_project(command);
                 if !super::routing::relative_path(path) {
                     return Err(invalid("unsafe approval hook script path"));
                 }
@@ -347,7 +344,16 @@ fn render_project(inputs: &Inputs<'_>, mode: Hooks) -> Result<String, Failure> {
     root.insert("hooks".into(), Value::Object(selected));
     Ok(pretty_mode(&Value::Object(root), 0, false)? + "\n")
 }
+/// A command that names its script from the project folder, without that folder.
+fn from_project(command: &str) -> &str {
+    command
+        .strip_prefix("\"$CLAUDE_PROJECT_DIR\"/")
+        .or_else(|| command.strip_prefix("$CLAUDE_PROJECT_DIR/"))
+        .unwrap_or(command)
+}
+
 fn root_command(command: &str) -> Option<String> {
+    let command = from_project(command);
     let rest = command.strip_prefix(".claude/hooks/")?;
     // Python re.fullmatch: [^\s]+ is greedy; .* rejects newlines in the tail.
     if command.contains('\n') {
@@ -368,6 +374,7 @@ fn root_command(command: &str) -> Option<String> {
 }
 
 fn root_exec_command(command: &str) -> Option<String> {
+    let command = from_project(command);
     let rest = command
         .strip_prefix(".claude/")
         .or_else(|| command.strip_prefix("scripts/"))?;

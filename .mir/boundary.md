@@ -30,4 +30,4 @@ Blocked:
   phase
 - deleting ADR files (supersede and archive); a deletion from the archive needs a list that the owner
   approved
-- hook behavior changes without TDD ledger entry
+- a broad or high-risk change of hook behavior without a TDD ledger entry

@@ -205,6 +205,34 @@ fn recovery_file_gets_only_the_generated_block_and_is_replaced_in_place() {
 }
 
 #[test]
+fn a_snapshot_without_plan_items_points_to_the_instructions_of_the_project() {
+    for (plan, item) in [
+        (None, "No `tasks/plan.md` here"),
+        (
+            Some("# Plan\n"),
+            "No open item was read from `tasks/plan.md`",
+        ),
+    ] {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        seed_handoff(root);
+        declare(
+            root,
+            json!({"schema_version":1,"pre_compact":{
+                "handoff":"preserve","recovery_file":RECOVERY
+            }}),
+        );
+        if let Some(plan) = plan {
+            write(root, "tasks/plan.md", plan);
+        }
+        invoke(root, "pre-compact", true);
+        let text = fs::read_to_string(root.join(RECOVERY)).unwrap();
+        let line = format!("\n- {item}; the instructions of the project name the current work.\n");
+        assert!(text.contains(&line), "{text}");
+    }
+}
+
+#[test]
 fn session_end_selects_its_own_family_and_keeps_closeout_and_telemetry() {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path();
