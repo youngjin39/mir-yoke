@@ -1046,6 +1046,8 @@ impl<S: Clone, F: FnMut(&Start, &mut S) -> bool> Reader<S, F> {
         let mut complete = read.complete;
         let mut piped = None;
         let mut words = Vec::new();
+        // What `( ... )` changes ends with it.
+        let mut outside = Vec::new();
         for (i, token) in read.tokens.into_iter().enumerate() {
             if !token.operator || !BOUNDARIES.contains(&token.text.as_str()) {
                 words.push(token);
@@ -1064,6 +1066,13 @@ impl<S: Clone, F: FnMut(&Start, &mut S) -> bool> Reader<S, F> {
             }
             piped = stdin.filter(|v| words.is_empty() || token.text == "|" && self.has_room(v));
             words.clear();
+            if token.text == "(" {
+                outside.push(self.state.clone());
+            } else if token.text == ")"
+                && let Some(state) = outside.pop()
+            {
+                self.state = state;
+            }
         }
         // Bash does not run the last command of a text that does not end.
         for (_, text) in inner {
@@ -2703,6 +2712,14 @@ mod tests {
             ("env -S load;use", false),
             ("bash <<<load;use", false),
             ("trap load EXIT;use", false),
+            ("(load);use", false),
+            ("(load;use)", true),
+            ("(load;a) && use", false),
+            ("load;(a);use", true),
+            ("load;(use)", true),
+            ("(a;(load);use)", false),
+            ("f() { load; };use", true),
+            ("case x in x) load;; esac;use", true),
         ] {
             let found = starts(command, false, |start, loaded| {
                 *loaded |= start.name == "load";

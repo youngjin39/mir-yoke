@@ -299,6 +299,28 @@ const STORE: &str =
 fn memory_store(path: &str) -> bool {
     path.starts_with(".mir/memory.db") || path.contains("/.mir/memory.db")
 }
+/// Whether `rm` takes the memory database of the project away, from whatever folder.
+fn removes_memory(root: &Path, folder: &Path, command: &str) -> bool {
+    let Ok(store) = root.join(".mir").canonicalize() else {
+        return false;
+    };
+    if !store.join("memory.db").exists() {
+        return false;
+    }
+    let found = starts(command, folder.to_path_buf(), |start, folder| {
+        if follows_cd(start, folder) || start.name != "rm" {
+            return false;
+        }
+        start.args.iter().map(|v| folder.join(v)).any(|file| {
+            let name = file.file_name().and_then(|v| v.to_str()).unwrap_or("");
+            ["memory.db", "memory.db-wal", "memory.db-shm"].contains(&name)
+                && file
+                    .parent()
+                    .is_some_and(|v| v.canonicalize().is_ok_and(|v| v == store))
+        })
+    });
+    found == Some(true)
+}
 /// Whether a `git clean` takes the memory database of the project away. Git ignores that file, so
 /// `-x` and `-X` delete it, and no commit holds it.
 fn cleans_memory(root: &Path, folder: &Path, command: &str) -> bool {
@@ -732,6 +754,12 @@ fn policy(
         // The folder of the session: another work tree, or a folder in one.
         let folder = root.join(expand(&cwd));
         let folder = if folder.is_dir() { &*folder } else { root };
+        if removes_memory(root, folder, &command) {
+            return Err(block(
+                PATH_PROTECTED,
+                "This `rm` deletes the memory database .mir/memory.db, which Git ignores and no commit holds. Its removal is the user's to run.",
+            ));
+        }
         if cleans_memory(root, folder, &command) {
             return Err(block(
                 PATH_PROTECTED,
@@ -766,7 +794,7 @@ fn policy(
             ),
             (
                 "piped-install",
-                r"(curl|wget)[^|]*\|[[:space:]]*((/[^[:space:];&|]*/)?(env[[:space:]]+)?([[:alnum:]_]+=[^[:space:];&|]*[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh)|python[0-9.]*)([^[:alnum:]_-]|$)",
+                r"(curl|wget)([^|]*(\|[^|;&]+)*\|&?[[:space:]]*(/[^[:space:];&|]*/)?((env|exec|command|nohup)[[:space:]]+(-[^[:space:];&|]+[[:space:]]+)*)?([[:alnum:]_]+=([^[:space:];&|]|'[^']*')*[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh)|[^|]*\|[[:space:]]*python[0-9.]*)([^[:alnum:]_-]|$)",
                 "Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.",
             ),
             (

@@ -1629,9 +1629,45 @@
         {
           "matches": false,
           "text": "curl x | FOO=1 jq ."
+        },
+        {
+          "matches": true,
+          "text": "curl x | FOO='a b' sh"
+        },
+        {
+          "matches": true,
+          "text": "curl x |& sh"
+        },
+        {
+          "matches": true,
+          "text": "curl x | tee y | sh"
+        },
+        {
+          "matches": true,
+          "text": "curl x | exec bash"
+        },
+        {
+          "matches": true,
+          "text": "curl x | env -i bash"
+        },
+        {
+          "matches": false,
+          "text": "curl x | jq . | python3 y"
+        },
+        {
+          "matches": false,
+          "text": "curl x | jq .; ls || sh y"
+        },
+        {
+          "matches": false,
+          "text": "curl x || sh y"
+        },
+        {
+          "matches": false,
+          "text": "curl x | jq . || sh y"
         }
       ],
-      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*((/[^[:space:];&|]*/)?(env[[:space:]]+)?([[:alnum:]_]+=[^[:space:];&|]*[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh)|python[0-9.]*)([^[:alnum:]_-]|$)",
+      "pattern": "(curl|wget)([^|]*(\\|[^|;&]+)*\\|&?[[:space:]]*(/[^[:space:];&|]*/)?((env|exec|command|nohup)[[:space:]]+(-[^[:space:];&|]+[[:space:]]+)*)?([[:alnum:]_]+=([^[:space:];&|]|'[^']*')*[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh)|[^|]*\\|[[:space:]]*python[0-9.]*)([^[:alnum:]_-]|$)",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
