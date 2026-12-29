@@ -10,8 +10,8 @@ use handoff_packet::{
     posix_ere,
     project_path::{below, clean},
     shell_read::{
-        Search, follows_cd, forces_protected, git, git_folder, runs, starts, without_carried,
-        without_json_tool,
+        Search, follows_cd, forces_protected, git, git_folder, reaches, runs, starts,
+        without_carried, without_json_tool,
     },
 };
 use serde_json::Value;
@@ -311,13 +311,17 @@ fn removes_memory(root: &Path, folder: &Path, command: &str) -> bool {
         if follows_cd(start, folder) || start.name != "rm" {
             return false;
         }
-        start.args.iter().map(|v| folder.join(v)).any(|file| {
-            let name = file.file_name().and_then(|v| v.to_str()).unwrap_or("");
-            ["memory.db", "memory.db-wal", "memory.db-shm"].contains(&name)
-                && file
-                    .parent()
-                    .is_some_and(|v| v.canonicalize().is_ok_and(|v| v == store))
-        })
+        let (flags, files): (Vec<_>, Vec<_>) = start.args.iter().partition(|v| v.starts_with('-'));
+        let whole = flags
+            .iter()
+            .any(|v| *v == "--recursive" || !v.starts_with("--") && v.contains(['r', 'R']));
+        // The database alone is not enough: its last facts can be in `memory.db-wal`.
+        ["memory.db", "memory.db-wal", "memory.db-shm"]
+            .iter()
+            .any(|name| {
+                let file = store.join(name);
+                files.iter().any(|v| reaches(folder, v, &file, whole))
+            })
     });
     found == Some(true)
 }

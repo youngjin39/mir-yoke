@@ -384,6 +384,11 @@ fn a_cleaning_that_takes_the_memory_is_refused() {
         "rm .mir/memory.db",
         "rm src/../.mir/memory.db-wal",
         "cd .mir && rm memory.db",
+        // A database goes with its journals, so this is how a person deletes one.
+        "rm .mir/memory.db*",
+        "rm .mir/memory.db{,-wal,-shm}",
+        "cd .mir && rm *.db",
+        "rm -rf src .mir/*",
     ];
     fs::create_dir(project.root.join("src")).unwrap();
     // Without a database there is nothing to lose.
@@ -414,8 +419,9 @@ fn a_cleaning_that_takes_the_memory_is_refused() {
         "git commit -m 'git clean -fdx'",
         "echo git clean -fdx",
         "(cd src && git clean -fdx)",
-        "cd src && rm memory.db",
-        "rm .mir/memory.db.old",
+        "cd src && rm memory.db*",
+        "rm .mir/memory.db.old .mir/*.log",
+        "rm -r src/.m* t*",
     ] {
         let (output, _) = guard(command);
         assert_eq!(output.status.code(), Some(0), "{command}: {output:?}");

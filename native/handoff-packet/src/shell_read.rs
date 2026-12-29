@@ -135,9 +135,97 @@ fn removes_outside(args: &[String]) -> bool {
                     && (["/", "~", "$HOME", "${HOME", "*", ".*", "./"]
                         .iter()
                         .any(|start| target.starts_with(start))
-                        || [".", ".git", ".mir"].contains(&parts.join("/").as_str())
+                        || target == "."
+                        || matches!(&parts[..], [one] if [".git", ".mir"].iter().any(|v| can_be(one, v)))
                         || target.starts_with(".mir/memory.db"))
         })
+}
+
+/// Whether the shell can make `name` out of this word, which holds no `/`. A pattern takes a hidden
+/// name only when it starts with the dot itself.
+pub fn can_be(word: &str, name: &str) -> bool {
+    if !word.contains(PATTERN) {
+        return word.eq_ignore_ascii_case(name);
+    }
+    if name.starts_with('.') && word.starts_with(['*', '?', '[']) {
+        return false;
+    }
+    let (word, name): (Vec<_>, Vec<_>) = (word.chars().collect(), name.chars().collect());
+    let mut at = vec![false; name.len() + 1];
+    at[0] = true;
+    read_pattern(&word, &name, at)[name.len()]
+}
+
+const PATTERN: [char; 4] = ['*', '?', '[', '{'];
+
+/// Every place in `name` at which the word can end when it starts at one of the places `at`.
+fn read_pattern(mut word: &[char], name: &[char], mut at: Vec<bool>) -> Vec<bool> {
+    let step = |at: &[bool], fits: &dyn Fn(char) -> bool| {
+        let mut next = vec![false; at.len()];
+        for (i, found) in name.iter().enumerate() {
+            next[i + 1] = at[i] && fits(*found);
+        }
+        next
+    };
+    while let [first, rest @ ..] = word {
+        word = rest;
+        let end = |close: char| rest.iter().skip(1).position(|v| *v == close).map(|i| i + 1);
+        match first {
+            '*' => {
+                let start = at.iter().position(|v| *v).unwrap_or(at.len());
+                at[start..].fill(true);
+            }
+            '?' => at = step(&at, &|_| true),
+            // What stands in the brackets does not count: any character fits.
+            '[' if end(']').is_some() => {
+                at = step(&at, &|_| true);
+                word = &rest[end(']').unwrap_or(0) + 1..];
+            }
+            '{' if end('}').is_some_and(|i| rest[..i].contains(&',')) => {
+                let close = end('}').unwrap_or(0);
+                let mut next = vec![false; at.len()];
+                for one in rest[..close].split(|v| *v == ',') {
+                    let ends = read_pattern(one, name, at.clone());
+                    next.iter_mut().zip(ends).for_each(|(v, end)| *v |= end);
+                }
+                (at, word) = (next, &rest[close + 1..]);
+            }
+            _ => at = step(&at, &|v| v == *first),
+        }
+    }
+    at
+}
+
+/// Whether this word of a command in `folder` stands for `file`, whose path is resolved, or with
+/// `whole` for a folder that holds it. The word can be a pattern.
+pub fn reaches(folder: &Path, word: &str, file: &Path, whole: bool) -> bool {
+    let start = if word.starts_with('/') {
+        Path::new("/")
+    } else {
+        folder
+    };
+    let parts: Vec<_> = word.split('/').filter(|v| !["", "."].contains(v)).collect();
+    // A link goes away itself, not what it points to.
+    let path = start.join(parts.join("/"));
+    let known = if path.is_dir() && !path.is_symlink() {
+        parts.len()
+    } else {
+        parts.len().saturating_sub(1)
+    };
+    let known = parts
+        .iter()
+        .position(|v| v.contains(PATTERN))
+        .unwrap_or(known);
+    let Ok(place) = start.join(parts[..known].join("/")).canonicalize() else {
+        return false;
+    };
+    let Ok(rest) = file.strip_prefix(place) else {
+        return false;
+    };
+    let rest: Vec<_> = rest.iter().map(|v| v.to_str().unwrap_or("")).collect();
+    let tail = &parts[known..];
+    (tail.len() == rest.len() || whole && tail.len() < rest.len())
+        && tail.iter().zip(rest).all(|(word, name)| can_be(word, name))
 }
 
 /// Whether the words of `git commit` hold `-n`, also in a group. The value of another option does
@@ -2742,6 +2830,11 @@ mod tests {
             ("rm -rf ${HOME}/x", true),
             ("rm -rf build/../..", true),
             ("rm -rf .git", true),
+            ("rm -rf .g*", true),
+            ("rm -rf .[!.]*", true),
+            ("rm -rf .?*", true),
+            ("rm -rf .{venv,git}", true),
+            ("rm -rf .{venv,next} .pytest* .m[a-h]*x {build,dist}", false),
             ("rm -rf .mir/", true),
             ("rm -f .mir/memory.db-wal", true),
             ("rm -f .mir/logs/x.jsonl .git/index.lock", false),
