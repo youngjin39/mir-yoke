@@ -1497,9 +1497,21 @@
         {
           "matches": false,
           "text": "docker build --rm -f ./a ."
+        },
+        {
+          "matches": true,
+          "text": "rm -rf \"$(pwd)\""
+        },
+        {
+          "matches": true,
+          "text": "rm -rf \"$(pwd)/.git\""
+        },
+        {
+          "matches": false,
+          "text": "rm -rf \"$(pwd)/build\""
         }
       ],
-      "pattern": "(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.\\.?([^[:alnum:]_.-]|$)|\\.[^[:space:]]*[*?[{]|\\.(env|git|mir|claude|codex|agents|ssh|aws))",
+      "pattern": "(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|.?\\$\\(pwd\\)[^[:alnum:]_.]*(\\.(env|git|mir)|[*[:space:]]|$)|\\*|\\.\\.?([^[:alnum:]_.-]|$)|\\.[^[:space:]]*[*?[{]|\\.(env|git|mir|claude|codex|agents|ssh|aws))",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {

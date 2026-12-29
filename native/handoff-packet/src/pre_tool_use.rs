@@ -10,8 +10,8 @@ use handoff_packet::{
     posix_ere,
     project_path::{below, clean},
     shell_read::{
-        Search, cleans, cleans_env, follows_cd, forces_protected, reaches, runs, starts,
-        without_carried, without_json_tool,
+        Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here, reaches, runs,
+        starts, without_carried, without_json_tool,
     },
 };
 use serde_json::Value;
@@ -81,14 +81,11 @@ fn safety(subject: &str, pattern: &str) -> Result<bool, Refusal> {
 /// The rules that this repository ships. A refusal by one of them does not count a word that the
 /// command only carries. A project's own rule sees the raw text: it can be about a commit message.
 const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
+/// The shipped rows that hold in every project, with or without a list of its own.
+const EVERYWHERE: [&str; 2] = ["chmod-777-recursive", "dd-of-device"];
 const PROTECTED: [&str; 3] = ["main", "master", "release"];
-fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) -> Gate {
-    let path = root.join(".ai-harness/deny-list.yaml");
-    if raw.is_empty() || !path.is_file() {
-        return Ok(());
-    }
-    let list = fs::read_to_string(path)
-        .map_err(|_| block("deny-list-unreadable", "deny-list parsing failed"))?;
+/// The rows of one list: id, pattern, severity, reason.
+fn rows(list: &str) -> Vec<[String; 4]> {
     let mut rows: Vec<[String; 4]> = Vec::new();
     let mut row: [String; 4] = Default::default();
     for line in list.lines() {
@@ -126,6 +123,22 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
     if !row[0].is_empty() {
         rows.push(row);
     }
+    rows
+}
+fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) -> Gate {
+    if raw.is_empty() {
+        return Ok(());
+    }
+    let path = root.join(".ai-harness/deny-list.yaml");
+    let own = if path.is_file() {
+        fs::read_to_string(path)
+            .map_err(|_| block("deny-list-unreadable", "deny-list parsing failed"))?
+    } else {
+        String::new()
+    };
+    let central = rows(SHIPPED).into_iter();
+    let central = central.filter(|row| EVERYWHERE.contains(&row[0].as_str()));
+    let rows: Vec<_> = central.chain(rows(&own)).collect();
     for mut row in rows {
         if row[2].is_empty() {
             row[2] = "missing".into();
@@ -314,8 +327,10 @@ fn removes_state(command: &str) -> bool {
         start.name == "rm"
             && forced
             && files.iter().any(|v| {
+                let v = from_here(v);
                 STATE.iter().any(|name| v.starts_with(name))
                     || v.starts_with('.') && v.contains(['*', '?', '[', '{'])
+                    || v.split('/').next().is_some_and(|v| can_be(v, "secrets"))
             })
     });
     found == Some(true)
@@ -725,7 +740,7 @@ fn policy(
         let text = &*without_json_tool(&text);
         if safety(
             text,
-            r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.\.?([^[:alnum:]_.-]|$)|\.[^[:space:]]*[*?[{]|\.(env|git|mir|claude|codex|agents|ssh|aws))",
+            r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|.?\$\(pwd\)[^[:alnum:]_.]*(\.(env|git|mir)|[*[:space:]]|$)|\*|\.\.?([^[:alnum:]_.-]|$)|\.[^[:space:]]*[*?[{]|\.(env|git|mir|claude|codex|agents|ssh|aws))",
         )? || runs(&command, Search::Removal) == Some(true)
             || removes_state(&command)
         {
@@ -1443,7 +1458,31 @@ mod surface_tests {
 
 #[cfg(test)]
 mod phase_tests {
-    use super::{decimal_integer, enabled_phase};
+    use super::{decimal_integer, deny, enabled_phase};
+
+    /// A project keeps no copy of the rows of the centre, so they hold where it has no list, and
+    /// where its own list has other rows.
+    #[test]
+    fn two_shipped_rows_hold_in_every_project() {
+        let root = std::env::temp_dir().join(format!("mir-deny-{}", std::process::id()));
+        let refused = |text: &str| deny(&root, text, text, "Bash", &mut String::new()).is_err();
+        for own in [
+            None,
+            Some("- id: own\n  pattern: 'drop'\n  severity: block\n"),
+        ] {
+            if let Some(list) = own {
+                std::fs::create_dir_all(root.join(".ai-harness")).unwrap();
+                std::fs::write(root.join(".ai-harness/deny-list.yaml"), list).unwrap();
+            }
+            assert!(refused("chmod -R 777 build"), "{own:?}");
+            assert!(refused("dd if=/dev/zero of=/dev/disk4"), "{own:?}");
+            // Another shipped row stays the choice of the project.
+            assert!(!refused("docs/secrets/a.md"), "{own:?}");
+            assert!(!refused("chmod 755 build"), "{own:?}");
+            assert_eq!(refused("drop it"), own.is_some());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn python_integer_grammar_and_normalization() {

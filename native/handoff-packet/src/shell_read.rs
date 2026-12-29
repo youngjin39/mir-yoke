@@ -125,6 +125,7 @@ fn removes_outside(args: &[String]) -> bool {
     let mut targets = targets.chain(args.iter().skip(end + 1));
     forced
         && targets.any(|target| {
+            let target = from_here(target);
             let parts: Vec<_> = target.trim_end_matches('/').split('/').collect();
             let temporary = target.starts_with('/')
                 && !target.contains(['*', '?', '[', '{', '$', '`'])
@@ -132,7 +133,7 @@ fn removes_outside(args: &[String]) -> bool {
                 && parts.iter().rev().skip(1).any(|v| *v == "tmp");
             parts.contains(&"..")
                 || !temporary
-                    && (["/", "~", "$HOME", "${HOME", "*", ".*", "./"]
+                    && (["/", "~", "$HOME", "${HOME", "${PWD", "*", ".*", "./"]
                         .iter()
                         .any(|start| target.starts_with(start))
                         || target == "."
@@ -142,6 +143,19 @@ fn removes_outside(args: &[String]) -> bool {
                             && ["HEAD", "objects", "refs"].iter().any(|v| can_be(one, v)))
                         || target.starts_with(".mir/memory.db"))
         })
+}
+
+/// The word without a `$PWD/` in front: `$PWD/build` is `build`, and `$PWD` alone is everything here.
+pub fn from_here(word: &str) -> &str {
+    let below = ["$PWD", "${PWD}"]
+        .iter()
+        .find_map(|name| word.strip_prefix(name))
+        .filter(|below| below.is_empty() || below.starts_with('/'));
+    match below.map(|v| v.trim_start_matches('/')) {
+        Some("") => ".",
+        Some(below) => below,
+        None => word,
+    }
 }
 
 /// Whether the shell can make `name` out of this word, which holds no `/`. A pattern takes a hidden
@@ -2955,6 +2969,10 @@ mod tests {
             ("rm --recursive --force /a", true),
             ("rm -rf \"$HOME\"", true),
             ("rm -rf ${HOME}/x", true),
+            ("rm -rf \"$PWD\"", true),
+            ("rm -rf \"${PWD}/.git\"", true),
+            ("rm -rf $PWD/build", false),
+            ("rm -rf $PWDS/.git", false),
             ("rm -rf build/../..", true),
             ("rm -rf .git", true),
             ("rm -rf .g*", true),
