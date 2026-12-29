@@ -198,7 +198,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 - The descriptions of `mir-core:verify` and `mir-core:automation` no longer claim the inspection of a repository
   (`mir-core:repo-maintenance`) and ordinary browsing. `mir-code:code-review` takes the risks of a project's own
-  review skill as criteria.
+  review skill as criteria. The parity check of `mir-core:repo-maintenance` also accepts a `CLAUDE.md` that only
+  imports `AGENTS.md`.
 - `mir`, `mir --help` and `mir help` give one line for each command. The help of `mir memory`, `mir context`,
   `mir relations`, `mir policy`, `mir problem` and `mir settings` says in plain words what a command and its
   arguments are for; the numbers of old decisions are gone from it. `mir policy resolve --help` works.
