@@ -9194,7 +9194,7 @@
       "family": "shared history rewrite",
       "id": "history-rebase-shared",
       "native": {
-        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.\n"
+        "stderr": "[PreToolUse BLOCK] History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it. On a topic branch `git rebase main` passes when it stands alone in its command.\n"
       },
       "native_differs": "The native refusal says what to do next; the shell reference keeps its wording of the same decision.",
       "omit": [],

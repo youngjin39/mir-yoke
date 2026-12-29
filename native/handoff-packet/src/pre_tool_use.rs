@@ -414,11 +414,23 @@ fn without_quiet(command: &str) -> String {
     )
 }
 /// The command without the places that a `find` leaves out, `-not -path './.git/*'`, for the rows of a
-/// project that name such a place. Only when everything in it reads: beside a `find` that deletes, or a
-/// program such as `xargs` or `rm`, the row sees the whole text.
+/// project that name such a place. Only when everything in it reads: beside a `find` that deletes, a
+/// program such as `xargs` or `rm`, a redirection into a file, or a word that the shell still makes and
+/// that can be `-delete`, the row sees the whole text.
 fn without_left_out(command: &str) -> String {
+    if without_quiet(command).contains(['$', '`', '{', '>']) {
+        return command.into();
+    }
     let mut searches = false;
     let acts = starts(command, (), |start, ()| {
+        // `-o x`, `-uox` and `--output=x` write a file; `--compress-program=x` starts a program.
+        let writes = |v: &String| match v.strip_prefix("--") {
+            Some(long) => long.starts_with('o') || long.starts_with("co"),
+            None => v.starts_with('-') && v.contains('o'),
+        };
+        if start.name == "sort" && start.args.iter().any(writes) {
+            return true;
+        }
         if start.name != "find" {
             return !READERS.contains(&start.name) && !["cd", "ls", "sort"].contains(&start.name);
         }
@@ -845,7 +857,7 @@ fn policy(
         {
             return Err(block(
                 "history-rewrite",
-                "History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.",
+                "History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it. On a topic branch `git rebase main` passes when it stands alone in its command.",
             ));
         }
         for (reason, pattern, message) in [

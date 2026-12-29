@@ -84,6 +84,21 @@ SURFACES = ['CLAUDE.md', 'AGENTS.md', '.claude/settings.json', '.codex/config.to
             '.claude/agents/main-orchestrator.md', '.codex/agents/main-orchestrator.toml',
             'config/sub-agent-policy.json', 'config/capability-sources.json',
             'config/adopter-boundary.json', 'config/adopter-payload.json', '.claude/hooks/a.sh']
+DECLARED = '{"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": []}'
+def declare(tmp, hooks, body):
+    """Local hooks in the settings beside what `harness/project-hooks.json` says."""
+    put(tmp, '.claude/settings.json', '{}' if hooks == 'absent' else '{"hooks":' + hooks + '}')
+    if body.startswith('size:'):
+        body = DECLARED.ljust(int(body[5:]))
+    if body.startswith('linked'):
+        put(tmp, 'real/project-hooks.json', DECLARED)
+        if body == 'linked folder':
+            (tmp / 'harness').symlink_to('real')
+        else:
+            (tmp / 'harness').mkdir()
+            (tmp / 'harness/project-hooks.json').symlink_to('../real/project-hooks.json')
+    elif body:
+        put(tmp, 'harness/project-hooks.json', body)
 def surfaces(tmp, mode):
     for name in SURFACES:
         put(tmp, name, '{"hooks":{"Stop":[]}}' if name.endswith('.json') else '')
@@ -93,6 +108,8 @@ def surfaces(tmp, mode):
         (tmp / mode[5:]).write_text('{')
     if mode in ('hooks', 'settings_list'):
         (tmp / '.claude/settings.json').write_text('{}' if mode == 'hooks' else '[]')
+    if mode.startswith('hooks:'):
+        declare(tmp, *mode[6:].split('|', 1))
     if mode in ('toml', 'mixed'):
         (tmp / '.codex/config.toml').write_text('[' if mode == 'toml' else
                                               'sandbox_mode="x"\ndefault_permissions="x"')
@@ -223,6 +240,9 @@ for status in ('ready', 'restart_required', 'blocked'):
     for as_json in (False, True):
         CASES[f'emit.{status}.{as_json}'] = lambda tmp, s=status, j=as_json: emit(tmp, s, j)
 RECORDS = json.loads(FIXTURE.read_text()) if FIXTURE.exists() else {}
+for name in RECORDS:  # the name of such a case holds all that it needs
+    if name.startswith('surfaces.hooks:'):
+        CASES[name] = lambda tmp, m=name[9:]: surfaces(tmp, m)
 def test_every_case_has_a_frozen_record():
     assert sorted(RECORDS) == sorted(CASES)
 @pytest.mark.parametrize('name', sorted(CASES))

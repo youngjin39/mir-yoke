@@ -281,6 +281,64 @@ def test_an_installation_that_is_stopped_leaves_the_earlier_approval(
     assert approval(person) == before
 
 
+def fails(person: Person, names: tuple, when: str) -> list[Path]:
+    """Puts programs before those of the system. Words like `when` make them fail."""
+    programs = [person.home.parent / "tools" / name for name in names]
+    for program in programs:
+        program.write_text(f"""#!/bin/bash
+case "$*" in {when}) echo "{program.name}: No space left on device" >&2; exit 1 ;; esac
+PATH=/usr/bin:/bin exec {program.name} "$@"
+""")
+        program.chmod(0o755)
+    return programs
+
+
+def test_a_way_back_that_fails_keeps_the_only_copy_and_says_where(person, release):
+    newer = publish(release.parent, "v9.2.0")
+    assert person.install(release).returncode == 0
+    before = approval(person)
+    account = person.home / ".local/share/mir-yoke/account"
+    # The approval cannot be written, and what lies aside cannot come back.
+    fails(person, ("cp", "mv"), f"*'/old {account}'|*/capability-approval.plan.txt")
+    ended = person.install(newer)
+    assert ended.returncode == 1
+    kept = Path(ended.stderr.split("What stood there before is in ")[1].split(" ; ")[0])
+    assert kept.name == "old", ended.stderr
+    shutil.rmtree(account, ignore_errors=True)
+    shutil.copytree(kept, account)
+    assert approval(person) == before
+
+
+def test_what_is_left_after_the_console_is_finished_or_said(person, release):
+    newer = publish(release.parent, "v9.2.0")
+    # Ctrl-C in the last steps: they take a moment and are done to the end.
+    strikes(person, "cp", "/.claude/commands/")
+    words = ["--from", release]
+    value = person.run(release, *words).stdout.split()[-1]
+    ended = subprocess.run(
+        person.command(release, *words, "--agreed", value), env=person.environment,
+        stdin=subprocess.DEVNULL, start_new_session=True,
+    )  # fmt: skip
+    assert ended.returncode == 0
+    assert (person.home / "struck").exists()
+    commands = person.home / ".claude/commands"
+    names = sorted(path.name for path in commands.iterdir())
+    assert len(names) == 5
+    # A failure there: the new release is in force, and the same command finishes the rest.
+    shutil.rmtree(commands)
+    (program,) = fails(person, ("cp",), "*/.claude/commands/*")
+    ended = person.install(newer)
+    assert ended.returncode == 1
+    assert "Mir Yoke v9.2.0 is in force in both clients" in ended.stderr
+    assert "Run this again" in ended.stderr
+    assert not any(commands.iterdir())
+    program.unlink()
+    ended = person.install(newer)
+    assert ended.returncode == 0, ended.stderr
+    assert "is in force in both clients" not in ended.stderr
+    assert sorted(path.name for path in commands.iterdir()) == names
+
+
 def damage(folder: Path) -> None:
     data = (folder / ARCHIVE).read_bytes()
     (folder / ARCHIVE).write_bytes(data[: len(data) // 2])

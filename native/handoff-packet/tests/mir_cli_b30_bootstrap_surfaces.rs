@@ -133,6 +133,35 @@ fn observe(result: Result<Value, Error>, root: &Path) -> Value {
         Err(e) => normalise(json!({"error":[e.class,e.message]}), root),
     }
 }
+const DECLARED: &str =
+    r#"{"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": []}"#;
+/// The local hooks of the settings beside what `harness/project-hooks.json` says of the plugin.
+fn declare(root: &Path, hooks: &str, body: &str) {
+    let settings = match hooks {
+        "absent" => "{}".to_owned(),
+        hooks => format!("{{\"hooks\":{hooks}}}"),
+    };
+    put(root, ".claude/settings.json", settings);
+    let name = "harness/project-hooks.json";
+    if let Some(size) = body.strip_prefix("size:") {
+        let size: usize = size.parse().unwrap();
+        put(
+            root,
+            name,
+            DECLARED.to_owned() + &" ".repeat(size - DECLARED.len()),
+        );
+    } else if body.starts_with("linked") {
+        let real = put(root, "real/project-hooks.json", DECLARED);
+        if body == "linked folder" {
+            symlink_folder(&root.join("real"), &root.join("harness"));
+        } else {
+            fs::create_dir(root.join("harness")).unwrap();
+            symlink(&real, &root.join(name));
+        }
+    } else if !body.is_empty() {
+        put(root, name, body);
+    }
+}
 fn surfaces(root: &Path, mode: &str, host: &mut Fake<'_>) -> Result<Value, Error> {
     for name in SURFACES {
         put(
@@ -147,6 +176,9 @@ fn surfaces(root: &Path, mode: &str, host: &mut Fake<'_>) -> Result<Value, Error
     }
     if let Some(name) = mode.strip_prefix("missing:") {
         fs::remove_file(root.join(name)).unwrap();
+    }
+    if let Some((hooks, body)) = mode.strip_prefix("hooks:").and_then(|v| v.split_once('|')) {
+        declare(root, hooks, body);
     }
     if let Some(name) = mode.strip_prefix("json:") {
         put(root, name, "{");
@@ -261,6 +293,12 @@ fn symlink(source: &Path, destination: &Path) {
     std::os::unix::fs::symlink(source, destination).unwrap();
     #[cfg(windows)]
     std::os::windows::fs::symlink_file(source, destination).unwrap();
+}
+fn symlink_folder(source: &Path, destination: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(source, destination).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(source, destination).unwrap();
 }
 fn rows(db: &Connection, sql: &str) -> Value {
     let mut statement = db.prepare(sql).unwrap();
@@ -497,16 +535,15 @@ fn case(root: &Path, name: &str, host: &mut Fake<'_>) -> Result<Value, Error> {
     }
 }
 #[test]
-fn replay_all_99_frozen_records() {
+fn replay_all_134_frozen_records() {
     let records: BTreeMap<String, Value> =
         serde_json::from_str(include_str!("fixtures/w2/b30-bootstrap-surfaces.json")).unwrap();
-    assert_eq!(records.len(), 99);
+    assert_eq!(records.len(), 134);
     let mut failures = vec![];
     let (mut replayed, mut exempt) = (0, 0);
     for (name, expected) in records {
-        if cfg!(windows)
-            && ["architecture.linked", "architecture.output_linked"].contains(&name.as_str())
-        {
+        let linked = ["architecture.linked", "architecture.output_linked"].contains(&name.as_str());
+        if cfg!(windows) && (linked || name.contains("|linked ")) {
             eprintln!("EXEMPT {name}: symlink creation requires Windows host privilege");
             exempt += 1;
             continue;
@@ -521,9 +558,9 @@ fn replay_all_99_frozen_records() {
             failures.push(format!("{name}\nactual: {actual}\nexpected: {expected}"));
         }
     }
-    assert_eq!(replayed + exempt, 99);
-    assert_eq!(exempt, if cfg!(windows) { 2 } else { 0 });
-    eprintln!("B30 surfaces: replayed={replayed}, exempt={exempt}, total=99");
+    assert_eq!(replayed + exempt, 134);
+    assert_eq!(exempt, if cfg!(windows) { 4 } else { 0 });
+    eprintln!("B30 surfaces: replayed={replayed}, exempt={exempt}, total=134");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

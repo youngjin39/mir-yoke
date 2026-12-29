@@ -506,8 +506,10 @@ def test_removed_symbol_references_reports_retired_symbol(
 
 
 def test_hook_file_reachability_real_repo_orphans_are_supply_sources() -> None:
-    # Mir Yoke is converted to central delivery: its settings register only the local
-    # SessionStart, and these product sources are served by the mir-lifecycle-hooks plugin.
+    # Mir Yoke is converted to central delivery: its settings register no local hook, and the
+    # mir-lifecycle-hooks plugin does the work of these scripts. They stay as product sources for
+    # a project with hooks of its own: there `bootstrap_adoption` asks for `session-start.sh`,
+    # `pre-tool-use.sh` and `_lib/bootstrap-gate.sh`.
     findings = hook_file_reachability(
         PROJECT_ROOT,
         _manifest_inputs("hook_file_reachability"),
@@ -516,11 +518,13 @@ def test_hook_file_reachability_real_repo_orphans_are_supply_sources() -> None:
     assert [finding.location for finding in findings] == [
         f".claude/hooks/{name}"
         for name in (
+            "_lib/bootstrap-gate.sh",
             "_lib/invocation_log.sh",
             "_lib/run-python.sh",
             "_lib/tier_dispatch.sh",
             "pre-commit-verification.sh",
             "pre-tool-use.sh",
+            "session-start.sh",
         )
     ]
 

@@ -3,6 +3,7 @@
 use super::authored::{attribute_error, json_text, read_error, read_text};
 use super::{Error, Host};
 use crate::mir_cli::bootstrap_adoption::phase2::load_yaml;
+use crate::{plugin_declaration::PluginDeclaration, plugin_pre_tool_entry::read_harness_object};
 use serde_json::{Map, Value, json};
 use std::{fs, path::Path};
 
@@ -14,6 +15,12 @@ pub const ARCHITECTURE_OUTPUTS: [&str; 4] = [
 ];
 pub const ARCHITECTURE_SEQUENCE: [&str; 2] = ["mir-core:design", "mir-core:spec-architect"];
 type Validation = Result<(Vec<String>, Value), Error>;
+
+/// Whether `harness/project-hooks.json` says that the account plugin runs the hooks.
+fn plugin_delivers(root: &Path) -> bool {
+    let declared = read_harness_object(root, "project-hooks.json");
+    declared.is_ok_and(|v| v.is_some_and(|v| PluginDeclaration::parse(&v).is_some()))
+}
 
 // Python bool is an int, including for coverage counters and equality checks.
 fn integer(value: &Value) -> Option<i128> {
@@ -380,7 +387,10 @@ pub fn validate_surfaces_for_profile(
         match json_text(&settings_path) {
             Ok(settings) if !settings.is_object() => return Err(attribute_error(&settings, "get")),
             Ok(settings) => {
-                if settings["hooks"].as_object().is_none_or(Map::is_empty) {
+                // Where the account plugin delivers, the project registers no hook of its own.
+                let none = Map::new();
+                let hooks = settings.get("hooks").map_or(Some(&none), Value::as_object);
+                if hooks.is_none_or(|v| v.is_empty() && !plugin_delivers(root)) {
                     errors.push(".claude/settings.json has no active hooks".into());
                 }
             }

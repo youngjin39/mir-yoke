@@ -197,11 +197,14 @@ PLAN
   local stopped=''; trap 'stopped=1' INT                                   # then the folder below goes back, too
   if ! account_folder "$ROOT" || ! approval "$ROOT" "$got" "$commit" "$at" || [ -n "$stopped" ] ||
     ! "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then
-    trap '' INT                                                          # a second Ctrl-C does not cut the way back off
-    rm -rf "$ROOT"; [ ! -f "$old/.mir/capability-lock.json" ] || cp -Rp "$old" "$ROOT"
+    trap '' INT; trap - EXIT                                             # a second Ctrl-C does not cut the way back off,
+    rm -rf "$ROOT" && { [ ! -f "$old/.mir/capability-lock.json" ] || mv "$old" "$ROOT"; } ||   # and the only copy stays until it is back
+      die "not installed, and $ROOT could not be put back. What stood there before is in $old ; put that folder in its place, then run this again"
+    rm -rf "$WORK"
     die "not installed. What stood before is in force, except for what a line above names; then run this again"
   fi
-  trap - INT
+  trap '' INT                                                            # from here nothing goes back; the rest takes a moment
+  trap 'rm -rf "$WORK"; say "install: Mir Yoke $TAG is in force in both clients, but its five commands or $LINK are not complete. Run this again: that finishes it" >&2 || true' EXIT
   mkdir -p "$CLAUDE_HOME/commands" "${LINK%/*}"
   for own in "$ROOT"/.claude/commands/*.md; do
     named="$CLAUDE_HOME/commands/${own##*/}"
@@ -210,6 +213,7 @@ PLAN
   done
   if [ ! -e "$LINK" ] && [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" = "$CONSOLE" ]; then ln -sf "$CONSOLE" "$LINK"
   else say "kept: $LINK is another program; the console is $CONSOLE" || true; fi
+  trap 'rm -rf "$WORK"' EXIT; trap - INT
   say "" "Installed: Mir Yoke $TAG. Now open a new session in each client, look at the hooks that it shows, and trust them there."
   case ":$PATH:" in *":${LINK%/*}:"*) ;; *) say "Add ${LINK%/*} to your PATH, so that \`mir\` is found." ;; esac
   say "Your own global settings: bash $0 profile <folder>. A project: mir init guide <folder>"

@@ -390,16 +390,25 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
-- The write guard lets a topic branch be rebased on `main` or `origin/main`. It refused every `git rebase` that named `main`.
-  Now one passes when the whole command is plain (`git fetch origin && git rebase origin/main`, `cd <folder> && git rebase main`)
-  and the branch on disk is not `main`, `master` or one that begins with `release`. With a switch, a subshell, a variable or
-  another program in the same command it is refused as before.
+- The write guard lets a topic branch be rebased on `main` or `origin/main`. It refused each command in which `main` follows the
+  words `git rebase`; one with an option before `rebase`, such as `git -C <folder> rebase main`, passed and still passes, on
+  every branch. Now a rebase also passes when the whole command is plain (`git fetch origin && git rebase origin/main`,
+  `cd <folder> && git rebase main`) and the branch on disk is a topic: no part of its name between slashes is `main` or `master`
+  or begins with `release`, and it has only ASCII letters, digits, `_`, `.`, `/` and `-`. With a switch, a subshell, a variable
+  or another program in the same command it is refused as before. So it is while another rebase waits in the work tree, with a
+  branch that is only another name of one, with a remote that is fetched into branches, and with an `[include]` or
+  `rebase.updateRefs` in the settings of Git. The refusal names the form that passes.
 - A `find` that leaves `.git` out (`-not -path './.git/*'`, `-path ./.git -prune`) is no longer refused by a project's own deny
-  row that names `.git`, when every program in the command only reads. With `xargs`, `rm` or `mv` the row sees the whole text.
+  row that names `.git`, when every program in the command only reads. With `xargs`, `rm` or `mv`, a variable, braces, a
+  redirection into a file or `sort -o` the row sees the whole text.
 - The words `DROP TABLE` in a commit message, a search or a printed text only warn, also in a project whose own deny row
   blocks them. A command that gives the statement to a program is refused as before.
-- Ctrl-C during `install.sh` puts the approvals of the installation before back, also when it comes twice or while they are
-  written. The file named the packages of the release that was not installed.
+- Ctrl-C during `install.sh` puts the approvals of the installation before back until the console has finished, also when it
+  comes twice or while they are written. The file named the packages of the release that was not installed. After that nothing
+  goes back: the last steps are done to the end, and a failure there says that the new release is in force and that the same
+  command finishes it. When the approvals cannot be put back, their only copy stays and the script names its place.
+- `mir bootstrap` no longer reports `.claude/settings.json has no active hooks` for a project whose valid
+  `harness/project-hooks.json` says `"delivery": "plugin"`: there an empty `hooks` and a missing one are both right.
 - The write guard judges a forced push by the branch of the folder in which the session works: another work tree, or a folder
   inside one. It looked at the root of the project only, so `git push -f` on `main` passed from any subfolder.
   A folder written with `~` or `$HOME` counts, too, and a `cd` in `( ... )` ends with the bracket.

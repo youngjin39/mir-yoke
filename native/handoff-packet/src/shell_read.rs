@@ -456,9 +456,10 @@ pub fn is_shared(branch: &str) -> bool {
     branch.split('/').any(shared)
 }
 
-/// Whether a command that rebases on `main` plainly writes nothing but other branches anew. It follows no
-/// `git switch` and guesses nothing: a word or a program outside this small grammar gives `false`, and the
-/// gate refuses. A switch can fail, a subshell can move HEAD, and each such case once rewrote `main`.
+/// Whether a command that rebases on `main` plainly writes nothing but other branches anew, as far as the
+/// words and the Git folder show it (`moves_alone`). It follows no `git switch` and guesses nothing: a word
+/// or a program outside this small grammar gives `false`, and the gate refuses. A switch can fail, a
+/// subshell can move HEAD, and each such case once rewrote `main`.
 pub fn rebases_topic(root: &Path, command: &str) -> bool {
     let Some(calls) = Plain::read(command) else {
         return false;
@@ -527,10 +528,7 @@ fn leaves_shared(mut args: &[&str], mut folders: Vec<PathBuf>) -> bool {
             _ => break,
         }
     }
-    let on_disk = |folder: &PathBuf| {
-        let branch = checked_out(folder)?;
-        Some(branch != ".invalid" && moves_alone(folder, &branch)?)
-    };
+    let on_disk = |folder: &PathBuf| moves_alone(folder, &checked_out(folder)?);
     if !folders.iter().all(|v| on_disk(v) == Some(true)) {
         return false;
     }
@@ -570,26 +568,70 @@ fn rebased<'a>(args: &[&'a str]) -> Option<Option<&'a str>> {
     (names.len() < 3).then(|| names.get(1).copied())
 }
 
-/// Whether a rebase of this branch moves no shared one with it: not through a branch that is only another
-/// name, and not through `rebase.updateRefs`, which moves each branch between the base and the last commit.
+/// Whether a rebase of this branch moves no shared one with it. No, when
+/// - a rebase waits here: its `--abort`, `--continue` or `--skip` goes back to the branch of that one;
+/// - any branch is only another name of one, because then `main` can be the branch that is written;
+/// - the settings of this account and this folder (not those of the whole machine) hold
+///   `rebase.updateRefs`, which moves each branch between the base and the last commit, a file to
+///   include, or a fetch into branches;
+/// - Git would not take this folder for its own and go on to the one above it.
 fn moves_alone(folder: &Path, branch: &str) -> Option<bool> {
     let git = git_dir(folder)?;
     let common = fs::read_to_string(git.join("commondir"));
     let common = common.map_or(git.clone(), |v| git.join(v.trim_end_matches(['\r', '\n'])));
+    let whole = ["objects", "refs"].iter().all(|v| common.join(v).is_dir());
+    let waits = |v: &&str| fs::symlink_metadata(git.join(v)).is_ok();
+    if !whole || !is_plain(branch) || ["rebase-merge", "rebase-apply"].iter().any(waits) {
+        return Some(false);
+    }
+    // The old places of a remote. Their lines say, too, where a fetch writes.
+    let filled = |v: &&str| fs::read_dir(common.join(v)).is_ok_and(|mut v| v.next().is_some());
+    let old = ["remotes", "branches"].iter().any(filled);
     let mut settings = vec![common.join("config"), git.join("config.worktree")];
     settings.extend(home().map(|v| v.join(".gitconfig")));
     settings.extend(home().map(|v| v.join(".config/git/config")));
     let sets = |file: &PathBuf| {
         let text = fs::read(file).unwrap_or_default().to_ascii_lowercase();
         let text = String::from_utf8_lossy(&text);
-        // A fetch into the branches themselves, as a mirror does it, moves them all.
         ["updaterefs", "[include", ":refs/heads/"]
             .iter()
             .any(|v| text.contains(v))
+            || text.lines().any(fetches_into_branches)
     };
-    let name = fs::read_to_string(common.join("refs/heads").join(branch));
-    let alias = name.is_ok_and(|v| v.starts_with("ref:"));
-    Some(!is_shared(&branch.to_ascii_lowercase()) && !alias && !settings.iter().any(sets))
+    let shared = is_shared(&branch.to_ascii_lowercase());
+    let alone = !shared && !old && !settings.iter().any(sets);
+    Some(alone && !holds_another_name(&common.join("refs/heads")))
+}
+
+/// Whether this line of the settings of Git lets a fetch write elsewhere than below `refs/remotes/` and
+/// `refs/tags/`: a mirror, `+refs/*:refs/*`, or `+main:main`. The line is in small letters.
+fn fetches_into_branches(line: &str) -> bool {
+    let line = line.trim();
+    // The key can stand behind the name of its section, `[remote "x"] fetch = ...`.
+    let sets = |key: &str, says: fn(&str) -> bool| {
+        line.match_indices(key).any(|(at, _)| {
+            let value = line[at + key.len()..].trim_start().strip_prefix('=');
+            value.is_some_and(says)
+        })
+    };
+    let outside = |value: &str| {
+        let to = value.split_once(':').map(|(_, to)| to);
+        let known = |v: &str| v.starts_with("refs/remotes/") || v.starts_with("refs/tags/");
+        value.contains('\\') || to.is_some_and(|v| !known(v))
+    };
+    line == "mirror" || sets("mirror", |_| true) || sets("fetch", outside)
+}
+
+/// Whether a branch in this folder is only another name of a branch, as `git symbolic-ref` makes one.
+fn holds_another_name(folder: &Path) -> bool {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.into_iter().any(|entry| match entry.file_type() {
+        Ok(kind) if kind.is_dir() => holds_another_name(&entry.path()),
+        Ok(kind) if kind.is_file() => {
+            !fs::read(entry.path()).is_ok_and(|v| !v.starts_with(b"ref:"))
+        }
+        _ => true,
+    })
 }
 
 /// Whether a forced `git clean` with `-x` or `-X`, which also deletes what Git ignores, takes something

@@ -239,7 +239,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "38e3b0a49f5fa27dba9477e34ed70d20d636eba7d2a95cc3e64acc64d99bc7bc"
+      "sha256": "7484caa2a5c152cc67dccd723783fb815d7456d93067a0d07af80aeae7ca1553"
     },
     {
       "classification": "reference",
@@ -3293,7 +3293,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-88-active-plugin-component-admission.md",
-      "sha256": "9227b25e4061666864693c58300a2ef8236dc52651348d0ec21f08756042b508"
+      "sha256": "529304090dfccd422d606f6fd3eec2901037ddeb9cb701b26d60c61157ee8990"
     },
     {
       "classification": "reference",
@@ -3383,7 +3383,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "ff2922e53d075efa2486c3291aa04bb2fef576fa251ad8b893ef2ad984845cf0"
+      "sha256": "159354457dba769f7d340dcb4226ccfea33dbe28165618adee71a814c6753834"
     },
     {
       "classification": "reference",
@@ -4439,7 +4439,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_surfaces.rs",
-      "sha256": "9300552e8bac8d3a3f506d57f4618341be5368e7f028a984220ce1869b7aba9b"
+      "sha256": "b81e5e6d3bff51f747480d2faa39b2d858148fb331d28fadac8bf7d28e9ca646"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5183,7 +5183,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/pre_tool_use.rs",
-      "sha256": "e3269c82fbcb35a7c8622d8cba02a29780788bf6872d28dd20e282b78ac46157"
+      "sha256": "9b75a8a551b3786d87d4fff07db43856fa7c697f628a1e1ce39209e72b5eb79f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5321,7 +5321,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/shell_read.rs",
-      "sha256": "3628c535e5d9906f9015bd0af29b2f42e3a30eaf83141d21d534c7633aa810a0"
+      "sha256": "3142b0fae3400b9eec0a7c037e89aafa0cc1205a69d8472e96f86cc93e488ad0"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9215,7 +9215,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/pre-tool-use-live/cases.json",
-      "sha256": "20cd352ff49183117725477c554084e923ba99f04ee31c2fa086113c7d064625"
+      "sha256": "8ee0f76640298e7b17ecc2247d6ad03c5ceb2d81a429ccacf433d7a1037f5d3a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10397,7 +10397,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w2/b30-bootstrap-surfaces.json",
-      "sha256": "edebc87d3d38040f8cbc1710a909cbc5ed258873ea19712f959620983c02a8a7"
+      "sha256": "806a059921b338ef4f5de8e621c796a655d626f69b3cb46d470da62143016afa"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11129,7 +11129,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/invocation_log.rs",
-      "sha256": "7e82675d21a01bf9b53e08745d0aaddb2325ffa6fa3b34c4790cbbf58851ed67"
+      "sha256": "95b95f6b6639e2cf035477984186c0d761b7b8cccbd13dd41387bfc1ee8421dc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11249,7 +11249,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_cli_b30_bootstrap_surfaces.rs",
-      "sha256": "b5321e0894a1f65cf97917b79491af39c84471c3fca46e4186651fb703169a4f"
+      "sha256": "343a7935a93f1b1d324b5fe434f7fe0c08f42837ee552b2d9db1052be1f4a38c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13031,7 +13031,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/install-account.sh",
-      "sha256": "a217c5ac3c034058241bd5f9629c5121e45e6e979f50201d6aaae01a44d80815"
+      "sha256": "a80b4448bd7255989052066c7404f14f8ca17da8496444d33d1dc8967244f024"
     },
     {
       "classification": "reference",
@@ -13169,7 +13169,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/cli/bootstrap.py",
-      "sha256": "65ad0509298e1ee09833cc0ce12ef7d859340b327d3c9f63f535721ec7782e9a"
+      "sha256": "b36fbcb713947663952931bfdc596cbdca2240d887576dcfd3d2dc7e5e53a511"
     },
     {
       "classification": "optional-consumer-tool",
@@ -14813,7 +14813,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account.py",
-      "sha256": "7c37cf9c5da5854b8397ac6030b68f8b9eacde2c3ab9e999b9228b23b67b8e2a"
+      "sha256": "71eacc99a93af92d7b9360e676711865ad4d03845c28e59d2120de9d7fd18128"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15485,7 +15485,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_w2_b30_bootstrap_surfaces_frozen.py",
-      "sha256": "81d2c03985b7a52c8821a582c9a04c6f9bc4a4a87f58517340f1a111059067ff"
+      "sha256": "a6a736404343ff7270cce7f563cd55472685fb1e71cde86a1c84870c6d695d90"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15659,7 +15659,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tools/harness_consistency/tests/test_rules.py",
-      "sha256": "38c4080c229077fa639b07ad71db435a443bc6ab3b8ca12be40c4a5a22670676"
+      "sha256": "e87d0af963b1443dea04e73a4ba8d8fdea64050e465f98e8ee03b213d6b7b1d3"
     },
     {
       "classification": "reference",

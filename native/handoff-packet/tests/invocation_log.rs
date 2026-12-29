@@ -367,19 +367,22 @@ fn a_forced_push_is_judged_in_the_folder_of_the_session() {
 #[test]
 fn a_rebase_on_main_passes_only_when_it_is_plainly_one_of_a_topic() {
     let project = Project::new();
+    let git_folder = |root: &Path| {
+        for name in ["objects", "refs/heads"] {
+            fs::create_dir_all(root.join(".git").join(name)).unwrap();
+        }
+    };
     let tree = |name: &str, head: &str| {
         let root = project.root.with_file_name(name);
         write(&root.join(".git/HEAD"), format!("{head}\n"));
+        git_folder(&root);
         fs::create_dir_all(root.join("src")).unwrap();
         root
     };
+    git_folder(&project.root);
     let other = tree("on-main", "ref: refs/heads/main");
     tree("on-topic", "ref: refs/heads/fix/menu");
     std::os::unix::fs::symlink(other.join("src"), project.root.join("link")).unwrap();
-    write(
-        &project.root.join(".git/refs/heads/trunk"),
-        "ref: refs/heads/main\n",
-    );
     let refused = |head: &str, command: &str| {
         write(&project.root.join(".git/HEAD"), format!("{head}\n"));
         let (output, row) = project.guard(&[], &bash(command));
@@ -425,7 +428,6 @@ fn a_rebase_on_main_passes_only_when_it_is_plainly_one_of_a_topic() {
         "git rebase --onto dev old main",
         "git rebase main release/1.2",
         "git rebase main master",
-        "git rebase main trunk",
         // The folder.
         "cd ../on-main && git rebase origin/main",
         "cd link/.. && git rebase origin/main",
@@ -494,7 +496,8 @@ fn a_rebase_on_main_passes_only_when_it_is_plainly_one_of_a_topic() {
         "ref: refs/heads/master",
         "ref: refs/heads/release/1.2",
         "ref: refs/heads/release-2",
-        "ref: refs/heads/trunk",
+        // A disk that ignores case can take this letter for an `s`.
+        "ref: refs/heads/ma\u{17f}ter",
         // The reftable format names no branch in the file.
         "ref: refs/heads/.invalid",
         "0123456789012345678901234567890123456789",
@@ -505,19 +508,51 @@ fn a_rebase_on_main_passes_only_when_it_is_plainly_one_of_a_topic() {
     }
     // `rebase.updateRefs` moves `main` with the topic that stands on it, a mirror moves it with a fetch, and an
     // included file can set both.
+    let config = project.root.join(".git/config");
     for text in [
         "[rebase]\n\tupdateRefs = true\n",
         "[include]\n\tpath = x\n",
-        "[remote \"origin\"]\n\tfetch = +refs/heads/*:refs/heads/*\n",
+        "[remote \"up\"]\n\tfetch = +refs/heads/*:refs/heads/*\n",
+        "[remote \"up\"]\n\tfetch = +refs/*:refs/*\n",
+        "[remote \"up\"] fetch=+main:main\n",
+        "[remote \"up\"]\n\tFetch = \"+main:heads/main\"\n",
+        "[remote \"up\"]\n\tfetch = +main:main # :refs/remotes/x\n",
+        "[remote \"up\"]\n\tfetch = +ma\\\nin:main\n",
+        "[remote \"up\"]\n\tmirror = true\n",
     ] {
-        write(&project.root.join(".git/config"), text);
+        write(&config, text);
         assert!(refused(topic, "git rebase origin/main"), "{text}");
     }
     write(
-        &project.root.join(".git/config"),
-        "[core]\n\tbare = false\n",
+        &config,
+        "[core]\n\tbare = false\n[remote \"mirror\"]\n\turl = ../mirror\n\tfetch = +refs/heads/*:refs/remotes/o/*\n\tfetch = refs/tags/*:refs/tags/*\n\tfetch = dev\n[fetch]\n\tprune = true\n",
     );
     assert!(!refused(topic, "git rebase origin/main"));
+    // What lies in the Git folder: a rebase that waits goes back to its own branch, `main` can be another name of
+    // this one, an old file of a remote says where a fetch writes, and Git passes over a folder without its parts.
+    for name in [
+        "rebase-merge/head-name",
+        "rebase-apply/head-name",
+        "refs/heads/main",
+        "refs/heads/old/master",
+        "remotes/up",
+        "branches/up",
+    ] {
+        let file = project.root.join(".git").join(name);
+        write(&file, "ref: refs/heads/topic\n");
+        for command in ["git rebase --abort; git rebase main", "git rebase main"] {
+            assert!(refused(topic, command), "{name}: {command}");
+        }
+        fs::remove_file(&file).unwrap();
+        let _ = fs::remove_dir(file.parent().unwrap());
+        assert!(!refused(topic, "git rebase main"), "{name}");
+    }
+    for name in ["objects", "refs"] {
+        let part = project.root.join(".git").join(name);
+        fs::rename(&part, part.with_extension("x")).unwrap();
+        assert!(refused(topic, "git rebase main"), "{name}");
+        fs::rename(part.with_extension("x"), &part).unwrap();
+    }
     // The rule only lifts: what no pattern refused before it passes as before, also on `main`.
     for command in [
         "git rebase dev",
@@ -552,6 +587,7 @@ fn a_search_that_leaves_a_folder_out_is_no_use_of_it() {
         "find . -not -path ./.git/HEAD -newer README.md",
         "find . -path ./.git -prune -o -name '*.py' -print",
         "cd . && find . -type f -not -path './.git/*' | wc -l; ls",
+        "find . -not -path './.git/*' 2>/dev/null | sort -u -k1,1 >/dev/null 2>&1",
     ] {
         let (output, _) = project.guard(&[], &bash(command));
         assert_eq!(output.status.code(), Some(0), "{command}: {output:?}");
@@ -572,6 +608,16 @@ fn a_search_that_leaves_a_folder_out_is_no_use_of_it() {
         "find docs; for f in ! -path ./.git/keep; do rm -f $f; done",
         "for f in $(find src -not -path '*/.git/*'); do echo \"$f\"; done",
         "find . -type f -not -path './.git/*' | sh",
+        // What the shell still makes can be `-delete`, and these write a file.
+        "D=-delete; find . ! -path ./.git/objects -name keep $D",
+        "find . ! -path ./.git/objects -name keep -{delete,print}",
+        "find . ! -path ./.git/objects -name keep `echo -delete`",
+        "find . ! -path ./.git/objects > .GIT/keep",
+        "find . ! -path ./.git/objects >| .gi?/keep 2>/dev/null",
+        "find . ! -path ./.git/objects | sort -o .GIT/keep",
+        "find . ! -path ./.git/objects | sort -uo.GIT/keep",
+        "find . ! -path ./.git/objects | sort --out=.GIT/keep",
+        "find . ! -path ./.git/objects | sort --compress-program=x",
     ] {
         let (output, _) = project.guard(&[], &bash(command));
         assert_eq!(output.status.code(), Some(2), "{command}: {output:?}");

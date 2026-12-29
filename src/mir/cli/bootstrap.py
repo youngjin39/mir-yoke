@@ -12,6 +12,7 @@ import platform
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1563,6 +1564,45 @@ def _validate_json_file(path: Path) -> str | None:
     return None
 
 
+def _plugin_delivers(root: Path) -> bool:
+    """Whether `harness/project-hooks.json` says that the account plugin runs the hooks.
+
+    The rules are those of `PluginDeclaration::parse` and `read_harness_object` of the plugin:
+    a declaration that the plugin would not accept starts no hook, so it counts as none.
+    """
+
+    def once(pairs: list[tuple[str, object]]) -> dict:
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("a key stands twice")
+        return dict(pairs)
+
+    path = root / "harness" / "project-hooks.json"
+    try:
+        entry = path.lstat()
+        if not stat.S_ISDIR(path.parent.lstat().st_mode) or not stat.S_ISREG(entry.st_mode):
+            return False
+        if entry.st_size > 65_536:
+            return False
+        declared = json.loads(path.read_bytes().decode("utf-8"), object_pairs_hook=once)
+        if not isinstance(declared, dict):
+            return False
+        lists = [declared["except"]]
+        if declared["jobs"] != "all":
+            lists.append(declared["jobs"])
+        for names in lists:
+            if not isinstance(names, list) or len(set(names)) != len(names):
+                return False
+            "".join(names).encode("utf-8")
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return False
+    return (
+        set(declared) == {"schema_version", "delivery", "jobs", "except"}
+        and type(declared["schema_version"]) is int
+        and declared["schema_version"] == 4
+        and declared["delivery"] == "plugin"
+    )
+
+
 def _validate_surfaces(root: Path, profile: str = "code_app") -> tuple[list[str], dict]:
     errors: list[str] = []
     # An explicit empty selection waives the role files; every other form keeps them.
@@ -1637,7 +1677,9 @@ def _validate_surfaces(root: Path, profile: str = "code_app") -> tuple[list[str]
     if settings_path.is_file():
         try:
             settings = json.loads(settings_path.read_text(encoding="utf-8"))
-            if not isinstance(settings.get("hooks"), dict) or not settings["hooks"]:
+            hooks = settings.get("hooks", {})
+            # Where the account plugin delivers, the project registers no hook of its own.
+            if not isinstance(hooks, dict) or not (hooks or _plugin_delivers(root)):
                 errors.append(".claude/settings.json has no active hooks")
         except (OSError, json.JSONDecodeError):
             pass
