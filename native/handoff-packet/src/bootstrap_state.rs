@@ -367,7 +367,7 @@ fn central(root: &Path, receipt: &Value) -> bool {
             .is_ok_and(|real| real.to_str() == receipt["project_root"].as_str())
         && central_facts_hold(root, receipt)
 }
-pub(super) fn central_context(root: &Path) -> bool {
+pub fn central_context(root: &Path) -> bool {
     let receipt = root.join(".mir/bootstrap-receipt.json");
     !root.join("config/bootstrap-adoption.json").exists()
         && regular(&receipt)

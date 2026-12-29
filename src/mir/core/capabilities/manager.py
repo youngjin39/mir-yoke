@@ -122,11 +122,20 @@ def _windows_hook_command(name: str, event: str) -> str:
 
 def _project_hook(event: str, timeout: int) -> dict[str, str | int]:
     executable = '"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks"'
+    command = _native_hook_command("project-hooks", event).replace(
+        f"exec {executable} )", f"exec {executable} plugin {event} )"
+    )
+    if event == "session-start":
+        # Each client shows this output to the session, so it says that the plugin is off.
+        command = command.removesuffix("exit 0") + (
+            '[ "${MIR_NATIVE_HOOKS:-1}" = 0 ] || echo "[mir] ${CLAUDE_PLUGIN_ROOT}/bin/'
+            "project-hooks does not start: in this session the guard, the handoff and the "
+            "project hooks are off. Tell the user; the plugin has to be installed again."
+            '"; exit 0'
+        )
     return {
         "type": "command",
-        "command": _native_hook_command("project-hooks", event).replace(
-            f"exec {executable} )", f"exec {executable} plugin {event} )"
-        ),
+        "command": command,
         "commandWindows": _windows_hook_command("project-hooks", event),
         "timeout": timeout,
     }

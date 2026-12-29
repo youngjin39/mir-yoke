@@ -73,6 +73,11 @@ clients() {
   [ -z "$missing" ] || die "missing on this computer: $missing"
 }
 
+listed() {                                                              # <client>: does it hold a plugin of mir-yoke?
+  local rows; rows="$("$1" plugin list --json </dev/null)" || die "$1 does not list its plugins; nothing more was changed"
+  case "$rows" in *@mir-yoke*) return 0 ;; *) return 1 ;; esac
+}
+
 fetch() {                                                               # <file of the release> <where to>
   if [ -n "$FROM" ]; then cp "$FROM/$1" "$2"
   else curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -o "$2" "$SOURCE/releases/download/$TAG/$1"; fi ||
@@ -95,6 +100,10 @@ install_release() {
   TAG="$1"; clients
   [ ! -s "$POINTER" ] || [ "$(cat "$POINTER")" = "$CAP" ] || die "this account has an installation in $(cat "$POINTER"); renew it the way it was made"
   [ ! -e "$CAP/active.json" ] || [ -d "$ROOT" ] || die "$CAP was installed in another way; renew it that way"
+  local client
+  [ -d "$ROOT" ] || for client in claude codex; do
+    ! listed "$client" || die "$client has plugins of mir-yoke that came in another way; renew them that way, or take them out there first"
+  done
   WORK="$(mktemp -d "${TMPDIR:-/tmp}/mir-yoke.XXXXXX")"; WORK="$(cd "$WORK" && pwd -P)"
   trap 'rm -rf "$WORK"' EXIT
   local seen="$CAP" now; now="$(field "$CAP/active.json" commit)"
@@ -203,7 +212,7 @@ PLAN
       if [ "$client" = claude ]; then claude plugin uninstall "$name@mir-yoke" --scope user; else codex plugin remove "$name@mir-yoke" --json; fi
     done >/dev/null 2>&1 </dev/null || true
     if [ "$client" = claude ]; then claude plugin marketplace remove mir-yoke --scope user; else codex plugin marketplace remove mir-yoke --json; fi >/dev/null 2>&1 </dev/null || true
-    ! "$client" plugin list --json </dev/null | grep -q '@mir-yoke' || die "$client still lists a plugin of mir-yoke; remove it there and run this again"
+    ! listed "$client" || die "$client still lists a plugin of mir-yoke; remove it there and run this again"
   done
   for name in "$ROOT"/.claude/commands/*.md; do
     ! cmp -s "$name" "$CLAUDE_HOME/commands/${name##*/}" || rm "$CLAUDE_HOME/commands/${name##*/}"

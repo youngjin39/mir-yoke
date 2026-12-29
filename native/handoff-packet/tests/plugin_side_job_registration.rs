@@ -22,6 +22,8 @@ use std::{
 
 // The form the schema helper renders for a `project-hooks` plugin job; JOB is the job name.
 const RENDERED: &str = r#"if [ "${MIR_NATIVE_HOOKS:-1}" != 0 ] && [ -f "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" ] && [ -x "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" ] && [ ! -L "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" ] && "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" plugin JOB ); _mir_status=$?; case "$_mir_status" in 64|126|127) ;; *) exit "$_mir_status" ;; esac; fi; exit 0"#;
+/// The one job whose output each client gives to the session says that the plugin is off.
+const OFF: &str = r#"fi; [ "${MIR_NATIVE_HOOKS:-1}" = 0 ] || echo "[mir] ${CLAUDE_PLUGIN_ROOT}/bin/project-hooks does not start: in this session the guard, the handoff and the project hooks are off. Tell the user; the plugin has to be installed again."; exit 0"#;
 // Answers warmup first, then records its arguments outside the plugin and follows STUB_* knobs.
 const STUB: &str = "#!/bin/sh\n[ \"$1\" = --mir-warmup ] && exit 0\n\
 cat >/dev/null; printf '%s\\n' \"$*\" > \"$MARKS/args\"\n\
@@ -86,7 +88,12 @@ fn registers_session_start_side_job_once() {
     assert_eq!(hook["type"].as_str(), Some("command"));
     assert_eq!(
         hook["command"].as_str(),
-        Some(RENDERED.replace("JOB", "session-start").as_str())
+        Some(
+            RENDERED
+                .replace("JOB", "session-start")
+                .replace("fi; exit 0", OFF)
+                .as_str()
+        )
     );
     assert_eq!(hook["timeout"].as_u64(), Some(30));
     assert_eq!(
@@ -256,7 +263,16 @@ fn registered_side_jobs_absent_binary_never_block() {
         ];
         for (label, binary, env) in cases {
             let run = run_registered(job, binary, env);
-            assert_silent_pass(&run, &format!("{job}: {label}"));
+            if job == "session-start" && label != "disabled" {
+                assert_eq!(run.output.status.code(), Some(0), "{label}");
+                let said = String::from_utf8_lossy(&run.output.stdout);
+                assert!(
+                    said.starts_with("[mir] ") && said.contains("does not start"),
+                    "{label}: {said}"
+                );
+            } else {
+                assert_silent_pass(&run, &format!("{job}: {label}"));
+            }
             assert!(
                 run.args.is_none(),
                 "{job}: {label}: the job reached the binary"

@@ -80,6 +80,12 @@ impl Registered {
         };
         let said = if self.announces {
             format!("printf '%s\\n' '{}' >&2; ", self.unavailable())
+        } else if let Job("session-start") = self.says {
+            // Every client gives this output to the session, so a plugin that is off is not silent.
+            "[ \"${MIR_NATIVE_HOOKS:-1}\" = 0 ] || echo \"[mir] ${CLAUDE_PLUGIN_ROOT}/bin/project-hooks \
+             does not start: in this session the guard, the handoff and the project hooks are off. \
+             Tell the user; the plugin has to be installed again.\"; "
+                .into()
         } else {
             String::new()
         };

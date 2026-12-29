@@ -9,12 +9,12 @@
     ".claude/commands/audit-design-fit.md": {
       "codex_skill": "mir-core:design",
       "project_path": ".claude/commands/audit-design-fit.md",
-      "sha256": "a29206df0043225f7d0017c853ccec6751201b97b05fb8f839427bd7590cbc09"
+      "sha256": "9581121af14480b5825d05f5db7656df5c80d810e2e23d606e4f4a60d2cc7d7e"
     },
     ".claude/commands/develop-from-design.md": {
       "codex_skill": "mir-core:design",
       "project_path": ".claude/commands/develop-from-design.md",
-      "sha256": "7c04220f4610eedb22ae7d6b250613d211494c02996d69dd3c5f05a6762e9af0"
+      "sha256": "beffd3b0180802c849e12fe1418614b592ce24446f7f121de64185823a0dd76e"
     },
     ".claude/commands/review-code.md": {
       "codex_skill": "mir-code:code-review",
@@ -383,7 +383,7 @@
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",
       "path": "plugins/mir-lifecycle-hooks",
-      "sha256": "46c6d724a30bd7dc2e201534174e0f305d8e2cdc6fd2d1c0570352ed48f31b47"
+      "sha256": "661aebef8f65f9809fed4fa689b822628b58cf7499cc59dbc66bcc604fb9b7ee"
     },
     "mir-mcp": {
       "mcp": {

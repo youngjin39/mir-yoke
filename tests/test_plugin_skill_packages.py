@@ -157,7 +157,15 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
             assert list(hook) == ["type", "command", "commandWindows", "timeout"]
             assert hook["type"] == "command"
             assert hook["timeout"] == timeout
-            assert hook["command"] == project_command.replace("compact-resume", argument)
+            expected = project_command.replace("compact-resume", argument)
+            if argument == "session-start":  # It says that the plugin is off.
+                expected = expected.removesuffix("exit 0") + (
+                    '[ "${MIR_NATIVE_HOOKS:-1}" = 0 ] || echo "[mir] ${CLAUDE_PLUGIN_ROOT}/bin/'
+                    "project-hooks does not start: in this session the guard, the handoff and the "
+                    "project hooks are off. Tell the user; the plugin has to be installed again."
+                    '"; exit 0'
+                )
+            assert hook["command"] == expected
             assert hook["commandWindows"] == (
                 'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
                 f'project-hooks {argument} ; exit $LASTEXITCODE'

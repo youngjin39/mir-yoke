@@ -234,6 +234,27 @@ def test_a_yes_to_another_plan_and_a_foreign_home_write_nothing(person, release)
     assert person.files() == before
 
 
+@pytest.mark.parametrize(
+    ("file", "text", "told"),
+    [
+        (".local/state/mir/capability-home", "/elsewhere\n", "an installation in /elsewhere"),
+        (".local/share/mir-yoke/capabilities/active.json", "{}", "was installed in another way"),
+        (
+            ".codex/plugins/state.json",
+            '{"source": "/checkout", "plugins": {"mir-core": {"version": "1"}}}',
+            "codex has plugins of mir-yoke that came in another way",
+        ),
+    ],
+)
+def test_an_installation_made_another_way_is_left_alone(person, release, file, text, told):
+    (person.home / file).parent.mkdir(parents=True, exist_ok=True)
+    (person.home / file).write_text(text)
+    before = person.files()
+    done = person.run(release, "v9.0.0", "--from", release)
+    assert done.returncode == 1 and told in done.stderr
+    assert person.files() == before
+
+
 @pytest.mark.parametrize("sign", [signal.SIGINT, signal.SIGHUP, signal.SIGKILL])
 def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, sign):
     """Ctrl-C is taken back, a closed window changes nothing, the next run clears a kill."""

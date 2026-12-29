@@ -23,6 +23,7 @@ mod tests_contract;
 pub use apply::{ApplyError, apply_conversion};
 use convert::{ADOPTION_SCRIPTS, CENTRAL, GENERATED, read_bounded, read_file};
 pub use guide::{blocked_meaning, refusal_remedy};
+pub use policy::unusable_policy;
 pub use renew::Backup;
 pub use tests_contract::plan_with_tests;
 const KIT_DIGESTS: &str = include_str!("../data/kit-digests.tsv");

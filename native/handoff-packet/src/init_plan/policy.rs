@@ -277,6 +277,17 @@ pub(crate) fn first_reason(policy: &Value) -> Option<String> {
     check(&bytes).1.into_iter().next()
 }
 
+/// Why the central jobs decline the policy that lies in the project; `None` when they accept it or
+/// there is none.
+#[doc(hidden)]
+pub fn unusable_policy(root: &Path) -> Option<String> {
+    match read_harness_object(root, "project-policy.json") {
+        Ok(None) => None,
+        Ok(Some(bytes)) => check(&bytes).1.into_iter().next(),
+        Err(reason) => Some(reason.into()),
+    }
+}
+
 fn refuse(conversion: &mut Conversion, details: Vec<String>) {
     conversion
         .refusals

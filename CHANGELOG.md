@@ -64,6 +64,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Added
 
+- The guard judges the command of the tool `Monitor` of Claude Code as one of `Bash`. It ran in the same shell and passed every rule.
+- An invalid `harness/project-policy.json` no longer locks a converted project. The bootstrap gate stays out until the file
+  is repaired, every other rule holds, and each session hears once which file it is and why.
+- A session start says so when the programs of the hook plugin do not start. Guard, handoff and project hooks were off without a word.
 - One command installs Mir Yoke for the account of a Mac: `install.sh` of a release. It downloads one archive, compares it with
   `SHA256SUMS`, shows the plan, waits for a yes and hands over to the capability manager. It needs no Python, uv or
   Rust. `install.sh profile <folder>` applies an account profile afterwards, and `install.sh back` takes the

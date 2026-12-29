@@ -439,8 +439,9 @@ switches it off as well.
 
 The registration of `guard-launcher` has `"onFailure": "block"`. Codex 0.173.0 and later then refuse a
 tool call when Codex does not start the hook, when the hook runs out of time or when it ends with a
-status that is neither 0 nor 2. Without the setting, Codex runs the call. An older Codex and Claude Code
-ignore the key. A missing or switched-off guard program still ends with 0, so it refuses nothing.
+status that is neither 0 nor 2. Without the setting, Codex runs the call. Claude Code does the same from
+2.1.295. Older versions of both ignore the key. So a machine on which the guard needs more than 8 seconds
+stops every tool call; work goes on when it answers again. A missing or switched-off guard program still ends with 0, so it refuses nothing.
 
 Codex keeps the approval of a plugin's hooks for one content of the plugin, and a session reads it once,
 when it starts. So an update of the plugin has these effects:
@@ -478,7 +479,8 @@ file exists, `plan` prints `policy: <family> valid`, `invalid` or `unknown` per 
 order, then unknown names sorted; unknown ones are not refused, as the jobs ignore them. An
 invalid family adds `refusal: policy-invalid harness/project-policy.json <family>: <reason>`, an
 unreadable file or envelope the same code with the reason alone and no `policy:` lines; either
-refuses the conversion. Correct the file and plan again.
+refuses the conversion. Correct the file and plan again. Until then the guard of a converted project
+goes on without the bootstrap gate, so that a session can repair the file, and tells each session once.
 
 Family `stop_audit` is read by `project-hooks stop-audit` and `project-hooks
 stop-failure-audit`, including their plugin forms.
@@ -1472,7 +1474,7 @@ Beside an adoption manifest a central receipt is invalid.
 
 | Drift | What happens | What to do |
 |---|---|---|
-| Declaration or policy file edited | On the next tool call the guard reissues the receipt when a plan without options still reads `converted`, and the session goes on. Otherwise no receipt is issued and the gate blocks; the next session start prints the reason, such as `not-converted`. | Nothing; when blocked, run `mir-init plan` outside the session, correct what its refusals name, then run `apply`, whose `receipt:` line gives the reason from the table above. |
+| Declaration or policy file edited | On the next tool call the guard reissues the receipt when a plan without options still reads `converted`, and the session goes on. Otherwise no receipt is issued; the next session start prints the reason, such as `not-converted`. The gate then blocks, except after a policy that cannot be used: that file stays repairable. | Nothing; when blocked, run `mir-init plan` outside the session, correct what its refusals name, then run `apply`, whose `receipt:` line gives the reason from the table above. |
 | Plugin or console updated | Nothing is blocked. The next session start refreshes the receipt. If the console moved to another path, `post-edit-memory-sync` prints `[mir-memory] durable edit was not indexed: external Mir CLI is unavailable` until then. | Nothing, or run `apply`. |
 | `session-start` excepted | The session start refreshes nothing; the guard still reissues after a declaration or policy edit. | Run `apply` after a plugin or console change. |
 | Plan no longer `converted`, declaration and policy unchanged | The receipt still reads ready; the session start prints `not-converted` and keeps it. | Plan and apply again. |
@@ -1480,9 +1482,8 @@ Beside an adoption manifest a central receipt is invalid.
 | Declaration edited to leave `pre-tool-use` to the project after the receipt was issued | The plugin's guard no longer runs for the project and leaves the receipt as it is. A local registration that calls the guard entry directly is blocked, because the gate reads the receipt as invalid, and no caller replaces it: the guard issues only for a declaration that serves the guard, and `apply` answers `guard-excepted`. | Restore the declaration so that it serves the guard. |
 
 Two limits apply. A policy file saved in a form the plan refuses changes its digest, so the
-guard's reissue is refused with `not-converted`, and every tool call except the safe shell
-commands stays blocked until the policy is repaired by hand; `mir-init plan` names the refusal,
-`policy-invalid` with its reason. A repository that stops being converted while its declaration
+guard's reissue is refused with `not-converted`. The bootstrap gate stays out until the policy is
+repaired, every other rule holds, and each session hears once which file it is and why. A repository that stops being converted while its declaration
 and policy stay byte for byte the same still reads ready, because the gate does not plan.
 
 A later `plan` reads `case: adopted`, `route: update` and
