@@ -28,6 +28,7 @@ target/release/mir-init plan "/path/to/target" --provider-revision "$(git rev-pa
 ```text
 usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]
        mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]
+       mir-init account <plan|apply|restore> ... (see mir-init account --help)
 ```
 
 For `plan`, the target defaults to the working directory. `--provider-revision` is the full Mir
@@ -36,6 +37,9 @@ hyphen is passed as `./-name`.
 
 `apply` executes the plan it makes with its own options, so pass `--except`, `--kind`,
 `--switch-plugins`, `--guard-index` and `--keep-wrapper` to both commands alike.
+
+`mir-init account` is about the computer and not about a repository: it brings the owner's global settings of
+Claude Code and Codex from a profile folder. It has [a guide of its own](account-profile.md).
 
 ## The three cases and what to do next
 

@@ -91,6 +91,9 @@ lanes with their own homes and evidence. Native Windows x64 has builds of the ho
 supported there.
 The [Windows and WSL guide](docs/operations/windows-wsl-reference-adaptation.md) has the details.
 
+An owner with several computers keeps the global settings of both clients in a private profile folder, and
+`mir-init account` brings them to each computer: [the same settings everywhere](docs/operations/account-profile.md).
+
 ## Boundary
 
 Yoke does not look for repositories, write into one, measure drift, start agents, push, publish or

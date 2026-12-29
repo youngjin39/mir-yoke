@@ -1,0 +1,94 @@
+# An example of a profile folder. Copy it into a private repository and put your own values in.
+# The format and the rules: docs/operations/account-profile.md in Mir Yoke.
+schema = "mir.account-profile@1"
+
+# Values for the placeholders. A narrower table wins: the system over the common one, the host over both.
+[values]
+language = "English"
+notes_folder = "notes"
+
+[values.windows]
+notes_folder = "Documents/notes"
+
+[host.workstation.values]
+notes_folder = "work/notes"
+
+# One text for both clients.
+[[file]]
+id = "claude-instructions"
+source = "files/instructions.md"
+to = "claude"
+path = "CLAUDE.md"
+expand = true
+host_sections = { "## The workstation" = ["workstation"] }
+
+[[file]]
+id = "codex-instructions"
+source = "files/instructions.md"
+to = "codex"
+path = "AGENTS.md"
+expand = true
+host_sections = { "## The workstation" = ["workstation"] }
+
+[[file]]
+id = "policy-reviews"
+source = "files/policies/reviews.md"
+to = "claude"
+path = "policies/reviews.md"
+
+[[file]]
+id = "hook-session-note"
+source = "files/hooks/session-note.sh"
+to = "claude"
+path = "hooks/session-note.sh"
+systems = ["macos", "linux"]
+mode = "0755"
+
+# Merged key by key. A variant lies over the common file.
+[[settings]]
+id = "claude-settings"
+source = "settings/claude.json"
+to = "claude"
+path = "settings.json"
+
+[settings.system]
+macos = "settings/claude.unix.json"
+linux = "settings/claude.unix.json"
+windows = "settings/claude.windows.json"
+
+[[settings]]
+id = "codex-settings"
+source = "settings/codex.toml"
+to = "codex"
+path = "config.toml"
+
+[settings.system]
+linux = "settings/codex.linux.toml"
+windows = "settings/codex.windows.toml"
+
+# What a person does alone.
+[[manual]]
+id = "install-clients"
+text = "Install Git, Claude Code and Codex with their official installers."
+
+[[manual]]
+id = "sign-in"
+text = "Sign in to both clients on this computer."
+
+[[manual]]
+id = "trust-hooks"
+text = "Open a fresh session of each client, review its hooks and trust them there."
+systems = ["macos", "linux"]
+
+# What stays on the first computer.
+[[not_carried]]
+what = "sign-ins and keys"
+reason = "each computer signs in itself"
+
+[[not_carried]]
+what = "trusted folders and trusted hooks"
+reason = "trust is given on the computer that it is for"
+
+[[not_carried]]
+what = "sessions, history and memory"
+reason = "they belong to the work on one computer"

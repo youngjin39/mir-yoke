@@ -9,6 +9,7 @@
 - `README.md` — what it is and how to begin
 - `docs/operations/new-machine-setup.md` — the account install; show the plan and get agreement before a home folder is written
 - `docs/operations/mir-init.md` — plan and apply for a project, kinds, policy, refusals
+- `docs/operations/account-profile.md` — the owner's global settings from a private profile on every computer
 - `ARCHITECTURE.md` — the parts, their owners and the rules
 
 ## Authority

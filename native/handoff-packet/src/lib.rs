@@ -24,6 +24,8 @@ mod windows_oracle;
 pub fn runtime_account_home(name: Option<&std::ffi::OsStr>) -> Option<std::path::PathBuf> {
     name.map_or_else(account_home::get, account_home::named)
 }
+#[forbid(unsafe_code)]
+pub mod account_profile;
 // openat/renameat keep slim mutations confined to pinned parent directories.
 #[allow(unsafe_code)]
 mod adoption_fs;

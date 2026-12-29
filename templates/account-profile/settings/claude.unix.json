@@ -1,0 +1,18 @@
+{
+  "env": {
+    "EDITOR": "vi"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{claude_home}}/hooks/session-note.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

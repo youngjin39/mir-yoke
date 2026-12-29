@@ -3,7 +3,8 @@
 A computer gets one install for each account that works on it. After that, a project joins with
 [`mir-init`](mir-init.md), and an update of the computer reaches every project from the next session
 on. Cloning Mir Yoke installs nothing. A home folder is written only after its owner agreed to a
-concrete plan. The home configuration of another person is never copied.
+concrete plan. The home configuration of another person is never copied. An owner with several computers can
+keep their global settings in a [profile](account-profile.md) and bring them to each one.
 
 ## 1. Look at the system
 
@@ -42,7 +43,9 @@ Before any install, registration or write, show the owner:
 
 Write only after the owner agreed to this plan, and make the backups first. Stop at a collision or a
 conflicting policy. When a check fails, restore only the approved changes that it concerns and keep the
-evidence. A computer that already has repositories needs the
+evidence. For global instructions and settings, `mir-init account plan` makes this plan from the owner's own
+[profile](account-profile.md), and `apply` makes the backup and gives the way back. The release brings
+`mir-init`, so use it after section 3. A computer that already has repositories needs the
 [inventory](global-plugin-migration.md#1-establish-the-host-inventory) before the first plugin.
 
 ## 3. Install user-scope capabilities in both CLIs
@@ -111,14 +114,17 @@ Python form of the installer.
 
 ## 4. Merge global rules and settings
 
+An owner who has a [profile](account-profile.md) applies it here, with the plan shown and agreed first. What
+stands on the computer stays, and what is missing is added. Without a profile, merge by hand:
+
 | File or setting | What to do |
 | --- | --- |
 | `global-rules/CLAUDE.global.md` and `global-rules/AGENTS.global.md` | Optional. Review them and merge what fits into the instructions of each CLI, with the same intent in both ([guide](../../global-rules/README.md)). |
-| Claude Code `enabledPlugins`, `extraKnownMarketplaces`; Codex `[marketplaces]`, `[plugins]` | Written by the install. Do not repeat them in a template. |
+| Claude Code `enabledPlugins`, `extraKnownMarketplaces`; Codex `[marketplaces]`, `[plugins]` | Written by the install. Do not repeat them in a template of this repository. A profile may name them: an equal value stays as it is. |
 | Codex `[features] hooks = true` | Merge this one key when the CLI needs it. Review and trust the plugin hooks in a fresh session. A switched-on feature is no proof that a hook ran. |
 | Claude Code `hooks`, hook files of Codex | Do not copy a plugin hook into them. |
 | `~/.mir/model-routing/sub-agent-policy.json` | Write nothing by hand. The first session of a declared project writes the defaults of the release when the file is missing. Name the file in the plan of section 2. A file that a person or the control plane wrote stays ([Global settings](mir-init.md#global-settings)). |
-| Model, effort, approvals, permissions, sandbox, language, interface, storage | The owner's choice. Carry no maintainer value over and weaken no policy to pass the setup. |
+| Model, effort, approvals, permissions, sandbox, language, interface, storage | The owner's choice. This repository carries no maintainer value; the owner's own [profile](account-profile.md) carries the owner's values. Weaken no policy to pass the setup. |
 
 ## 5. MCP servers
 
