@@ -5201,7 +5201,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/shell_read.rs",
-      "sha256": "53d074338acd10ffc78ebdaeff1c37ec6145c626bf497170c4b3cde5e61ab62d"
+      "sha256": "226398cdfaa8411de036a814c8ed40f23df896061fba0cb08b8e4a783d3a86da"
     },
     {
       "classification": "template-maintainer-tool",

@@ -137,6 +137,9 @@ fn removes_outside(args: &[String]) -> bool {
                         .any(|start| target.starts_with(start))
                         || target == "."
                         || matches!(&parts[..], [one] if [".git", ".mir"].iter().any(|v| can_be(one, v)))
+                        // `.git/*`: the commits that nobody pushed are nowhere else.
+                        || matches!(&parts[..], [git, one] if can_be(git, ".git")
+                            && ["HEAD", "objects", "refs"].iter().any(|v| can_be(one, v)))
                         || target.starts_with(".mir/memory.db"))
         })
 }
@@ -2834,10 +2837,16 @@ mod tests {
             ("rm -rf .[!.]*", true),
             ("rm -rf .?*", true),
             ("rm -rf .{venv,git}", true),
+            ("rm -rf .git/*", true),
+            ("rm -rf .git/objects/", true),
             ("rm -rf .{venv,next} .pytest* .m[a-h]*x {build,dist}", false),
             ("rm -rf .mir/", true),
             ("rm -f .mir/memory.db-wal", true),
             ("rm -f .mir/logs/x.jsonl .git/index.lock", false),
+            (
+                "rm -rf .git/*.lock .git/rebase-* .git/hooks/* .git/refs/old",
+                false,
+            ),
             ("true; sudo rm -r ~/x", true),
             ("rm -rf /tmp", true),
             ("rm -rf '/a/tmp/'", true),
