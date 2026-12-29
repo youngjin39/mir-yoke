@@ -391,13 +391,15 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 ### Fixed
 
 - The write guard lets a topic branch be rebased on `main` or `origin/main`. It refused every `git rebase` that named `main`.
-  Now one of them passes when the guard can read that the branch which it writes anew is not a protected one.
-- A `find` that only reads and leaves `.git` out (`-not -path './.git/*'`, `-path ./.git -prune`) is no longer refused by a
-  project's own deny row that names `.git`.
+  Now one passes when the whole command is plain (`git fetch origin && git rebase origin/main`, `cd <folder> && git rebase main`)
+  and the branch on disk is not `main`, `master` or one that begins with `release`. With a switch, a subshell, a variable or
+  another program in the same command it is refused as before.
+- A `find` that leaves `.git` out (`-not -path './.git/*'`, `-path ./.git -prune`) is no longer refused by a project's own deny
+  row that names `.git`, when every program in the command only reads. With `xargs`, `rm` or `mv` the row sees the whole text.
 - The words `DROP TABLE` in a commit message, a search or a printed text only warn, also in a project whose own deny row
   blocks them. A command that gives the statement to a program is refused as before.
-- Ctrl-C during `install.sh` puts the approvals of the installation before back. The file named the packages of the release that was not
-  installed.
+- Ctrl-C during `install.sh` puts the approvals of the installation before back, also when it comes twice or while they are
+  written. The file named the packages of the release that was not installed.
 - The write guard judges a forced push by the branch of the folder in which the session works: another work tree, or a folder
   inside one. It looked at the root of the project only, so `git push -f` on `main` passed from any subfolder.
   A folder written with `~` or `$HOME` counts, too, and a `cd` in `( ... )` ends with the bracket.

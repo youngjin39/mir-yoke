@@ -10,8 +10,8 @@ use handoff_packet::{
     posix_ere,
     project_path::{below, clean},
     shell_read::{
-        Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here, reaches,
-        rebases_others, runs, starts, without_carried, without_json_tool,
+        READERS, Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here,
+        reaches, rebases_topic, runs, starts, without_carried, without_json_tool,
     },
 };
 use serde_json::Value;
@@ -84,10 +84,6 @@ const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
 /// The shipped rows that hold in every project that has no row of the same id.
 const EVERYWHERE: [&str; 2] = ["chmod-777-recursive", "dd-of-device"];
 const PROTECTED: [&str; 3] = ["main", "master", "release"];
-fn protects(branch: &str) -> bool {
-    let name = branch.rsplit('/').next();
-    name.is_some_and(|v| PROTECTED.contains(&v))
-}
 /// The rows of one list: id, pattern, severity, reason.
 fn rows(list: &str) -> Vec<[String; 4]> {
     let mut rows: Vec<[String; 4]> = Vec::new();
@@ -418,15 +414,18 @@ fn without_quiet(command: &str) -> String {
     )
 }
 /// The command without the places that a `find` leaves out, `-not -path './.git/*'`, for the rows of a
-/// project that name such a place. Only when each `find` in it reads: one that deletes or starts a
-/// program is judged by its whole text.
+/// project that name such a place. Only when everything in it reads: beside a `find` that deletes, or a
+/// program such as `xargs` or `rm`, the row sees the whole text.
 fn without_left_out(command: &str) -> String {
     let mut searches = false;
     let acts = starts(command, (), |start, ()| {
+        if start.name != "find" {
+            return !READERS.contains(&start.name) && !["cd", "ls", "sort"].contains(&start.name);
+        }
+        searches = true;
         let acts = ["-delete", "-exec", "-ok", "-fls", "-fprint"];
-        searches |= start.name == "find";
         let does = |v: &String| acts.iter().any(|act| v.starts_with(act));
-        start.name == "find" && start.args.iter().any(does)
+        start.args.iter().any(does)
     });
     if acts != Some(false) || !searches {
         return command.into();
@@ -831,8 +830,9 @@ fn policy(
         )? && safety(
             text,
             &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)"),
-        )? || forces_protected(folder, &command, protects)
-        {
+        )? || forces_protected(folder, &command, |v| {
+            v.rsplit('/').next().is_some_and(|v| PROTECTED.contains(&v))
+        }) {
             return Err(block(
                 "force-push",
                 "Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.",
@@ -841,7 +841,7 @@ fn policy(
         if safety(
             text,
             r"git[[:space:]]+rebase[[:space:]]+([^;&|]*[[:space:]/])?main([^[:alnum:]_-]|$)",
-        )? && !rebases_others(folder, &command, text, protects)
+        )? && !rebases_topic(folder, &command)
         {
             return Err(block(
                 "history-rewrite",

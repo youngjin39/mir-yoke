@@ -43,7 +43,7 @@ pub(super) fn registrations(
         .get("events")
         .and_then(Value::as_object)
         // Without an event the project takes every hook from the account plugin.
-        .ok_or_else(|| hook_error("events must be a non-empty object"))?;
+        .ok_or_else(|| hook_error("events must be an object; an empty one registers no hook"))?;
 
     for (runtime, target) in RUNTIMES
         .into_iter()

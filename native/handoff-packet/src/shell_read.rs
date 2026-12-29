@@ -9,7 +9,7 @@
 use std::{
     fs,
     ops::Range,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 /// The longest spelling first.
@@ -53,7 +53,7 @@ pub enum Search {
     Commit,
     /// `git` that writes the history of a shared branch anew
     Rewrite,
-    /// `git rebase` with `main` in its words. `rebases_others` knows whether it writes another branch anew
+    /// `git rebase` with `main` in its words. `rebases_topic` knows whether it is a harmless one
     Rebase,
     /// `rm` with force or recursion on a target that is not plainly inside the project
     Removal,
@@ -357,26 +357,23 @@ pub fn git_folder(start: &Start, words: &[String], folder: &Path) -> PathBuf {
         })
 }
 
-/// The work tree that this folder lies in.
-fn work_tree(folder: &Path) -> Option<PathBuf> {
+/// The folder in which Git keeps the state of the work tree that this folder lies in.
+fn git_dir(folder: &Path) -> Option<PathBuf> {
     let folder = folder.canonicalize().ok()?;
-    let tree = folder.ancestors().find(|v| v.join(".git").exists())?;
-    Some(tree.to_path_buf())
+    let folder = folder.ancestors().find(|v| v.join(".git").exists())?;
+    let git = folder.join(".git");
+    if !git.is_file() {
+        return Some(git);
+    }
+    // A linked work tree names its folder in a file.
+    let line = fs::read_to_string(&git).ok()?;
+    let line = line.trim_end_matches(['\r', '\n']);
+    Some(folder.join(line.strip_prefix("gitdir: ")?))
 }
 
 /// The branch that is checked out in the work tree of this folder, read without starting Git.
 fn checked_out(folder: &Path) -> Option<String> {
-    let folder = work_tree(folder)?;
-    let mut git = folder.join(".git");
-    if git.is_file() {
-        // A linked work tree names its folder in a file.
-        let line = fs::read_to_string(&git).ok()?;
-        git = folder.join(
-            line.trim_end_matches(['\r', '\n'])
-                .strip_prefix("gitdir: ")?,
-        );
-    }
-    let head = fs::read_to_string(git.join("HEAD")).ok()?;
+    let head = fs::read_to_string(git_dir(folder)?.join("HEAD")).ok()?;
     Some(
         head.trim_end_matches(['\r', '\n'])
             .strip_prefix("ref: refs/heads/")?
@@ -447,187 +444,152 @@ pub fn forces_protected(root: &Path, command: &str, protected: impl Fn(&str) -> 
     found == Some(true)
 }
 
-/// Where a command stands when it starts `git`.
-#[derive(Clone)]
-struct Place {
-    folder: PathBuf,
-    /// The branches that `git switch` or `git checkout` went to, each with its work tree. `None` for one
-    /// that cannot be read.
-    branches: Vec<(PathBuf, Option<String>)>,
-    /// The folder, the repository or the last words are not known any more.
-    blind: bool,
+/// The programs that only print or read, whatever their words are.
+pub const READERS: [&str; 9] = [
+    "echo", "printf", "true", "head", "tail", "cat", "grep", "wc", "date",
+];
+
+/// Whether a branch is one that others share: `main`, `master` or a name that begins with `release`, also
+/// as a part of the name: `origin/main`, `release/1.2`.
+pub fn is_shared(branch: &str) -> bool {
+    let shared = |v: &str| ["main", "master"].contains(&v) || v.starts_with("release");
+    branch.split('/').any(shared)
 }
 
-impl Place {
-    fn present(&self, folder: &Path) -> Option<String> {
-        let tree = work_tree(folder).filter(|_| !self.blind)?;
-        let gone = self.branches.iter().rev().find(|(at, _)| *at == tree);
-        // The branch stands elsewhere when Git keeps its branches in tables.
-        let read = || checked_out(folder).filter(|v| v != ".invalid");
-        gone.map_or_else(read, |(_, branch)| branch.clone())
-    }
-
-    fn goes_to(&mut self, folder: &Path, branch: Option<String>) {
-        match work_tree(folder) {
-            Some(tree) => self.branches.push((tree, branch)),
-            None => self.blind = true,
-        }
-    }
-
-    /// Follows a start that is no `git`.
-    fn follow(&mut self, start: &Start) {
-        match start.name {
-            "cd" => {
-                let to = start.args.iter().find(|v| !v.starts_with('-') || *v == "-");
-                let to = to.map(|v| named(&self.folder, v, home().as_deref()));
-                match to.filter(|v| v.is_dir()) {
-                    Some(to) => self.folder = to,
-                    None => self.blind = true,
-                }
-            }
-            "pushd" | "popd" | "xargs" => self.blind = true,
-            // `env -C x git ...`
-            _ => {
-                let own = &start.args[..start.own];
-                let elsewhere = |v: &String| v == "-C" || v.starts_with("--chdir");
-                self.blind |= own.len() < start.args.len() && own.iter().any(elsewhere);
-            }
-        }
-    }
-}
-
-/// Whether the shell still has to make this word: a variable, or what a command wrote.
-fn is_open(word: &str) -> bool {
-    word == "_" || word.contains(['$', '`'])
-}
-
-/// The branch on which these words of `git switch` or `git checkout` end: nothing when they only take
-/// files, and `Some(None)` when it cannot be read.
-fn switches_to(words: &[String], folder: &Path) -> Option<Option<String>> {
-    let (verb, words) = words.split_first()?;
-    let switch = verb == "switch";
-    if !switch && verb != "checkout" {
-        // With a second name it writes HEAD itself.
-        let names = words.iter().filter(|v| !v.starts_with('-'));
-        return (verb == "symbolic-ref" && names.count() > 1).then_some(None);
-    }
-    let new = [
-        "-b",
-        "-B",
-        "-c",
-        "-C",
-        "--create",
-        "--force-create",
-        "--orphan",
-    ];
-    let mut names = words.iter().filter(|v| !v.starts_with('-') || *v == "-");
-    let name = match words.iter().position(|v| new.contains(&v.as_str())) {
-        Some(at) => words.get(at + 1)?,
-        None => {
-            let name = names.next()?;
-            let files = words.last().is_some_and(|v| v != "--") && words.iter().any(|v| v == "--");
-            if !switch && (files || names.next().is_some()) {
-                return None;
-            }
-            if ["HEAD", "."].contains(&name.as_str()) {
-                return None;
-            }
-            // `git checkout docs` takes the branch when there is one, otherwise the files.
-            if !switch && folder.join(name).exists() {
-                return Some(None);
-            }
-            name
-        }
+/// Whether a command that rebases on `main` plainly writes nothing but other branches anew. It follows no
+/// `git switch` and guesses nothing: a word or a program outside this small grammar gives `false`, and the
+/// gate refuses. A switch can fail, a subshell can move HEAD, and each such case once rewrote `main`.
+pub fn rebases_topic(root: &Path, command: &str) -> bool {
+    let Some(calls) = Plain::read(command) else {
+        return false;
     };
-    let known = name != "-" && !name.starts_with('@') && !is_open(name);
-    Some(known.then(|| name.clone()))
-}
-
-/// Whether each `git rebase` in the command writes a branch anew that can be read here and is not
-/// `protected`. A rebase rewrites the branch that it names behind its base, and otherwise the one that is
-/// checked out. The base stays as it is, so `git rebase main` on a topic branch is no harm.
-///
-/// `text` is where a pattern of the gate looked for `git rebase`: each one in it must be one that is read
-/// here, and `ssh x 'git rebase main'` is not.
-pub fn rebases_others(
-    root: &Path,
-    command: &str,
-    text: &str,
-    protected: impl Fn(&str) -> bool,
-) -> bool {
-    let mut read = 0;
-    let place = Place {
-        folder: root.to_path_buf(),
-        branches: Vec::new(),
-        blind: command.contains("GIT_DIR"),
-    };
-    let harm = starts(command, place, |start, place| {
-        let words = git(start.name, start.args);
-        let Some((verb, rest)) = words.split_first() else {
-            place.follow(start);
+    if command.contains(['$', '`', '{', '(', '*', '?', '[']) {
+        return false;
+    }
+    let mut folders = vec![root.to_path_buf()];
+    calls.iter().enumerate().all(|(i, call)| {
+        let words: Vec<&str> = call.words.iter().map(|v| v.text.as_str()).collect();
+        if call.writes
+            || call.body.is_some()
+            || call.end == "&"
+            || call.words.iter().any(|v| v.made)
+        {
             return false;
+        }
+        match words[..] {
+            ["cd", to] if i == 0 && call.end == "&&" && !to.starts_with(['-', '+']) => {
+                // Behind a link the shell and Git can mean two folders with `..`.
+                let to = root.join(to);
+                folders = vec![unlinked(&to), to];
+                // It asks for the right to enter, too: after a `cd` that fails the next line runs here.
+                folders.iter().all(|v| v.join(".").is_dir())
+            }
+            ["printf", first, ..] if first.starts_with('-') => false,
+            ["git", ref args @ ..] => leaves_shared(args, folders.clone()),
+            [name, ..] => READERS.contains(&name),
+            [] => false,
+        }
+    })
+}
+
+/// The path without `.` and `..`, as `cd` reads it.
+fn unlinked(path: &Path) -> PathBuf {
+    path.components().fold(PathBuf::new(), |mut out, part| {
+        match part {
+            Component::ParentDir => drop(out.pop()),
+            part => out.push(part),
+        }
+        out
+    })
+}
+
+/// A name of a branch, a commit or a remote that Git can read in one way only.
+fn is_plain(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_./-".contains(c))
+}
+
+fn is_one(words: &str, word: &str) -> bool {
+    words.split(' ').any(|v| v == word)
+}
+
+/// Whether this `git` moves no shared branch, and not the one that is checked out unless it is a topic.
+fn leaves_shared(mut args: &[&str], mut folders: Vec<PathBuf>) -> bool {
+    loop {
+        match args {
+            ["--no-pager", rest @ ..] => args = rest,
+            ["-C", to, rest @ ..] => {
+                folders.iter_mut().for_each(|v| *v = v.join(to));
+                args = rest;
+            }
+            _ => break,
+        }
+    }
+    let on_disk = |folder: &PathBuf| {
+        let branch = checked_out(folder)?;
+        Some(branch != ".invalid" && moves_alone(folder, &branch)?)
+    };
+    if !folders.iter().all(|v| on_disk(v) == Some(true)) {
+        return false;
+    }
+    let fetches = "--all --prune -p --tags --no-tags --quiet -q --verbose -v";
+    match args {
+        ["branch"] | ["branch", "--show-current"] => true,
+        ["status" | "rev-parse", ..] => true,
+        // `--output=x` writes a file, and Git takes the beginning of the word, too.
+        ["log" | "diff" | "show", rest @ ..] => !rest.iter().any(|v| v.starts_with("--ou")),
+        ["fetch", rest @ ..] => rest.iter().all(|v| is_one(fetches, v) || is_plain(v)),
+        ["rebase", rest @ ..] => rebased(rest).is_some_and(|branch| {
+            branch.is_none_or(|name| folders.iter().all(|v| moves_alone(v, name) == Some(true)))
+        }),
+        _ => false,
+    }
+}
+
+/// The branch that `git rebase` names behind its base, if it names one. `None` when a word is not known.
+fn rebased<'a>(args: &[&'a str]) -> Option<Option<&'a str>> {
+    let options = "--continue --abort --skip --quit --edit-todo --interactive -i --autostash \
+        --no-autostash --autosquash --no-autosquash --rebase-merges -r --no-rebase-merges --keep-base \
+        --fork-point --no-fork-point --force-rebase -f --no-ff --stat --no-stat -n --quiet -q --verbose \
+        -v --no-update-refs";
+    let mut names = Vec::new();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        let onto = match *word {
+            "--onto" => Some(*words.next()?),
+            word => word.strip_prefix("--onto="),
         };
-        let folder = git_folder(start, words, &place.folder);
-        if let Some(branch) = switches_to(words, &folder) {
-            place.goes_to(&folder, branch);
+        if onto.is_none() && is_plain(word) {
+            names.push(*word);
+        } else if !onto.map_or(is_one(options, word), is_plain) {
+            return None;
         }
-        if verb != "rebase" {
-            return false;
-        }
-        read += usize::from(words.len() == start.args.len());
-        let ends = ["--continue", "--abort", "--skip", "--quit", "--edit-todo"];
-        if rest.iter().any(|v| ends.contains(&v.as_str())) {
-            return false;
-        }
-        let own = &start.args[..start.args.len() - words.len()];
-        let elsewhere = own
+    }
+    (names.len() < 3).then(|| names.get(1).copied())
+}
+
+/// Whether a rebase of this branch moves no shared one with it: not through a branch that is only another
+/// name, and not through `rebase.updateRefs`, which moves each branch between the base and the last commit.
+fn moves_alone(folder: &Path, branch: &str) -> Option<bool> {
+    let git = git_dir(folder)?;
+    let common = fs::read_to_string(git.join("commondir"));
+    let common = common.map_or(git.clone(), |v| git.join(v.trim_end_matches(['\r', '\n'])));
+    let mut settings = vec![common.join("config"), git.join("config.worktree")];
+    settings.extend(home().map(|v| v.join(".gitconfig")));
+    settings.extend(home().map(|v| v.join(".config/git/config")));
+    let sets = |file: &PathBuf| {
+        let text = fs::read(file).unwrap_or_default().to_ascii_lowercase();
+        let text = String::from_utf8_lossy(&text);
+        // A fetch into the branches themselves, as a mirror does it, moves them all.
+        ["updaterefs", "[include", ":refs/heads/"]
             .iter()
-            .any(|v| v.starts_with("--git-dir") || v.starts_with("--work-tree"));
-        // Each branch between the base and the last commit moves, too.
-        let moves_more = start.args.iter().any(|v| {
-            let v = v.to_ascii_lowercase();
-            v == "--update-refs" || v.starts_with("rebase.updaterefs")
-        });
-        let values = [
-            "--onto",
-            "-x",
-            "--exec",
-            "-s",
-            "--strategy",
-            "-X",
-            "--strategy-option",
-        ];
-        let mut names = Vec::new();
-        let mut words = rest.iter();
-        while let Some(word) = words.next() {
-            if !word.starts_with('-') {
-                names.push(word.as_str());
-            } else if wants_next(word, &values) {
-                words.next();
-            }
-        }
-        // With `--root` there is no base in front of the branch.
-        let own = names.get(usize::from(rest.iter().all(|v| v != "--root"))..);
-        let branch = match own.unwrap_or_default() {
-            [] | ["HEAD" | "@"] => place.present(&folder).filter(|_| !elsewhere),
-            [name] if !is_open(name) => {
-                place.goes_to(&folder, Some((*name).to_owned()));
-                Some((*name).to_owned())
-            }
-            _ => None,
-        };
-        let safe = |name: String| {
-            let name = name.split(['~', '^', '@', ':']).next().unwrap_or("");
-            !protected(&name.to_ascii_lowercase())
-        };
-        moves_more || !branch.is_some_and(safe)
-    });
-    let written = text.match_indices("git").filter(|(at, _)| {
-        let rest = &text[at + 3..];
-        rest.starts_with(|c: char| c.is_ascii_whitespace())
-            && rest.trim_start().starts_with("rebase")
-    });
-    harm == Some(false) && written.count() <= read
+            .any(|v| text.contains(v))
+    };
+    let name = fs::read_to_string(common.join("refs/heads").join(branch));
+    let alias = name.is_ok_and(|v| v.starts_with("ref:"));
+    Some(!is_shared(&branch.to_ascii_lowercase()) && !alias && !settings.iter().any(sets))
 }
 
 /// Whether a forced `git clean` with `-x` or `-X`, which also deletes what Git ignores, takes something
@@ -879,6 +841,8 @@ struct Call {
     /// Behind a pipe, or with a redirected input.
     input: bool,
     writes: bool,
+    /// The operator behind it.
+    end: &'static str,
 }
 
 /// What a program does with its words.
@@ -1114,14 +1078,15 @@ impl Plain {
     }
 
     /// The end of a call. A line may end behind `|` and `&&`.
-    fn boundary(&mut self, operator: &str) -> Option<()> {
+    fn boundary(&mut self, operator: &'static str) -> Option<()> {
         self.end_word()?;
-        let call = self.calls.last()?;
+        let call = self.calls.last_mut()?;
         let empty = call.words.is_empty() && call.targets.is_empty();
         if self.target.is_some() || (empty && operator != "\n") {
             return None;
         }
         if !empty {
+            call.end = operator;
             self.calls.push(Call {
                 input: operator == "|",
                 ..Call::default()

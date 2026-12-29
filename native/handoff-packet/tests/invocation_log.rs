@@ -362,18 +362,24 @@ fn a_forced_push_is_judged_in_the_folder_of_the_session() {
     }
 }
 
-/// A rebase writes the branch anew that is checked out, or the one named behind its base; the base stays.
+/// A rebase writes the branch anew that is checked out, or the one named behind its base. One on `main` passes
+/// only when the whole command is plain and that branch is a topic: a switch in it can fail, or be hidden.
 #[test]
-fn a_rebase_is_judged_by_the_branch_that_it_rewrites() {
+fn a_rebase_on_main_passes_only_when_it_is_plainly_one_of_a_topic() {
     let project = Project::new();
     let tree = |name: &str, head: &str| {
         let root = project.root.with_file_name(name);
         write(&root.join(".git/HEAD"), format!("{head}\n"));
         fs::create_dir_all(root.join("src")).unwrap();
+        root
     };
-    tree("on-main", "ref: refs/heads/main");
+    let other = tree("on-main", "ref: refs/heads/main");
     tree("on-topic", "ref: refs/heads/fix/menu");
-    let commit = "0123456789012345678901234567890123456789";
+    std::os::unix::fs::symlink(other.join("src"), project.root.join("link")).unwrap();
+    write(
+        &project.root.join(".git/refs/heads/trunk"),
+        "ref: refs/heads/main\n",
+    );
     let refused = |head: &str, command: &str| {
         write(&project.root.join(".git/HEAD"), format!("{head}\n"));
         let (output, row) = project.guard(&[], &bash(command));
@@ -382,76 +388,136 @@ fn a_rebase_is_judged_by_the_branch_that_it_rewrites() {
         refused
     };
     let (main, topic) = ("ref: refs/heads/main", "ref: refs/heads/topic");
-    for command in [
+    let plain = [
         "git rebase main",
         "git rebase origin/main",
-        "git rebase -i main~2",
-        "git rebase --autostash origin/master",
+        "git rebase -i main",
+        "git rebase --autostash main",
         "git fetch origin && git rebase origin/main",
+        "git fetch origin; git rebase origin/main 2>&1 | tail -3",
+        "git status --short\ngit rebase main >/dev/null\necho done",
+        "git branch --show-current && git log --oneline -3 && git rebase main",
         "git rebase --onto main old",
-        "git rebase --onto main old topic",
-        "git rebase --onto=origin/main old",
-        "git rebase -x 'cargo test' main",
-        "git rebase main topic",
-        "git rebase main && git push --force-with-lease origin topic",
-        "git -C . rebase main",
-        "git -C ../on-topic rebase main",
-        "cd ../on-topic && git rebase main",
-        "bash -c 'git rebase main'",
-        "git switch other && git rebase main",
-        "git switch -c new main && git rebase origin/main",
-        "git checkout -b new && git rebase main",
-        "git rebase \"$(git merge-base main HEAD)\"",
-        "git rebase --continue",
-        "git rebase dev",
-    ] {
+        "git rebase --onto=origin/main old topic",
+        "git rebase main other",
+        "git -C . status && git rebase main",
+    ];
+    for command in plain {
         assert!(!refused(topic, command), "{command}");
     }
     for command in [
+        "git --no-pager rebase main",
+        "git -C . rebase main",
+        "git -C ../on-topic rebase main",
+        "cd ../on-topic && git rebase main",
+        "cd ../on-topic/src && git fetch origin && git rebase main",
+        "git rebase --continue",
+        "git rebase --abort",
+    ] {
+        assert!(!refused(topic, command), "{command}");
+        assert!(!refused(main, command), "{command}");
+    }
+    for command in [
+        // The branch behind the base.
         "git rebase main main",
-        "git rebase topic main",
         "git rebase origin/dev refs/heads/main",
+        "git rebase origin/main MAIN",
         "git rebase --onto dev old main",
-        "git rebase --root --onto dev main",
+        "git rebase main release/1.2",
+        "git rebase main master",
+        "git rebase main trunk",
+        // The folder.
         "cd ../on-main && git rebase origin/main",
-        "git switch main && git rebase origin/main",
-        "git switch - && git rebase main",
-        // The branch cannot be read there.
-        "cd \"$X\" && git rebase main",
+        "cd link/.. && git rebase origin/main",
+        "cd ../nowhere && git rebase main",
+        "cd ../on-topic/.git/HEAD && git fetch; git rebase main",
+        "cd ../on-topic; git rebase main",
+        "cd ../on-topic || git rebase main",
+        "cd ../on-topic | cat; git rebase main",
+        "cd ../on-topic && git fetch & git rebase main",
+        "git fetch && cd ../on-topic && git rebase main",
+        "cd ../on-topic && cd ../on-main && git rebase main",
         "cd - && git rebase main",
-        "pushd ../on-main && git rebase origin/main",
-        "GIT_DIR=../on-main/.git git rebase origin/main",
-        "env -C ../on-main git rebase origin/main",
-        "git rebase main \"$X\"",
+        "cd ~/x && git rebase main",
+        "git -C ../on-main status; git rebase main",
+        // A switch, and each other verb that is not known to be harmless.
+        "git switch other && git rebase main",
+        "git switch nosuch; git rebase main",
+        "git checkout -b other && git rebase main",
+        "git bisect reset main; git rebase origin/main",
+        "git stash && git rebase main",
+        "git pull && git rebase main",
+        "git reset --hard && git rebase main",
+        "git worktree add ../x main; git rebase main",
+        "git symbolic-ref HEAD refs/heads/x; git rebase main",
+        "git branch -f main topic; git rebase main",
+        "git co main && git rebase origin/main",
+        "git fetch origin main:main; git rebase main",
+        "git log --output=.git/HEAD; git rebase main",
+        // Another program, or another shell.
+        "bash -c 'git rebase main'",
+        "eval 'git rebase main'",
+        "env git rebase main",
+        "sudo git rebase main",
         "echo main | xargs git rebase origin/main",
-        // It moves every branch between the base and the topic.
-        "git rebase --update-refs --onto dev main~2",
         "ssh x 'git rebase main'",
-        "git rebase dev && ssh x 'git rebase main'",
+        "make && git rebase main",
+        "(git rebase main)",
+        "if true; then git rebase main; fi",
+        "/tmp/git rebase main",
+        // A word that the shell or Git still makes.
+        "git rebase main \"$X\"",
+        "git rebase \"$(git merge-base main HEAD)\" main",
+        "git rebase {origin/main,main}",
+        "git rebase main mai?",
+        "git rebase - main",
+        "git rebase main @{-1}",
+        "GIT_DIR=../on-main/.git git rebase origin/main",
+        "git rebase main <<E\nE",
+        "echo 'ref: refs/heads/main' > .git/HEAD; git rebase origin/main",
+        // An option.
+        "git -c alias.z=switch z main && git rebase origin/main",
+        "git rebase --roo --onto origin/main main",
+        "git rebase --root --onto main",
+        "git rebase --update-refs main",
+        "git rebase main --exec 'git switch main'",
+        "git rebase main -x true",
+        "git rebase main -ix true",
+        "git rebase main a b",
         "git reset --hard origin/main",
         "git filter-branch --all",
     ] {
         assert!(refused(topic, command), "{command}");
     }
-    for command in [
-        "git rebase main",
-        "git rebase origin/main",
-        "git switch topic && git switch main && git rebase origin/main",
+    for head in [
+        main,
+        "ref: refs/heads/master",
+        "ref: refs/heads/release/1.2",
+        "ref: refs/heads/release-2",
+        "ref: refs/heads/trunk",
+        // The reftable format names no branch in the file.
+        "ref: refs/heads/.invalid",
+        "0123456789012345678901234567890123456789",
     ] {
-        assert!(refused(main, command), "{command}");
+        for command in plain {
+            assert!(refused(head, command), "{head}: {command}");
+        }
     }
-    for command in [
-        "git rebase main topic",
-        "git switch topic && git rebase main",
-        "git rebase --abort",
+    // `rebase.updateRefs` moves `main` with the topic that stands on it, a mirror moves it with a fetch, and an
+    // included file can set both.
+    for text in [
+        "[rebase]\n\tupdateRefs = true\n",
+        "[include]\n\tpath = x\n",
+        "[remote \"origin\"]\n\tfetch = +refs/heads/*:refs/heads/*\n",
     ] {
-        assert!(!refused(main, command), "{command}");
+        write(&project.root.join(".git/config"), text);
+        assert!(refused(topic, "git rebase origin/main"), "{text}");
     }
-    // A detached HEAD is no branch, and a repository with the reftable format names none in the file.
-    for head in [commit, "ref: refs/heads/.invalid"] {
-        assert!(refused(head, "git rebase main"), "{head}");
-        assert!(!refused(head, "git rebase main topic"), "{head}");
-    }
+    write(
+        &project.root.join(".git/config"),
+        "[core]\n\tbare = false\n",
+    );
+    assert!(!refused(topic, "git rebase origin/main"));
     // The rule only lifts: what no pattern refused before it passes as before, also on `main`.
     for command in [
         "git rebase dev",
@@ -465,6 +531,7 @@ fn a_rebase_is_judged_by_the_branch_that_it_rewrites() {
         "find . -type d -empty -delete",
         "find .git -name '*.lock' -delete",
         "git -C \"$PWD/../on-main\" push -f",
+        "git push -f origin release-1.2",
     ] {
         assert!(!refused(main, command), "{command}");
     }
@@ -481,10 +548,10 @@ fn a_search_that_leaves_a_folder_out_is_no_use_of_it() {
     for command in [
         "find . -name '*.md' -not -path './.git/*'",
         "find . -type f ! -path \"./.git/*\" | head",
-        "find . -type f \\! -path '*/.git/*' -print0 | xargs -0 grep -l x",
+        "find . -type f \\! -path '*/.git/*' -print | sort | tail -3",
         "find . -not -path ./.git/HEAD -newer README.md",
         "find . -path ./.git -prune -o -name '*.py' -print",
-        "for f in $(find src -not -path '*/.git/*'); do echo \"$f\"; done",
+        "cd . && find . -type f -not -path './.git/*' | wc -l; ls",
     ] {
         let (output, _) = project.guard(&[], &bash(command));
         assert_eq!(output.status.code(), Some(0), "{command}: {output:?}");
@@ -498,6 +565,13 @@ fn a_search_that_leaves_a_folder_out_is_no_use_of_it() {
         "find . -not -path ./x && cat ./.git/config",
         "cat ./.git/config",
         "test ! -path ./.git/x",
+        // What it finds goes to a program that writes.
+        "find . -type f -not -path './.git/*' | xargs rm",
+        "find . ! -path ./.git/objects -name keep | xargs rm -f",
+        "find docs; mv ! -path ./.git/keep docs",
+        "find docs; for f in ! -path ./.git/keep; do rm -f $f; done",
+        "for f in $(find src -not -path '*/.git/*'); do echo \"$f\"; done",
+        "find . -type f -not -path './.git/*' | sh",
     ] {
         let (output, _) = project.guard(&[], &bash(command));
         assert_eq!(output.status.code(), Some(2), "{command}: {output:?}");

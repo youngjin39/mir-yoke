@@ -183,6 +183,6 @@ exact tree digests, and says that the yes approves these two packages. For this 
   commit, the value of the plan, the SHA-256 of the text of the plan, the time of the yes, and whether it was typed at
   the terminal or given with `--agreed`. The text of the plan lies next to it.
 - Another plan needs another yes: a changed byte changes the value of the plan, and an earlier value is refused. An installation that
-  fails or is stopped puts the earlier records back.
+  fails or is stopped, also twice, puts the earlier records back.
 - Every other way to install or renew keeps its rule: a person writes the digests into the local file, and neither
   `sync --apply`, `update --apply` nor a marketplace counts as an approval.

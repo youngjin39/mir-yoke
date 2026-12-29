@@ -92,13 +92,13 @@ fetch() {                                                               # <file 
 }
 
 # The installer of the console keeps its lock and its approvals in a project. This folder is one that holds nothing else.
-account_folder() {                                                      # <folder>
+account_folder() {                                                      # <folder>; called in a condition, so each step returns its failure
   local text
-  mkdir -p "$1"/{config,tasks,scripts,.ai-harness,.codex,.claude/agents}
-  for text in CLAUDE.md AGENTS.md .codex/config.toml; do : > "$1/$text"; done
-  for text in config/project-hooks.json .claude/settings.json .codex/hooks.json; do say '{}' > "$1/$text"; done
-  say '#!/bin/sh' > "$1/scripts/generate_codex_derivatives.sh"
-  cp "$TREE/config/capability-sources.json" "$1/config/"
+  mkdir -p "$1"/{config,tasks,scripts,.ai-harness,.codex,.claude/agents} || return
+  for text in CLAUDE.md AGENTS.md .codex/config.toml; do : > "$1/$text" || return; done
+  for text in config/project-hooks.json .claude/settings.json .codex/hooks.json; do say '{}' > "$1/$text" || return; done
+  say '#!/bin/sh' > "$1/scripts/generate_codex_derivatives.sh" || return
+  cp "$TREE/config/capability-sources.json" "$1/config/" || return
   say "{\"active_package_digest_acknowledgements\": {\"mir-lifecycle-hooks\": \"$HOOKS\", \"mir-mcp\": \"$SERVER\"}}" \
     > "$1/config/capability-acknowledgements.local.json"
 }
@@ -106,7 +106,7 @@ account_folder() {                                                      # <folde
 # The yes to the plan is the approval of the two packages that run code. This record says what was approved, when and how;
 # beside it lies the text of that plan. The console reads the digests in the file of acknowledgements, not here.
 approval() {                                                            # <folder> <value of the plan> <commit> <time of the yes>
-  cp "$WORK/plan.txt" "$1/config/capability-approval.plan.txt"
+  cp "$WORK/plan.txt" "$1/config/capability-approval.plan.txt" || return
   cat > "$1/config/capability-approval.local.json" <<RECORD
 {
   "schema_version": 1,
@@ -195,8 +195,9 @@ PLAN
   ! cut_off || clear_home
   mkdir -p "$old"; [ ! -d "$ROOT" ] || cp -Rp "$ROOT/." "$old/"
   local stopped=''; trap 'stopped=1' INT                                   # then the folder below goes back, too
-  account_folder "$ROOT"; approval "$ROOT" "$got" "$commit" "$at"
-  if [ -n "$stopped" ] || ! "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then
+  if ! account_folder "$ROOT" || ! approval "$ROOT" "$got" "$commit" "$at" || [ -n "$stopped" ] ||
+    ! "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then
+    trap '' INT                                                          # a second Ctrl-C does not cut the way back off
     rm -rf "$ROOT"; [ ! -f "$old/.mir/capability-lock.json" ] || cp -Rp "$old" "$ROOT"
     die "not installed. What stood before is in force, except for what a line above names; then run this again"
   fi

@@ -233,24 +233,51 @@ def test_the_yes_to_the_plan_is_recorded_as_the_approval_of_both_packages(person
     assert approval(person)[0]["given"] == "yes, typed at the terminal"
 
 
-def test_an_installation_that_is_stopped_leaves_the_earlier_approval(person, release):
+def strikes(person: Person, name: str, when: str) -> None:
+    """Puts a program before that of the system. Its first call with `when` in it gets Ctrl-C."""
+    program = person.home.parent / "tools" / name
+    struck = person.home / "struck"
+    program.write_text(f"""#!/bin/bash
+case "$*" in *{when}*) [ -e "{struck}" ] || {{ : > "{struck}"; kill -INT 0; sleep 0.3; }} ;; esac
+PATH=/usr/bin:/bin exec {name} "$@"
+""")
+    program.chmod(0o755)
+
+
+# While the console works, a second time during the way back, and while the approval is written.
+@pytest.mark.parametrize(
+    "name, when, held",
+    [
+        (None, "", True),
+        ("rm", "mir-yoke/account", True),
+        ("shasum", "plan.txt", False),
+    ],
+)
+def test_an_installation_that_is_stopped_leaves_the_earlier_approval(
+    person, release, name, when, held
+):
     newer = publish(release.parent, "v9.2.0")
     assert person.install(release).returncode == 0
     before = approval(person)
     value = person.run(newer, "v9.2.0", "--from", newer).stdout.split()[-1]
-    (person.home / "hold").write_text("mir-content")
+    if held:
+        (person.home / "hold").write_text("mir-content")
+    if name:
+        strikes(person, name, when)
     running = subprocess.Popen(
         person.command(newer, "v9.2.0", "--from", newer, "--agreed", value),
         env=person.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, start_new_session=True,
     )  # fmt: skip
     end = time.monotonic() + 60
-    while not (person.home / "held").exists() and time.monotonic() < end:
+    while held and not (person.home / "held").exists() and time.monotonic() < end:
         time.sleep(0.05)
-    os.killpg(running.pid, signal.SIGINT)
+    if held:
+        os.killpg(running.pid, signal.SIGINT)
     (person.home / "go").touch()
     running.communicate(timeout=60)
     assert running.returncode != 0
+    assert (person.home / "struck").exists() == bool(name)
     assert approval(person) == before
 
 
