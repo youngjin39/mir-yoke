@@ -83,7 +83,7 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
     for event in original_events:
         groups = hooks["hooks"][event]
         assert len(groups) == (2 if event in {"SessionStart", "PreToolUse"} else 1)
-        assert len(groups[0]["hooks"]) == 2
+        assert len(groups[0]["hooks"]) == (3 if event == "Stop" else 2)
         hook = groups[0]["hooks"][0]
         assert hook["type"] == "command"
         assert hook["timeout"] == (2 if event == "SessionStart" else 8)
@@ -137,7 +137,7 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
         ("SessionStart", 1, "^compact$", [("compact-resume", 30)]),
         ("PreToolUse", 1, "^Bash$", [("pre-merge-gate", 90)]),
         ("UserPromptSubmit", 0, None, [(None, 8), ("prompt-submit", 30)]),
-        ("Stop", 0, None, [(None, 8), ("stop-audit", 30)]),
+        ("Stop", 0, None, [(None, 8), ("stop-audit", 30), ("closing-check", 30)]),
         ("PreCompact", 0, None, [("pre-compact", 60)]),
         ("PostCompact", 0, None, [("post-compact", 60)]),
         ("SessionEnd", 0, None, [("session-end", 3)]),
@@ -433,7 +433,7 @@ def test_lifecycle_descriptions_include_opt_in_compact_delivery() -> None:
     interface = codex["interface"]
     for description in (claude["description"], interface["longDescription"], entry["description"]):
         assert "four common" in description
-        assert "twelve opt-in project jobs" in description
+        assert "thirteen opt-in project jobs" in description
         assert "silent without a valid" in description
         assert "harness/project-hooks.json" in description
         assert "handoff file, logs and memory index" in description

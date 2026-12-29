@@ -17,6 +17,8 @@ mod stop_audit;
 mod tdd_ledger;
 mod tool_contract_hook;
 
+use handoff_packet::closing_check;
+use handoff_packet::delegation_policy::account_file;
 use handoff_packet::invocation_log;
 use handoff_packet::plugin_declaration::{PLUGIN_JOBS, PluginDeclaration};
 use handoff_packet::plugin_pre_tool_entry::{
@@ -44,6 +46,10 @@ fn response(args: &[OsString]) -> (u8, &'static str, &'static str) {
         return (0, CAPABILITIES, "");
     }
     (64, "", "project-hooks: unknown subcommand\n")
+}
+
+fn serves_closing_check(root: &Path) -> bool {
+    matches!(declared(root), Declared::Jobs(jobs) if jobs.serves_side("closing-check"))
 }
 
 fn plugin_pre_commit_verification(project: &Path) -> u8 {
@@ -262,6 +268,34 @@ fn main() -> ExitCode {
             }
         };
     }
+    // A side job outside PLUGIN_JOBS, silent where the declaration does not serve it. It ends with
+    // status 0 whatever happens, so that it never keeps a session from its end by an error.
+    if let [mode, job] = args.as_slice()
+        && mode == "plugin"
+        && job == "closing-check"
+    {
+        if let Some(root) = plugin_project()
+            && serves_closing_check(&root)
+            && let Ok(input) = plugin_pre_tool_entry::read_event(io::stdin())
+        {
+            let (stdout, stderr) = closing_check::stop(&root, &input, account_file);
+            let _ = io::stderr().write_all(stderr.as_bytes());
+            let _ = io::stdout().write_all(stdout.as_bytes());
+        }
+        return ExitCode::SUCCESS;
+    }
+    // The state that `closing-check` compares with is stored here: this program starts at each
+    // prompt anyway. It needs that job in the declaration, not `prompt-submit`.
+    let mut event = Vec::new();
+    if let [mode, job] = args.as_slice()
+        && mode == "plugin"
+        && job == "prompt-submit"
+        && let Some(root) = plugin_project()
+        && serves_closing_check(&root)
+    {
+        let _ = io::stdin().read_to_end(&mut event);
+        closing_check::first_prompt(&root, &event, account_file);
+    }
     let (args, plugin_project) = if let [mode, command] = args.as_slice()
         && mode == "plugin"
         && let Some(&job) = PLUGIN_JOBS.iter().find(|&&job| command == job)
@@ -355,7 +389,11 @@ fn main() -> ExitCode {
             }
         };
         let policy = read_harness_object(project, stop_audit::POLICY_FILE);
-        let (stdout, stderr) = prompt_submit::run(io::stdin().lock(), policy, plugin_root);
+        let (stdout, stderr) = prompt_submit::run(
+            io::Cursor::new(event).chain(io::stdin().lock()),
+            policy,
+            plugin_root,
+        );
         if io::stdout()
             .write_all(stdout.as_bytes())
             .and_then(|()| io::stderr().write_all(stderr.as_bytes()))

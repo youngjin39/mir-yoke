@@ -1,10 +1,11 @@
 //! `mir settings`: the shared values of the current project, each with the layer it comes from,
 //! and the account file beside the defaults of the installed release. Read-only.
+use crate::closing_check;
 use crate::delegation_policy::{PROJECT_FILE, account_document};
 use crate::executor_policy::{ACCOUNT, PROJECT, resolve_layers};
 use crate::global_settings::{RELEASE, defaults};
 use crate::mir_cli::context::limits;
-use crate::plugin_pre_tool_entry::find_git_root;
+use crate::plugin_pre_tool_entry::{find_git_root, read_harness_object};
 use crate::repo_kind::plugin_version;
 use serde_json::Value;
 use std::{
@@ -14,7 +15,7 @@ use std::{
 
 const USAGE: &str = "usage: mir settings [--diff-release]\n";
 const HELP: &str = "\nShows the shared settings that hold in this project, each with the layer it comes from:\n\
-delegation, model routes, limits. Reads only.\n\n  \
+delegation, model routes, closing check, limits. Reads only.\n\n  \
 --diff-release  the account file beside the defaults of the installed release\n";
 
 /// Exit code, stdout and stderr. `account` is asked for only when there is something to show.
@@ -87,6 +88,21 @@ fn show(project: &Path, file: &Path) -> (i32, String, String) {
         out.push_str(&route(&format!("routing.by_category.{category}"), category));
     }
     let mut warning = policy.warning.clone();
+    let own = read_harness_object(project, "project-policy.json");
+    let own = own.as_ref().map(Option::as_deref).map_err(|reason| *reason);
+    match closing_check::settings(own, || Some(file.to_owned())) {
+        Ok(values) => {
+            let ((mode, mode_layer), (files, files_layer)) = (values.mode, values.files);
+            out.push_str(&format!(
+                "closing_check.mode: {} ({mode_layer})\nclosing_check.files: {files} ({files_layer})\n",
+                mode.name()
+            ));
+            if let Some(reason) = values.warning {
+                warning.push_str(&format!("[mir settings] {reason}\n"));
+            }
+        }
+        Err(reason) => warning.push_str(&format!("[mir settings] {reason}\n")),
+    }
     // Only the project sets these, so without a value there is no line.
     match limits::read(project) {
         Ok((_, values)) => {
@@ -114,7 +130,13 @@ fn diff(file: &Path) -> Result<String, &'static str> {
         None => "no release".to_owned(),
     };
     let mut lines = String::new();
-    let (account, release) = (Value::Object(account), Value::Object(defaults()));
+    let mut release = defaults();
+    // These defaults stand in the program and not in the file that a release writes.
+    if let Some(member) = account.get(closing_check::FAMILY) {
+        let values = closing_check::release_values(member);
+        release.insert(closing_check::FAMILY.to_owned(), values);
+    }
+    let (account, release) = (Value::Object(account), Value::Object(release));
     compare("", Some(&account), Some(&release), &mut lines);
     if lines.is_empty() {
         lines.push_str("no difference\n");

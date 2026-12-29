@@ -2,7 +2,7 @@
 adr: 73
 status: accepted
 date: 2026-07-13
-updated: 2026-12-25
+updated: 2026-12-29
 supersedes: [adr-59, adr-72]
 source: sanitized-template-summary
 ---
@@ -26,6 +26,10 @@ private data, a violation of a protected scope or of a source of truth, an unaut
 a real integration conflict, or a failed check that the change explicitly requires. Missing optional
 metadata, elapsed time, the number of agents or reviews, a preferred backend and unrelated changes in the
 working tree are no reasons for a hard block.
+
+At the end of a turn after which many files changed, the job `closing-check`
+([ADR-92](adr-92-central-platform-account-delivery.md)) lets the session go on once to compare documents,
+memory and checks with them; that is guidance and no gate, and a project or an account can switch it off.
 
 Raw `codex exec` stays prohibited ([ADR-69](adr-69-codex-exec-ban-mcp-only.md)).
 

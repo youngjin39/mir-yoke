@@ -240,8 +240,28 @@ fn pre_merge_gate_side_job_leaves_serialized_form_unchanged() {
 }
 
 #[test]
+fn closing_check_is_a_side_job_like_the_others() {
+    for (jobs, except, served) in [
+        (r#""all""#, "[]", true),
+        (r#""all""#, r#"["stop-audit"]"#, true),
+        (r#""all""#, r#"["closing-check"]"#, false),
+        (r#"["closing-check"]"#, "[]", true),
+        (r#"["closing-check"]"#, r#"["closing-check"]"#, false),
+        (r#"["stop-audit"]"#, "[]", false),
+    ] {
+        let declaration = declaration(jobs, except);
+        let label = format!("{jobs} {except}");
+        assert_eq!(declaration.serves_side("closing-check"), served, "{label}");
+        assert!(!declaration.serves("closing-check"), "{label}");
+        let named = [jobs, except].iter().any(|text| text.contains("closing"));
+        assert_eq!(declaration.unknown.len(), usize::from(named), "{label}");
+    }
+}
+
+#[test]
 fn render_appends_side_exceptions_in_fixed_order() {
     let bytes = super::render_plugin_declaration(&[
+        "closing-check",
         "pre-merge-gate",
         "stop-audit",
         "session-start",
@@ -252,7 +272,7 @@ fn render_appends_side_exceptions_in_fixed_order() {
         String::from_utf8(bytes.clone()).unwrap(),
         concat!(
             r#"{"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": ["#,
-            r#""pre-compact", "stop-audit", "pre-tool-use", "session-start", "pre-merge-gate"]}"#,
+            r#""pre-compact", "stop-audit", "pre-tool-use", "session-start", "pre-merge-gate", "closing-check"]}"#,
             "\n",
         )
     );
@@ -266,7 +286,7 @@ fn render_appends_side_exceptions_in_fixed_order() {
         let declaration =
             PluginDeclaration::parse(&super::render_plugin_declaration(&[job])).unwrap();
         let served = super::SIDE_JOBS.map(|side| declaration.serves_side(side));
-        let mut expected = [true; 3];
+        let mut expected = [true; 4];
         expected[index] = false;
         assert_eq!(served, expected, "{job}");
         assert!(PLUGIN_JOBS.iter().all(|plugin| declaration.serves(plugin)));

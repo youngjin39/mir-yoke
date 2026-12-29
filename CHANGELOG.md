@@ -171,6 +171,14 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   subcommands, skills and MCP tools of the call (`use`), as fixed words. It holds no command, path or
   argument. A refusal of the bootstrap gate gets a line, too, where the project serves the guard.
 
+- The job `closing-check` ends large work with one check. When 10 or more files changed since the start of the
+  session or the last check, the session goes on once: it compares documents, memory and declared checks with
+  the changed files, repairs what belongs to the work and gives its final answer again. A question or a small
+  edit ends as before, and a failure of the job never keeps a session. A project whose declaration says
+  `"jobs": "all"` has it at once. The family `closing_check` of `harness/project-policy.json`, or the member
+  of the same name in the account file, sets `mode` (`continue`, `notice` or `off`) and `files`;
+  `mir settings` shows both.
+
 ### Changed
 
 - `mir`, `mir --help` and `mir help` give one line for each command. The help of `mir memory`, `mir context`,

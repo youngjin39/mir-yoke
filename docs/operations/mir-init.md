@@ -241,9 +241,9 @@ Run `mir-init plan <target> --except pre-compact` to preview the opt-in, then ru
 keeps its local `PreCompact` registration. Repeat `--except <job>` for up to eight distinct jobs
 chosen from `pre-compact`, `post-compact`, `compact-resume`, `stop-audit`,
 `stop-failure-audit`, `prompt-submit`, `session-end`, `post-edit-check` and
-`post-edit-memory-sync`. `--except` also takes the side jobs `pre-tool-use`, `session-start` and
-`pre-merge-gate`, which a declaration selects beside the nine; they do not count toward the
-eight, and a new declaration lists them after the plugin jobs in `except`. For an existing declaration,
+`post-edit-memory-sync`. `--except` also takes the side jobs `pre-tool-use`, `session-start`,
+`pre-merge-gate` and `closing-check`, which a declaration selects beside the nine; they do not count
+toward the eight, and a new declaration lists them after the plugin jobs in `except`. For an existing declaration,
 `--except` must match exactly the set of jobs the declaration leaves to the project. Kit
 conversion requires all nine jobs until its operations are done, except in a Kit project that
 keeps its compact scripts, described next. To change the exceptions later, edit
@@ -342,12 +342,14 @@ The plugin's hooks file registers `stop-audit` on `Stop`, `stop-failure-audit` o
 a plugin's `SessionEnd` hooks.
 The `post-edit-memory-sync` form does nothing in a project that has no `harness_a.toml`.
 The binary also accepts the side-job forms `project-hooks plugin pre-tool-use`,
-`project-hooks plugin session-start` and `project-hooks plugin pre-merge-gate`; each acts only
-when the declaration serves its job. The plugin's hooks file registers `guard-launcher
+`project-hooks plugin session-start`, `project-hooks plugin pre-merge-gate` and
+`project-hooks plugin closing-check`; each acts only when the declaration serves its job.
+The plugin's hooks file registers `guard-launcher
 PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `project-hooks` worker
 (see [When Codex cannot run the guard](#when-codex-cannot-run-the-guard)),
-`session-start` on `SessionStart` without a matcher, beside the common continuity handler, and
-`pre-merge-gate` on `PreToolUse` with matcher `^Bash$`.
+`session-start` on `SessionStart` without a matcher, beside the common continuity handler,
+`pre-merge-gate` on `PreToolUse` with matcher `^Bash$`, and `closing-check` on `Stop`, beside
+`stop-audit` (see [The check at the end of large work](#the-check-at-the-end-of-large-work)).
 `session-start` prints the read-only project memory index in a Codex session and refreshes the
 [bootstrap receipt](#bootstrap-receipt); `pre-merge-gate` runs the merge gate of family
 `merge_gate`. A project that still carries its own `tools/harness_consistency` with
@@ -364,6 +366,36 @@ it prints `mir-lifecycle-hooks: native <binary> unavailable for <event>` on stan
 the `PreToolUse` and `Stop` pairs, nothing for the others, and exits 0. Off unix the guard
 launcher itself exits 0 without evaluating the call, so the plugin guard does not check any
 call on Windows; this is a current limit.
+
+### The check at the end of large work
+
+When 10 or more files changed since the last check, `closing-check` lets the session go on once at the
+end of a turn. The session then compares the documents and instructions that name what changed, generated
+copies, the project's memory and handoff, and the declared checks with the changed files. It repairs what
+belongs to the work, lists the rest and gives its final answer again. After a question or a small edit
+nothing happens. The number of files decides, never the words of the prompt.
+
+- **What counts.** Files of commits made since the start of the session, and files that are dirty now
+  and were not, or differ from then. New files that Git does not ignore and deletions count, and a moved
+  file counts at both places. Commits of before the start, merge commits, changes that were taken back,
+  `.mir/` and the records of `stop-audit` do not count.
+- **Since when.** The first prompt of a session stores the commit and the dirty files in
+  `.mir/runtime/closing-check/`. A check stores them anew before it speaks, so the same change is never
+  named twice. A state that was not written for 7 days goes when another
+  session starts.
+- **When it is silent.** The turn was continued by a hook already, Claude Code lists work in the
+  background, a merge, rebase, cherry-pick or revert is in progress, the folder is no Git root, `.mir` is a
+  link, there is no stored state, or anything fails. It always ends with exit 0.
+- **What the text holds.** The number, at most 20 paths, and what `mir check docs` finds, when that takes
+  no more than 3 seconds. It has fewer than 1,500 characters.
+
+The files do not say who changed them. Two sessions in one checkout each see the changes of both, and a
+commit that somebody else made after the start counts after a pull. In a work tree with more than
+20,000 dirty files, or one that Git cannot read in 5 seconds, there is no check.
+
+A project sets the job in its family [`closing_check`](#a-projects-own-values), the account for all
+projects in its [global settings](#global-settings). `"except": ["closing-check"]` in the declaration
+switches it off as well.
 
 ### When Codex cannot run the guard
 
@@ -568,6 +600,18 @@ paths: `"check_paths": ["tasks/plan.md"]`.
 | `check_paths` | a list of files | none | Further documents that are read like an instruction file. A file of the list that does not exist is a finding. |
 | `memory_map_exclude` | a list of path beginnings | none | Documents that `mir memory render` leaves out of the memory map when the call has no `--exclude-path`. |
 
+Family `closing_check` is read by `project-hooks plugin closing-check` and, at the first prompt of a
+session, by `project-hooks plugin prompt-submit`.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `mode` | `continue`, `notice`, `off` | the account's value, else `continue` | With `continue` the session goes on once. With `notice` only the person sees a line and the session ends. With `off` nothing happens. |
+| `files` | a whole number from 1 to 10000, without quotes | the account's value, else 10 | From how many changed files on. |
+
+```json
+{"schema_version": 1, "closing_check": {"mode": "notice", "files": 25}}
+```
+
 ### Checking the documents
 
 `mir check docs` checks the project in the current directory and changes nothing. A finding is one
@@ -596,13 +640,14 @@ A sentence that says that a path is not there names it without backticks.
 
 The values that are the same in every project stand in one file,
 `.mir/model-routing/sub-agent-policy.json` under the home of the account (never `HOME`): the
-delegation mode, the model tiers, the default route and the category routes with their efforts, and
-the spawn limits. A project can set its own mode and routes of its own; every other value comes from
-this file for all projects. The hook and the executor read it, and a change counts from the next call on.
+delegation mode, the model tiers, the default route and the category routes with their efforts,
+the spawn limits and, when somebody adds it, the member `closing_check`. A project can set its own mode,
+its own closing check and routes of its own; every other value comes from this file for all projects.
+The hook and the executor read it, and a change counts from the next call on.
 
 | Layer | Place | Who changes it |
 |---|---|---|
-| project | `harness/project-policy.json` for the mode, `routes` in `config/model-routing.lock.json` for routes | the project, through the control plane for the lock |
+| project | `harness/project-policy.json` for the mode and the closing check, `routes` in `config/model-routing.lock.json` for routes | the project, through the control plane for the lock |
 | account | `.mir/model-routing/sub-agent-policy.json` in the home of the account | the control plane, or a person |
 | release | inside the installed plugin | a new release |
 
@@ -632,13 +677,20 @@ The member `release` holds the version of the release and the SHA-256 of the oth
 does not count as an edit. To take the file over, remove that member: from then on no release
 touches the file. To get the defaults back, delete the file; the next session writes it again.
 
+The member `closing_check` holds `mode` and `files` as in [the family of a project](#a-projects-own-values):
+`"closing_check": {"mode": "notice", "files": 25}`. Each value counts where the project sets none. A
+release writes no such member: its defaults, `continue` and 10, stand in the program, and a file without
+the member stays valid. An invalid value is named in one line and the defaults of the release count.
+Programs of 0.18.0 ignore the member. Adding it to a file that a release wrote is an edit: later
+releases leave that file as it is.
+
 `mir settings` shows, for the project around the current folder, the mode, the permission to start
 Codex through a Claude sub-agent, the default route and each category route, every one with the layer
 it comes from. The layer `lock` is the copy above; it shows up only without a valid account file, and
 `none` stands in its place where the lock has no copy. A
 route from `project` stands in `routes` of the project's lock, or in its `config/sub-agent-policy.json`,
-which counts only where no shared layer has routes. The values that the project sets in its family
-`context_pull` follow at the end.
+which counts only where no shared layer has routes. The mode and the number of the closing check follow,
+and at the end the values that the project sets in its family `context_pull`.
 `mir settings --diff-release` lists each value in which the account file differs from the defaults of
 the installed release. The command only reads. To change a value, edit the account file, or let the
 control plane render it.
@@ -651,12 +703,12 @@ keys and deny-list row forms of the installed release, the file each is set in
 (`harness/project-hooks.json`, `harness/project-policy.json` or `.ai-harness/deny-list.yaml`)
 and its class in the member `agent`: an agent writes an `apply` row, writes a `confirm` row only
 after the person agrees, and never writes a `never` row, such as the guard exception or a
-weakened deny-list row. The shipped catalogue has 35 rows: 16 `apply`, 17 `confirm` and 2
+weakened deny-list row. The shipped catalogue has 41 rows: 19 `apply`, 20 `confirm` and 2
 `never`. Every job exception except the guard's is `confirm`, as is adding a deny-list row and
 each policy key with a `loosens` value that switches a check off: `stop_audit.review` (`off`),
 `pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`),
-`merge_gate.missing_sanitize_list` (`silent`) and `delegation.mode` (every mode but
-`force_codex`). So `pre_compact.handoff = preserve` needs
+`merge_gate.missing_sanitize_list` (`silent`), `context_pull.facts` (`all`), `closing_check.mode`
+(`off`) and `delegation.mode` (every mode but `force_codex`). So `pre_compact.handoff = preserve` needs
 confirmation, while `session_end.handoff` is `apply`. A `never` request, or one the catalogue does not cover, becomes one line in
 `harness/requests.jsonl` for the control plane to answer. Plugin switches are not catalogue
 rows; they follow the [repository kind](#repository-kinds).

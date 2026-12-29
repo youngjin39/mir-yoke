@@ -21,6 +21,7 @@ EVENTS = {
         "post-edit-memory-sync",
         "session-start",
         "pre-merge-gate",
+        "closing-check",
     ),
 }
 

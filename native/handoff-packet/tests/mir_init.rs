@@ -651,7 +651,12 @@ fn cli_all_jobs_check_counts_only_plugin_jobs() {
         "stop-failure-audit",
         "prompt-submit",
     ];
-    let side = ["pre-tool-use", "session-start", "pre-merge-gate"];
+    let side = [
+        "pre-tool-use",
+        "session-start",
+        "pre-merge-gate",
+        "closing-check",
+    ];
     // Eight plugin jobs and every side job leave one plugin job served.
     let tree = tempfile::tempdir().unwrap();
     git_root(&tree, "target");

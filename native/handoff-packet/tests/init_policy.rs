@@ -563,6 +563,11 @@ fn plan_reasons_match_job_declines() {
             "invalid memory_map_exclude",
         ),
         ("documents", &[], r#"{"promised":[]}"#.into(), "unknown key"),
+        // `closing-check` gives the same reasons (tests/closing_check.rs).
+        ("closing_check", &[], r#"{"mode":"on"}"#.into(), "invalid mode"),
+        ("closing_check", &[], r#"{"files":"10"}"#.into(), "invalid files"),
+        ("closing_check", &[], r#"{"files":10001}"#.into(), "invalid files"),
+        ("closing_check", &[], r#"{"number":10}"#.into(), "unknown key"),
     ];
     for (family, jobs, value, reason) in rows {
         let (_tree, target) = with_policy(&format!(r#"{{"schema_version":1,"{family}":{value}}}"#));

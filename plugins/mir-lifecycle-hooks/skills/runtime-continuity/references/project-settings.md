@@ -18,7 +18,8 @@ downgrading a deny-list row are `never`.
 ## Steps
 
 1. Match the request to catalogue `id`s. Read each row's effect, values and default. `path` is one
-   project-relative path, `paths` a JSON list of them, `count` a whole number in quotes.
+   project-relative path, `paths` a JSON list of them, `count` a whole number in quotes, `number` one
+   without quotes.
 2. For `apply` and `confirm`, edit only the file that `files` names, in this repository, and
    show the line before and after. Edit an existing declaration directly. After an `except`
    change, tell the person to re-run `mir-init plan` to check for duplicate delivery. Check a

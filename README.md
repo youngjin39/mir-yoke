@@ -66,7 +66,7 @@ specification or a sub-agent. Nothing updates it later.
 | Part | Content |
 |---|---|
 | `mir-core`, `mir-code`, `mir-content` | Skills for both CLIs: design, verification and governance; code, tests and Rust; knowledge and writing. |
-| `mir-lifecycle-hooks` | The common session hooks, the nine jobs a project can take, the guard, the session start and the merge gate, with the programs that run them, among them `mir-init` and on macOS the `mir` console. |
+| `mir-lifecycle-hooks` | The common session hooks, the nine jobs a project can take, the guard, the session start, the merge gate and the closing check after a large change, with the programs that run them, among them `mir-init` and on macOS the `mir` console. |
 | `mir-mcp` | Five read-only tools over stdio for the project map, handoff pins and declared relations. A repository kind switches it on for a project. |
 | Commands for Claude Code | Five short commands. Codex reaches the same work through the skills. |
 
