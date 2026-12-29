@@ -151,6 +151,11 @@ fn prove_mkdir(pinned: &Parent) -> io::Result<bool> {
 }
 
 fn read_target(pinned: &Parent) -> io::Result<Option<(File, String)>> {
+    Ok(read_bytes(pinned)?.map(|(file, bytes)| (file, sha256(&bytes))))
+}
+
+/// The regular file at the pinned name with its bytes, `None` when nothing is there.
+pub(super) fn read_bytes(pinned: &Parent) -> io::Result<Option<(File, Vec<u8>)>> {
     match pinned.object_identity(false) {
         Ok(Some(_)) => {}
         Ok(None) => return Err(io::Error::other("operation target must be a regular file")),
@@ -168,10 +173,10 @@ fn read_target(pinned: &Parent) -> io::Result<Option<(File, String)>> {
         return Err(io::Error::other("operation target is too large"));
     }
     verify_file(pinned, &file)?;
-    Ok(Some((file, sha256(&bytes))))
+    Ok(Some((file, bytes)))
 }
 
-fn verify_file(pinned: &Parent, file: &File) -> io::Result<()> {
+pub(super) fn verify_file(pinned: &Parent, file: &File) -> io::Result<()> {
     if !adoption_fs::owns_file(pinned, &pinned.name, file) {
         return Err(io::Error::other(
             "operation target changed while being read",

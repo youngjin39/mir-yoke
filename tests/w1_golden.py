@@ -69,6 +69,9 @@ TOOLS = (
 def reference_source(relative: str) -> Path:
     if relative in ARCHIVED_HOOKS:
         return ARCHIVE / relative
+    # The Kit's copy had the same bytes until its line about the working tree became constant.
+    if relative == "templates/common-harness/.claude/hooks/pre-compact.sh":
+        return ARCHIVE / ".claude/hooks/pre-compact.sh"
     # The W1 Python launch envelope is historical after the native cutover.
     if relative == ".claude/hooks/tdd-matrix-guard.py":
         return FIXTURES / "tdd-matrix-guard.reference.txt"

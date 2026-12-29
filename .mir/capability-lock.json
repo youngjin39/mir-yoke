@@ -9,12 +9,12 @@
     ".claude/commands/audit-design-fit.md": {
       "codex_skill": "mir-core:design",
       "project_path": ".claude/commands/audit-design-fit.md",
-      "sha256": "a29206df0043225f7d0017c853ccec6751201b97b05fb8f839427bd7590cbc09"
+      "sha256": "9581121af14480b5825d05f5db7656df5c80d810e2e23d606e4f4a60d2cc7d7e"
     },
     ".claude/commands/develop-from-design.md": {
       "codex_skill": "mir-core:design",
       "project_path": ".claude/commands/develop-from-design.md",
-      "sha256": "7c04220f4610eedb22ae7d6b250613d211494c02996d69dd3c5f05a6762e9af0"
+      "sha256": "beffd3b0180802c849e12fe1418614b592ce24446f7f121de64185823a0dd76e"
     },
     ".claude/commands/review-code.md": {
       "codex_skill": "mir-code:code-review",
@@ -368,7 +368,7 @@
     "mir-code": {
       "package_kind": "skills",
       "path": "plugins/mir-code",
-      "sha256": "6319bc0e6bc440eb53db1ad346da070b919c03f9c87508dcc3f9b1c0629d4a98"
+      "sha256": "3f8202ba2c6c23b396a86ea992674160ce850d11be06fc912d6f72870770ce6a"
     },
     "mir-content": {
       "package_kind": "skills",
@@ -378,12 +378,12 @@
     "mir-core": {
       "package_kind": "skills",
       "path": "plugins/mir-core",
-      "sha256": "4478c43d8a09d26d93f6253a0dac7d6a2addb46a5d7f90870826b618e05e15ab"
+      "sha256": "7b8036b8722aa8a6c848f86328e4aa5936a2b4bf7bfb1ed137e7154c3cdd0f36"
     },
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",
       "path": "plugins/mir-lifecycle-hooks",
-      "sha256": "3436b5b49fb03e3616f2e74a6b1cb5acc7c85b1e32e3abeffa93d67fb4ed49dd"
+      "sha256": "661aebef8f65f9809fed4fa689b822628b58cf7499cc59dbc66bcc604fb9b7ee"
     },
     "mir-mcp": {
       "mcp": {

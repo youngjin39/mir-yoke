@@ -1,6 +1,6 @@
 # Project Agent Entrypoint
 
-Read `HARNESS.md` before acting. It is the repository-owned operating contract for this starter.
+Read `HARNESS.md` before acting. It is the repository-owned operating contract.
 More specific instructions in a nested directory take precedence for that directory.
 
 Inspect the repository's current state before adapting the contract. Do not overwrite existing

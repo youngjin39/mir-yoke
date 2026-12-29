@@ -1,0 +1,315 @@
+"""`scripts/install-account.sh` with a release from a folder and the built console.
+
+Stand-ins for both clients keep what `plugin` commands would register. No client, no network and
+no home of a person takes part.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+from e02a_binary import build_binary
+
+from mir.core.capabilities.native import host_target
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = host_target()
+ARCHIVE = f"mir-yoke-{TARGET}.tar.gz"
+NATIVE = "native-aaaaaaaaaaaa"
+SOURCES = (
+    ".agents/plugins", ".claude-plugin", ".claude/commands", ".mir/capability-lock.json",
+    "config/capability-sources.json", "config/repo-kinds", "plugins",
+    "scripts/build-release-archive.sh", "scripts/install-account.sh",
+)  # fmt: skip
+CLIENT = r"""
+import json, os, re, shutil, sys, time
+from pathlib import Path
+tool, args, home = sys.argv[1], sys.argv[2:], Path(os.environ["HOME"])
+own = home / ("." + tool)
+file = own / "plugins" / "state.json"
+state = json.loads(file.read_text()) if file.is_file() else {"source": None, "plugins": {}}
+hold = home / "hold"
+if hold.is_file() and hold.read_text() in " ".join(args):
+    hold.rename(home / "held")
+    while not (home / "go").exists():
+        time.sleep(0.05)
+def save():
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(state))
+    if tool == "codex":
+        text = f'[marketplaces.mir-yoke]\nsource_type = "local"\nsource = {json.dumps(state["source"])}\n' if state["source"] else ""
+        text += "".join(f'[plugins."{name}@mir-yoke"]\nenabled = true\n' for name in state["plugins"])
+        (own / "config.toml").write_text(text)
+name = args[2].split("@")[0]
+if args[1:3] == ["marketplace", "add"]:
+    state["source"] = args[3]
+elif args[1:3] == ["marketplace", "remove"]:
+    state.update(source=None, plugins={})
+elif args[1] in ("install", "add"):
+    source = Path(state["source"], "plugins", name)
+    version = json.loads((source / f".{tool}-plugin/plugin.json").read_text())["version"]
+    cache = own / "plugins/cache/mir-yoke" / name / version
+    shutil.rmtree(cache, ignore_errors=True)
+    shutil.copytree(source, cache)
+    state["plugins"][name] = {"version": version, "installPath": str(cache)}
+elif args[1] in ("uninstall", "remove"):
+    if name not in state["plugins"]:
+        sys.exit("not installed")
+    shutil.rmtree(state["plugins"].pop(name)["installPath"])
+else:
+    rows = [{"id": f"{name}@mir-yoke", "enabled": True, "scope": "user", **row} for name, row in state["plugins"].items()]
+    print(json.dumps(rows if tool == "claude" else {"installed": rows}))
+    sys.exit()
+save()
+print("{}")
+"""  # noqa: E501
+
+pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the script is for macOS")
+
+
+def publish(folder: Path, version: str, *, command: str = "") -> Path:
+    """A release folder of the files that a version tag publishes."""
+    source, native, out = folder / "source", folder / NATIVE, folder / version
+    shutil.rmtree(source, ignore_errors=True)
+    for path in SOURCES:
+        (source / path).parent.mkdir(parents=True, exist_ok=True)
+        copy = shutil.copytree if (ROOT / path).is_dir() else shutil.copy2
+        copy(ROOT / path, source / path)
+    (source / "VERSION").write_text(version.removeprefix("v") + "\n")
+    with (source / ".claude/commands/review-code.md").open("a") as text:
+        text.write(command)
+    native.mkdir(exist_ok=True)
+    pins = {}
+    for name in ("mir", "mir-init"):
+        data = build_binary(name).read_bytes()
+        (native / f"{name}-{TARGET}").write_bytes(data)
+        url = f"https://github.com/youngjin39/mir-yoke/releases/download/{NATIVE}/{name}-{TARGET}"
+        pin = {"url": url, "sha256": sha256(data).hexdigest(), "size": len(data)}
+        place = {"plugin": "mir-lifecycle-hooks", "install_path": f"bin/{name}"}
+        pins[name] = place | {"targets": {TARGET: pin}}
+    lock = json.loads((source / ".mir/capability-lock.json").read_text())
+    (source / ".mir/capability-lock.json").write_text(json.dumps(lock | {"native_artifacts": pins}))
+    git = ["git", "-C", source, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    for words in (["init", "-q"], ["add", "-Af"], ["commit", "-qm", version]):
+        subprocess.run([*git, *words], check=True)
+    build = ["bash", source / "scripts/build-release-archive.sh", "HEAD", native, out, TARGET]
+    subprocess.run(build, check=True, capture_output=True)
+    return out
+
+
+@pytest.fixture(scope="module")
+def release(tmp_path_factory):
+    return publish(tmp_path_factory.mktemp("releases"), "v9.0.0")
+
+
+class Person:
+    def __init__(self, folder: Path):
+        self.home = folder / "home"
+        tools = folder / "tools"
+        tools.mkdir()
+        (folder / "client.py").write_text(CLIENT)
+        for name in ("claude", "codex"):
+            call = f'exec "{sys.executable}" -I "{folder}/client.py" {name} "$@"'
+            (tools / name).write_text(f"#!/bin/sh\n{call}\n")
+            (tools / name).chmod(0o755)
+        (self.home / ".claude").mkdir(parents=True)
+        (self.home / ".claude/settings.json").write_text('{"model": "mine"}\n')
+        self.environment = {
+            "HOME": str(self.home), "PATH": f"{self.home}/.local/bin:{tools}:/usr/bin:/bin",
+            "TMPDIR": str(folder), "HTTPS_PROXY": "http://127.0.0.1:1",
+            "MIR_LOCAL_SOURCE": str(folder / "none"),
+        }  # fmt: skip
+
+    def command(self, release: Path, *words) -> list:
+        return ["/bin/bash", release / "install.sh", *words, "--trial"]
+
+    def run(self, release: Path, *words) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            self.command(release, *words), env=self.environment, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True,
+        )  # fmt: skip
+
+    def install(self, release: Path) -> subprocess.CompletedProcess[str]:
+        """Shows the plan, takes its value and agrees to it."""
+        words = ["--from", release]
+        shown = self.run(release, *words)
+        assert shown.returncode == 3, shown.stderr
+        return self.run(release, *words, "--agreed", shown.stdout.split()[-1])
+
+    def files(self) -> dict[str, str]:
+        found = {}
+        for path in sorted(self.home.rglob("*")):
+            name = str(path.relative_to(self.home))
+            if path.is_symlink():
+                found[name] = os.readlink(path)
+            elif path.is_file() and "mir-yoke/backups/" not in name:
+                found[name] = sha256(path.read_bytes()).hexdigest()
+        return found
+
+    def console(self, *words) -> str:
+        return subprocess.check_output(["mir", *words], env=self.environment, text=True)
+
+
+@pytest.fixture
+def person(tmp_path):
+    return Person(tmp_path)
+
+
+def test_a_plan_writes_nothing_a_yes_installs_and_back_leaves_the_home_as_it_was(person, release):
+    before = person.files()
+    shown = person.run(release, "v9.0.0", "--from", release)
+    assert shown.returncode == 3 and "Nothing was written" in shown.stdout
+    assert person.files() == before
+
+    done = person.install(release)
+    assert done.returncode == 0, done.stderr
+    assert "usage: mir" in person.console("--help")
+    installed = person.files()
+    commands = {f".claude/commands/{path.name}" for path in (ROOT / ".claude/commands").iterdir()}
+    assert commands <= set(installed)
+    copies = list(person.home.glob(".local/share/mir-yoke/backups/*/settings.json"))
+    assert [path.read_text() for path in copies] == ['{"model": "mine"}\n']
+
+    again = person.install(release)
+    assert again.returncode == 0, again.stderr
+    assert set(person.files()) == set(installed)
+
+    asked = person.run(release, "back")
+    assert asked.returncode == 3 and person.files().keys() == installed.keys()
+    gone = person.run(release, "back", "--agreed", asked.stdout.split()[-1])
+    assert gone.returncode == 0, gone.stderr
+    own = ("state.json", "config.toml")  # what the stand-ins keep
+    assert {k: v for k, v in person.files().items() if not k.endswith(own)} == before
+
+
+def damage(folder: Path) -> None:
+    data = (folder / ARCHIVE).read_bytes()
+    (folder / ARCHIVE).write_bytes(data[: len(data) // 2])
+
+
+def rename_digest(folder: Path) -> None:
+    lines = (folder / "SHA256SUMS").read_text().splitlines()
+    (folder / "SHA256SUMS").write_text("".join(f"{'0' * 64}{line[64:]}\n" for line in lines))
+
+
+def forget_digest(folder: Path) -> None:
+    (folder / "SHA256SUMS").write_text("")
+
+
+@pytest.mark.parametrize(
+    ("change", "tag", "told"),
+    [
+        (damage, "v9.0.0", "is damaged or not of this release"),
+        (rename_digest, "v9.0.0", "is damaged or not of this release"),
+        (forget_digest, "v9.0.0", "named nowhere"),
+        (lambda folder: (folder / ARCHIVE).unlink(), "v9.0.0", f"no {ARCHIVE} in the release"),
+        (lambda folder: None, "v9.0.1", "the archive holds release 9.0.0, not v9.0.1"),
+    ],
+)
+def test_a_release_that_is_not_whole_writes_nothing(person, release, tmp_path, change, tag, told):
+    folder = shutil.copytree(release, tmp_path / "changed")
+    change(folder)
+    before = person.files()
+    done = person.run(folder, tag, "--from", folder)
+    assert done.returncode == 1 and told in done.stderr
+    assert person.files() == before
+
+
+def test_a_yes_to_another_plan_and_a_foreign_home_write_nothing(person, release):
+    before = person.files()
+    other = person.run(release, "v9.0.0", "--from", release, "--agreed", "1" * 64)
+    assert other.returncode == 1 and "not the plan that was agreed to" in other.stderr
+    command = person.command(release, "v9.0.0", "--from", release)[:-1]  # without --trial
+    foreign = subprocess.run(command, env=person.environment, capture_output=True, text=True)
+    assert foreign.returncode == 1 and "the home of this account is" in foreign.stderr
+    assert person.files() == before
+
+
+@pytest.mark.parametrize(
+    ("file", "text", "told"),
+    [
+        (".local/state/mir/capability-home", "/elsewhere\n", "an installation in /elsewhere"),
+        (".local/share/mir-yoke/capabilities/active.json", "{}", "was installed in another way"),
+        (
+            ".codex/plugins/state.json",
+            '{"source": "/checkout", "plugins": {"mir-core": {"version": "1"}}}',
+            "codex has plugins of mir-yoke that came in another way",
+        ),
+    ],
+)
+def test_an_installation_made_another_way_is_left_alone(person, release, file, text, told):
+    (person.home / file).parent.mkdir(parents=True, exist_ok=True)
+    (person.home / file).write_text(text)
+    before = person.files()
+    done = person.run(release, "v9.0.0", "--from", release)
+    assert done.returncode == 1 and told in done.stderr
+    assert person.files() == before
+
+
+@pytest.mark.parametrize("sign", [signal.SIGINT, signal.SIGHUP, signal.SIGKILL])
+def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, sign):
+    """Ctrl-C is taken back, a closed window changes nothing, the next run clears a kill."""
+    value = person.run(release, "v9.0.0", "--from", release).stdout.split()[-1]
+    (person.home / "hold").write_text("mir-content")
+    command = person.command(release, "v9.0.0", "--from", release, "--agreed", value)
+    running = subprocess.Popen(
+        command, env=person.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, start_new_session=True,
+    )  # fmt: skip
+    end = time.monotonic() + 60
+    while not (person.home / "held").exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    os.killpg(running.pid, sign)
+    (person.home / "go").touch()
+    running.communicate(timeout=60)
+    share = person.home / ".local/share/mir-yoke"
+    linked = (person.home / ".local/bin/mir").is_symlink()
+    assert (running.returncode == 0) == linked == (sign == signal.SIGHUP)
+    if sign == signal.SIGINT:
+        assert not (share / "account").exists() and not (share / "capabilities/active").exists()
+
+    done = person.install(release)
+    assert done.returncode == 0, done.stderr
+    assert ("cut off" in done.stdout) == (sign == signal.SIGKILL)
+    assert "usage: mir" in person.console("--help")
+    assert not (share / "capabilities/.apply.lock").exists()
+
+
+def test_a_newer_and_an_older_release_keep_a_command_that_a_person_changed(person, release):
+    newer = publish(release.parent, "v9.1.0", command="\nOne more line.\n")
+    commands = person.home / ".claude/commands"
+    assert person.install(release).returncode == 0
+    (commands / "analyze-design.md").write_text("mine\n")
+    old = (commands / "review-code.md").read_text()
+
+    done = person.install(newer)
+    assert done.returncode == 0, done.stderr
+    assert (commands / "review-code.md").read_text() == old + "\nOne more line.\n"
+    assert "kept: " in done.stdout and (commands / "analyze-design.md").read_text() == "mine\n"
+
+    done = person.install(release)
+    assert done.returncode == 0, done.stderr
+    assert (commands / "review-code.md").read_text() == old
+
+
+def test_the_profile_of_an_owner_is_planned_then_applied(person, release):
+    profile = ROOT / "templates/account-profile"
+    assert "install a release first" in person.run(release, "profile", profile).stderr
+    assert person.install(release).returncode == 0
+    before = person.files()
+    shown = person.run(release, "profile", profile)
+    assert shown.returncode == 3, shown.stderr
+    assert person.files() == before
+    done = person.run(release, "profile", profile, "--agreed", shown.stdout.split()[-1])
+    assert done.returncode == 0, done.stderr
+    assert (person.home / ".claude/CLAUDE.md").is_file()
+    assert json.loads((person.home / ".claude/settings.json").read_text())["model"] == "mine"

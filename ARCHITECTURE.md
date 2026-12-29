@@ -40,7 +40,8 @@ The detailed architecture of the main flow, with a code pointer for each stateme
 - **Entry command**: [`native/handoff-packet/src/mir_init.rs`](native/handoff-packet/src/mir_init.rs)
   with its planner. The kinds of repository are data in [`config/repo-kinds/`](config/repo-kinds/).
 - **Hooks**: [`hooks.json`](plugins/mir-lifecycle-hooks/hooks/hooks.json) registers the four common
-  events, nine project jobs and three side jobs: the guard, the session start and the merge gate.
+  events, nine project jobs and four side jobs: the guard, the session start, the merge gate and
+  the closing check.
   `project-hooks` runs the jobs. `guard-launcher` runs the guard under a time limit.
 - **Skills**: `mir-core`, `mir-code` and `mir-content` under [`plugins/`](plugins/), one tree for both
   CLIs. A skill loads from its own package and needs no file of this repository.
@@ -60,7 +61,8 @@ The detailed architecture of the main flow, with a code pointer for each stateme
   common contract of `mir-core:ontology`.
 - **Forms**: [`recipes/project-agent-kit/`](recipes/project-agent-kit/) holds the record form that
   `mir-init` reads and the recipe for a new project; [`templates/common-harness/`](templates/common-harness/)
-  holds the files by which older copies are recognized. [`starter/`](starter/) is the four-file way
+  holds the files by which older copies are recognized;
+  [`templates/account-profile/`](templates/account-profile/) is an example for `mir-init account`. [`starter/`](starter/) is the four-file way
   without an install.
 
 ## Rules that hold everywhere

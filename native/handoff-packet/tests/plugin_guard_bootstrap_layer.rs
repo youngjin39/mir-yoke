@@ -343,6 +343,76 @@ fn policy_drift_invalid_until_guard_reissues() {
     }
 }
 
+/// A slip in the policy must not lock its own repair out: the jobs that read the file say so, and
+/// the rules that need none of it hold.
+#[test]
+fn an_invalid_policy_can_be_repaired_from_the_session() {
+    let project = Project::converted();
+    project.assert_passes(true, "issue");
+    let policy = project.root.join(POLICY);
+    for text in [
+        "",
+        "{\"schema_version\": 1, \"stop_audit\": {",
+        "{\"schema_version\": 1, \"stop_audit\": {\"of_a_newer_release\": 1}}",
+    ] {
+        write(&policy, text);
+        for plugin in [false, true] {
+            let repair = json!({"session_id": format!("{plugin}{}", text.len()), "tool_name": "Write",
+                "tool_input": {"file_path": POLICY, "content": POLICY_V1}});
+            let output = project.run(plugin, repair.to_string().as_bytes());
+            assert_eq!(output.status.code(), Some(0), "{text}: {output:?}");
+            let said = String::from_utf8(output.stdout).unwrap();
+            assert!(
+                said.contains("project-policy.json cannot be used ("),
+                "{said}"
+            );
+            let again = project.run(plugin, repair.to_string().as_bytes());
+            assert!(
+                again.status.success() && again.stdout.is_empty(),
+                "{again:?}"
+            );
+            let output = project.run(plugin, SECRET);
+            assert_eq!(output.status.code(), Some(2), "{text}: {output:?}");
+            let refusal = String::from_utf8(output.stderr).unwrap();
+            assert!(refusal.starts_with(POLICY_BLOCK), "{refusal}");
+        }
+    }
+    write(&policy, POLICY_V1);
+    project.assert_passes(true, "repaired");
+    assert_eq!(project.central_state(), "ready");
+
+    // A new clone has no receipt yet.
+    fs::remove_file(project.root.join(RECEIPT)).unwrap();
+    write(&policy, "{");
+    assert_eq!(project.run(true, READ).status.code(), Some(0));
+    // The gate of a project that is not converted stays closed.
+    write(&project.root.join(MANIFEST), "{}");
+    assert_eq!(project.run(true, READ).status.code(), Some(2));
+}
+
+/// Monitor runs its command in the shell of Bash, so the same rules hold; its socket form has none.
+#[test]
+fn the_command_of_a_monitor_is_judged_as_one_of_bash() {
+    let project = Project::converted();
+    for (input, code) in [
+        (json!({"command": "sudo id", "timeout_ms": 1000}), 2),
+        (
+            json!({"command": "tail -f build.log", "timeout_ms": 1000}),
+            0,
+        ),
+        (
+            json!({"ws": {"url": "wss://example.invalid"}, "timeout_ms": 1000}),
+            0,
+        ),
+    ] {
+        for plugin in [false, true] {
+            let call = json!({"session_id": "m", "tool_name": "Monitor", "tool_input": input});
+            let output = project.run(plugin, call.to_string().as_bytes());
+            assert_eq!(output.status.code(), Some(code), "{input}: {output:?}");
+        }
+    }
+}
+
 #[test]
 fn converted_edit_reissued_and_ready() {
     let project = Project::converted();

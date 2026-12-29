@@ -10,15 +10,21 @@ use std::path::{Path, PathBuf};
 mod apply;
 mod convert;
 mod guard_copy;
+mod guide;
 pub(crate) mod kind;
 mod kit_record;
 mod knowledge;
 pub(crate) mod policy;
 mod receipt;
 mod registrations;
+mod renew;
+mod simple_call;
 mod tests_contract;
 pub use apply::{ApplyError, apply_conversion};
 use convert::{ADOPTION_SCRIPTS, CENTRAL, GENERATED, read_bounded, read_file};
+pub use guide::{blocked_meaning, refusal_remedy};
+pub use policy::unusable_policy;
+pub use renew::Backup;
 pub use tests_contract::plan_with_tests;
 const KIT_DIGESTS: &str = include_str!("../data/kit-digests.tsv");
 const MANIFEST: &str = "config/bootstrap-adoption.json";
@@ -31,6 +37,8 @@ const STARTER: &str = "HARNESS.md";
 const LOCAL_SETTINGS: &str = ".claude/settings.local.json";
 const DELIVERY_SETTINGS: &[&str] = &[GENERATED[0], GENERATED[1], LOCAL_SETTINGS];
 const GUARD_SCRIPT: &str = ".claude/hooks/pre-tool-use.sh";
+/// Shipped by earlier releases, but in no index of the planner.
+const SESSION_START_SCRIPT: &str = ".claude/hooks/session-start.sh";
 const PRE_MERGE_SCRIPT: &str = ".claude/hooks/pre-merge-gate.sh";
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -53,6 +61,8 @@ pub struct InitPlan {
     attention: Vec<Attention>,
     conversion: Option<Conversion>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    renew: Option<renew::RenewReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     knowledge: Option<knowledge::Knowledge>,
     // The operator's confirmation that the project keeps its own console wrapper.
     #[serde(skip)]
@@ -65,6 +75,9 @@ pub struct Conversion {
     pub operations: Vec<ConversionOperation>,
     pub refusals: Vec<Refusal>,
     pub notes: Vec<ConversionNote>,
+    /// Present while a renewal is planned.
+    #[serde(skip)]
+    renewal: Option<renew::Renewal>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -242,6 +255,9 @@ impl InitPlan {
                 let _ = writeln!(text, "{note}");
             }
         }
+        if let Some(renew) = &self.renew {
+            renew.render(self.conversion.as_ref(), &mut text);
+        }
         if let Some(tests) = &self.tests
             && let Ok(report) = serde_json::to_string(tests)
         {
@@ -271,6 +287,7 @@ impl InitPlan {
             tests: None,
             attention: Vec::new(),
             conversion: None,
+            renew: None,
             knowledge: None,
             keep_wrapper: false,
         }
@@ -364,7 +381,7 @@ pub fn plan_with(
         console_available,
         extra_index,
         keep_wrapper,
-        switch_plugins: false,
+        ..PlanOptions::default()
     };
     plan_with_options(target, provider_revision, &options)
 }
@@ -385,6 +402,8 @@ pub struct PlanOptions<'a> {
     pub keep_wrapper: bool,
     /// With a kind, also plans its plugin switches where a declaration already exists.
     pub switch_plugins: bool,
+    /// Also takes changed Mir copies and their registrations in any simple spelling.
+    pub renew: bool,
 }
 
 /// Plans with every option at once; the entries above are this with fewer options.
@@ -400,6 +419,7 @@ pub fn plan_with_options(
         extra_index,
         keep_wrapper,
         switch_plugins,
+        renew,
     } = *options;
     let unreadable = || {
         let git = git_state(target, target.join(".git").symlink_metadata().is_ok());
@@ -506,12 +526,24 @@ pub fn plan_with_options(
         return plan;
     }
     plan.keep_wrapper = keep_wrapper;
-    let declaration = read_file(target, Path::new(DECLARATION));
-    let kind_except = kind::except(chosen_kind, except, matches!(declaration, Ok(None)));
-    let except = kind_except.as_deref().unwrap_or(except);
+    let mut declaration = read_file(target, Path::new(DECLARATION));
     let record = read_file(target, Path::new(KIT));
     let kit_marker_present = plan.channels.iter().any(|channel| channel.marker == KIT);
     let opt_in = matches!(record, Ok(None)) || (record.is_err() && !kit_marker_present);
+    let provider = crate::bootstrap_state::provider(target);
+    // The provider's hook files are the sources, so nothing there is renewed.
+    let mut renewal = (renew && !provider).then(renew::Renewal::default);
+    if let Some(renewal) = renewal.as_mut().filter(|_| opt_in)
+        && let Ok(Some(bytes)) = &declaration
+        && renew::older_form(bytes)
+    {
+        // The plan writes the declaration as if none stood there, and keeps the pre-image.
+        renewal.declaration = Some(crate::digest::sha256(bytes));
+        renewal.changed.insert(DECLARATION);
+        declaration = Ok(None);
+    }
+    let kind_except = kind::except(chosen_kind, except, matches!(declaration, Ok(None)));
+    let except = kind_except.as_deref().unwrap_or(except);
     let bytes = declaration.as_ref().ok().and_then(|bytes| bytes.as_deref());
     let central = bytes == Some(CENTRAL);
     let parsed = bytes.and_then(PluginDeclaration::parse);
@@ -554,7 +586,14 @@ pub fn plan_with_options(
     };
     let serves_session_start = serves_side("session-start");
     let serves_pre_merge_gate = serves_side("pre-merge-gate");
-    let provider = crate::bootstrap_state::provider(target);
+    if let Some(renewal) = renewal.as_mut().filter(|_| opt_in) {
+        renewal
+            .side
+            .extend(serves_session_start.then_some("session-start"));
+        renewal
+            .side
+            .extend(serves_pre_merge_gate.then_some("pre-merge-gate"));
+    }
     if has_project {
         plan.declared = parsed.filter(|_| !central);
         plan.managed = managed_copies(target, plan.declared.is_some(), opt_in, provider);
@@ -572,10 +611,13 @@ pub fn plan_with_options(
         except,
         console_available,
         guard_copy::extra_index(extra_index).map(|extra| selects_after_conversion.then_some(extra)),
+        renewal,
         &mut plan,
     );
     policy::check_policy(target, &mut plan, &mut conversion);
-    let guards = if selects_after_conversion || excepted {
+    // A renewal that deletes the guard removes every registration of it or refuses with its name.
+    let guard_goes = conversion.renewal.as_ref().is_some_and(|r| r.guard);
+    let guards = if selects_after_conversion && !guard_goes || excepted {
         // The provider keeps the script, so a registration edit can remove the guard on its own.
         let edits = if provider && selects_after_conversion {
             conversion.operations.as_slice()
@@ -618,7 +660,7 @@ pub fn plan_with_options(
             detail: None,
         });
     }
-    if selects_after_conversion && guard_script_present(target) {
+    if selects_after_conversion && !guard_goes && guard_script_present(target) {
         // The plugin's guard does not run there: removing the registration would drop a layer.
         guard_refusals.extend(
             unserved_guard_registrations(target, &delivery_kept)
@@ -648,10 +690,12 @@ pub fn plan_with_options(
         conversion.operations.clear();
         conversion.refusals.extend(guard_refusals);
     } else if excepted && !guards.is_empty() {
-        retain_guard_registrations(&mut conversion, &guards, guard_target(target).as_deref());
+        let renews = conversion.renewal.is_some() && opt_in;
+        let guard = guard_target(target);
+        retain_guard_registrations(&mut conversion, &guards, guard.as_deref(), renews);
         refuse_kept_duplicates(target, &mut conversion, plan.declared.as_ref());
     }
-    if serves_session_start && codex_kept && own_session_start(target) {
+    if serves_session_start && codex_kept && own_session_start(target, &conversion) {
         conversion.notes.push(ConversionNote {
             kind: "own-session-start",
             path: Some(GENERATED[1].into()),
@@ -688,6 +732,8 @@ pub fn plan_with_options(
     );
     // After the kind's writes, so a planned write on receipt evidence is noted.
     receipt::add_notes(target, &mut conversion);
+    plan.renew = (conversion.renewal.is_some())
+        .then(|| renew::RenewReport::new(target, options, &conversion));
     plan.conversion = Some(conversion);
     plan.managed.sort_by_key(|copy| copy.path);
     plan
@@ -790,8 +836,13 @@ fn own_pre_merge_gate(
 }
 
 /// Whether the Codex hooks file starts sessions with a group that is not compact-only.
-fn own_session_start(root: &Path) -> bool {
-    let Ok(Some(bytes)) = read_file(root, Path::new(GENERATED[1])) else {
+/// A renewal can remove such a group, so there the plan's bytes count.
+fn own_session_start(root: &Path, conversion: &Conversion) -> bool {
+    let planned = (conversion.operations.iter())
+        .find(|operation| conversion.renewal.is_some() && operation.path == GENERATED[1])
+        .and_then(|operation| operation.bytes.clone());
+    let Some(bytes) = planned.or_else(|| read_file(root, Path::new(GENERATED[1])).ok().flatten())
+    else {
         return false;
     };
     serde_json::from_slice::<Value>(&bytes).is_ok_and(|value| {
@@ -820,7 +871,12 @@ fn guard_target(root: &Path) -> Option<PathBuf> {
     script.strip_prefix(&root).ok().map(Path::to_path_buf)
 }
 
-fn retain_guard_registrations(conversion: &mut Conversion, guards: &[&str], target: Option<&Path>) {
+fn retain_guard_registrations(
+    conversion: &mut Conversion,
+    guards: &[&str],
+    target: Option<&Path>,
+    renews: bool,
+) {
     // A whole-file Kit deletion also subsumes edits to its dependencies, and no
     // operation may change the file a retained guard link resolves to.
     if let Some(operation) = conversion.operations.iter().find(|operation| {
@@ -834,6 +890,11 @@ fn retain_guard_registrations(conversion: &mut Conversion, guards: &[&str], targ
         });
         conversion.state = "refused";
         conversion.operations.clear();
+        return;
+    }
+    // A renewal without a Kit record removes the registrations of the other jobs one by one and
+    // deletes only scripts that nothing left behind names.
+    if renews {
         return;
     }
     // Keep the hook tree intact because retained commands may have indirect dependencies.

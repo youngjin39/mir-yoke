@@ -49,7 +49,7 @@
   reason: "downloading and executing remote shell scripts is high-risk"
 
 - id: dd-of-device
-  pattern: 'dd[[:space:]]+.*of=/dev/(sd[a-z]|nvme[0-9]+n[0-9]+|disk[0-9]+|vd[a-z]|hd[a-z])'
+  pattern: 'dd[[:space:]]+.*of=/dev/(sd[a-z]|nvme[0-9]+n[0-9]+|r?disk[0-9]+|vd[a-z]|hd[a-z])'
   severity: block
   reason: "dd to a block device can destroy the disk"
 

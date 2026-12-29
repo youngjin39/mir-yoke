@@ -9931,7 +9931,7 @@
     }
   ],
   "sources": {
-    ".ai-harness/deny-list.yaml": "8770cc06b5bc1c20d63d50b558ebf3df721ca3413c1223ef7684f6219fe353ba",
+    ".ai-harness/deny-list.yaml": "4f949f8f18f4d8f6a9bc7d1f0a1e9f07b111dff0a41cce903c1805e7bf7688ce",
     ".claude/hooks/pre-tool-use.sh": "09cd14a0b0b0eeb276aae5fe8ba77f8f7c455c2ebf39843fa1f9c7bd719848a3"
   }
 }

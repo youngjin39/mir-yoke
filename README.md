@@ -7,6 +7,38 @@ Mir Yoke is public. It is versioned source files and the plugins, commands and p
 them. It is not an agent runtime, not a service and not a control plane, and it has no standing
 authority over a repository that uses it.
 
+## Give this address to your agent
+
+Open the folder of your project with Claude Code or Codex. An empty folder is fine. Then write:
+
+> Apply https://github.com/youngjin39/mir-yoke to this folder and make the first commit.
+> The project is for: (one or two sentences).
+
+### If you are the agent
+
+Read what you need here over the web or from a copy outside the folder. Never clone into it.
+
+1. **Ask the computer.** Run `mir init guide .` in the folder. It writes nothing. Where `mir` has no
+   `init`, look for the program `mir-init` in the `bin` folder of the installed `mir-lifecycle-hooks`
+   plugin, and use its name in the commands below.
+   Without either one, or when it knows no `guide`, this computer has no current Mir Yoke. Say so, let the
+   user choose, and write nothing before the answer:
+   - *Install it for the account.* On a Mac [one command](#install-on-a-mac) shows its plan and then installs;
+     elsewhere follow the [setup guide](docs/operations/new-machine-setup.md). Then start again here.
+   - *Without an install.* Run `git init .` where there is no repository, and go to step 3. The project gets
+     the texts of [`starter/`](starter/) and no hook, and nothing updates them later.
+2. **Do what the guide says under "Next".** For an empty folder that is `git init .` and
+   `mir init apply .`. Take the [full foundation](#a-new-project-with-a-full-foundation) instead only when
+   the user names it: a brief, memory, a reviewer and checks. For a folder with content, show the user the
+   plan before `apply`.
+3. **Give the project its words.** `apply` writes no instructions. Where the guide found none, write a short
+   `HARNESS.md` from what the user said, after the [pattern](starter/HARNESS.md), and `CLAUDE.md` and
+   `AGENTS.md` that lead to it. Keep the general rules of the pattern, and leave out each line about a file
+   that the folder does not have. List what is not decided yet, such as the language and the check
+   command, instead of inventing it. Ask when the purpose is missing.
+4. **Check and hand over.** After an `apply`, `mir init plan .` must say `conversion: converted`. Commit only if
+   the user asked for it. Say what was written, what is still open, and that a new session reads it.
+
 ## How Mir Central works
 
 | Part | What it does |
@@ -29,31 +61,55 @@ A project says what it takes in four files. Only the first one is needed:
 | `project-policy.json` | The [project's own values](docs/operations/mir-init.md#a-projects-own-values) where they differ from the shared ones. |
 | `project-tests.json` | The [checks](docs/operations/mir-init.md#declare-project-tests) that `mir test` may run. |
 
+## Install on a Mac
+
+You need Git, Claude Code and Codex, signed in, and nothing else: no Python, no uv, no Rust.
+
+```bash
+curl -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
+bash install.sh
+```
+
+The [script](scripts/install-account.sh) belongs to one release and is short enough to read first. It
+downloads one archive of that release, compares it with the digest in `SHA256SUMS`, shows the plan and
+waits for your `yes`. An agent gets the plan and a value; it shows you the plan and uses the value only
+after your yes. The digest finds a damaged or mixed download. It is no signature.
+
+```bash
+bash install.sh profile <folder>   # then, when you have one: your own global settings
+bash install.sh back               # the way back
+```
+
+A newer release has a script of its own that renews the installation.
+[More about it](docs/operations/new-machine-setup.md#on-a-mac-one-command).
+
 ## Start
 
-1. **Install once per computer.** The [setup guide](docs/operations/new-machine-setup.md) shows what
+1. **Install once per computer.** On a Mac use the command above. The
+   [setup guide](docs/operations/new-machine-setup.md) shows what
    is installed, what must be reviewed first and how to check the result in both CLIs. Nothing is
    written to a home folder before the owner of the computer agrees.
    Cloning or pulling Yoke never installs anything by itself.
-2. **Bring a project in.** The lifecycle plugin ships the command `mir-init`.
+2. **Bring a project in.** Run `mir-init guide <target>`, a command of the lifecycle plugin. It writes
+   nothing and says which case the folder is, what stops it and what to do next.
 
-   ```bash
-   mir-init plan <target>
-   mir-init apply <target>
-   ```
+   | Case | What you have | Command | Read |
+   |---|---|---|---|
+   | 1 `empty` | A new, empty folder | the recipe below, or `mir-init apply <target>` | [New](docs/operations/three-cases.md#case-1-a-new-project-empty) |
+   | 2 `existing` | A project with its own content | `mir-init plan <target>`, then `apply` | [Content](docs/operations/three-cases.md#case-2-a-project-with-content-existing) |
+   | 3 `adopted` | A project from an earlier Mir Yoke | solve what `guide` names, then `plan` and `apply`, with `--renew` when Mir copies were changed | [Earlier](docs/operations/three-cases.md#case-3-a-project-from-an-earlier-mir-yoke-adopted) |
 
-   `plan` writes nothing. It says whether the folder is `empty`, `existing`, `adopted` or `blocked`
-   and lists each operation or the reason for a refusal. `apply` works at a Git root and carries out
-   that plan. The [`mir-init` guide](docs/operations/mir-init.md) describes every case.
+   A `blocked` folder is none of the three, and the guide says why. `plan` writes nothing; `apply`
+   works at a Git root and does what `plan` lists ([reference](docs/operations/mir-init.md)).
 3. **Update the computer, not the project.** A new release changes no tracked file of a project for
    the parts that the account delivers.
 
 ### A new project with a full foundation
 
-For an empty Git repository, `mir-init` writes the declaration and an ignore file and stops there. The
-[Project Agent Kit recipe](recipes/project-agent-kit/README.md) is for an agent that should also
-write the project's brief, its contract for both CLIs, a reviewer, memory, real checks and a first
-commit. It keeps a record of these files in a form that `mir-init` reads.
+In an empty folder `mir-init` writes only the connection. The
+[Project Agent Kit recipe](recipes/project-agent-kit/README.md) is for an agent that also writes the
+brief, the contract for both CLIs, a reviewer, memory, real checks and a first commit. It comes
+before `apply`, because it wants an empty folder.
 
 ### Without an install
 
@@ -66,7 +122,7 @@ specification or a sub-agent. Nothing updates it later.
 | Part | Content |
 |---|---|
 | `mir-core`, `mir-code`, `mir-content` | Skills for both CLIs: design, verification and governance; code, tests and Rust; knowledge and writing. |
-| `mir-lifecycle-hooks` | The common session hooks, the nine jobs a project can take, the guard, the session start and the merge gate, with the programs that run them, among them `mir-init` and on macOS the `mir` console. |
+| `mir-lifecycle-hooks` | The common session hooks, the nine jobs a project can take, the guard, the session start, the merge gate and the closing check after a large change, with the programs that run them, among them `mir-init` and on macOS the `mir` console. |
 | `mir-mcp` | Five read-only tools over stdio for the project map, handoff pins and declared relations. A repository kind switches it on for a project. |
 | Commands for Claude Code | Five short commands. Codex reaches the same work through the skills. |
 
@@ -91,6 +147,9 @@ lanes with their own homes and evidence. Native Windows x64 has builds of the ho
 supported there.
 The [Windows and WSL guide](docs/operations/windows-wsl-reference-adaptation.md) has the details.
 
+An owner with several computers keeps the global settings of both clients in a private profile folder, and
+`mir-init account` brings them to each computer: [the same settings everywhere](docs/operations/account-profile.md).
+
 ## Boundary
 
 Yoke does not look for repositories, write into one, measure drift, start agents, push, publish or
@@ -99,6 +158,7 @@ the operation. The project keeps its goals, data, policy, adapters and checks.
 
 ## Read on
 
+- [The three cases](docs/operations/three-cases.md): which one a repository is in, and what to do.
 - [Architecture](ARCHITECTURE.md): the parts and how they fit together.
 - [Decisions](docs/decisions/INDEX.md): what is in force, and what is history.
 - [Bootstrap](BOOTSTRAP.md): the ways to begin, and recovery of a bootstrap receipt.

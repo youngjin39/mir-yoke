@@ -4,8 +4,10 @@ use std::process::{Command, Output};
 use tempfile::TempDir;
 
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]\n",
-    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests] [--renew]\n",
+    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]] [--renew --renew-plan <sha256>]\n",
+    "       mir-init guide [<target>] [--except <job>]...\n",
+    "       mir-init account <plan|apply|restore> ... (see mir-init account --help)\n",
 );
 const REVISION: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const REVISION_64: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
@@ -651,7 +653,12 @@ fn cli_all_jobs_check_counts_only_plugin_jobs() {
         "stop-failure-audit",
         "prompt-submit",
     ];
-    let side = ["pre-tool-use", "session-start", "pre-merge-gate"];
+    let side = [
+        "pre-tool-use",
+        "session-start",
+        "pre-merge-gate",
+        "closing-check",
+    ];
     // Eight plugin jobs and every side job leave one plugin job served.
     let tree = tempfile::tempdir().unwrap();
     git_root(&tree, "target");
@@ -672,4 +679,66 @@ fn cli_all_jobs_check_counts_only_plugin_jobs() {
         .copied()
         .collect();
     check_except_usage(&nine, "cannot except all jobs");
+}
+
+/// The console on PATH reaches the same program, and prints commands that run there.
+#[test]
+fn mir_init_is_the_same_program_under_the_name_of_the_console() {
+    let tree = TempDir::new().unwrap();
+    // The name of the folder must not be rewritten with the commands.
+    let target = "mir-init new";
+    git_root(&tree, target);
+    let console = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mir"))
+            .current_dir(tree.path())
+            .env("MIR_CAPABILITY_HOME", tree.path().join("capabilities"))
+            .arg("init")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let named = |bytes: Vec<u8>| {
+        String::from_utf8(bytes)
+            .unwrap()
+            .replace(target, "TARGET")
+            .replace("mir-init ", "mir init ")
+            .replace("mir-init:", "mir init:")
+            .replace("TARGET", target)
+    };
+    for args in [
+        &["--help"][..],
+        &["account", "--help"],
+        &["account"],
+        &["account", "apply", "profile"],
+        &["other"],
+        &["plan", target, "--except", "other"],
+        &["plan", target],
+        &["plan", target, "--json"],
+        &["guide", target],
+        &["guide", "missing"],
+        &["apply", target, "--renew", "--tests-plan"],
+    ] {
+        let own = run(&tree, args);
+        let through = console(args);
+        assert_eq!(through.status.code(), own.status.code(), "{args:?}");
+        assert_eq!(
+            String::from_utf8(through.stdout).unwrap(),
+            named(own.stdout),
+            "{args:?}"
+        );
+        assert_eq!(
+            String::from_utf8(through.stderr).unwrap(),
+            named(own.stderr),
+            "{args:?}"
+        );
+    }
+    let guide = String::from_utf8(console(&["guide", target]).stdout).unwrap();
+    assert!(
+        guide.contains("    mir init apply 'mir-init new'\n"),
+        "{guide}"
+    );
+    assert_eq!(console(&["apply", target]).status.code(), Some(0));
+    let again = console(&["plan", target]);
+    let again = String::from_utf8(again.stdout).unwrap();
+    assert!(again.contains("conversion: converted\n"), "{again}");
 }

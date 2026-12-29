@@ -10,7 +10,7 @@ stdin data. The pre-commit worker's fixture commands print markers or exit.
 ## Provenance
 
 - The shell guard SHA-256 is `09cd14a0b0b0eeb276aae5fe8ba77f8f7c455c2ebf39843fa1f9c7bd719848a3`.
-- The shipped deny list SHA-256 is `8770cc06b5bc1c20d63d50b558ebf3df721ca3413c1223ef7684f6219fe353ba`.
+- The shipped deny list SHA-256 is `4f949f8f18f4d8f6a9bc7d1f0a1e9f07b111dff0a41cce903c1805e7bf7688ce`.
 
 The hashes are also stored in `sources` and checked by the shell lane. Each
 `shell` object comes from a live shell capture with the case's setup, stdout

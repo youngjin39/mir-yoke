@@ -15,7 +15,12 @@ pub const PLUGIN_JOBS: [&str; 9] = [
     "post-edit-memory-sync",
 ];
 /// Jobs served outside the nine-job projection, in their written order.
-pub const SIDE_JOBS: [&str; 3] = ["pre-tool-use", "session-start", "pre-merge-gate"];
+pub const SIDE_JOBS: [&str; 4] = [
+    "pre-tool-use",
+    "session-start",
+    "pre-merge-gate",
+    "closing-check",
+];
 pub const MAX_DECLARATION_BYTES: usize = 65_536;
 
 #[derive(Deserialize)]
@@ -44,6 +49,8 @@ pub struct PluginDeclaration {
     session_start: bool,
     #[serde(skip)]
     pre_merge_gate: bool,
+    #[serde(skip)]
+    closing_check: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -100,6 +107,10 @@ impl PluginDeclaration {
                 .as_ref()
                 .is_none_or(|jobs| jobs.contains("pre-merge-gate"))
                 && !except.contains("pre-merge-gate"),
+            closing_check: jobs
+                .as_ref()
+                .is_none_or(|jobs| jobs.contains("closing-check"))
+                && !except.contains("closing-check"),
         })
     }
 
@@ -126,6 +137,7 @@ impl PluginDeclaration {
             "pre-tool-use" => self.pre_tool_use,
             "session-start" => self.session_start,
             "pre-merge-gate" => self.pre_merge_gate,
+            "closing-check" => self.closing_check,
             _ => false,
         }
     }

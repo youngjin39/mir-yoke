@@ -64,6 +64,35 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Added
 
+- The guard judges the command of the tool `Monitor` of Claude Code as one of `Bash`. It ran in the same shell and passed every rule.
+- An invalid `harness/project-policy.json` no longer locks a converted project. The bootstrap gate stays out until the file
+  is repaired, every other rule holds, and each session hears once which file it is and why.
+- A session start says so when the programs of the hook plugin do not start. Guard, handoff and project hooks were off without a word.
+- The guard refuses three more removals that nothing brings back: the whole folder as `"$PWD"` or `"$(pwd)"`, and a forced or recursive
+  removal of `secrets`. A folder below, such as `"$PWD/build"`, passes as before.
+- Two rows of the shipped deny list hold in every project that has no row of the same id: a recursive `chmod 777` and a `dd` to a device.
+  A mistake in a project's own `.ai-harness/deny-list.yaml` no longer refuses the edit that repairs it.
+- One command installs Mir Yoke for the account of a Mac: `install.sh` of a release. It downloads one archive, compares it with
+  `SHA256SUMS`, shows the plan, waits for a yes and hands over to the capability manager. It needs no Python, uv or
+  Rust. `install.sh profile <folder>` applies an account profile afterwards, and `install.sh back` takes the
+  installation away. A version tag now publishes these files (`scripts/build-release-archive.sh`).
+- `mir-init plan <target> --renew` previews, and `mir-init apply <target> --renew --renew-plan <sha256>` carries
+  out, the renewal of a project from an earlier Mir Yoke whose Mir copies were changed. The changed copies and
+  the hook commands that only call them go or are replaced, after a complete backup in `.mir/renewed/`. What the
+  project wrote itself stays. `apply` needs the digest of exactly that preview.
+- `mir-init guide <target>` says in plain words which of the three cases a folder is, what is there
+  (`keep`, `goes` or `decide`), what stops an update with a remedy for each refusal code, and the next
+  commands. It writes nothing and prints no value from a settings file. `plan` and `apply` are unchanged. The new page
+  [The three cases](docs/operations/three-cases.md) goes with it.
+- `mir init <arguments>` is `mir-init` under the native console, which stands on PATH, so a person or an agent finds it.
+  The README says in four steps what an agent does that got the address of Mir Yoke and a folder.
+- `mir-init account plan|apply|restore` brings the global settings of Claude Code and Codex from a private
+  profile folder to another computer. What a person wrote there stays, what is missing is added, and what an
+  earlier apply wrote and nobody changed is renewed. What the profile no longer names is `left` until
+  `--take` removes it, and `plan --unlisted` lists what the profile misses. `apply` needs the digest of the plan and makes a backup,
+  and `restore` goes back. A profile that looks like it holds a credential is refused. The format and an
+  example with neutral values: [the guide](docs/operations/account-profile.md), `templates/account-profile/`.
+  Observed on macOS only.
 - `mir memory` runs in the native console without a Python interpreter.
 - A release reaches the machine that holds the source repository without a push. The account
   record `.local/state/mir/local-source.json` names the local repository and the folder of the
@@ -171,8 +200,20 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   subcommands, skills and MCP tools of the call (`use`), as fixed words. It holds no command, path or
   argument. A refusal of the bootstrap gate gets a line, too, where the project serves the guard.
 
+- The job `closing-check` ends large work with one check. When 10 or more files changed since the start of the
+  session or the last check, the session goes on once: it compares documents, memory and declared checks with
+  the changed files, repairs what belongs to the work and gives its final answer again. A question or a small
+  edit ends as before, and a failure of the job never keeps a session. A project whose declaration says
+  `"jobs": "all"` has it at once. The family `closing_check` of `harness/project-policy.json`, or the member
+  of the same name in the account file, sets `mode` (`continue`, `notice` or `off`) and `files`;
+  `mir settings` shows both.
+
 ### Changed
 
+- The descriptions of `mir-core:verify` and `mir-core:automation` no longer claim the inspection of a repository
+  (`mir-core:repo-maintenance`) and ordinary browsing. `mir-code:code-review` takes the risks of a project's own
+  review skill as criteria. The parity check of `mir-core:repo-maintenance` also accepts a `CLAUDE.md` that only
+  imports `AGENTS.md`.
 - `mir`, `mir --help` and `mir help` give one line for each command. The help of `mir memory`, `mir context`,
   `mir relations`, `mir policy`, `mir problem` and `mir settings` says in plain words what a command and its
   arguments are for; the numbers of old decisions are gone from it. `mir policy resolve --help` works.
@@ -363,6 +404,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `no_op[unchanged]`, and the text stayed out of every search.
 - `mir memory reconcile-missing --db` from another folder no longer ends the facts of documents that are still in their project.
 - The snapshot of a compaction names every open step that `mir loop` reads, such as `Step 2: text | TODO`.
+- The snapshot of a compaction or a session end no longer records `Working tree clean` or a count of changed paths. An old
+  count looked like the present one, and in a project whose Git tracks the handoff the new line made a clean tree dirty.
+  The section names the two commands that show the state, and the jobs start no Git. The compaction script of the Project
+  Agent Kit does the same.
+- `mir loop next` gives the `reason=...` of a step that is marked `BLOCKED`. It answered `circuit breaker state=open` for
+  each one, which now stands only for a step without a reason.
 - The write guard finds a forced or recursive removal by its words: a target in quotes, in second place, after `--`, with
   `-rfv`, the long options or `${HOME}`. An exact path below a folder `tmp` passes in quotes. `git commit -n` counts like
   its long form, and secret names, `.git` and `.mir/memory.db` are protected in any case of the letters.

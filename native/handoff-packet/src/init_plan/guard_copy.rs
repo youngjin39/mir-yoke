@@ -81,16 +81,23 @@ pub(super) fn extra_index(bytes: &[u8]) -> Result<&str, Refusal> {
 /// What happens to the guard script of a served guard: `Some(Some(delete))` when either index
 /// holds its bytes, `Some(None)` when no entry is at its path (its helpers and folders still go),
 /// and `None` when it stays: changed, linked or unreadable, so the double-guard refusal stays
-/// the only answer for a registration of it.
-pub(super) fn plan_delete(root: &Path, extra: &str) -> Option<Option<ConversionOperation>> {
+/// the only answer for a registration of it. A renewal also deletes a changed script.
+pub(super) fn plan_delete(
+    root: &Path,
+    extra: &str,
+    result: &mut Conversion,
+) -> Option<Option<ConversionOperation>> {
     let bytes = match read_file(root, Path::new(GUARD_SCRIPT)) {
         Ok(None) => return Some(None),
         Ok(Some(bytes)) => bytes,
         Err(_) => return None,
     };
     let digest = sha256(&bytes);
-    indexed(extra, GUARD_SCRIPT, &digest)
-        .then(|| Some(operation("delete", GUARD_SCRIPT, Some(digest))))
+    let goes = indexed(extra, GUARD_SCRIPT, &digest) || result.renews_copy(GUARD_SCRIPT);
+    if let Some(renewal) = &mut result.renewal {
+        renewal.guard = goes;
+    }
+    goes.then(|| Some(operation("delete", GUARD_SCRIPT, Some(digest))))
 }
 
 /// The copy pass of a served guard whose script goes or is already gone: the guard delete, the
@@ -143,8 +150,8 @@ fn file_name(path: &str) -> &str {
 /// Every other path the public index covers that is present stays while a file that stays names
 /// it (until nothing changes), else goes when either index holds its bytes. While the guard
 /// script goes, a helper neither index holds refuses the conversion; once it is `gone`, such a
-/// helper is the project's own and stays. A path in `owned`, or one the plan already changes, is
-/// left to that pass.
+/// helper is the project's own and stays. A renewal deletes such a helper in both cases. A path
+/// in `owned`, or one the plan already changes, is left to that pass.
 fn plan_helpers(
     root: &Path,
     extra: &str,
@@ -178,7 +185,7 @@ fn plan_helpers(
         }
         return;
     }
-    if gone {
+    if gone && result.renewal.is_none() {
         // A helper neither index holds is the project's own once the guard is gone: it stays and
         // may call the others.
         helpers.retain(|(helper, bytes)| {
@@ -210,7 +217,7 @@ fn plan_helpers(
     }
     for (helper, bytes) in helpers {
         match bytes.map(|bytes| sha256(&bytes)) {
-            Some(digest) if indexed(extra, helper, &digest) => {
+            Some(digest) if indexed(extra, helper, &digest) || result.renews_copy(helper) => {
                 deletes.push(operation("delete", helper, Some(digest)))
             }
             _ if gone => {}

@@ -12,7 +12,9 @@ the plugins, MCP), [one account file](#global-settings) holds the global setting
 Since Mir Yoke 0.15.0 the `mir-lifecycle-hooks` plugin ships `mir-init` as a release binary for
 every supported target (`mir-init.exe` on Windows). After the account install it is `bin/mir-init`
 in the installed plugin, for example `active/plugins/mir-lifecycle-hooks/bin/mir-init` under the
-capability home. A source build, shown below, gives the same command.
+capability home. A source build, shown below, gives the same command. On macOS the console on PATH has
+it as `mir init`, with the same arguments, output and exit codes; the commands that it prints then start
+with `mir init`.
 
 ## Build and run
 
@@ -26,8 +28,10 @@ target/release/mir-init plan "/path/to/target" --provider-revision "$(git rev-pa
 ```
 
 ```text
-usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]
-       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]
+usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests] [--renew]
+       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]] [--renew --renew-plan <sha256>]
+       mir-init guide [<target>] [--except <job>]...
+       mir-init account <plan|apply|restore> ... (see mir-init account --help)
 ```
 
 For `plan`, the target defaults to the working directory. `--provider-revision` is the full Mir
@@ -35,7 +39,41 @@ Yoke commit to compare with; an abbreviated hash is refused. A target whose name
 hyphen is passed as `./-name`.
 
 `apply` executes the plan it makes with its own options, so pass `--except`, `--kind`,
-`--switch-plugins`, `--guard-index` and `--keep-wrapper` to both commands alike.
+`--switch-plugins`, `--guard-index`, `--keep-wrapper` and `--renew` to both commands alike.
+`--renew` takes an earlier Mir Yoke out of a project that changed its copies:
+[Renewing a changed project](#renewing-a-changed-project).
+
+### The guide
+
+`mir-init guide [<target>] [--except <job>]...` makes the same plan as `plan` and prints it as
+plain English for a person or an agent. It writes nothing and starts no process. Exit codes are those
+of `plan`. It has no other option and no JSON form; `plan` is the form for programs.
+[The three cases](three-cases.md) is the page that goes with it.
+
+| Part | What it says |
+|---|---|
+| the first lines | The case as 1, 2 or 3 of 3, and the Git state. |
+| What is here | One line for each thing present, with one word. `keep`: the project's own. `goes`: a Mir copy that `apply` removes or replaces. `decide`: look at it yourself. |
+| What stops it | The refusals of the plan, grouped by code, with the paths and a remedy, and a target that is no Git root. |
+| Next | Numbered steps with the commands for this target and the given `--except` options. |
+
+When [`--renew`](#renewing-a-changed-project) solves a refusal, the guide proposes the renewal first and
+the way by hand second. "What stops it" then has two parts: what the renewal leaves to you, and what it
+solves.
+
+`decide` marks a Mir file that the project changed, a file that was not read or is not valid, a
+missing `CLAUDE.md` or `AGENTS.md` when only the other one exists, a hook that repeats a job of the
+account, and a fixed `model` (in `.claude/settings.json`, `.claude/settings.local.json` or
+`.codex/config.toml`) or `model_reasoning_effort`.
+
+The guide reads those settings files, `.codex/hooks.json` and `.mcp.json` with the no-follow checks and
+the size limit of the conversion. It prints the names of files, keys and events, and counts: hook
+commands for each event, the ones that name a Mir script apart; the permission rules under `allow`,
+`ask` and `deny`; MCP servers, skills, agents, commands and Git hooks. It prints no value from these files,
+because settings can hold secrets. It never opens `.mir/memory.db`.
+
+`mir-init account` is about the computer and not about a repository: it brings the owner's global settings of
+Claude Code and Codex from a profile folder. It has [a guide of its own](account-profile.md).
 
 ## The three cases and what to do next
 
@@ -241,9 +279,9 @@ Run `mir-init plan <target> --except pre-compact` to preview the opt-in, then ru
 keeps its local `PreCompact` registration. Repeat `--except <job>` for up to eight distinct jobs
 chosen from `pre-compact`, `post-compact`, `compact-resume`, `stop-audit`,
 `stop-failure-audit`, `prompt-submit`, `session-end`, `post-edit-check` and
-`post-edit-memory-sync`. `--except` also takes the side jobs `pre-tool-use`, `session-start` and
-`pre-merge-gate`, which a declaration selects beside the nine; they do not count toward the
-eight, and a new declaration lists them after the plugin jobs in `except`. For an existing declaration,
+`post-edit-memory-sync`. `--except` also takes the side jobs `pre-tool-use`, `session-start`,
+`pre-merge-gate` and `closing-check`, which a declaration selects beside the nine; they do not count
+toward the eight, and a new declaration lists them after the plugin jobs in `except`. For an existing declaration,
 `--except` must match exactly the set of jobs the declaration leaves to the project. Kit
 conversion requires all nine jobs until its operations are done, except in a Kit project that
 keeps its compact scripts, described next. To change the exceptions later, edit
@@ -342,12 +380,14 @@ The plugin's hooks file registers `stop-audit` on `Stop`, `stop-failure-audit` o
 a plugin's `SessionEnd` hooks.
 The `post-edit-memory-sync` form does nothing in a project that has no `harness_a.toml`.
 The binary also accepts the side-job forms `project-hooks plugin pre-tool-use`,
-`project-hooks plugin session-start` and `project-hooks plugin pre-merge-gate`; each acts only
-when the declaration serves its job. The plugin's hooks file registers `guard-launcher
+`project-hooks plugin session-start`, `project-hooks plugin pre-merge-gate` and
+`project-hooks plugin closing-check`; each acts only when the declaration serves its job.
+The plugin's hooks file registers `guard-launcher
 PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `project-hooks` worker
 (see [When Codex cannot run the guard](#when-codex-cannot-run-the-guard)),
-`session-start` on `SessionStart` without a matcher, beside the common continuity handler, and
-`pre-merge-gate` on `PreToolUse` with matcher `^Bash$`.
+`session-start` on `SessionStart` without a matcher, beside the common continuity handler,
+`pre-merge-gate` on `PreToolUse` with matcher `^Bash$`, and `closing-check` on `Stop`, beside
+`stop-audit` (see [The check at the end of large work](#the-check-at-the-end-of-large-work)).
 `session-start` prints the read-only project memory index in a Codex session and refreshes the
 [bootstrap receipt](#bootstrap-receipt); `pre-merge-gate` runs the merge gate of family
 `merge_gate`. A project that still carries its own `tools/harness_consistency` with
@@ -365,12 +405,43 @@ the `PreToolUse` and `Stop` pairs, nothing for the others, and exits 0. Off unix
 launcher itself exits 0 without evaluating the call, so the plugin guard does not check any
 call on Windows; this is a current limit.
 
+### The check at the end of large work
+
+When 10 or more files changed since the last check, `closing-check` lets the session go on once at the
+end of a turn. The session then compares the documents and instructions that name what changed, generated
+copies, the project's memory and handoff, and the declared checks with the changed files. It repairs what
+belongs to the work, lists the rest and gives its final answer again. After a question or a small edit
+nothing happens. The number of files decides, never the words of the prompt.
+
+- **What counts.** Files of commits made since the start of the session, and files that are dirty now
+  and were not, or differ from then. New files that Git does not ignore and deletions count, and a moved
+  file counts at both places. Commits of before the start, merge commits, changes that were taken back,
+  `.mir/` and the records of `stop-audit` do not count.
+- **Since when.** The first prompt of a session stores the commit and the dirty files in
+  `.mir/runtime/closing-check/`. A check stores them anew before it speaks, so the same change is never
+  named twice. A state that was not written for 7 days goes when another
+  session starts.
+- **When it is silent.** The turn was continued by a hook already, Claude Code lists work in the
+  background, a merge, rebase, cherry-pick or revert is in progress, the folder is no Git root, `.mir` is a
+  link, there is no stored state, or anything fails. It always ends with exit 0.
+- **What the text holds.** The number, at most 20 paths, and what `mir check docs` finds, when that takes
+  no more than 3 seconds. It has fewer than 1,500 characters.
+
+The files do not say who changed them. Two sessions in one checkout each see the changes of both, and a
+commit that somebody else made after the start counts after a pull. In a work tree with more than
+20,000 dirty files, or one that Git cannot read in 5 seconds, there is no check.
+
+A project sets the job in its family [`closing_check`](#a-projects-own-values), the account for all
+projects in its [global settings](#global-settings). `"except": ["closing-check"]` in the declaration
+switches it off as well.
+
 ### When Codex cannot run the guard
 
 The registration of `guard-launcher` has `"onFailure": "block"`. Codex 0.173.0 and later then refuse a
 tool call when Codex does not start the hook, when the hook runs out of time or when it ends with a
-status that is neither 0 nor 2. Without the setting, Codex runs the call. An older Codex and Claude Code
-ignore the key. A missing or switched-off guard program still ends with 0, so it refuses nothing.
+status that is neither 0 nor 2. Without the setting, Codex runs the call. Claude Code does the same from
+2.1.295. Older versions of both ignore the key. So a machine on which the guard needs more than 8 seconds
+stops every tool call; work goes on when it answers again. A missing or switched-off guard program still ends with 0, so it refuses nothing.
 
 Codex keeps the approval of a plugin's hooks for one content of the plugin, and a session reads it once,
 when it starts. So an update of the plugin has these effects:
@@ -408,7 +479,8 @@ file exists, `plan` prints `policy: <family> valid`, `invalid` or `unknown` per 
 order, then unknown names sorted; unknown ones are not refused, as the jobs ignore them. An
 invalid family adds `refusal: policy-invalid harness/project-policy.json <family>: <reason>`, an
 unreadable file or envelope the same code with the reason alone and no `policy:` lines; either
-refuses the conversion. Correct the file and plan again.
+refuses the conversion. Correct the file and plan again. Until then the guard of a converted project
+goes on without the bootstrap gate, so that a session can repair the file, and tells each session once.
 
 Family `stop_audit` is read by `project-hooks stop-audit` and `project-hooks
 stop-failure-audit`, including their plugin forms.
@@ -536,6 +608,11 @@ Family `plan_cursor` is read by `mir loop next` and `mir loop mark` in the curre
 job either: an invalid policy file makes both refuse with exit 1, because the other section of the plan
 could hold finished or old work.
 
+`next` answers `BLOCKED` with the reason `no_machine_steps` when the section has no `Step N:` line with
+a status word. That does not say that work is blocked, only that the cursor finds no step to read: read
+`tasks/plan.md` itself. A step that is marked `BLOCKED` gives its own `reason=...`, or `circuit breaker state=open`
+when the line holds none.
+
 | Key | Values | Default | Effect |
 |---|---|---|---|
 | `section` | `first`, `first_open`, `active`, `marked` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, with `first_open` the first one that has an open step, with `active` the first one whose heading is `Active`, alone or with a blank and an em dash (U+2014) behind it, or with `marked` the first one with an open step whose heading holds the word `ACTIVE` or `IN_PROGRESS`, else the one of `first_open`. Without such a section `next` answers `BLOCKED` with the reason `no_active_section`, and `mark` refuses. With `active`, `mark` never changes a step of another section. |
@@ -568,6 +645,18 @@ paths: `"check_paths": ["tasks/plan.md"]`.
 | `check_paths` | a list of files | none | Further documents that are read like an instruction file. A file of the list that does not exist is a finding. |
 | `memory_map_exclude` | a list of path beginnings | none | Documents that `mir memory render` leaves out of the memory map when the call has no `--exclude-path`. |
 
+Family `closing_check` is read by `project-hooks plugin closing-check` and, at the first prompt of a
+session, by `project-hooks plugin prompt-submit`.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `mode` | `continue`, `notice`, `off` | the account's value, else `continue` | With `continue` the session goes on once. With `notice` only the person sees a line and the session ends. With `off` nothing happens. |
+| `files` | a whole number from 1 to 10000, without quotes | the account's value, else 10 | From how many changed files on. |
+
+```json
+{"schema_version": 1, "closing_check": {"mode": "notice", "files": 25}}
+```
+
 ### Checking the documents
 
 `mir check docs` checks the project in the current directory and changes nothing. A finding is one
@@ -596,13 +685,14 @@ A sentence that says that a path is not there names it without backticks.
 
 The values that are the same in every project stand in one file,
 `.mir/model-routing/sub-agent-policy.json` under the home of the account (never `HOME`): the
-delegation mode, the model tiers, the default route and the category routes with their efforts, and
-the spawn limits. A project can set its own mode and routes of its own; every other value comes from
-this file for all projects. The hook and the executor read it, and a change counts from the next call on.
+delegation mode, the model tiers, the default route and the category routes with their efforts,
+the spawn limits and, when somebody adds it, the member `closing_check`. A project can set its own mode,
+its own closing check and routes of its own; every other value comes from this file for all projects.
+The hook and the executor read it, and a change counts from the next call on.
 
 | Layer | Place | Who changes it |
 |---|---|---|
-| project | `harness/project-policy.json` for the mode, `routes` in `config/model-routing.lock.json` for routes | the project, through the control plane for the lock |
+| project | `harness/project-policy.json` for the mode and the closing check, `routes` in `config/model-routing.lock.json` for routes | the project, through the control plane for the lock |
 | account | `.mir/model-routing/sub-agent-policy.json` in the home of the account | the control plane, or a person |
 | release | inside the installed plugin | a new release |
 
@@ -632,13 +722,20 @@ The member `release` holds the version of the release and the SHA-256 of the oth
 does not count as an edit. To take the file over, remove that member: from then on no release
 touches the file. To get the defaults back, delete the file; the next session writes it again.
 
+The member `closing_check` holds `mode` and `files` as in [the family of a project](#a-projects-own-values):
+`"closing_check": {"mode": "notice", "files": 25}`. Each value counts where the project sets none. A
+release writes no such member: its defaults, `continue` and 10, stand in the program, and a file without
+the member stays valid. An invalid value is named in one line and the defaults of the release count.
+Programs of 0.18.0 ignore the member. Adding it to a file that a release wrote is an edit: later
+releases leave that file as it is.
+
 `mir settings` shows, for the project around the current folder, the mode, the permission to start
 Codex through a Claude sub-agent, the default route and each category route, every one with the layer
 it comes from. The layer `lock` is the copy above; it shows up only without a valid account file, and
 `none` stands in its place where the lock has no copy. A
 route from `project` stands in `routes` of the project's lock, or in its `config/sub-agent-policy.json`,
-which counts only where no shared layer has routes. The values that the project sets in its family
-`context_pull` follow at the end.
+which counts only where no shared layer has routes. The mode and the number of the closing check follow,
+and at the end the values that the project sets in its family `context_pull`.
 `mir settings --diff-release` lists each value in which the account file differs from the defaults of
 the installed release. The command only reads. To change a value, edit the account file, or let the
 control plane render it.
@@ -651,12 +748,12 @@ keys and deny-list row forms of the installed release, the file each is set in
 (`harness/project-hooks.json`, `harness/project-policy.json` or `.ai-harness/deny-list.yaml`)
 and its class in the member `agent`: an agent writes an `apply` row, writes a `confirm` row only
 after the person agrees, and never writes a `never` row, such as the guard exception or a
-weakened deny-list row. The shipped catalogue has 35 rows: 16 `apply`, 17 `confirm` and 2
+weakened deny-list row. The shipped catalogue has 41 rows: 19 `apply`, 20 `confirm` and 2
 `never`. Every job exception except the guard's is `confirm`, as is adding a deny-list row and
 each policy key with a `loosens` value that switches a check off: `stop_audit.review` (`off`),
 `pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`),
-`merge_gate.missing_sanitize_list` (`silent`) and `delegation.mode` (every mode but
-`force_codex`). So `pre_compact.handoff = preserve` needs
+`merge_gate.missing_sanitize_list` (`silent`), `context_pull.facts` (`all`), `closing_check.mode`
+(`off`) and `delegation.mode` (every mode but `force_codex`). So `pre_compact.handoff = preserve` needs
 confirmation, while `session_end.handoff` is `apply`. A `never` request, or one the catalogue does not cover, becomes one line in
 `harness/requests.jsonl` for the control plane to answer. Plugin switches are not catalogue
 rows; they follow the [repository kind](#repository-kinds).
@@ -1253,6 +1350,69 @@ When the binary is unavailable or omits `mir-project-hooks-plugin-v2`, leave hos
 unverified. The repository check above still applies. Verify delivery in the configured CLI
 after [activation and restart](global-plugin-migration.md#4-restart-and-prove-activation).
 
+## Renewing a changed project
+
+A project of an earlier Mir Yoke often changed its Mir copies, and the plain plan refuses each one.
+With `--renew` the plan takes those files out, too:
+
+```bash
+mir-init plan "/path/to/target" --renew
+mir-init apply "/path/to/target" --renew --renew-plan <sha256>
+```
+
+What the project wrote itself stays: instructions, own hooks, permission rules, every other key of the
+settings, and each job that it keeps with `--except` or with its declaration.
+
+**The preview.** `plan --renew` prints the plan as it would be with the renewal and then `renew:` lines
+in plain words: how many files are saved, which files are no version that Mir Yoke published, which have no
+list of versions, and where a guard registration on `PermissionRequest` goes. The line
+`renew-plan: <sha256>` closes the preview. The digest covers the target, the options (with
+`--tests` also the test declaration), every operation with its result, and the present content and
+mode of each file that an operation names. A plan that is `refused` or `converted` has no digest.
+
+**The yes.** `apply --renew` acts only on exactly that digest. Without it, or with another one, it exits 3,
+writes nothing and says how to get it. On a converted target it exits 0 and writes nothing, not even a receipt;
+run `apply` without `--renew` for that.
+
+| With `--renew` | Rule |
+|---|---|
+| A changed lifecycle copy, guard script, guard helper, Kit script or wrapper, or an own `scripts/render-hook-configs.py` | Deleted or replaced as if it were the shipped file. A missing wrapper is written. A helper that a file still names stays, with the note `guard-helper-kept`. |
+| `.claude/hooks/session-start.sh` and `.claude/hooks/pre-merge-gate.sh` | Deleted with their registrations when no Kit record exists and the declaration serves the side job. No list of their versions exists, so the preview names both as possible changes of the project. |
+| A hook command that does nothing but call one Mir script of a served job | Removed under any matcher, on the event of the job; the guard also on `PermissionRequest`, because the shared guard runs on `PreToolUse` only. |
+| `harness/project-hooks.json` in an older form (`schema_version` 1 to 3 with `events`) | Replaced. A valid declaration is never touched, and every other content is still refused `declaration-changed`. |
+| `reference` | Still refused, because the line belongs to a file of the project. Every such line is listed; without `--renew` only the first one of a file is. |
+| A link, a folder or an unreadable file at a Mir path | Still refused. |
+| `.claude/settings.local.json`, a `registration-generated` document, a `generated-changed` document, `harness/local-hooks.json` | As without `--renew`. |
+
+A command is simple when it has only these parts, in this order. Everything else makes it the project's own:
+it stays and is refused as `registration-unproved <file> <job> on <event>`.
+
+1. Optional: `cd "$(git rev-parse --show-toplevel)" &&`, or `NAME="$(git rev-parse --show-toplevel)" &&`.
+   `2>/dev/null` may stand inside the parentheses.
+2. Assignments of `CLAUDE_PROJECT_DIR` or of a name that starts with `MIR_`, to plain text or to the project's root.
+3. Optional: `bash` or `sh`.
+4. The path `.claude/hooks/<script>`, alone or below `./`, `$CLAUDE_PROJECT_DIR`, `$PWD`, the variable of part
+   1 or the Git command itself, without an argument.
+5. Optional: `|| true`.
+
+**The backup.** Before the first change, `apply` copies every file that it deletes or rewrites, with its mode, to
+`.mir/renewed/<UTC time>/<same path>`. The folder has its own `.gitignore` with `*`, so Git never sees it. Its
+`manifest.json` (`mir.renewed@1`) lists `path`, `sha256`, `mode`, `happened` (`deleted`, `rewritten` or
+`not reached`) and `changed_by_project` (`null` where no list of versions exists). When the backup cannot be written
+completely, or a file differs from the plan, `apply` removes the unfinished folder and changes nothing.
+When a later step fails, the `failed:` and `remaining:` lines apply and the message names the backup; make a new
+preview to go on.
+
+At the end `apply` prints `backup: <folder>` and one `renew:` line with the files that the project had changed. An agent
+reads them there and carries over what still matters: into `harness/project-policy.json`, into a hook of the
+project's own, or nowhere.
+
+`plan --renew --json` adds the key `renew` with `digest` (`null` without one), `saves`, `changed`, `unlisted` and
+`unserved`: the files that are saved, the ones in no list of versions, the ones without such a list, and the
+documents that lose a guard registration on `PermissionRequest`.
+
+`--renew` changes nothing in the source repository of Mir Yoke.
+
 ## Bootstrap receipt
 
 A successful receipt write leaves `.mir/bootstrap-receipt.json` in the mode `central_form`.
@@ -1314,7 +1474,7 @@ Beside an adoption manifest a central receipt is invalid.
 
 | Drift | What happens | What to do |
 |---|---|---|
-| Declaration or policy file edited | On the next tool call the guard reissues the receipt when a plan without options still reads `converted`, and the session goes on. Otherwise no receipt is issued and the gate blocks; the next session start prints the reason, such as `not-converted`. | Nothing; when blocked, run `mir-init plan` outside the session, correct what its refusals name, then run `apply`, whose `receipt:` line gives the reason from the table above. |
+| Declaration or policy file edited | On the next tool call the guard reissues the receipt when a plan without options still reads `converted`, and the session goes on. Otherwise no receipt is issued; the next session start prints the reason, such as `not-converted`. The gate then blocks, except after a policy that cannot be used: that file stays repairable. | Nothing; when blocked, run `mir-init plan` outside the session, correct what its refusals name, then run `apply`, whose `receipt:` line gives the reason from the table above. |
 | Plugin or console updated | Nothing is blocked. The next session start refreshes the receipt. If the console moved to another path, `post-edit-memory-sync` prints `[mir-memory] durable edit was not indexed: external Mir CLI is unavailable` until then. | Nothing, or run `apply`. |
 | `session-start` excepted | The session start refreshes nothing; the guard still reissues after a declaration or policy edit. | Run `apply` after a plugin or console change. |
 | Plan no longer `converted`, declaration and policy unchanged | The receipt still reads ready; the session start prints `not-converted` and keeps it. | Plan and apply again. |
@@ -1322,9 +1482,8 @@ Beside an adoption manifest a central receipt is invalid.
 | Declaration edited to leave `pre-tool-use` to the project after the receipt was issued | The plugin's guard no longer runs for the project and leaves the receipt as it is. A local registration that calls the guard entry directly is blocked, because the gate reads the receipt as invalid, and no caller replaces it: the guard issues only for a declaration that serves the guard, and `apply` answers `guard-excepted`. | Restore the declaration so that it serves the guard. |
 
 Two limits apply. A policy file saved in a form the plan refuses changes its digest, so the
-guard's reissue is refused with `not-converted`, and every tool call except the safe shell
-commands stays blocked until the policy is repaired by hand; `mir-init plan` names the refusal,
-`policy-invalid` with its reason. A repository that stops being converted while its declaration
+guard's reissue is refused with `not-converted`. The bootstrap gate stays out until the policy is
+repaired, every other rule holds, and each session hears once which file it is and why. A repository that stops being converted while its declaration
 and policy stay byte for byte the same still reads ready, because the gate does not plan.
 
 A later `plan` reads `case: adopted`, `route: update` and

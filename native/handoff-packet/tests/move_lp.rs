@@ -159,3 +159,54 @@ fn a_reason_that_is_more_than_one_field_is_refused() {
         assert_eq!(state(&plan), before, "{reason:?}");
     }
 }
+
+/// The answer of a blocked step is its own reason; the general words stand in only without one.
+#[test]
+fn next_tells_the_reason_that_a_blocked_step_holds() {
+    let general = "circuit breaker state=open";
+    for (fields, reason) in [
+        (" | reason=wait for the key", "wait for the key"),
+        (" | brief=b.md | reason= two  words ", "two  words"),
+        ("", general),
+        (" | reason=", general),
+        (" | reason=  | brief=b.md", general),
+        (" | the reason stands in no field", general),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let plan = dir.path().join(PLAN_PATH);
+        fs::create_dir(plan.parent().unwrap()).unwrap();
+        fs::write(
+            &plan,
+            format!("# Plan\n\n## Active\nStep 2: BLOCKED{fields}\n"),
+        )
+        .unwrap();
+        let text = mir_loop(dir.path(), &json!(["next"]));
+        let said = format!("BLOCKED step_id=2 {reason}\n");
+        assert_eq!(text, json!([0, said, ""]), "{fields:?}");
+        let answer = mir_loop(dir.path(), &json!(["next", "--json"]));
+        let answer: Value = serde_json::from_str(answer[1].as_str().unwrap()).unwrap();
+        assert_eq!(answer["status"], "BLOCKED", "{fields:?}");
+        assert_eq!(answer["reason"], reason, "{fields:?}");
+    }
+}
+
+/// What `mark` stores is what the next session reads.
+#[test]
+fn next_tells_the_reason_that_mark_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let plan = dir.path().join(PLAN_PATH);
+    fs::create_dir(plan.parent().unwrap()).unwrap();
+    fs::write(&plan, "# Plan\n\n## Active\nStep 1: TODO | brief=b.md\n").unwrap();
+    let mark = json!([
+        "mark",
+        "--step",
+        "1",
+        "--status",
+        "BLOCKED",
+        "--reason",
+        "no access"
+    ]);
+    assert_eq!(mir_loop(dir.path(), &mark)[0], 0);
+    let answer = mir_loop(dir.path(), &json!(["next"]));
+    assert_eq!(answer, json!([0, "BLOCKED step_id=1 no access\n", ""]));
+}

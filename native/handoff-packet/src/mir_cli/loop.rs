@@ -29,6 +29,11 @@ impl PlanStep {
     pub fn brief(&self) -> Option<&str> {
         self.fields.get("brief").map(String::as_str)
     }
+    /// Why the step stands still, in the words of the plan.
+    fn reason(&self) -> Option<&str> {
+        let reason = self.fields.get("reason").map(String::as_str);
+        reason.filter(|s| !s.is_empty())
+    }
     /// The text behind the number, up to the first `|`.
     pub fn summary(&self) -> &str {
         let text = self.line.strip_prefix(&format!("Step {}: ", self.step_id));
@@ -218,21 +223,16 @@ pub fn next_step(path: &Path, choice: Choice) -> Result<NextResult, Error> {
             "BLOCKED" => result(
                 "BLOCKED",
                 Some(step),
-                Some(
+                step.reason().or_else(|| {
                     trigger_circuit_breaker(&json!({"state":"open"}))
-                        .map_or("step_blocked", |t| t.reason),
-                ),
+                        .map(|t| t.reason)
+                        .or(Some("step_blocked"))
+                }),
             ),
             "FAILED" => result(
                 "FAILED",
                 Some(step),
-                Some(
-                    step.fields
-                        .get("reason")
-                        .map(String::as_str)
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("operator_decision_required"),
-                ),
+                step.reason().or(Some("operator_decision_required")),
             ),
             _ => result("STEP", Some(step), None),
         };

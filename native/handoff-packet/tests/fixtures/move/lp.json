@@ -1823,6 +1823,7 @@
   {
    "group": "active",
    "id": "active: a blocked and a failed step",
+   "reason": "A blocked step gives its own reason. Until 2026-12-29 next answered `circuit breaker state=open` for each one and threw away the reason that the plan holds.",
    "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"active\"}}",
    "plan": "## Active\nStep 1: DONE\nStep 2: BLOCKED | reason=a | brief=b.md\nStep 3: FAILED | attempts=1 | reason=why\n",
    "runs": [
@@ -1832,7 +1833,7 @@
      ],
      "want": [
       0,
-      "BLOCKED step_id=2 circuit breaker state=open\n",
+      "BLOCKED step_id=2 a\n",
       ""
      ],
      "plan": null

@@ -48,6 +48,13 @@
       "reason": "Bounded Project Agent Kit sources explicitly adapted into a consumer-owned target without copying the Mir runtime."
     },
     {
+      "id": "account-profile-example",
+      "classification": "reference",
+      "include": ["templates/account-profile/**"],
+      "exclude": [],
+      "reason": "Neutral example of the profile folder that mir-init account reads; an owner copies it into a private repository."
+    },
+    {
       "id": "legacy-bootstrap-payload",
       "classification": "reference",
       "include": [

@@ -1837,7 +1837,7 @@
           "matches": false
         }
       ],
-      "pattern": "dd[[:space:]]+.*of=/dev/(sd[a-z]|nvme[0-9]+n[0-9]+|disk[0-9]+|vd[a-z]|hd[a-z])",
+      "pattern": "dd[[:space:]]+.*of=/dev/(sd[a-z]|nvme[0-9]+n[0-9]+|r?disk[0-9]+|vd[a-z]|hd[a-z])",
       "source": ".ai-harness/deny-list.yaml"
     },
     {

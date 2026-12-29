@@ -261,7 +261,7 @@ def test_recipe_describes_central_delivery() -> None:
     assert separator
     assert "## Phase 1" not in before
     central = " ".join(after.split("\n## ", 1)[0].split())
-    assert "registers twelve project jobs" in central
+    assert "registers the project jobs" in central
     assert "mir-project-hooks-plugin-v2" in central
     assert "`mir-init apply` converts a stock project" in central
     assert "The release observer and verifier accept a target created in this form" in central

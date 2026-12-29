@@ -9,15 +9,13 @@ the target that you name.
 1. Install the account layer once per computer with the
    [setup guide](docs/operations/new-machine-setup.md). Show the plan and the backups first, and wait
    for the agreement of the owner before you write to a home folder.
-2. Run `mir-init plan <target>`. It writes nothing and names the case: `empty`, `existing`,
-   `adopted` or `blocked`.
-3. Run `mir-init apply <target>` with the same options at the target's Git root. An empty or existing
-   repository gets the declaration. A stock Project Agent Kit project is converted.
-4. Start a new session in each CLI and check that the jobs run.
+2. Run `mir-init guide <target>`. It writes nothing, names the case and prints the next commands.
+   [The three cases](docs/operations/three-cases.md) says what each case writes, what stays with the
+   project, and how to check and undo it.
+3. Start a new session in each CLI and check that the jobs run.
 
 `mir-init` is `bin/mir-init` in the installed `mir-lifecycle-hooks` plugin; a source build gives the
-same command. The [`mir-init` guide](docs/operations/mir-init.md) lists every operation, refusal and
-check.
+same command. Its [reference](docs/operations/mir-init.md) lists every operation and refusal.
 
 ## Existing repository: Minimal Starter
 

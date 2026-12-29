@@ -86,6 +86,7 @@ fn unbound_families_are_explicit() {
                 | "run-python"
                 | "migrate"
                 | "executor"
+                | "init"
                 | "memory"
                 | "ontology"
                 | "settings"

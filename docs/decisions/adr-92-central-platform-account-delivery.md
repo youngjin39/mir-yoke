@@ -56,7 +56,7 @@ no step in that repository.
    The gate reads the file system and does not ask Git whether the file is tracked; keeping it
    tracked is the project's convention, so a repository that carries the file opts itself in.
    The `jobs` field accepts `"all"` or an array of job names. It covers the nine lifecycle
-   jobs and the three additional jobs in clause 4. The gate ignores unknown job names,
+   jobs and the four additional jobs in clause 4. The gate ignores unknown job names,
    rejects duplicate names within `jobs` and within `except`, and excludes any job named in `except` even if `jobs`
    selects it. Structural changes require a new `schema_version` [E3].
 3. **Silence where nobody asked.** Without a valid declaration selecting a lifecycle job,
@@ -68,9 +68,13 @@ no step in that repository.
    respectively. The jobs read and update the opted-in repository's handoff and record local
    telemetry, subject to the write-path check below [E4, E5]. The plugin also registers
    `stop-audit`, `stop-failure-audit` (Claude Code only), `prompt-submit`, `session-end`,
-   `post-edit-check`, and `post-edit-memory-sync`. The same declaration selects three more
-   jobs, `session-start`, `pre-merge-gate` and the `pre-tool-use` guard. Add each further
+   `post-edit-check`, and `post-edit-memory-sync`. The same declaration selects four more
+   jobs, `session-start`, `pre-merge-gate`, `closing-check` and the `pre-tool-use` guard. Add each further
    family separately with a replay test against the script it replaces.
+   `closing-check` replaces no script. At `Stop` it lets a session go on once after 10 or more changed
+   files, so that documents, memory and checks are compared with them. The number of files decides and
+   never the words of a prompt. A project, then the account, can set the number, ask for a notice only
+   or switch it off ([ADR-73](adr-73-proportional-guidance-first-harness.md): guidance, no gate).
 5. **Required observations stay four.** The four common events in `config/capability-sources.json`
    remain the host attestation requirements for the lifecycle plugin. Project events are opt-in
    and add no required observation [E6].

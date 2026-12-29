@@ -72,7 +72,8 @@ uv run --no-sync mir capability digest /absolute/reviewed-yoke/plugins/mir-lifec
 Write the full value into the file by hand. The same command with `plugins/mir-mcp` gives the other
 one. A changed byte ends an approval. A missing file approves nothing, and a malformed one stops the
 command. An approval in a `capability-sources.json` never counts, whoever wrote it, and no command
-writes or renews the file.
+of the console writes or renews the file. The [one command of a Mac](new-machine-setup.md#on-a-mac-one-command) writes it
+into its own folder after the yes to a plan that shows both digests.
 
 ### Install
 
@@ -132,6 +133,11 @@ uv run mir capability status --project-root /absolute/root --json
 Ready means: each CLI shows one enabled plugin for each selected name, Claude Code at user scope, the
 installed trees match the lock, both records name all skills and the hook, and `<root>` has no raw skill
 with a common name.
+
+After a kill or a power failure the folder `.apply.lock` stays in the capability home. Every later command then
+says `busy` or `another capability apply is active`. When no installer runs, remove that folder. When
+`.active.previous` is there, too, look at both trees before you go on. The
+[one command of a Mac](new-machine-setup.md#on-a-mac-one-command) clears its own home by itself.
 
 ### Evidence for `mir-mcp`
 

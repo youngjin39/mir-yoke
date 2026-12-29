@@ -10,8 +10,8 @@ use handoff_packet::{
     posix_ere,
     project_path::{below, clean},
     shell_read::{
-        Search, cleans, cleans_env, follows_cd, forces_protected, reaches, runs, starts,
-        without_carried, without_json_tool,
+        Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here, reaches, runs,
+        starts, without_carried, without_json_tool,
     },
 };
 use serde_json::Value;
@@ -81,14 +81,11 @@ fn safety(subject: &str, pattern: &str) -> Result<bool, Refusal> {
 /// The rules that this repository ships. A refusal by one of them does not count a word that the
 /// command only carries. A project's own rule sees the raw text: it can be about a commit message.
 const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
+/// The shipped rows that hold in every project that has no row of the same id.
+const EVERYWHERE: [&str; 2] = ["chmod-777-recursive", "dd-of-device"];
 const PROTECTED: [&str; 3] = ["main", "master", "release"];
-fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) -> Gate {
-    let path = root.join(".ai-harness/deny-list.yaml");
-    if raw.is_empty() || !path.is_file() {
-        return Ok(());
-    }
-    let list = fs::read_to_string(path)
-        .map_err(|_| block("deny-list-unreadable", "deny-list parsing failed"))?;
+/// The rows of one list: id, pattern, severity, reason.
+fn rows(list: &str) -> Vec<[String; 4]> {
     let mut rows: Vec<[String; 4]> = Vec::new();
     let mut row: [String; 4] = Default::default();
     for line in list.lines() {
@@ -126,6 +123,31 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
     if !row[0].is_empty() {
         rows.push(row);
     }
+    rows
+}
+fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) -> Gate {
+    if raw.is_empty() {
+        return Ok(());
+    }
+    let path = root.join(".ai-harness/deny-list.yaml");
+    // A slip in the list must not refuse the edit that repairs it.
+    let repairs = label == "path" && text == ".ai-harness/deny-list.yaml";
+    let own = if path.is_file() {
+        match fs::read_to_string(path) {
+            Ok(list) => list,
+            Err(_) if repairs => String::new(),
+            Err(_) => {
+                return Err(block("deny-list-unreadable", "deny-list parsing failed"));
+            }
+        }
+    } else {
+        String::new()
+    };
+    let own = rows(&own);
+    let central = rows(SHIPPED).into_iter().filter(|row| {
+        EVERYWHERE.contains(&row[0].as_str()) && own.iter().all(|mine| mine[0] != row[0])
+    });
+    let rows: Vec<_> = central.chain(own.iter().cloned()).collect();
     for mut row in rows {
         if row[2].is_empty() {
             row[2] = "missing".into();
@@ -149,15 +171,18 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
                 .any(|line| line.trim() == format!("pattern: '{pattern}'"));
         let subject = if shipped { text } else { raw };
         let pattern = pattern.replace("\\\\", "\\");
-        if !posix(subject, &pattern).map_err(|_| {
-            block(
-                "deny-list-pattern",
-                format!(
-                    "deny-list[{id}] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml"
-                ),
-            )
-        })? {
-            continue;
+        match posix(subject, &pattern) {
+            Ok(true) => (),
+            Ok(false) => continue,
+            Err(_) if repairs => continue,
+            Err(_) => {
+                return Err(block(
+                    "deny-list-pattern",
+                    format!(
+                        "deny-list[{id}] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml"
+                    ),
+                ));
+            }
         }
         let message = format!("deny-list[{id}] {label}: {reason}");
         match severity {
@@ -314,8 +339,10 @@ fn removes_state(command: &str) -> bool {
         start.name == "rm"
             && forced
             && files.iter().any(|v| {
+                let v = from_here(v);
                 STATE.iter().any(|name| v.starts_with(name))
                     || v.starts_with('.') && v.contains(['*', '?', '[', '{'])
+                    || v.split('/').next().is_some_and(|v| can_be(v, "secrets"))
             })
     });
     found == Some(true)
@@ -669,9 +696,15 @@ fn policy(
             "Malformed PreToolUse payload for filter: .tool_name",
         )
     })?;
+    let tin_extract = |keys: &[&str]| stream_extract(&documents, true, keys);
+    // Monitor of Claude Code runs its `command` in the shell of Bash; without one it opens a socket.
+    let tool = if tool == "Monitor" && tin_extract(&["command"]).is_some() {
+        "Bash".into()
+    } else {
+        tool
+    };
     *used = crate::mir_use::of_call(&tool, &documents);
     let value = documents.last().unwrap_or(&Value::Null);
-    let tin_extract = |keys: &[&str]| stream_extract(&documents, true, keys);
     let cwd = stream_extract(&documents, false, &["cwd"])
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| default_cwd.to_str().unwrap_or(".").into());
@@ -746,7 +779,7 @@ fn policy(
         if cleans_env(folder, &command) {
             return Err(block(
                 PATH_PROTECTED,
-                "This `git clean` deletes an .env file, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir -e '.env*'`, or name the folders to clean.",
+                "This `git clean` deletes an .env file, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir -e '.env*' -e secrets`, or name the folders to clean.",
             ));
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
@@ -1089,6 +1122,17 @@ pub fn run_for_project(
     issue_central_receipt(root);
     let gate_started = Instant::now();
     let (message, code) = handoff_packet::bootstrap_enforce::enforce(&input, root);
+    // The receipt cannot be issued while the policy is invalid, so the gate would refuse the very
+    // edit that repairs it. It stays out, as for an unusable declaration: each job that reads the
+    // policy writes nothing and says so, and every other rule holds.
+    if code == 2
+        && let Some(reason) = unusable_policy(root)
+    {
+        let news = format!(
+            "[mir] harness/project-policy.json cannot be used ({reason}). Until it is repaired no job uses the broken part: the check before a merge can be off, and sub-agents can follow the setting of the account. Repair the file, or take the last committed one back with `git restore harness/project-policy.json`, and tell the user."
+        );
+        return rules_with_news(root, default_cwd, &input, "policy ", &news, verify);
+    }
     if code != 0 {
         let _ = io::stderr().write_all(message.as_bytes());
         if code != 2 {
@@ -1124,27 +1168,57 @@ pub fn run_undeclared(
     verify: impl FnOnce() -> u8,
 ) -> (u8, String) {
     let input = framed(input);
-    let news = first_in_session(root, &input);
-    let (code, mut notices) = rules(root, default_cwd, &input, verify);
+    rules_with_news(root, default_cwd, &input, "", UNUSABLE_DECLARATION, verify)
+}
+
+/// The policy of a central project that no job accepts. A project with an adoption manifest or
+/// another receipt keeps its gate.
+fn unusable_policy(root: &Path) -> Option<String> {
+    let absent = |path| {
+        fs::symlink_metadata(root.join(path))
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    };
+    let central = absent("config/bootstrap-adoption.json")
+        && (absent(".mir/bootstrap-receipt.json")
+            || handoff_packet::bootstrap_state::central_context(root));
+    if !central || !serves_guard(root) {
+        return None;
+    }
+    handoff_packet::init_plan::unusable_policy(root)
+}
+
+/// The rules without the bootstrap gate, and `line` once in each session. `kind` keeps the lines
+/// of one session apart.
+fn rules_with_news(
+    root: &Path,
+    default_cwd: &Path,
+    input: &[u8],
+    kind: &str,
+    line: &str,
+    verify: impl FnOnce() -> u8,
+) -> (u8, String) {
+    let news = first_in_session(root, input, kind);
+    let (code, mut notices) = rules(root, default_cwd, input, verify);
     if news && code != 0 {
-        let _ = writeln!(io::stderr(), "{UNUSABLE_DECLARATION}");
+        let _ = writeln!(io::stderr(), "{line}");
     } else if news {
         if !notices.is_empty() {
             notices.push('\n');
         }
-        notices.push_str(UNUSABLE_DECLARATION);
+        notices.push_str(line);
     }
     (code, notices)
 }
 
-/// Whether this session has not heard yet of the declaration. The file names the sessions that did,
+/// Whether this session has not heard yet of the unusable file. The file names the sessions that did,
 /// one in a line. Without a session or a plain place for the file the line comes with every call.
-fn first_in_session(root: &Path, input: &[u8]) -> bool {
+fn first_in_session(root: &Path, input: &[u8], kind: &str) -> bool {
     let session = tool_documents_and_name(input)
         .and_then(|(documents, _)| stream_extract(&documents, false, &["session_id"]))
         .filter(|session| {
             (1..=MAX_SESSION).contains(&session.len()) && !session.contains(char::is_control)
-        });
+        })
+        .map(|session| format!("{kind}{session}"));
     let Some(session) = session else {
         return true;
     };
@@ -1396,7 +1470,48 @@ mod surface_tests {
 
 #[cfg(test)]
 mod phase_tests {
-    use super::{decimal_integer, enabled_phase};
+    use super::{decimal_integer, deny, enabled_phase};
+
+    /// A project keeps no copy of the rows of the centre, so they hold where it has no list, and
+    /// where its own list has other rows.
+    #[test]
+    fn two_shipped_rows_hold_in_every_project() {
+        let root = std::env::temp_dir().join(format!("mir-deny-{}", std::process::id()));
+        let refused = |text: &str| deny(&root, text, text, "Bash", &mut String::new()).is_err();
+        for own in [
+            None,
+            Some("- id: own\n  pattern: 'drop'\n  severity: block\n"),
+        ] {
+            if let Some(list) = own {
+                std::fs::create_dir_all(root.join(".ai-harness")).unwrap();
+                std::fs::write(root.join(".ai-harness/deny-list.yaml"), list).unwrap();
+            }
+            assert!(refused("chmod -R 777 build"), "{own:?}");
+            assert!(refused("dd if=/dev/zero of=/dev/disk4"), "{own:?}");
+            // Another shipped row stays the choice of the project.
+            assert!(!refused("docs/secrets/a.md"), "{own:?}");
+            assert!(!refused("chmod 755 build"), "{own:?}");
+            assert_eq!(refused("drop it"), own.is_some());
+            assert!(refused("dd if=x.img of=/dev/rdisk4"), "{own:?}");
+        }
+        // The value of the project wins, and a slip in its list can be repaired.
+        let list = root.join(".ai-harness/deny-list.yaml");
+        std::fs::write(
+            &list,
+            "- id: chmod-777-recursive\n  pattern: 'chmod -R 777'\n  severity: warn\n",
+        )
+        .unwrap();
+        assert!(!refused("chmod -R 777 build"));
+        let edit = |text: &str| deny(&root, text, text, "path", &mut String::new()).is_ok();
+        for slip in [
+            &b"- id: own\n  pattern: 'x('\n  severity: block\n"[..],
+            b"\xff",
+        ] {
+            std::fs::write(&list, slip).unwrap();
+            assert!(edit(".ai-harness/deny-list.yaml") && !edit("docs/a.md") && refused("ls"));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn python_integer_grammar_and_normalization() {

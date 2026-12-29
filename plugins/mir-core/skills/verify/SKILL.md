@@ -1,6 +1,6 @@
 ---
 name: verify
-description: "Check completion evidence, spec compliance or repository self-audits. Use code-review for diffs and bluebricks for architecture."
+description: "Check completion evidence or spec compliance. Use repo-maintenance to inspect a repository, code-review for diffs and bluebricks for architecture."
 ---
 
 # Verify

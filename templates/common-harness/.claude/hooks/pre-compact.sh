@@ -64,11 +64,6 @@ if [ ! -f "$HANDOFF_FILE" ]; then
 EOF
 fi
 
-WORKTREE_STATUS_COUNT=""
-if git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  WORKTREE_STATUS_COUNT=$(git --no-optional-locks -C "$PROJECT_DIR" status --short --untracked-files=all 2>/dev/null | wc -l | tr -d '[:space:]')
-fi
-
 SNAPSHOT_FILE=$(mktemp "$HANDOFF_DIR/.runtime-snapshot.XXXXXX") || {
   echo "[PreCompact] ERROR: Cannot create runtime snapshot."
   exit 0
@@ -99,15 +94,7 @@ trap _mir_pre_compact_on_exit EXIT
   fi
   echo ""
   echo "### Working Tree"
-  if [ -n "$WORKTREE_STATUS_COUNT" ]; then
-    if [ "$WORKTREE_STATUS_COUNT" -gt 0 ]; then
-      echo "- Working tree dirty ($WORKTREE_STATUS_COUNT paths; inspect git status --short)."
-    else
-      echo "- Working tree clean."
-    fi
-  else
-    echo "- Git status unavailable."
-  fi
+  echo '- Not recorded here, because the next command changes it: `git status --short`, `git log -3 --oneline`.'
   if [ -n "$LATEST_RUNNER" ] && [ -f "$LATEST_RUNNER" ]; then
     echo ""
     echo "### Runner State"

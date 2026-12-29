@@ -32,9 +32,9 @@ It supplies Mir Central: public, not an agent runtime, with no standing authorit
 
 - Work directly on bounded changes; delegation and review follow `runtime-continuity`.
 - Finish when affected supported-surface contracts, generated parity and smallest relevant checks pass; broaden only for maintainer code or releases.
-- Rules for a change: `CONTRIBUTING.md`; plan, handoff, goal: `tasks/plan.md`.
-- Checks: `uv run pytest`, `uv run ruff check`, `scripts/verify_codex_sync.py`; surface/ontology: `docs/operations/ontology-verification.md`.
-- Cross-project: `python3 scripts/mir_ontology.py mk query "<q>" --soft`; cited evidence, not authority; else go on locally; children get the parent's excerpts only.
-- Declared code relations: `docs/knowledge/srr-code-relations.md` with `mir-core:selective-relations`.
+- Change rules: `CONTRIBUTING.md`; plan, handoff, goal: `tasks/plan.md`.
+- Checks: `uv run pytest`, `uv run ruff check`, `scripts/verify_codex_sync.py`; Rust: `cargo test`; surface/ontology: `docs/operations/ontology-verification.md`.
+- Cross-project: `python3 scripts/mir_ontology.py mk query "<q>" --soft`; evidence, not authority; else go on locally; children get the parent's excerpts only.
+- Code relations: `docs/knowledge/srr-code-relations.md` with `mir-core:selective-relations`.
 
 ## Role policy (template summary)
