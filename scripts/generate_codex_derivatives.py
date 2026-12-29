@@ -522,7 +522,10 @@ def write_hooks(output, *, platform="posix", shell=None, check=False):
     # Reuse the stdlib renderer without uv, subprocesses or OS-dependent newlines.
     module = runpy.run_path(str(renderer))
     try:
-        payload = module["_load_definition"](definition)
+        payload = json.loads(definition.read_text(encoding="utf-8"))
+        # Without an event the project takes every hook from the account plugin.
+        if payload.get("events") != {}:
+            payload = module["_load_definition"](definition)
         outputs = {
             output / path: module["_serialized"](
                 module["render_hooks"](payload, runtime, platform=platform, shell=shell)

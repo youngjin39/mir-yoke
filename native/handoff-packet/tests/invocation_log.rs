@@ -362,6 +362,179 @@ fn a_forced_push_is_judged_in_the_folder_of_the_session() {
     }
 }
 
+/// A rebase writes the branch anew that is checked out, or the one named behind its base; the base stays.
+#[test]
+fn a_rebase_is_judged_by_the_branch_that_it_rewrites() {
+    let project = Project::new();
+    let tree = |name: &str, head: &str| {
+        let root = project.root.with_file_name(name);
+        write(&root.join(".git/HEAD"), format!("{head}\n"));
+        fs::create_dir_all(root.join("src")).unwrap();
+    };
+    tree("on-main", "ref: refs/heads/main");
+    tree("on-topic", "ref: refs/heads/fix/menu");
+    let commit = "0123456789012345678901234567890123456789";
+    let refused = |head: &str, command: &str| {
+        write(&project.root.join(".git/HEAD"), format!("{head}\n"));
+        let (output, row) = project.guard(&[], &bash(command));
+        let refused = output.status.code() == Some(2);
+        assert_eq!(refused, row.contains("history-rewrite"), "{command}: {row}");
+        refused
+    };
+    let (main, topic) = ("ref: refs/heads/main", "ref: refs/heads/topic");
+    for command in [
+        "git rebase main",
+        "git rebase origin/main",
+        "git rebase -i main~2",
+        "git rebase --autostash origin/master",
+        "git fetch origin && git rebase origin/main",
+        "git rebase --onto main old",
+        "git rebase --onto main old topic",
+        "git rebase --onto=origin/main old",
+        "git rebase -x 'cargo test' main",
+        "git rebase main topic",
+        "git rebase main && git push --force-with-lease origin topic",
+        "git -C . rebase main",
+        "git -C ../on-topic rebase main",
+        "cd ../on-topic && git rebase main",
+        "bash -c 'git rebase main'",
+        "git switch other && git rebase main",
+        "git switch -c new main && git rebase origin/main",
+        "git checkout -b new && git rebase main",
+        "git rebase \"$(git merge-base main HEAD)\"",
+        "git rebase --continue",
+        "git rebase dev",
+    ] {
+        assert!(!refused(topic, command), "{command}");
+    }
+    for command in [
+        "git rebase main main",
+        "git rebase topic main",
+        "git rebase origin/dev refs/heads/main",
+        "git rebase --onto dev old main",
+        "git rebase --root --onto dev main",
+        "cd ../on-main && git rebase origin/main",
+        "git switch main && git rebase origin/main",
+        "git switch - && git rebase main",
+        // The branch cannot be read there.
+        "cd \"$X\" && git rebase main",
+        "cd - && git rebase main",
+        "pushd ../on-main && git rebase origin/main",
+        "GIT_DIR=../on-main/.git git rebase origin/main",
+        "env -C ../on-main git rebase origin/main",
+        "git rebase main \"$X\"",
+        "echo main | xargs git rebase origin/main",
+        // It moves every branch between the base and the topic.
+        "git rebase --update-refs --onto dev main~2",
+        "ssh x 'git rebase main'",
+        "git rebase dev && ssh x 'git rebase main'",
+        "git reset --hard origin/main",
+        "git filter-branch --all",
+    ] {
+        assert!(refused(topic, command), "{command}");
+    }
+    for command in [
+        "git rebase main",
+        "git rebase origin/main",
+        "git switch topic && git switch main && git rebase origin/main",
+    ] {
+        assert!(refused(main, command), "{command}");
+    }
+    for command in [
+        "git rebase main topic",
+        "git switch topic && git rebase main",
+        "git rebase --abort",
+    ] {
+        assert!(!refused(main, command), "{command}");
+    }
+    // A detached HEAD is no branch, and a repository with the reftable format names none in the file.
+    for head in [commit, "ref: refs/heads/.invalid"] {
+        assert!(refused(head, "git rebase main"), "{head}");
+        assert!(!refused(head, "git rebase main topic"), "{head}");
+    }
+    // The rule only lifts: what no pattern refused before it passes as before, also on `main`.
+    for command in [
+        "git rebase dev",
+        "git rebase -i HEAD~3",
+        "git rebase",
+        "git rebase --root",
+        "git checkout main; git rebase topic",
+        "git -C ../nowhere rebase main",
+        "git -C ../on-main rebase origin/main",
+        "find . -delete",
+        "find . -type d -empty -delete",
+        "find .git -name '*.lock' -delete",
+        "git -C \"$PWD/../on-main\" push -f",
+    ] {
+        assert!(!refused(main, command), "{command}");
+    }
+}
+
+/// A row of a project about `.git`: a search that leaves the folder out does not touch it.
+#[test]
+fn a_search_that_leaves_a_folder_out_is_no_use_of_it() {
+    let project = Project::new();
+    write(
+        &project.root.join(".ai-harness/deny-list.yaml"),
+        "- id: git-state\n  pattern: '(^|/)[.]git(/|$)'\n  severity: block\n- id: made\n  pattern: 'path _'\n  severity: block\n",
+    );
+    for command in [
+        "find . -name '*.md' -not -path './.git/*'",
+        "find . -type f ! -path \"./.git/*\" | head",
+        "find . -type f \\! -path '*/.git/*' -print0 | xargs -0 grep -l x",
+        "find . -not -path ./.git/HEAD -newer README.md",
+        "find . -path ./.git -prune -o -name '*.py' -print",
+        "for f in $(find src -not -path '*/.git/*'); do echo \"$f\"; done",
+    ] {
+        let (output, _) = project.guard(&[], &bash(command));
+        assert_eq!(output.status.code(), Some(0), "{command}: {output:?}");
+    }
+    for command in [
+        "find ./.git/refs -name main -exec rm {} \\;",
+        "find . -path './.git/*' -exec rm -rf {} +",
+        "find . -not -path './.git/*' -delete",
+        "find . -not -path './.git/*' -o -type f -delete",
+        "find ./.git/refs -type f",
+        "find . -not -path ./x && cat ./.git/config",
+        "cat ./.git/config",
+        "test ! -path ./.git/x",
+    ] {
+        let (output, _) = project.guard(&[], &bash(command));
+        assert_eq!(output.status.code(), Some(2), "{command}: {output:?}");
+    }
+}
+
+/// A project may refuse `DROP TABLE`. The words in a message or a search drop no table: they only warn.
+#[test]
+fn a_text_about_drop_table_only_warns() {
+    let project = Project::new();
+    let row = |id: &str, pattern: &str| {
+        format!("- id: {id}\n  pattern: \"{pattern}\"\n  severity: block\n  reason: \"stays\"\n")
+    };
+    let rows = row("tables", "DROP TABLE") + &row("message", "WIP");
+    write(&project.root.join(".ai-harness/deny-list.yaml"), rows);
+    for command in [
+        "grep -rn 'DROP TABLE' docs",
+        "git commit -m 'docs: why DROP TABLE is refused'",
+        "echo 'DROP TABLE x'",
+    ] {
+        let (output, _) = project.guard(&[], &bash(command));
+        assert_eq!(output.status.code(), Some(0), "{command}: {output:?}");
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(said.contains("deny-list[tables]"), "{command}: {output:?}");
+    }
+    for command in [
+        "sqlite3 x.db 'DROP TABLE x'",
+        "echo 'DROP TABLE x' | sqlite3 x.db",
+        "psql <<'E'\nDROP TABLE x;\nE",
+        // Any other row can be about a message, so it sees the whole text.
+        "git commit -m 'WIP'",
+    ] {
+        let (output, _) = project.guard(&[], &bash(command));
+        assert_eq!(output.status.code(), Some(2), "{command}: {output:?}");
+    }
+}
+
 /// Git ignores the memory database, so `git clean -x` takes it away and no commit has it.
 #[test]
 fn a_cleaning_that_takes_the_memory_is_refused() {

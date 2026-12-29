@@ -783,6 +783,35 @@ fn hooks_empty_and_absent() {
         );
     }
 }
+/// A project that takes every job from the account plugin says so with an empty list of events.
+#[test]
+fn a_definition_without_events_registers_no_hook() {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = project_hook_fixture();
+    let mut v = record();
+    v["derivatives"]["preserve"] = json!([]);
+    save(root.path(), v);
+    put(
+        root.path(),
+        "config/project-hooks.json",
+        r#"{"schema_version":1,"events":{}}"#,
+    );
+    let out = scratch();
+    ok(run(
+        root.path(),
+        &["--output-root", out.path().to_str().unwrap()],
+    ));
+    // The same holds for this repository: the plugin gives the start text, a second one would repeat it.
+    let own: Value =
+        serde_json::from_str(&read(&repository, "harness/project-hooks.json")).unwrap();
+    assert_eq!((&own["jobs"], &own["except"]), (&json!("all"), &json!([])));
+    for registrations in [".claude/settings.json", ".codex/hooks.json"] {
+        let empty = "{\n  \"hooks\": {}\n}\n";
+        assert_eq!(read(out.path(), registrations), empty);
+        let own: Value = serde_json::from_str(&read(&repository, registrations)).unwrap();
+        assert_eq!(own["hooks"], json!({}), "{registrations}");
+    }
+}
 #[test]
 fn hooks_settings_override_central_registrations() {
     let root = settings_hooks();

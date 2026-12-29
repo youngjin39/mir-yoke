@@ -103,7 +103,9 @@ validator compares the manifest, the event order, the complete hook file, the Wi
 modes and the inventory with reviewed values, and refuses links and undeclared files.
 
 A person approves the exact tree digest under `active_package_digest_acknowledgements` in the local file
-of the consumer. A changed byte ends the approval before any registration. Installation proves neither
+of the consumer. In the one-command installation on a Mac the yes to its plan is this approval, and the installer
+writes the file ([ADR-88](adr-88-active-plugin-component-admission.md), amendment of 2026-12-30). A changed byte ends
+the approval before any registration. Installation proves neither
 trust nor execution, so both CLIs also record the observed hooks in a new session.
 
 ### 2.6 MCP

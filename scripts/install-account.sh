@@ -49,12 +49,14 @@ CONSOLE="$CAP/active/plugins/mir-lifecycle-hooks/bin/mir"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" CODEX="${CODEX_HOME:-$HOME/.codex}"
 PLUGINS=(mir-core mir-code mir-content mir-lifecycle-hooks mir-mcp)
 
-agree() {                                                               # <value of the plan>
+agree() {                                                               # <value of the plan>; GIVEN says how the yes came
+  GIVEN='--agreed with the value of the plan'
   [ "$AGREED" != "$1" ] || return 0
   [ -z "$AGREED" ] || die "this is not the plan that was agreed to; nothing was written"
   if [ -t 0 ]; then
     printf '\nType yes to do this: '; read -r answer
     [ "$answer" = yes ] || { say "Nothing was written."; exit 1; }
+    GIVEN='yes, typed at the terminal'
   else
     say "" "Nothing was written. After a yes: the same command with --agreed $1"; exit 3
   fi
@@ -101,6 +103,25 @@ account_folder() {                                                      # <folde
     > "$1/config/capability-acknowledgements.local.json"
 }
 
+# The yes to the plan is the approval of the two packages that run code. This record says what was approved, when and how;
+# beside it lies the text of that plan. The console reads the digests in the file of acknowledgements, not here.
+approval() {                                                            # <folder> <value of the plan> <commit> <time of the yes>
+  cp "$WORK/plan.txt" "$1/config/capability-approval.plan.txt"
+  cat > "$1/config/capability-approval.local.json" <<RECORD
+{
+  "schema_version": 1,
+  "approval": "The yes to the plan of install.sh approved the two packages that run code, with exactly these bytes.",
+  "packages": {"mir-lifecycle-hooks": "$HOOKS", "mir-mcp": "$SERVER"},
+  "release": "$TAG",
+  "commit": "$3",
+  "plan": "$2",
+  "plan_text_sha256": "$(digest "$WORK/plan.txt")",
+  "given": "$GIVEN",
+  "at": "$4"
+}
+RECORD
+}
+
 install_release() {
   TAG="$1"; clients
   [ ! -s "$POINTER" ] || [ "$(cat "$POINTER")" = "$CAP" ] || die "this account has an installation in $(cat "$POINTER"); renew it the way it was made"
@@ -139,10 +160,11 @@ install_release() {
     plutil -extract collisions xml1 -o - "$WORK/plan.json" 2>/dev/null | sed -n 's|.*<string>\(.*\)</string>.*|  a skill of the same name: \1|p'
     die "nothing was written"
   fi
-  cat <<PLAN
+  local commit at; commit="$(field "$WORK/plan.json" required_commit)"
+  cat > "$WORK/plan.txt" <<PLAN
 Mir Yoke $TAG for the account $(id -un), $TARGET
   now        ${now:-not installed}
-  then       $(field "$WORK/plan.json" required_commit)
+  then       $commit
   archive    SHA-256 $got, as the release names it
 
 Both clients get, for every project of this account:
@@ -151,7 +173,8 @@ Both clients get, for every project of this account:
                                     $HOOKS
   mir-mcp                           a local server with five read-only tools
                                     $SERVER
-  Your yes approves these two packages, which run code, with exactly these bytes.
+  Your yes to this plan approves these two packages, which run code, with exactly these bytes.
+  The approval is recorded in $ROOT/config/capability-approval.local.json
 
 Written:
   $DATA   packages, programs, the memory of this installer
@@ -161,7 +184,8 @@ Written:
 Your instructions, permissions, MCP servers and projects stay. Copies of both settings files come first.
 Way back: bash $0 back
 PLAN
-  agree "$got"
+  cat "$WORK/plan.txt"
+  agree "$got"; at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
   # 3. The installation. The console takes everything back when it fails or is stopped.
   local backup own old="$WORK/old"
@@ -170,11 +194,13 @@ PLAN
   trap '' HUP TERM                                                       # a closed window does not cut it off; Ctrl-C takes it back
   ! cut_off || clear_home
   mkdir -p "$old"; [ ! -d "$ROOT" ] || cp -Rp "$ROOT/." "$old/"
-  account_folder "$ROOT"
-  if ! "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then
+  local stopped=''; trap 'stopped=1' INT                                   # then the folder below goes back, too
+  account_folder "$ROOT"; approval "$ROOT" "$got" "$commit" "$at"
+  if [ -n "$stopped" ] || ! "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then
     rm -rf "$ROOT"; [ ! -f "$old/.mir/capability-lock.json" ] || cp -Rp "$old" "$ROOT"
     die "not installed. What stood before is in force, except for what a line above names; then run this again"
   fi
+  trap - INT
   mkdir -p "$CLAUDE_HOME/commands" "${LINK%/*}"
   for own in "$ROOT"/.claude/commands/*.md; do
     named="$CLAUDE_HOME/commands/${own##*/}"

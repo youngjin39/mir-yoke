@@ -1,5 +1,5 @@
 //! Which store `mir migrate up` has before it, and which one a refusal names.
-//! Mir Harness and Mir Yoke hold this file with the same bytes, like the migrations themselves.
+//! Mir Yoke owns this file. Mir Harness holds a copy with the same bytes, which is never edited there.
 //!
 //! Each program once had a migration 018 of its own: a table for the vector index in Mir Harness, a
 //! column of `external_archives` in Mir Yoke. The column kept the number and the table is 019 now.

@@ -55,6 +55,7 @@ and what this program wrote and nobody changed since is renewed.
 | --- | --- | --- |
 | `add` | It is missing. | writes it |
 | `renew` | It is exactly what the last apply wrote, and the profile has something newer. | writes it |
+| `change` | A hook runs the same command, but with another matcher or time limit. | puts the profile's form in its place, also when a person wrote it |
 | `yours` | It is there and different. | keeps it, except with `--take <id>` |
 | `same` | It is equal. | writes nothing |
 | `left` | An earlier apply wrote it and the profile no longer names it. | keeps it; `--take <id>` removes it |
@@ -67,8 +68,11 @@ and what this program wrote and nobody changed since is renewed.
 - **Lists of `permissions`** get their missing entries at the end, and own entries stay. The same holds for
   each list that a settings entry names under `lists`. Every other list is one value, because a command line
   or an order must not be mixed.
-- **Hooks** are compared by event, matcher and command. A missing one is added in a group of its own, none
-  is doubled, and one that differs only in a detail such as its time limit is `yours` or `renew`. When the
+- **Hooks** are compared by event, matcher and command. A missing one is added in a group of its own, and none
+  is doubled. One with the same command that differs only in its matcher or time limit is `change`: the form of
+  the profile replaces it, the other hooks of its group keep their matcher, and `restore` brings the old form
+  back. When the same command stands there for several other matchers, nobody knows which one is meant: the new
+  one is added, and the plan says so. A hook that differs in another detail is `yours` or `renew`. When the
   profile gives a hook a new command, the old hook is `left` and **both run** until it is removed. The plan shows
   the two lines together and names the exact `--take` that removes the old one in the same apply.
 - **A `left` unit** is removed only with `--take`. In a list and in the hooks of an event the id ends in

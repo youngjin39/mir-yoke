@@ -177,9 +177,9 @@ instructions or skills for judgment.
 A declared project takes the shared jobs from the account plugin ([`mir-init` guide](mir-init.md)).
 Do not register the same job locally and through the declaration.
 
-Claude and Codex share outcomes, not necessarily identical event sets or timeouts. Mir Yoke renders
-only its local `SessionStart` from `config/project-hooks.json` for both runtimes. The central
-plugin supplies the other lifecycle jobs. Current runtime references:
+Claude and Codex share outcomes, not necessarily identical event sets or timeouts. Mir Yoke registers
+no hook of its own: its `config/project-hooks.json` holds no event, and the central plugin supplies
+the start text and all other lifecycle jobs. Current runtime references:
 [Codex hooks](https://learn.chatgpt.com/docs/hooks),
 [Codex skills](https://learn.chatgpt.com/docs/build-skills),
 [Claude hooks](https://code.claude.com/docs/en/hooks), and

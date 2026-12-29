@@ -10,8 +10,8 @@ use handoff_packet::{
     posix_ere,
     project_path::{below, clean},
     shell_read::{
-        Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here, reaches, runs,
-        starts, without_carried, without_json_tool,
+        Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here, reaches,
+        rebases_others, runs, starts, without_carried, without_json_tool,
     },
 };
 use serde_json::Value;
@@ -84,6 +84,10 @@ const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
 /// The shipped rows that hold in every project that has no row of the same id.
 const EVERYWHERE: [&str; 2] = ["chmod-777-recursive", "dd-of-device"];
 const PROTECTED: [&str; 3] = ["main", "master", "release"];
+fn protects(branch: &str) -> bool {
+    let name = branch.rsplit('/').next();
+    name.is_some_and(|v| PROTECTED.contains(&v))
+}
 /// The rows of one list: id, pattern, severity, reason.
 fn rows(list: &str) -> Vec<[String; 4]> {
     let mut rows: Vec<[String; 4]> = Vec::new();
@@ -171,7 +175,15 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
                 .any(|line| line.trim() == format!("pattern: '{pattern}'"));
         let subject = if shipped { text } else { raw };
         let pattern = pattern.replace("\\\\", "\\");
-        match posix(subject, &pattern) {
+        // Twice, so that a row never finds more than in the text as it is written.
+        let found = |subject: &str| match posix(subject, &pattern) {
+            Ok(true) => {
+                let subject = &without_left_out(subject);
+                posix(subject, &pattern)
+            }
+            other => other,
+        };
+        match found(subject) {
             Ok(true) => (),
             Ok(false) => continue,
             Err(_) if repairs => continue,
@@ -185,6 +197,12 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
             }
         }
         let message = format!("deny-list[{id}] {label}: {reason}");
+        // A message or a search with the words `DROP TABLE` drops no table.
+        let about_tables = ["DROP", "TABLE"].iter().all(|v| pattern.contains(v));
+        let severity = match severity {
+            "block" if about_tables && matches!(found(text), Ok(false)) => "warn",
+            severity => severity,
+        };
         match severity {
             "block" => return Err(block("deny-list", message)),
             "warn" => warn(output, message),
@@ -398,6 +416,30 @@ fn without_quiet(command: &str) -> String {
         |_| command.into(),
         |quiet| quiet.replace_all(command, "$1").into(),
     )
+}
+/// The command without the places that a `find` leaves out, `-not -path './.git/*'`, for the rows of a
+/// project that name such a place. Only when each `find` in it reads: one that deletes or starts a
+/// program is judged by its whole text.
+fn without_left_out(command: &str) -> String {
+    let mut searches = false;
+    let acts = starts(command, (), |start, ()| {
+        let acts = ["-delete", "-exec", "-ok", "-fls", "-fprint"];
+        searches |= start.name == "find";
+        let does = |v: &String| acts.iter().any(|act| v.starts_with(act));
+        start.name == "find" && start.args.iter().any(does)
+    });
+    if acts != Some(false) || !searches {
+        return command.into();
+    }
+    let place = r#"-i?(?:path|wholename|name)\s+(?:'[^']*'|"[^"$`]*"|[^\s;&|<>()'"$`]+)"#;
+    [
+        (format!(r"(?:-not|!|\\!)\s+{place}"), "-not -path _"),
+        (format!(r"{place}(\s+-prune)"), "-path _$1"),
+    ]
+    .iter()
+    .fold(command.to_owned(), |text, (pattern, to)| {
+        regex::Regex::new(pattern).map_or(text.clone(), |v| v.replace_all(&text, *to).into())
+    })
 }
 /// What the rules for a target say, or `Err` when it cannot be inspected.
 fn root_gate(root: &Path, path: &str) -> Result<Gate, ()> {
@@ -789,12 +831,21 @@ fn policy(
         )? && safety(
             text,
             &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)"),
-        )? || forces_protected(folder, &command, |v| {
-            v.rsplit('/').next().is_some_and(|v| PROTECTED.contains(&v))
-        }) {
+        )? || forces_protected(folder, &command, protects)
+        {
             return Err(block(
                 "force-push",
                 "Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.",
+            ));
+        }
+        if safety(
+            text,
+            r"git[[:space:]]+rebase[[:space:]]+([^;&|]*[[:space:]/])?main([^[:alnum:]_-]|$)",
+        )? && !rebases_others(folder, &command, text, protects)
+        {
+            return Err(block(
+                "history-rewrite",
+                "History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.",
             ));
         }
         for (reason, pattern, message) in [
@@ -805,7 +856,7 @@ fn policy(
             ),
             (
                 "history-rewrite",
-                r"git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+([^;&|]*[[:space:]/])?main([^[:alnum:]_-]|$)|filter-branch|filter-repo)",
+                r"git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|filter-branch|filter-repo)",
                 "History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.",
             ),
             (

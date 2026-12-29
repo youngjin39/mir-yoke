@@ -1,7 +1,7 @@
 //! What a full-text search asks for when somebody asks a question. FTS5 joins bare words with AND,
 //! and no passage holds every word of a sentence, so a question found nothing. Here one word is
 //! enough for a passage, and the rank of FTS5 (BM25) puts the passages with more and rarer words first.
-//! Mir Harness and Mir Yoke hold this file with the same bytes.
+//! Mir Yoke owns this file. Mir Harness holds a copy with the same bytes, which is never edited there.
 
 use std::collections::HashSet;
 

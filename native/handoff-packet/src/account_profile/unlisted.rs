@@ -56,6 +56,8 @@ struct Search<'a> {
     desired: &'a Node,
     /// What the plan already names as `left` or `skipped`.
     owned: &'a Leaves,
+    /// The old forms of hooks that the plan names as `change`.
+    replaced: &'a BTreeSet<String>,
     /// Keys of the first level that are not looked at.
     without: &'a [&'a str],
     found: Vec<Thing>,
@@ -66,12 +68,14 @@ pub(super) fn keys(
     desired: &Node,
     current: &Node,
     owned: &Leaves,
+    replaced: &BTreeSet<String>,
     without: &[&str],
 ) -> Vec<Thing> {
     let mut search = Search {
         rules,
         desired,
         owned,
+        replaced,
         without,
         found: Vec::new(),
     };
@@ -147,7 +151,7 @@ impl Search<'_> {
             known.extend(owned.keys().cloned());
         }
         for hook in present {
-            if known.contains(&hook.identity) {
+            if known.contains(&hook.identity) || self.replaced.contains(&hook.identity) {
                 continue;
             }
             let command = hook.entry.get("command").and_then(Node::as_text);

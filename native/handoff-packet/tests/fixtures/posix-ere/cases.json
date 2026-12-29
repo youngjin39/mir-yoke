@@ -1609,7 +1609,29 @@
           "text": "git rebase topic && git switch main"
         }
       ],
-      "pattern": "git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+([^;&|]*[[:space:]/])?main([^[:alnum:]_-]|$)|filter-branch|filter-repo)",
+      "pattern": "git[[:space:]]+rebase[[:space:]]+([^;&|]*[[:space:]/])?main([^[:alnum:]_-]|$)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "git reset --hard origin/main"
+        },
+        {
+          "matches": true,
+          "text": "git filter-repo --path x"
+        },
+        {
+          "matches": false,
+          "text": "git reset --hard HEAD"
+        },
+        {
+          "matches": false,
+          "text": "git rebase origin/main"
+        }
+      ],
+      "pattern": "git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|filter-branch|filter-repo)",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {

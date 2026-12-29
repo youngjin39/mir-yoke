@@ -1,17 +1,4 @@
 {
-  "description": "GENERATED FILE: edit config/project-hooks.json and run scripts/generate_codex_derivatives.sh. Yoke registers its startup context locally. The central mir-lifecycle-hooks plugin supplies the other lifecycle jobs through harness/project-hooks.json.",
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" bash \"$project_root/.claude/hooks/session-start.sh\"",
-            "timeout": 30,
-            "statusMessage": "Harness session-start"
-          }
-        ]
-      }
-    ]
-  }
+  "description": "GENERATED FILE: edit config/project-hooks.json and run scripts/generate_codex_derivatives.sh. Yoke registers no hook of its own. The central mir-lifecycle-hooks plugin supplies the start text and all lifecycle jobs through harness/project-hooks.json.",
+  "hooks": {}
 }

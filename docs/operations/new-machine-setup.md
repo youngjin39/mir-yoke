@@ -21,7 +21,7 @@ section 6; the other sections hold as they are.
 | --- | --- |
 | Download | `SHA256SUMS` and one archive of the same release. A damaged, incomplete or other archive ends the run, and nothing is written. |
 | Plan | What is there now, the commit, the packages, the digests of the two that run code, and every place that is written. |
-| Yes | You type `yes`. Without a terminal the run ends with status 3 and a value; the same command with `--agreed <value>` does exactly that plan. Your yes is the approval of the two digests, and the script writes it into the file of its own folder. |
+| Yes | You type `yes`. Without a terminal the run ends with status 3 and a value; the same command with `--agreed <value>` does exactly that plan. Your yes approves the two packages that run code, with these digests: no other step does that here. The script writes the digests for the console, and a record of the approval (which plan, which digests, when, typed or with `--agreed`) into `~/.local/share/mir-yoke/account/config/capability-approval.local.json`, with the text of the plan beside it. |
 | Installation | The [capability manager](global-plugin-migration.md) of the console does it, takes everything back when it fails or is stopped with Ctrl-C, and checks both clients. The script adds the five commands, keeps those that you changed, and links `~/.local/bin/mir`. |
 | Way back | `bash install.sh back` takes away what was installed. The script of the release before goes back to that release. |
 

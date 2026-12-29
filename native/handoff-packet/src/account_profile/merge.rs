@@ -10,8 +10,11 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 const HOOKS: &str = "hooks";
+const MATCHER: &str = "matcher";
 pub(super) const CHANGED: &str = "changed since the last apply, so a person has it";
 const ELSEWHERE: &str = "for the host of an earlier apply";
+const IN_PLACE_OF: &str = "takes the place of the same command with another matcher or time limit";
+const SEVERAL: &str = "the same command stands there for other matchers, too";
 
 pub(super) struct Rules<'a> {
     /// The unit's id in front of each key path.
@@ -58,6 +61,8 @@ pub(super) struct Merged {
     pub(super) edits: Vec<Edit>,
     /// The receipt after the edits.
     pub(super) owned: Owned,
+    /// The hooks that a changed form takes the place of.
+    pub(super) replaced: BTreeSet<String>,
     /// The program made the file and nothing is left in it.
     pub(super) emptied: bool,
 }
@@ -108,6 +113,7 @@ pub(super) fn merge(
             units: Vec::new(),
             edits: Vec::new(),
             owned: owned.clone(),
+            replaced: BTreeSet::new(),
             emptied: false,
         },
     };
@@ -152,12 +158,45 @@ pub(super) struct Hook<'a> {
     place: usize,
 }
 
+impl Hook<'_> {
+    /// Whether the two run the same command in the same way, but for the matcher and the time limit.
+    fn is_alike(&self, other: &Hook) -> bool {
+        let rest = |hook: &Hook| match hook.entry {
+            Node::Map(members) if hook.entry.get("command").is_some() => {
+                let rest = members.iter().filter(|(key, _)| key != "timeout");
+                Some(Node::Map(rest.cloned().collect()))
+            }
+            _ => None,
+        };
+        rest(self).is_some_and(|own| rest(other).is_some_and(|other| own.same(&other)))
+    }
+}
+
+/// For each hook of the profile that the computer has only with another matcher the place of that one
+/// in `present`. One that the profile names itself is no old form, and of several nobody knows which
+/// one is meant.
+fn old_forms(wanted: &[Hook], present: &[Hook], kept: &BTreeSet<&str>) -> Vec<Option<usize>> {
+    let has = |hooks: &[Hook], hook: &Hook| hooks.iter().any(|v| v.identity == hook.identity);
+    let mut used = BTreeSet::new();
+    let mut find = |(index, hook): (usize, &Hook)| {
+        if has(present, hook) || has(&wanted[..index], hook) {
+            return None;
+        }
+        let mut alike = present.iter().enumerate().filter(|(_, old)| {
+            old.is_alike(hook) && !has(wanted, old) && !kept.contains(old.identity.as_str())
+        });
+        let (place, _) = alike.next()?;
+        (alike.next().is_none() && used.insert(place)).then_some(place)
+    };
+    wanted.iter().enumerate().map(&mut find).collect()
+}
+
 /// The hooks of one event; `None` when the value has not the form that both clients read.
 pub(super) fn hooks_of<'a>(event: &str, groups: &'a Node) -> Option<Vec<Hook<'a>>> {
     let mut hooks = Vec::new();
     for (group, value) in groups.as_list()?.iter().enumerate() {
         // No matcher, an empty one and a star all mean every call.
-        let matcher = match value.get("matcher") {
+        let matcher = match value.get(MATCHER) {
             None => "",
             Some(matcher) => match matcher.as_text()? {
                 "*" => "",
@@ -214,7 +253,7 @@ impl Merge<'_> {
     /// Adds the unit; `true` when it is written. `yours` is written only when a person took it.
     fn unit(&mut self, key: String, state: State, detail: Option<String>) -> bool {
         let taken = state == State::Yours && (self.take)(&format!("{}:{key}", self.rules.id));
-        let write = taken || matches!(state, State::Add | State::Renew);
+        let write = taken || matches!(state, State::Add | State::Renew | State::Change);
         self.out.units.push(LeafUnit {
             key,
             state,
@@ -341,10 +380,35 @@ impl Merge<'_> {
         };
         let named: BTreeSet<String> = wanted.iter().map(|hook| hook.identity.clone()).collect();
         let mut left = self.left_hooks(path, &named);
+        // What the host of an earlier apply needs keeps its form.
+        let kept = left.iter().filter(|(_, old)| old.elsewhere);
+        let kept: BTreeSet<_> = kept.map(|(_, old)| old.identity.as_str()).collect();
+        let forms = old_forms(&wanted, &present, &kept);
+        // A group in which every hook gets the same other matcher keeps its place.
+        let moves = |group: usize| {
+            let mut to = None;
+            present.iter().enumerate().all(|(place, old)| {
+                let new = forms.iter().position(|form| *form == Some(place));
+                old.group != group
+                    || new.is_some_and(|new| {
+                        *to.get_or_insert(wanted[new].group) == wanted[new].group
+                    })
+            })
+        };
+        let old_groups = match &place {
+            Here::Value(groups) => groups.as_list().unwrap_or_default(),
+            _ => &[],
+        };
+        let mut moved = BTreeSet::new();
+        let removals = self.removals.len();
+        left.retain(|(_, hook)| {
+            let old = |place: &usize| present[*place].identity == hook.identity;
+            !forms.iter().flatten().any(old)
+        });
         let mut seen = BTreeSet::new();
         let mut missing: Vec<(usize, Node)> = Vec::new();
         let mut written = false;
-        for (index, hook) in wanted.into_iter().enumerate() {
+        for (index, hook) in wanted.iter().enumerate() {
             // The profile itself names it twice.
             if !seen.insert(hook.identity.clone()) {
                 continue;
@@ -354,14 +418,25 @@ impl Merge<'_> {
                 .filter(|old| old.identity == hook.identity)
                 .collect();
             let old = same.iter().find(|old| old.entry.same(hook.entry));
+            let form = forms[index].map(|place| &present[place]);
             let state = match (old.or(same.first()), owned.get(&hook.identity)) {
+                (None, _) if form.is_some() => State::Change,
                 (None, _) => State::Add,
                 (Some(old), _) if old.entry.same(hook.entry) => State::Same,
                 (Some(old), Some(last)) if *last == old.entry.digest() => State::Renew,
+                (Some(old), _) if old.is_alike(hook) => State::Change,
                 _ => State::Yours,
             };
             let key = format!("{}#{}", shown(path), index + 1);
-            let write = self.unit(key.clone(), state, None);
+            let several = |old: &&Hook| old.is_alike(hook) && !named.contains(&old.identity);
+            let detail = match state {
+                State::Change => Some(IN_PLACE_OF.to_owned()),
+                State::Add if present.iter().filter(several).count() > 1 => {
+                    Some(SEVERAL.to_owned())
+                }
+                _ => None,
+            };
+            let write = self.unit(key.clone(), state, detail);
             if state == State::Add {
                 // A former hook for the same calls is most likely the one that this one replaces.
                 let (beside, rest) = left
@@ -378,6 +453,39 @@ impl Merge<'_> {
             }
             written = true;
             owned.insert(hook.identity.clone(), digest);
+            if let Some(form) = form {
+                self.out.replaced.insert(form.identity.clone());
+                owned.remove(&form.identity);
+                let made = &mut self.out.owned.groups;
+                if moves(form.group) {
+                    if made.remove(&form.identity) {
+                        made.insert(hook.identity.clone());
+                    }
+                    let mut at = steps(path);
+                    at.push(Step::Index(form.group));
+                    if moved.insert(form.group) {
+                        let mut matcher = at.clone();
+                        matcher.push(Step::Key(MATCHER.to_owned()));
+                        let of = |groups: &[Node], group: usize| {
+                            groups.get(group)?.get(MATCHER).cloned()
+                        };
+                        match (of(groups, hook.group), of(old_groups, form.group)) {
+                            (Some(new), _) => self.out.edits.push(Edit::Set(matcher, new)),
+                            (None, Some(_)) => self.out.edits.push(Edit::Remove(matcher)),
+                            (None, None) => {}
+                        }
+                    }
+                    at.extend([Step::Key(HOOKS.to_owned()), Step::Index(form.place)]);
+                    self.out.edits.push(Edit::Set(at, hook.entry.clone()));
+                    continue;
+                }
+                // The others of the group keep their matcher. When none is left, the group goes, too.
+                made.insert(form.identity.clone());
+                made.insert(hook.identity.clone());
+                let (group, place) = (form.group, form.place);
+                let old = Removal::Hook(path.to_vec(), group, place, form.identity.clone());
+                self.removals.push(old);
+            }
             match same.first() {
                 Some(old) => {
                     let mut place = steps(path);
@@ -415,6 +523,10 @@ impl Merge<'_> {
         for (_, old) in left {
             self.left_hook(path, old, None);
         }
+        self.removals[removals..].sort_by_key(|removal| match removal {
+            Removal::Hook(_, group, place, _) => (*group, *place),
+            _ => (0, 0),
+        });
         Ok(())
     }
 

@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 
@@ -189,6 +190,68 @@ def test_a_plan_writes_nothing_a_yes_installs_and_back_leaves_the_home_as_it_was
     assert gone.returncode == 0, gone.stderr
     own = ("state.json", "config.toml")  # what the stand-ins keep
     assert {k: v for k, v in person.files().items() if not k.endswith(own)} == before
+
+
+def approval(person: Person) -> tuple[dict, str]:
+    """The record of the yes, and the text of the plan that it was given to."""
+    config = person.home / ".local/share/mir-yoke/account/config"
+    record = json.loads((config / "capability-approval.local.json").read_text())
+    known = json.loads((config / "capability-acknowledgements.local.json").read_text())
+    assert record["packages"] == known["active_package_digest_acknowledgements"]
+    text = (config / "capability-approval.plan.txt").read_text()
+    assert sha256(text.encode()).hexdigest() == record["plan_text_sha256"]
+    return record, text
+
+
+def test_the_yes_to_the_plan_is_recorded_as_the_approval_of_both_packages(person, release):
+    words = ["v9.0.0", "--from", release]
+    shown = person.run(release, *words).stdout
+    value = shown.split()[-1]
+    start = datetime.now(UTC).replace(microsecond=0)
+    assert person.run(release, *words, "--agreed", value).returncode == 0
+    record, text = approval(person)
+    assert (record["release"], record["plan"]) == ("v9.0.0", value)
+    assert record["given"] == "--agreed with the value of the plan"
+    assert start <= datetime.fromisoformat(record["at"]) <= datetime.now(UTC)
+    assert text in shown and record["commit"] in text
+    assert set(record["packages"]) == {"mir-lifecycle-hooks", "mir-mcp"}
+    assert all(digest in text for digest in record["packages"].values())
+
+    # At a terminal the person types it. Anything but yes writes nothing.
+    for answer, code in (("y", 1), ("yes", 0)):
+        before = person.files()
+        ours, theirs = os.openpty()
+        os.write(ours, f"{answer}\n".encode())
+        done = subprocess.run(
+            person.command(release, *words), env=person.environment, stdin=theirs,
+            capture_output=True, text=True,
+        )  # fmt: skip
+        os.close(ours)
+        os.close(theirs)
+        assert done.returncode == code, done.stderr
+        assert (person.files() == before) == (code == 1)
+    assert approval(person)[0]["given"] == "yes, typed at the terminal"
+
+
+def test_an_installation_that_is_stopped_leaves_the_earlier_approval(person, release):
+    newer = publish(release.parent, "v9.2.0")
+    assert person.install(release).returncode == 0
+    before = approval(person)
+    value = person.run(newer, "v9.2.0", "--from", newer).stdout.split()[-1]
+    (person.home / "hold").write_text("mir-content")
+    running = subprocess.Popen(
+        person.command(newer, "v9.2.0", "--from", newer, "--agreed", value),
+        env=person.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, start_new_session=True,
+    )  # fmt: skip
+    end = time.monotonic() + 60
+    while not (person.home / "held").exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    os.killpg(running.pid, signal.SIGINT)
+    (person.home / "go").touch()
+    running.communicate(timeout=60)
+    assert running.returncode != 0
+    assert approval(person) == before
 
 
 def damage(folder: Path) -> None:

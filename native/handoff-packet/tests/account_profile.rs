@@ -1612,7 +1612,7 @@ fn a_hook_is_added_once_and_a_group_of_a_person_stays() {
             ("claude:hooks.PreToolUse#2", State::Add),
             ("claude:hooks.PreToolUse#3", State::Add),
             ("claude:hooks.Stop#1", State::Same),
-            ("claude:hooks.Stop#2", State::Yours),
+            ("claude:hooks.Stop#2", State::Change),
         ])
     );
     let settings: Value = serde_json::from_str(&computer.read(CLAUDE_FILE)).unwrap();
@@ -1624,7 +1624,7 @@ fn a_hook_is_added_once_and_a_group_of_a_person_stays() {
                 {"matcher": "Bash", "hooks": [hook("lack", 5)]},
                 {"matcher": "Edit", "hooks": [hook("have", 5)]},
             ],
-            "Stop": [{"hooks": [hook("stop", 5), hook("other", 60)]}],
+            "Stop": [{"hooks": [hook("stop", 5), hook("other", 5)]}],
         }})
     );
     let written = states(&computer.plan()).into_iter();
@@ -1632,6 +1632,143 @@ fn a_hook_is_added_once_and_a_group_of_a_person_stays() {
         written
             .map(|(_, state)| state)
             .all(|state| state != State::Add)
+    );
+}
+
+/// One hook in two forms runs twice. When only its matcher or its time limit is another one, the form
+/// of the profile takes the place of the old one.
+#[test]
+fn a_hook_with_another_matcher_or_time_limit_is_changed() {
+    let hook = |command: &str, timeout: u32| json!({"type": "command", "command": command, "timeout": timeout});
+    let group = |matcher: &str, hooks: &[Value]| json!({"matcher": matcher, "hooks": hooks});
+    let on = |groups: Value| json!({"hooks": {"PreToolUse": groups}});
+    let guard = || hook("guard", 5);
+    let own_detail = json!({"type": "command", "command": "guard", "async": true});
+    let plain = json!({"type": "command", "command": "guard"});
+    for (own, wanted, expected, after) in [
+        // Another matcher, and none.
+        (
+            json!([group("Bash", &[guard()])]),
+            json!([group("Bash|Monitor", &[guard()])]),
+            vec![State::Change],
+            json!([group("Bash|Monitor", &[guard()])]),
+        ),
+        (
+            json!([group("Bash", &[guard()])]),
+            json!([{"hooks": [hook("guard", 9)]}]),
+            vec![State::Change],
+            json!([{"hooks": [hook("guard", 9)]}]),
+        ),
+        // Only the time limit, in a group of a person.
+        (
+            json!([group("Bash", &[hook("own", 1), hook("guard", 60)])]),
+            json!([group("Bash", &[guard()])]),
+            vec![State::Change],
+            json!([group("Bash", &[hook("own", 1), guard()])]),
+        ),
+        // A whole group moves and keeps its place.
+        (
+            json!([
+                group("Bash", &[hook("a", 5), hook("b", 5)]),
+                group("Edit", &[hook("own", 1)])
+            ]),
+            json!([group("Write", &[hook("a", 5), hook("b", 5)])]),
+            vec![State::Change, State::Change],
+            json!([
+                group("Write", &[hook("a", 5), hook("b", 5)]),
+                group("Edit", &[hook("own", 1)])
+            ]),
+        ),
+        // A hook of a person in the same group keeps its calls.
+        (
+            json!([group("Bash", &[hook("own", 1), guard(), hook("own2", 1)])]),
+            json!([group("Edit", &[guard()])]),
+            vec![State::Change],
+            json!([
+                group("Bash", &[hook("own", 1), hook("own2", 1)]),
+                group("Edit", &[guard()])
+            ]),
+        ),
+        // No empty group stays behind.
+        (
+            json!([group("Bash", &[hook("a", 5), hook("b", 5)])]),
+            json!([
+                group("Write", &[hook("b", 5)]),
+                group("Edit", &[hook("a", 5)])
+            ]),
+            vec![State::Change, State::Change],
+            json!([
+                group("Write", &[hook("b", 5)]),
+                group("Edit", &[hook("a", 5)])
+            ]),
+        ),
+        // The profile has the command for two matchers. The one that is there already is not taken away.
+        (
+            json!([group("Bash", &[guard()])]),
+            json!([group("Edit", &[guard()]), group("Bash", &[guard()])]),
+            vec![State::Add, State::Same],
+            json!([group("Bash", &[guard()]), group("Edit", &[guard()])]),
+        ),
+        (
+            json!([group("Bash|Edit", &[guard()])]),
+            json!([group("Bash", &[guard()]), group("Edit", &[guard()])]),
+            vec![State::Change, State::Add],
+            json!([group("Bash", &[guard()]), group("Edit", &[guard()])]),
+        ),
+        // Two on the computer: nobody can say which one is meant.
+        (
+            json!([group("Bash", &[guard()]), group("Edit", &[guard()])]),
+            json!([group("Bash|Edit", &[guard()])]),
+            vec![State::Add],
+            json!([
+                group("Bash", &[guard()]),
+                group("Edit", &[guard()]),
+                group("Bash|Edit", &[guard()])
+            ]),
+        ),
+        // Another detail is a person's.
+        (
+            json!([group("Bash", std::slice::from_ref(&own_detail))]),
+            json!([group("Bash", std::slice::from_ref(&plain))]),
+            vec![State::Yours],
+            json!([group("Bash", std::slice::from_ref(&own_detail))]),
+        ),
+    ] {
+        let computer = Computer::with(CLAUDE, &[("claude.json", &on(wanted.clone()).to_string())]);
+        computer.put(CLAUDE_FILE, &on(own.clone()).to_string());
+        let plan = computer.apply();
+        let found: Vec<_> = plan.units.iter().map(|unit| unit.state).collect();
+        assert_eq!(found, expected, "{own} -> {wanted}");
+        assert_eq!(computer.settings(), on(after), "{own} -> {wanted}");
+        let again = computer.states();
+        let still = |state: &State| matches!(state, State::Same | State::Yours);
+        assert!(again.iter().all(|(_, state)| still(state)), "{again:?}");
+        // The way back brings the old one again, byte for byte.
+        if found.iter().any(|state| !still(state)) {
+            restore(&computer.restore(&[], true)).unwrap();
+        }
+        assert_eq!(computer.read(CLAUDE_FILE), on(own).to_string());
+    }
+
+    // After an earlier apply the receipt goes along: the old form is no leftover.
+    let first = on(json!([group("Bash", &[guard()])]));
+    let next = on(json!([group("Bash|Monitor", &[guard()])]));
+    let computer = Computer::with(CLAUDE, &[("claude.json", &first.to_string())]);
+    computer.apply();
+    computer.put("profile/claude.json", &next.to_string());
+    let text = all_text(&computer.run(&["plan", "profile", "--unlisted"]));
+    let line = "change   claude:hooks.PreToolUse#1  claude/settings.json  (takes the place of the same command with another matcher or time limit)\n";
+    assert!(text.contains(line), "{text}");
+    assert!(
+        text.contains(" 0 left,") && text.contains("0 unlisted"),
+        "{text}"
+    );
+    computer.apply();
+    assert_eq!(computer.settings(), next);
+    computer.put("profile/claude.json", "{}");
+    assert_eq!(
+        computer.states(),
+        expected(&[("claude:hooks.PreToolUse#left1", State::Left)])
     );
 }
 

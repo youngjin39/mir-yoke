@@ -105,6 +105,8 @@ no step in that repository.
    Validation, rollback, and renewed approval when executable bytes change remain required by
    ADR-88 and ADR-91. The release approval replaces renewal in each enrolled consumer for
    account-delivered capabilities. Approval is manual. Each CLI still enforces its trust rules.
+   In the one-command installation on a Mac the yes to its plan is this approval for the
+   account ([ADR-88](adr-88-active-plugin-component-admission.md), amendment of 2026-12-30).
 9. **Systems.** macOS comes first. Native Windows is a target after macOS stabilizes.
    Linux retains its existing compatibility scope [E8].
 10. **MCP tools.** An account-registered MCP package makes its tools available across the host

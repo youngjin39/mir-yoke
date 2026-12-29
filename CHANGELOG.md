@@ -210,6 +210,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
+- `mir init account apply` replaces an entry of a hook that has the same command and only another matcher or time limit. It added a
+  second entry, and the command ran twice. The plan shows `change`, and `restore` brings the old entry back.
+- The yes to the plan of `install.sh` is the approval of the two packages that run code. The plan says so, and the
+  installer records it: which plan, which digests, when, and how the yes was given (ADR-88, amendment of 2026-12-30).
+- Mir Yoke registers no hook of its own any more; `mir-lifecycle-hooks` gives the start text. Both derivative
+  generators accept a `config/project-hooks.json` without events and render empty registrations.
 - The descriptions of `mir-core:verify` and `mir-core:automation` no longer claim the inspection of a repository
   (`mir-core:repo-maintenance`) and ordinary browsing. `mir-code:code-review` takes the risks of a project's own
   review skill as criteria. The parity check of `mir-core:repo-maintenance` also accepts a `CLAUDE.md` that only
@@ -384,6 +390,14 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- The write guard lets a topic branch be rebased on `main` or `origin/main`. It refused every `git rebase` that named `main`.
+  Now one of them passes when the guard can read that the branch which it writes anew is not a protected one.
+- A `find` that only reads and leaves `.git` out (`-not -path './.git/*'`, `-path ./.git -prune`) is no longer refused by a
+  project's own deny row that names `.git`.
+- The words `DROP TABLE` in a commit message, a search or a printed text only warn, also in a project whose own deny row
+  blocks them. A command that gives the statement to a program is refused as before.
+- Ctrl-C during `install.sh` puts the approvals of the installation before back. The file named the packages of the release that was not
+  installed.
 - The write guard judges a forced push by the branch of the folder in which the session works: another work tree, or a folder
   inside one. It looked at the root of the project only, so `git push -f` on `main` passed from any subfolder.
   A folder written with `~` or `$HOME` counts, too, and a `cd` in `( ... )` ends with the bracket.

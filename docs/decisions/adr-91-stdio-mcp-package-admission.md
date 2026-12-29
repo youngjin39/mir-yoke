@@ -809,3 +809,10 @@ and most of its `E_IO` come from a wrong `target_root`. A time-out was still a b
 - `E_TIMEOUT` carries one sentence for all five tools, also where the server gives up on a call from outside.
 - Both sentences are fixed texts of the program, so §4.4 stands. Codes, schemas and server instructions are unchanged. The
   package digest changes, so every host renews its approval of `mir-mcp` when it takes the new bytes.
+
+## Amendment: 2026-12-30 — The yes to the plan of the one-command installation
+
+In the one-command installation on a Mac the yes to the plan approves `mir-mcp` together with the hook package, and
+the installer writes the local file of acknowledgements and a record of the yes. The rule and its limits stand in the
+amendment of the same date of [ADR-88](adr-88-active-plugin-component-admission.md). "A human locally acknowledges the computed tree
+SHA256" of §4.8 and the local file as the only source that the console reads hold as before.

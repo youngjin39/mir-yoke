@@ -168,3 +168,21 @@ acknowledgement" of §2.2 item 4 means the consumer-owned configuration for ever
 kind, including `skills-hooks`: a provider-only or bundled configuration's acknowledgement no
 longer counts for `mir-lifecycle-hooks`. ADR-91's amendment of the same date records the rule,
 renewal and receipt details.
+
+## Amendment: 2026-12-30 — The yes to the plan of the one-command installation is the approval
+
+Owner decision. The installer of a release for a Mac (`scripts/install-account.sh`, published as `install.sh`) shows one plan and asks one
+question. The plan names the release, its commit, the digest of the archive, the two packages that run code and their
+exact tree digests, and says that the yes approves these two packages. For this command that yes is the
+"human-reviewed acknowledgement" of §2.2 item 4. There is no second question and no edit by hand.
+
+- It approves named bytes. The person sees the digests, not the content of the packages; nothing here says that they
+  read the content.
+- The installer writes the two digests into the file of acknowledgements of its own folder, which the console
+  checks as before, and beside it `capability-approval.local.json`: the packages and their digests, the release and
+  commit, the value of the plan, the SHA-256 of the text of the plan, the time of the yes, and whether it was typed at
+  the terminal or given with `--agreed`. The text of the plan lies next to it.
+- Another plan needs another yes: a changed byte changes the value of the plan, and an earlier value is refused. An installation that
+  fails or is stopped puts the earlier records back.
+- Every other way to install or renew keeps its rule: a person writes the digests into the local file, and neither
+  `sync --apply`, `update --apply` nor a marketplace counts as an approval.

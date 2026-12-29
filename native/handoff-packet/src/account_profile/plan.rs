@@ -30,6 +30,8 @@ pub enum State {
     Same,
     Add,
     Renew,
+    /// A hook of the profile takes the place of one that differs only in its matcher or time limit.
+    Change,
     Yours,
     Left,
     Skipped,
@@ -37,9 +39,10 @@ pub enum State {
 }
 
 impl State {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Add,
         Self::Renew,
+        Self::Change,
         Self::Yours,
         Self::Same,
         Self::Left,
@@ -52,6 +55,7 @@ impl State {
             Self::Same => "same",
             Self::Add => "add",
             Self::Renew => "renew",
+            Self::Change => "change",
             Self::Yours => "yours",
             Self::Left => "left",
             Self::Skipped => "skipped",
@@ -599,7 +603,14 @@ impl Planner<'_> {
                 _ => &[],
             };
             self.has_trust |= trust.iter().any(|key| current.get(key).is_some());
-            let found = unlisted::keys(&rules, &desired, &current, &owned.leaves, trust);
+            let found = unlisted::keys(
+                &rules,
+                &desired,
+                &current,
+                &owned.leaves,
+                &merged.replaced,
+                trust,
+            );
             self.unlisted.extend(found);
         }
         let writes = !merged.edits.is_empty();
@@ -755,7 +766,10 @@ impl Planner<'_> {
             let unit = self.units.iter().find(|unit| unit.id == *id);
             let reason = match unit.map(|unit| (unit, unit.state)) {
                 Some((unit, State::Left)) if unit.write => continue,
-                Some((_, State::Add | State::Renew | State::Yours | State::Same)) => continue,
+                Some((
+                    _,
+                    State::Add | State::Renew | State::Change | State::Yours | State::Same,
+                )) => continue,
                 // It is a person's now, or it cannot be touched.
                 Some((unit, State::Left | State::Refused | State::Skipped)) => {
                     let detail = unit.detail.as_deref().unwrap_or("it stays");

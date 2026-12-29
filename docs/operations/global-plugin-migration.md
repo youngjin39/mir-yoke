@@ -73,7 +73,7 @@ Write the full value into the file by hand. The same command with `plugins/mir-m
 one. A changed byte ends an approval. A missing file approves nothing, and a malformed one stops the
 command. An approval in a `capability-sources.json` never counts, whoever wrote it, and no command
 of the console writes or renews the file. The [one command of a Mac](new-machine-setup.md#on-a-mac-one-command) writes it
-into its own folder after the yes to a plan that shows both digests.
+into its own folder after the yes to a plan that shows both digests, with a record of that yes beside it.
 
 ### Install
 

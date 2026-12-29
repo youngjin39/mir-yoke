@@ -42,7 +42,7 @@ pub(super) fn registrations(
     let events = json
         .get("events")
         .and_then(Value::as_object)
-        .filter(|events| !events.is_empty())
+        // Without an event the project takes every hook from the account plugin.
         .ok_or_else(|| hook_error("events must be a non-empty object"))?;
 
     for (runtime, target) in RUNTIMES
