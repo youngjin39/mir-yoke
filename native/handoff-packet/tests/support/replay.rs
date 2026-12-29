@@ -160,9 +160,13 @@ fn stable(name: &str, mut entry: Value) -> Value {
     }
     entry
 }
-/// Four wordings that the native programs changed since 2026-12-25: the first text of each
+/// Five wordings that the native programs changed since 2026-12-25: the first text of each
 /// pair is that of the frozen shell records, the second the native one. All other bytes of a record stay the reference.
-const WORDING: [[&str; 2]; 4] = [
+const WORDING: [[&str; 2]; 5] = [
+    [
+        "- Git status unavailable.",
+        "- Not recorded here, because the next command changes it: `git status --short`, `git log -3 --oneline`.",
+    ],
     [
         "- No active plan cursor.",
         "- No `tasks/plan.md` here; the instructions of the project name the current work.",

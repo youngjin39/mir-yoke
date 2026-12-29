@@ -386,6 +386,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `no_op[unchanged]`, and the text stayed out of every search.
 - `mir memory reconcile-missing --db` from another folder no longer ends the facts of documents that are still in their project.
 - The snapshot of a compaction names every open step that `mir loop` reads, such as `Step 2: text | TODO`.
+- The snapshot of a compaction or a session end no longer records `Working tree clean` or a count of changed paths. An old
+  count looked like the present one, and in a project whose Git tracks the handoff the new line made a clean tree dirty.
+  The section names the two commands that show the state, and the jobs start no Git. The compaction script of the Project
+  Agent Kit does the same.
+- `mir loop next` gives the `reason=...` of a step that is marked `BLOCKED`. It answered `circuit breaker state=open` for
+  each one, which now stands only for a step without a reason.
 - The write guard finds a forced or recursive removal by its words: a target in quotes, in second place, after `--`, with
   `-rfv`, the long options or `${HOME}`. An exact path below a folder `tmp` passes in quotes. `git commit -n` counts like
   its long form, and secret names, `.git` and `.mir/memory.db` are protected in any case of the letters.
