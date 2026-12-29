@@ -37,10 +37,15 @@ eval "ACCOUNT_HOME=~$(id -un)"
 
 DATA="$HOME/.local/share/mir-yoke"
 ROOT="$DATA/account"                                                    # the folder that the installer of the console works for
-CAP="${MIR_CAPABILITY_HOME:-$DATA/capabilities}"                        # the packages and programs
-CONSOLE="$CAP/active/plugins/mir-lifecycle-hooks/bin/mir"
 LINK="$HOME/.local/bin/mir"
 POINTER="$HOME/.local/state/mir/capability-home"
+CAP="${MIR_CAPABILITY_HOME:-}"                                          # the packages and programs
+if [ -z "$CAP" ] && [ -d "$ROOT" ] && [ -s "$POINTER" ]; then           # where this installation put them, and no other one
+  CAP="$(cat "$POINTER")"
+  field "$CAP/consumers.json" consumers | grep -qxF "$(cd "$ROOT" && pwd -P)" || CAP=''
+fi
+CAP="${CAP:-$DATA/capabilities}"
+CONSOLE="$CAP/active/plugins/mir-lifecycle-hooks/bin/mir"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" CODEX="${CODEX_HOME:-$HOME/.codex}"
 PLUGINS=(mir-core mir-code mir-content mir-lifecycle-hooks mir-mcp)
 
@@ -168,16 +173,16 @@ PLAN
   account_folder "$ROOT"
   if ! "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then
     rm -rf "$ROOT"; [ ! -f "$old/.mir/capability-lock.json" ] || cp -Rp "$old" "$ROOT"
-    die "not installed; what stood before is in force"
+    die "not installed. What stood before is in force, except for what a line above names; then run this again"
   fi
   mkdir -p "$CLAUDE_HOME/commands" "${LINK%/*}"
   for own in "$ROOT"/.claude/commands/*.md; do
     named="$CLAUDE_HOME/commands/${own##*/}"
     if [ ! -e "$named" ] || cmp -s "$named" "$old/.claude/commands/${own##*/}"; then cp "$own" "$named"
-    elif ! cmp -s "$named" "$own"; then say "kept: $named is not from Mir Yoke"; fi
+    elif ! cmp -s "$named" "$own"; then say "kept: $named is not from Mir Yoke" || true; fi         # the window can be closed
   done
   if [ ! -e "$LINK" ] && [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" = "$CONSOLE" ]; then ln -sf "$CONSOLE" "$LINK"
-  else say "kept: $LINK is another program; the console is $CONSOLE"; fi
+  else say "kept: $LINK is another program; the console is $CONSOLE" || true; fi
   say "" "Installed: Mir Yoke $TAG. Now open a new session in each client, look at the hooks that it shows, and trust them there."
   case ":$PATH:" in *":${LINK%/*}:"*) ;; *) say "Add ${LINK%/*} to your PATH, so that \`mir\` is found." ;; esac
   say "Your own global settings: bash $0 profile <folder>. A project: mir init guide <folder>"
@@ -207,7 +212,9 @@ PLAN
   [ ! -f "$HOME/.local/state/mir/account-profile/receipt.json" ] || say "The settings of a profile stay, too. To take them back, do that first: mir init account restore"
   agree "$commit"
   for client in claude codex; do
-    command -v "$client" >/dev/null || die "$client is missing, so its plugins cannot leave; nothing more was removed"
+    command -v "$client" >/dev/null || die "$client is missing, so its plugins cannot leave; nothing was removed"
+  done
+  for client in claude codex; do
     for name in "${PLUGINS[@]}"; do
       if [ "$client" = claude ]; then claude plugin uninstall "$name@mir-yoke" --scope user; else codex plugin remove "$name@mir-yoke" --json; fi
     done >/dev/null 2>&1 </dev/null || true

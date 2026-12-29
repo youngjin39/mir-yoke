@@ -145,9 +145,20 @@ fn removes_outside(args: &[String]) -> bool {
         })
 }
 
+/// The ways to write the folder of the shell in front of a word.
+const HERE: [&str; 7] = [
+    "$PWD",
+    "${PWD}",
+    "${PWD:?}",
+    "$(pwd)",
+    "$(pwd -P)",
+    "`pwd`",
+    "`pwd -P`",
+];
+
 /// The word without a `$PWD/` in front: `$PWD/build` is `build`, and `$PWD` alone is everything here.
 pub fn from_here(word: &str) -> &str {
-    let below = ["$PWD", "${PWD}"]
+    let below = HERE
         .iter()
         .find_map(|name| word.strip_prefix(name))
         .filter(|below| below.is_empty() || below.starts_with('/'));
@@ -1828,8 +1839,11 @@ fn read(command: &str) -> Read {
             }
             _ => {
                 if let Some((inner, end)) = substitution(&chars, i, &mut closed) {
-                    // One word stands for what it writes.
-                    word.get_or_insert_default().push('_');
+                    // One word stands for what it writes. The folder of the shell keeps its name.
+                    let text: String = chars[i..end].iter().collect();
+                    let known = HERE.contains(&text.as_str());
+                    word.get_or_insert_default()
+                        .push_str(if known { "$PWD" } else { "_" });
                     out.inner.push((out.tokens.len(), inner));
                     i = end;
                     continue;
@@ -2973,6 +2987,15 @@ mod tests {
             ("rm -rf \"${PWD}/.git\"", true),
             ("rm -rf $PWD/build", false),
             ("rm -rf $PWDS/.git", false),
+            ("rm -rf \"${PWD:?}/build\"", false),
+            ("rm -rf \"$(pwd)\"", true),
+            ("rm -rf -- \"$(pwd)\"", true),
+            ("rm -rf build \"$(pwd)/.git\"", true),
+            ("rm -rf \"$(pwd -P)\"", true),
+            ("rm -rf `pwd`", true),
+            ("rm -rf \"`pwd`\"/*", true),
+            ("rm -rf $(pwd)/.mir", true),
+            ("rm -rf $(pwd)/build \"$(pwd)/.expo\"", false),
             ("rm -rf build/../..", true),
             ("rm -rf .git", true),
             ("rm -rf .g*", true),

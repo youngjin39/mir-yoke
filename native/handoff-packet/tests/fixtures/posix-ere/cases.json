@@ -1497,21 +1497,9 @@
         {
           "matches": false,
           "text": "docker build --rm -f ./a ."
-        },
-        {
-          "matches": true,
-          "text": "rm -rf \"$(pwd)\""
-        },
-        {
-          "matches": true,
-          "text": "rm -rf \"$(pwd)/.git\""
-        },
-        {
-          "matches": false,
-          "text": "rm -rf \"$(pwd)/build\""
         }
       ],
-      "pattern": "(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|.?\\$\\(pwd\\)[^[:alnum:]_.]*(\\.(env|git|mir)|[*[:space:]]|$)|\\*|\\.\\.?([^[:alnum:]_.-]|$)|\\.[^[:space:]]*[*?[{]|\\.(env|git|mir|claude|codex|agents|ssh|aws))",
+      "pattern": "(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.\\.?([^[:alnum:]_.-]|$)|\\.[^[:space:]]*[*?[{]|\\.(env|git|mir|claude|codex|agents|ssh|aws))",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
@@ -1849,7 +1837,7 @@
           "matches": false
         }
       ],
-      "pattern": "dd[[:space:]]+.*of=/dev/(sd[a-z]|nvme[0-9]+n[0-9]+|disk[0-9]+|vd[a-z]|hd[a-z])",
+      "pattern": "dd[[:space:]]+.*of=/dev/(sd[a-z]|nvme[0-9]+n[0-9]+|r?disk[0-9]+|vd[a-z]|hd[a-z])",
       "source": ".ai-harness/deny-list.yaml"
     },
     {

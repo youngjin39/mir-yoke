@@ -81,7 +81,7 @@ fn safety(subject: &str, pattern: &str) -> Result<bool, Refusal> {
 /// The rules that this repository ships. A refusal by one of them does not count a word that the
 /// command only carries. A project's own rule sees the raw text: it can be about a commit message.
 const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
-/// The shipped rows that hold in every project, with or without a list of its own.
+/// The shipped rows that hold in every project that has no row of the same id.
 const EVERYWHERE: [&str; 2] = ["chmod-777-recursive", "dd-of-device"];
 const PROTECTED: [&str; 3] = ["main", "master", "release"];
 /// The rows of one list: id, pattern, severity, reason.
@@ -130,15 +130,24 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
         return Ok(());
     }
     let path = root.join(".ai-harness/deny-list.yaml");
+    // A slip in the list must not refuse the edit that repairs it.
+    let repairs = label == "path" && text == ".ai-harness/deny-list.yaml";
     let own = if path.is_file() {
-        fs::read_to_string(path)
-            .map_err(|_| block("deny-list-unreadable", "deny-list parsing failed"))?
+        match fs::read_to_string(path) {
+            Ok(list) => list,
+            Err(_) if repairs => String::new(),
+            Err(_) => {
+                return Err(block("deny-list-unreadable", "deny-list parsing failed"));
+            }
+        }
     } else {
         String::new()
     };
-    let central = rows(SHIPPED).into_iter();
-    let central = central.filter(|row| EVERYWHERE.contains(&row[0].as_str()));
-    let rows: Vec<_> = central.chain(rows(&own)).collect();
+    let own = rows(&own);
+    let central = rows(SHIPPED).into_iter().filter(|row| {
+        EVERYWHERE.contains(&row[0].as_str()) && own.iter().all(|mine| mine[0] != row[0])
+    });
+    let rows: Vec<_> = central.chain(own.iter().cloned()).collect();
     for mut row in rows {
         if row[2].is_empty() {
             row[2] = "missing".into();
@@ -162,15 +171,18 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
                 .any(|line| line.trim() == format!("pattern: '{pattern}'"));
         let subject = if shipped { text } else { raw };
         let pattern = pattern.replace("\\\\", "\\");
-        if !posix(subject, &pattern).map_err(|_| {
-            block(
-                "deny-list-pattern",
-                format!(
-                    "deny-list[{id}] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml"
-                ),
-            )
-        })? {
-            continue;
+        match posix(subject, &pattern) {
+            Ok(true) => (),
+            Ok(false) => continue,
+            Err(_) if repairs => continue,
+            Err(_) => {
+                return Err(block(
+                    "deny-list-pattern",
+                    format!(
+                        "deny-list[{id}] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml"
+                    ),
+                ));
+            }
         }
         let message = format!("deny-list[{id}] {label}: {reason}");
         match severity {
@@ -740,7 +752,7 @@ fn policy(
         let text = &*without_json_tool(&text);
         if safety(
             text,
-            r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|.?\$\(pwd\)[^[:alnum:]_.]*(\.(env|git|mir)|[*[:space:]]|$)|\*|\.\.?([^[:alnum:]_.-]|$)|\.[^[:space:]]*[*?[{]|\.(env|git|mir|claude|codex|agents|ssh|aws))",
+            r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.\.?([^[:alnum:]_.-]|$)|\.[^[:space:]]*[*?[{]|\.(env|git|mir|claude|codex|agents|ssh|aws))",
         )? || runs(&command, Search::Removal) == Some(true)
             || removes_state(&command)
         {
@@ -767,7 +779,7 @@ fn policy(
         if cleans_env(folder, &command) {
             return Err(block(
                 PATH_PROTECTED,
-                "This `git clean` deletes an .env file, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir -e '.env*'`, or name the folders to clean.",
+                "This `git clean` deletes an .env file, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir -e '.env*' -e secrets`, or name the folders to clean.",
             ));
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
@@ -1117,7 +1129,7 @@ pub fn run_for_project(
         && let Some(reason) = unusable_policy(root)
     {
         let news = format!(
-            "[mir] harness/project-policy.json cannot be used ({reason}). Until it is repaired the jobs that read it do nothing. Repair the file, or take the last committed one back with `git restore harness/project-policy.json`, and tell the user."
+            "[mir] harness/project-policy.json cannot be used ({reason}). Until it is repaired no job uses the broken part: the check before a merge can be off, and sub-agents can follow the setting of the account. Repair the file, or take the last committed one back with `git restore harness/project-policy.json`, and tell the user."
         );
         return rules_with_news(root, default_cwd, &input, "policy ", &news, verify);
     }
@@ -1480,6 +1492,23 @@ mod phase_tests {
             assert!(!refused("docs/secrets/a.md"), "{own:?}");
             assert!(!refused("chmod 755 build"), "{own:?}");
             assert_eq!(refused("drop it"), own.is_some());
+            assert!(refused("dd if=x.img of=/dev/rdisk4"), "{own:?}");
+        }
+        // The value of the project wins, and a slip in its list can be repaired.
+        let list = root.join(".ai-harness/deny-list.yaml");
+        std::fs::write(
+            &list,
+            "- id: chmod-777-recursive\n  pattern: 'chmod -R 777'\n  severity: warn\n",
+        )
+        .unwrap();
+        assert!(!refused("chmod -R 777 build"));
+        let edit = |text: &str| deny(&root, text, text, "path", &mut String::new()).is_ok();
+        for slip in [
+            &b"- id: own\n  pattern: 'x('\n  severity: block\n"[..],
+            b"\xff",
+        ] {
+            std::fs::write(&list, slip).unwrap();
+            assert!(edit(".ai-harness/deny-list.yaml") && !edit("docs/a.md") && refused("ls"));
         }
         std::fs::remove_dir_all(root).unwrap();
     }
