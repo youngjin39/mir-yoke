@@ -9,6 +9,7 @@ allowed-tools: Read, Grep, Glob, Bash
 ## Workflow
 
 1. Pin the scope, acceptance criteria and protected boundaries from the request, the plan and `git diff`.
+   When the project has a review skill of its own, take its risks as criteria and this skill as the method.
 2. Check the behaviour scenarios first: missing rows for touched flows (entry point, failure or late result,
    lifecycle, concurrency, platform), unreachable rows, wrong expected outcomes, and mocks that disagree
    with their real producer.

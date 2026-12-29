@@ -36,7 +36,8 @@ installs. Mir Harness manages the repository and its releases
    `config/python-allowlist.json`.
 4. Run the smallest test that can fail for your change. Before each commit and after each merge run the
    tests that read the whole repository (about a minute): `uv run pytest @tests/whole-tree.txt`. Before
-   a pull request run `uv run ruff check` and `uv run pytest`.
+   a pull request run `uv run ruff check` and `uv run pytest`. pytest does not run the Rust tests: after a
+   change below `native/` run `cargo test --offline --locked` in the changed package.
 5. Open a pull request that names the failure it prevents and the remaining risk.
 
 ## Rules for a change

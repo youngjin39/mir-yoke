@@ -24,7 +24,7 @@ No open task.
    history.
 
    ```sh
-   scripts/mir.sh run-python --project-root . -- scripts/intent_store.py --goal "<goal>" --updated <YYYY-MM-DD>
+   python3 scripts/intent_store.py --goal "<goal>" --updated <YYYY-MM-DD>
    ```
 
 The [rules for a change](../CONTRIBUTING.md#rules-for-a-change) hold for every task. Commit, push, tag and

@@ -197,7 +197,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "76394485dc88c7df6038b05088d8deaa8e41e0ee4965d3de45ac78dd58f63df6"
+      "sha256": "05d6176b903f485d903299ffca3aa7086906861b6e51bd65972ae6378b4eef33"
     },
     {
       "classification": "reference",
@@ -221,7 +221,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "AGENTS.md",
-      "sha256": "38bcb40f65de0dee3128239fdbe0f38c4a8d8f08858186729817f9c14becf372"
+      "sha256": "0c896ecbdf8d5584c32bb54e0aa0a57f0ea75ee6dca407e41c932748a550bfe7"
     },
     {
       "classification": "reference",
@@ -239,19 +239,19 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "df5801d9ed3b6b1031ea75392543d0b5fbee7d41d1e9dfab139566f75f0ba3ef"
+      "sha256": "7365eff5f6e590c99b688562cc8d07d83dda9a29dbc7e12a975d4efc097f315d"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "CLAUDE.md",
-      "sha256": "4c91f37a182e4bf7cc51dd748ab341abb448b97ddceda3ad7013c72c06fe8dad"
+      "sha256": "9ae74db1d6bd5ce60c1f39546cd938aa7b5b8d2dcf3346477aeebad6198753c4"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "CONTRIBUTING.md",
-      "sha256": "a713bb790b79d045cf8e35b1c1819d1999139658a667ebdefb46bca2762b3ae9"
+      "sha256": "f6453377df80f359f0564c010eef2f5d6b90b254918bc794e422580ac250ee0c"
     },
     {
       "classification": "reference",
@@ -12455,7 +12455,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/skills/code-review/SKILL.md",
-      "sha256": "2fae8acc4833bfd3300bbe6c85d858e3b27302b95be2ba22df5029df92d063ca"
+      "sha256": "ead3233028a937de3ee2d84aa60eea4bf3f11c21ea8ad29f492b9a64de0b9544"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12629,7 +12629,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/automation/SKILL.md",
-      "sha256": "a65f8b817d2d215d5046b6ee0f1dc1beb10fe58fe9594a23830bd62d655ab4f6"
+      "sha256": "d109359b38649468de01c17434fbe2e48dc2f09050895955b82b79388ca15ecb"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12833,7 +12833,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/verify/SKILL.md",
-      "sha256": "9c887d731f47f117982f673fb0d9c77c6af3c127410f69311ef613814f671135"
+      "sha256": "de043a642e6e2b5a0267d0f4b30b9fc942468958d70075fc812cdd7e714fc016"
     },
     {
       "classification": "optional-consumer-tool",
@@ -13595,7 +13595,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "aa1c6b5e2f1494acfd59c24cbe32fd48f7372f68edf67ffe987295ae95efd50d"
+      "sha256": "6811945c9edcacd897fc8d017c0796dcf9b07fb4677f097c8df5678eca1d25a6"
     },
     {
       "classification": "reference",

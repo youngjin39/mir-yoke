@@ -1,6 +1,6 @@
 ---
 name: automation
-description: "Resume long-running jobs, investigate stalls or automate browser actions."
+description: "Resume long-running jobs, investigate stalls or run a browser procedure step by step. For ordinary browsing use the browser tool's own skill."
 ---
 
 # Automation
