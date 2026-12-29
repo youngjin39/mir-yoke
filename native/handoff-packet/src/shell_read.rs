@@ -411,6 +411,130 @@ pub fn forces_protected(root: &Path, command: &str, protected: impl Fn(&str) -> 
     found == Some(true)
 }
 
+/// Whether a forced `git clean` with `-x` or `-X`, which also deletes what Git ignores, takes something
+/// that the gate protects. `takes` sees the places that it cleans and the exclusions that keep a file;
+/// with `-X` there are none, because an exclusion then names one more file to delete.
+pub fn cleans(folder: &Path, command: &str, takes: impl Fn(&[PathBuf], &[&str]) -> bool) -> bool {
+    let found = starts(command, folder.to_path_buf(), |start, folder| {
+        if follows_cd(start, folder) {
+            return false;
+        }
+        let words = git(start.name, start.args);
+        if words.first().is_none_or(|v| v != "clean") {
+            return false;
+        }
+        let (mut force, mut dry, mut ignored, mut only) = (false, false, false, false);
+        let mut kept = Vec::new();
+        let mut targets = Vec::new();
+        let mut rest = words[1..].iter().map(String::as_str);
+        while let Some(word) = rest.next() {
+            match word {
+                "--" => targets.extend(rest.by_ref()),
+                "--force" => force = true,
+                "--dry-run" => dry = true,
+                "--exclude" => kept.extend(rest.next()),
+                _ if word.starts_with("--") => kept.extend(word.strip_prefix("--exclude=")),
+                _ => match word.strip_prefix('-') {
+                    Some(flags) => {
+                        // The value of `-e` is the rest of its word, or the next word.
+                        let (flags, value) = match flags.split_once('e') {
+                            Some((flags, "")) => (flags, rest.next()),
+                            Some((flags, value)) => (flags, Some(value)),
+                            None => (flags, None),
+                        };
+                        force |= flags.contains('f');
+                        dry |= flags.contains('n');
+                        ignored |= flags.contains(['x', 'X']);
+                        only |= flags.contains('X');
+                        kept.extend(value);
+                    }
+                    None => targets.push(word),
+                },
+            }
+        }
+        if !force || dry || !ignored {
+            return false;
+        }
+        if only {
+            kept.clear();
+        }
+        if targets.is_empty() {
+            targets.push(".");
+        }
+        let folder = git_folder(start, words, folder);
+        let targets: Vec<_> = targets.iter().map(|v| folder.join(v)).collect();
+        takes(&targets, &kept)
+    });
+    found == Some(true)
+}
+
+/// Whether a `git clean` takes an `.env` away: the values in it are nowhere else.
+pub fn cleans_env(folder: &Path, command: &str) -> bool {
+    cleans(folder, command, |targets, kept| {
+        let mut left = 20_000;
+        targets
+            .iter()
+            .any(|v| holds_env(v, &mut Vec::new(), kept, &mut left))
+    })
+}
+
+/// Folders that a program makes anew. An `.env` in them is its copy.
+const MADE: &[&str] = &[
+    ".dart_tool",
+    ".next",
+    ".venv",
+    "build",
+    "dist",
+    "node_modules",
+    "target",
+    "venv",
+];
+
+/// Whether an `.env`, or an `.env.local` that by custom no commit holds, lies here and no exclusion
+/// keeps it. `below` is the way from the place that is cleaned. The search ends after `left` entries.
+fn holds_env(path: &Path, below: &mut Vec<String>, kept: &[&str], left: &mut usize) -> bool {
+    let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("");
+    let Ok(entry) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !entry.is_dir() {
+        let env = name == ".env" || name.starts_with(".env.") && name.ends_with(".local");
+        return env && !kept.iter().any(|v| excludes(v, below, name));
+    }
+    // Git leaves a repository in this one alone.
+    let nested = !below.is_empty() && path.join(".git").exists();
+    if nested || below.len() > 6 || [".git"].iter().chain(MADE).any(|v| *v == name) {
+        return false;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        if *left == 0 {
+            return false;
+        }
+        *left -= 1;
+        below.push(entry.file_name().to_string_lossy().into_owned());
+        let found = holds_env(&entry.path(), below, kept, left);
+        below.pop();
+        if found {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether this exclusion of `git clean` keeps the file `name`, which lies at `below`.
+fn excludes(pattern: &str, below: &[String], name: &str) -> bool {
+    let anywhere = pattern.strip_prefix("**/").unwrap_or(pattern);
+    let anywhere = anywhere.trim_end_matches('/');
+    if anywhere.contains('/') {
+        let parts: Vec<_> = anywhere.trim_start_matches('/').split('/').collect();
+        return parts.len() <= below.len() && parts.iter().zip(below).all(|(v, w)| can_be(v, w));
+    }
+    can_be(anywhere, name) || below.iter().any(|v| can_be(anywhere, v))
+}
+
 /// The words of `git` from its subcommand on, without the options that stand before it.
 pub fn git<'a>(name: &str, args: &'a [String]) -> &'a [String] {
     if name != "git" {
@@ -3062,5 +3186,59 @@ mod tests {
         }
         let _ = runs(&nested, Search::Merge);
         assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_clean_takes_an_env_that_no_exclusion_keeps() {
+        let base = std::env::temp_dir().join(format!("cleans-env-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        for file in ["app/.env", "web/.env.local", "nest/.git/HEAD", "nest/.env"] {
+            let file = base.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "A=1\n").unwrap();
+        }
+        for file in [
+            "made/node_modules/x/.env",
+            "made/build/.env",
+            "made/.env.example",
+        ] {
+            let file = base.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "A=1\n").unwrap();
+        }
+        for (command, expected) in [
+            ("git clean -fdx", true),
+            ("git clean -fdX", true),
+            ("git clean -fdX -e '.env*'", true),
+            ("git clean -xf app", true),
+            ("git clean -fx app/.env", true),
+            ("cd app && git clean -fdx", true),
+            ("git -C app clean -fdx", true),
+            ("git clean -fdx -e .mir", true),
+            // It keeps `.env`, not `.env.local`.
+            ("git clean -fdx -e .env", true),
+            ("git clean -fdx -e /app", true),
+            ("git clean -fdx -e .env app", false),
+            ("git clean -fdx -e '.env*'", false),
+            ("git clean -fdxe '.env*'", false),
+            ("git clean -fdx --exclude='**/.env*'", false),
+            ("git clean -fdx -e /app/.env -e web/.env.local", false),
+            ("git clean -fdx -e app -e web/", false),
+            ("git clean -fdx made", false),
+            ("git clean -fdx nest/.git made none", false),
+            ("git clean -fd", false),
+            ("git clean -ndx", false),
+            ("git clean -fdxn", false),
+            ("cd made && git clean -fdx", false),
+            ("git commit -m 'git clean -fdx'", false),
+        ] {
+            assert_eq!(cleans_env(&base, command), expected, "{command}");
+        }
+        // Git leaves the repository in this one alone.
+        fs::remove_dir_all(base.join("app")).unwrap();
+        fs::remove_dir_all(base.join("web")).unwrap();
+        assert!(!cleans_env(&base, "git clean -fdx"));
+        fs::remove_dir_all(&base).unwrap();
     }
 }

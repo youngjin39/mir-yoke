@@ -5063,7 +5063,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/pre_tool_use.rs",
-      "sha256": "591c5b4a92354ad9016b63f26b4f76e176769298bc478a713bd3a1810282b7ff"
+      "sha256": "718771cab54c097d24c83ff2e644501e1b420db251ad6402c9d805f9d4b393db"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5201,7 +5201,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/shell_read.rs",
-      "sha256": "226398cdfaa8411de036a814c8ed40f23df896061fba0cb08b8e4a783d3a86da"
+      "sha256": "47d7211626814ae324c4e6c399969504f0d0b8e85584911450320b4d16f207ea"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9065,7 +9065,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/posix-ere/cases.json",
-      "sha256": "64a27f237177995b1302e61e07c2208dac9011246a09997a1a6fad0e798704f6"
+      "sha256": "08ac9e82b694d0637e7839dfa9c4c6332b470099cf1dd4c604a9c48f0aed3aff"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9083,7 +9083,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/pre-tool-use-live/cases.json",
-      "sha256": "52602292c68b10c6a1d76f42d72fdceb302065d6d6fddcdffdc6998940a98cc4"
+      "sha256": "0fa25e43019fbd9b1bdd5d3a3d2601c13f990697fad5458d0f1f906109db0c05"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10985,7 +10985,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/invocation_log.rs",
-      "sha256": "912335c1a4b0e6baf5dc95e47857e1cd56275f9ac1a18bf4e11a4f80ca9a04a9"
+      "sha256": "65cef70bf6569d58a470dddeb1307584f0d4421dc1ebbcf11b8da66f6557299d"
     },
     {
       "classification": "template-maintainer-tool",

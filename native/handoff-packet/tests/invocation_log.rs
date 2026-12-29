@@ -388,7 +388,7 @@ fn a_cleaning_that_takes_the_memory_is_refused() {
         "rm .mir/memory.db*",
         "rm .mir/memory.db{,-wal,-shm}",
         "cd .mir && rm *.db",
-        "rm -rf src .mir/*",
+        "rm src/x .mir/*",
     ];
     fs::create_dir(project.root.join("src")).unwrap();
     // Without a database there is nothing to lose.
@@ -425,6 +425,72 @@ fn a_cleaning_that_takes_the_memory_is_refused() {
     ] {
         let (output, _) = guard(command);
         assert_eq!(output.status.code(), Some(0), "{command}: {output:?}");
+    }
+}
+
+/// An `.env` is in no commit: `git clean -x` takes the only copy away.
+#[test]
+fn a_cleaning_that_takes_an_env_is_refused() {
+    let project = Project::new();
+    let code = |command: &str| project.guard(&[], &bash(command)).0.status.code();
+    assert_eq!(code("git clean -fdx"), Some(0));
+    fs::create_dir(project.root.join("app")).unwrap();
+    write(&project.root.join("app/.env"), "A=1");
+    for command in [
+        "git clean -fdx",
+        "git clean -fdx -e .mir",
+        "cd app && git clean -fx",
+    ] {
+        let (output, row) = project.guard(&[], &bash(command));
+        assert_eq!(output.status.code(), Some(2), "{command}: {output:?}");
+        assert!(row.contains("\"reason\":\"path-protected\""), "{row}");
+    }
+    for command in [
+        "git clean -fdx -e .mir -e '.env*'",
+        "git clean -fdx target",
+        "git clean -fd",
+        "git rm --cached app/.env",
+    ] {
+        assert_eq!(code(command), Some(0), "{command}");
+    }
+}
+
+/// A hidden folder that a program makes anew may go; the state of a tool, an `.env` and a pattern not.
+#[test]
+fn a_hidden_build_folder_may_go() {
+    let project = Project::new();
+    let code = |command: &str| project.guard(&[], &bash(command)).0.status.code();
+    for command in [
+        "rm -rf .venv",
+        "rm -rf .pytest_cache .ruff_cache build",
+        "rm -rf .next && npm run build",
+        "rm -rf web/.dart_tool",
+        "rm -f .DS_Store",
+        "rm -rf '.venv'",
+    ] {
+        assert_eq!(code(command), Some(0), "{command}");
+    }
+    for command in [
+        "rm -rf .",
+        "rm -rf ..",
+        "rm -rf ./",
+        "rm -rf ../other",
+        "rm -rf ./.venv",
+        "rm -rf .*",
+        "rm -rf .v*",
+        "rm -rf .[a-z]*",
+        "rm -rf .;ls",
+        "rm -rf .git",
+        "rm -rf .mir",
+        "rm -f .env",
+        "rm -rf .env.local",
+        "rm -rf '.env'",
+        "rm -rf .venv .env",
+        "rm -r --force -- .venv .claude",
+        "rm -rf .codex/agents",
+        "ssh host 'rm -rf .ssh'",
+    ] {
+        assert_eq!(code(command), Some(2), "{command}");
     }
 }
 

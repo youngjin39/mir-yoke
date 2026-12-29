@@ -1455,6 +1455,34 @@
     {
       "cases": [
         {
+          "matches": false,
+          "text": "rm -rf .venv"
+        },
+        {
+          "matches": false,
+          "text": "rm -rf .pytest_cache build"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf .v*"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf .env.local"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf .;ls"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf ./x"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf .."
+        },
+        {
           "hex": "726d092d7266092f",
           "matches": true
         },
@@ -1471,7 +1499,7 @@
           "text": "docker build --rm -f ./a ."
         }
       ],
-      "pattern": "(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.|\\.\\./)",
+      "pattern": "(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.\\.?([^[:alnum:]_.-]|$)|\\.[^[:space:]]*[*?[{]|\\.(env|git|mir|claude|codex|agents|ssh|aws))",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {

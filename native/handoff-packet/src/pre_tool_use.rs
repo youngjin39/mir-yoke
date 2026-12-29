@@ -10,7 +10,7 @@ use handoff_packet::{
     posix_ere,
     project_path::{below, clean},
     shell_read::{
-        Search, follows_cd, forces_protected, git, git_folder, reaches, runs, starts,
+        Search, cleans, cleans_env, follows_cd, forces_protected, reaches, runs, starts,
         without_carried, without_json_tool,
     },
 };
@@ -299,6 +299,27 @@ const STORE: &str =
 fn memory_store(path: &str) -> bool {
     path.starts_with(".mir/memory.db") || path.contains("/.mir/memory.db")
 }
+/// Whether a recursive or forced `rm` names a hidden file or folder that nothing makes anew. Others,
+/// such as `.venv` or `.pytest_cache`, are the output of a program.
+fn removes_state(command: &str) -> bool {
+    const STATE: [&str; 8] = [
+        ".env", ".git", ".mir", ".claude", ".codex", ".agents", ".ssh", ".aws",
+    ];
+    let found = starts(command, (), |start, ()| {
+        let (flags, files): (Vec<_>, Vec<_>) = start.args.iter().partition(|v| v.starts_with('-'));
+        let forced = flags.iter().any(|v| {
+            ["--recursive", "--force"].contains(&v.as_str())
+                || !v.starts_with("--") && v.contains(['r', 'R', 'f'])
+        });
+        start.name == "rm"
+            && forced
+            && files.iter().any(|v| {
+                STATE.iter().any(|name| v.starts_with(name))
+                    || v.starts_with('.') && v.contains(['*', '?', '[', '{'])
+            })
+    });
+    found == Some(true)
+}
 /// Whether `rm` takes the memory database of the project away, from whatever folder.
 fn removes_memory(root: &Path, folder: &Path, command: &str) -> bool {
     let Ok(store) = root.join(".mir").canonicalize() else {
@@ -334,64 +355,15 @@ fn cleans_memory(root: &Path, folder: &Path, command: &str) -> bool {
     if !store.is_file() {
         return false;
     }
-    let found = starts(command, folder.to_path_buf(), |start, folder| {
-        if follows_cd(start, folder) {
-            return false;
-        }
-        let words = git(start.name, start.args);
-        if words.first().is_none_or(|v| v != "clean") {
-            return false;
-        }
-        let (mut force, mut dry, mut ignored, mut only, mut kept) =
-            (false, false, false, false, false);
-        let keeps = |v: &str| {
-            // The database alone is not enough: its last facts can be in `memory.db-wal`.
-            let kept = [".mir", ".mir/*", ".mir/**", ".mir/memory.db*"];
-            kept.contains(&v.trim_start_matches('/').trim_end_matches('/'))
-        };
-        let mut targets = Vec::new();
-        let mut rest = words[1..].iter().map(String::as_str);
-        while let Some(word) = rest.next() {
-            match word {
-                "--" => targets.extend(rest.by_ref()),
-                "--force" => force = true,
-                "--dry-run" => dry = true,
-                "--exclude" => kept |= rest.next().is_some_and(keeps),
-                _ if word.starts_with("--") => {
-                    kept |= word.strip_prefix("--exclude=").is_some_and(keeps);
-                }
-                _ => match word.strip_prefix('-') {
-                    Some(flags) => {
-                        // The value of `-e` is the rest of its word, or the next word.
-                        let (flags, value) = flags.split_once('e').unwrap_or((flags, "-"));
-                        force |= flags.contains('f');
-                        dry |= flags.contains('n');
-                        ignored |= flags.contains(['x', 'X']);
-                        only |= flags.contains('X');
-                        let value = if value.is_empty() {
-                            rest.next()
-                        } else {
-                            Some(value)
-                        };
-                        kept |= value.is_some_and(keeps);
-                    }
-                    None => targets.push(word),
-                },
-            }
-        }
-        // With `-X` an exclusion names one more file to delete.
-        if !force || dry || !ignored || kept && !only {
-            return false;
-        }
-        let folder = git_folder(start, words, folder);
-        if targets.is_empty() {
-            targets.push(".");
-        }
-        targets
-            .iter()
-            .any(|v| resolve(&folder.join(v)).is_ok_and(|v| store.starts_with(v)))
-    });
-    found == Some(true)
+    cleans(folder, command, |targets, kept| {
+        // The database alone is not enough: its last facts can be in `memory.db-wal`.
+        let names = [".mir", ".mir/*", ".mir/**", ".mir/memory.db*"];
+        let keeps = |v: &&str| names.contains(&v.trim_start_matches('/').trim_end_matches('/'));
+        !kept.iter().any(keeps)
+            && targets
+                .iter()
+                .any(|v| resolve(v).is_ok_and(|v| store.starts_with(v)))
+    })
 }
 /// The command without the redirections that write to no file: `2>/dev/null`, `2>&1`.
 fn without_quiet(command: &str) -> String {
@@ -747,12 +719,13 @@ fn policy(
         let text = &*without_json_tool(&text);
         if safety(
             text,
-            r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.|\.\./)",
+            r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.\.?([^[:alnum:]_.-]|$)|\.[^[:space:]]*[*?[{]|\.(env|git|mir|claude|codex|agents|ssh|aws))",
         )? || runs(&command, Search::Removal) == Some(true)
+            || removes_state(&command)
         {
             return Err(block(
                 "rm-target",
-                "Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.",
+                "Destructive rm pattern: a recursive or forced rm is always refused when its target starts with /, ~, $HOME, * or ./, is . or .., is a pattern with a dot in front, or is .env or a folder such as .git, .mir, .claude or .codex. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.",
             ));
         }
         // The folder of the session: another work tree, or a folder in one.
@@ -768,6 +741,12 @@ fn policy(
             return Err(block(
                 PATH_PROTECTED,
                 "This `git clean` deletes the memory database .mir/memory.db, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir`, or name the folders to clean.",
+            ));
+        }
+        if cleans_env(folder, &command) {
+            return Err(block(
+                PATH_PROTECTED,
+                "This `git clean` deletes an .env file, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir -e '.env*'`, or name the folders to clean.",
             ));
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
