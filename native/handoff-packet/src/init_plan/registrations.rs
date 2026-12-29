@@ -1,6 +1,7 @@
 //! Identify script registrations and remove them without serializing retained JSON.
 
 use super::convert::MAX_BYTES;
+use super::simple_call;
 use serde_json::{Value, value::RawValue};
 use std::collections::HashSet;
 use std::ops::Range;
@@ -65,7 +66,7 @@ enum Legacy {
 pub(super) struct Job {
     pub(super) name: &'static str,
     event: &'static str,
-    script: &'static str,
+    pub(super) script: &'static str,
     legacy: Legacy,
 }
 
@@ -183,6 +184,23 @@ pub(super) const GUARD: Job = Job::new(
     Legacy::RelativeAndUnbraced,
 );
 
+/// The scripts of the other two side jobs, which only a renewal removes: no index lists their
+/// published versions.
+pub(super) const SIDE: [Job; 2] = [
+    Job::new(
+        "session-start",
+        "SessionStart",
+        "session-start.sh",
+        Legacy::None,
+    ),
+    Job::new(
+        "pre-merge-gate",
+        "PreToolUse",
+        "pre-merge-gate.sh",
+        Legacy::None,
+    ),
+];
+
 /// The events a local guard registration is recognised on.
 pub(super) const GUARD_EVENTS: [&str; 2] = ["PreToolUse", "PermissionRequest"];
 /// The guard events the plugin's guard job serves: its hooks file registers the guard launcher
@@ -279,10 +297,16 @@ pub(super) fn remove<'a>(bytes: &'a [u8], job: &str) -> Edit<'a> {
 }
 
 pub(super) fn remove_many<'a>(bytes: &'a [u8], jobs: &[&str]) -> Edit<'a> {
-    edit(bytes, jobs).unwrap_or_else(Edit::Refused)
+    edit(bytes, jobs, false).unwrap_or_else(Edit::Refused)
 }
 
-fn edit<'a>(bytes: &'a [u8], jobs: &[&str]) -> Result<Edit<'a>, Refusal> {
+/// The removal of a renewal: under any matcher, every command that does nothing but call the
+/// script of one of `jobs`, and also the scripts in `SIDE`.
+pub(super) fn renew_many<'a>(bytes: &'a [u8], jobs: &[&str]) -> Edit<'a> {
+    edit(bytes, jobs, true).unwrap_or_else(Edit::Refused)
+}
+
+fn edit<'a>(bytes: &'a [u8], jobs: &[&str], renews: bool) -> Result<Edit<'a>, Refusal> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err(Refusal::TooLarge);
     }
@@ -292,10 +316,11 @@ fn edit<'a>(bytes: &'a [u8], jobs: &[&str]) -> Result<Edit<'a>, Refusal> {
     if !value.is_object() {
         return Err(Refusal::RootNotObject);
     }
-    if jobs
-        .iter()
-        .any(|job| !crate::plugin_declaration::PLUGIN_JOBS.contains(job) && *job != GUARD.name)
-    {
+    if jobs.iter().any(|job| {
+        !crate::plugin_declaration::PLUGIN_JOBS.contains(job)
+            && *job != GUARD.name
+            && !(renews && SIDE.iter().any(|side| side.name == *job))
+    }) {
         return Err(Refusal::UnknownJob);
     }
 
@@ -307,8 +332,10 @@ fn edit<'a>(bytes: &'a [u8], jobs: &[&str]) -> Result<Edit<'a>, Refusal> {
         jobs: JOBS
             .iter()
             .chain([&GUARD])
+            .chain(&SIDE)
             .filter(|job| jobs.contains(&job.name))
             .collect(),
+        renews,
         removed: Vec::new(),
         unproved: Vec::new(),
         deletions: Vec::new(),
@@ -337,6 +364,7 @@ fn edit<'a>(bytes: &'a [u8], jobs: &[&str]) -> Result<Edit<'a>, Refusal> {
 struct Scan<'a> {
     reader: Reader<'a>,
     jobs: Vec<&'static Job>,
+    renews: bool,
     removed: Vec<Removed>,
     unproved: Vec<Unproved>,
     deletions: Vec<Range<usize>>,
@@ -463,14 +491,23 @@ impl Scan<'_> {
             });
             let reason = if !job.on(group.event) {
                 UnprovedReason::Event
-            } else if group.event == "SessionStart" && group.matcher != Some("^compact$") {
+            } else if !self.renews
+                && group.event == "SessionStart"
+                && group.matcher != Some("^compact$")
+            {
                 UnprovedReason::Matcher
             } else if self.reader.field(&fields, "type").as_deref() != Some("command") {
                 UnprovedReason::ActionType
             } else if let Some(command) = command
-                && commands
-                    .iter()
-                    .all(|(_, candidate)| candidate.as_deref().is_some_and(|c| job.allows(c)))
+                && commands.iter().all(|(_, candidate)| {
+                    candidate.as_deref().is_some_and(|c| {
+                        if self.renews {
+                            simple_call::script(c).as_deref() == Some(job.script)
+                        } else {
+                            job.allows(c)
+                        }
+                    })
+                })
             {
                 self.removed.push(Removed {
                     position,

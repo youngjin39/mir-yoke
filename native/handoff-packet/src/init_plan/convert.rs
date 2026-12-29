@@ -1,9 +1,11 @@
 use super::guard_copy;
 use super::kit_record::{Form, KitRecord, RecordRefusal};
-use super::registrations::{self, Edit, GUARD, JOBS, Job};
+use super::registrations::{self, Edit, GUARD, JOBS, Job, SIDE};
+use super::renew::{self, Renewal};
 use super::{
     Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, InitPlan, KIT,
-    KIT_DIGESTS, LOCAL_SETTINGS, ManagedCopy, Refusal, WRAPPER, duplicate_delivery,
+    KIT_DIGESTS, LOCAL_SETTINGS, ManagedCopy, PRE_MERGE_SCRIPT, Refusal, SESSION_START_SCRIPT,
+    WRAPPER, duplicate_delivery,
 };
 use crate::digest::sha256;
 use crate::plugin_declaration::{PluginDeclaration, SIDE_JOBS, render_plugin_declaration};
@@ -17,6 +19,9 @@ pub(super) const CENTRAL: &[u8] =
 const ACCOUNT_WRAPPER: &[u8] =
     include_bytes!("../../../../recipes/project-agent-kit/central/scripts/mir.sh");
 const STOCK_WRAPPER: &[u8] = include_bytes!("../../../../templates/common-harness/scripts/mir.sh");
+/// The renderer that a renewal puts in the place of a changed one.
+const RENDERER: &[u8] =
+    include_bytes!("../../../../templates/common-harness/scripts/render-hook-configs.py");
 const ADOPTION_DIGESTS: &str = include_str!("../../data/adoption-hook-digests.tsv");
 // The registration editor and plugin declaration use this same job order.
 pub(super) const ADOPTION_SCRIPTS: [&str; JOBS.len()] = [
@@ -30,6 +35,8 @@ pub(super) const ADOPTION_SCRIPTS: [&str; JOBS.len()] = [
     ".claude/hooks/post-edit-check.sh",
     ".claude/hooks/post-edit-self-ingest.sh",
 ];
+/// The scripts of `SIDE`, in its order.
+const SIDE_SCRIPTS: [&str; SIDE.len()] = [SESSION_START_SCRIPT, PRE_MERGE_SCRIPT];
 const RENDERINGS: &str = include_str!("../../data/kit-renderings.tsv");
 pub(super) const MAX_BYTES: u64 = 1_048_576;
 const MAX_FILES: usize = 2_000;
@@ -90,6 +97,7 @@ pub(super) fn convert(
     except: &[&str],
     console_available: bool,
     guard: Checked<&str>,
+    renewal: Option<Renewal>,
     plan: &mut InitPlan,
 ) -> Conversion {
     let keep_wrapper = plan.keep_wrapper;
@@ -99,6 +107,7 @@ pub(super) fn convert(
         operations: Vec::new(),
         refusals: Vec::new(),
         notes: Vec::new(),
+        renewal,
     };
     // Side jobs compare one way: one the command line names must not be served.
     let except_differs = !except.is_empty()
@@ -191,9 +200,10 @@ fn plan_opt_in(
     } else {
         plan_adoption_scripts(root, served, result, &mut plan.managed)
     };
+    plan_side_scripts(root, &mut deletes, &mut deleted_jobs, result);
     // A served guard whose script either index holds goes with its registrations; once its
     // script is gone, the registrations the editor proves and its helpers go too.
-    let copy = guard.and_then(|extra| Some((extra, guard_copy::plan_delete(root, extra)?)));
+    let copy = guard.and_then(|extra| Some((extra, guard_copy::plan_delete(root, extra, result)?)));
     let removal = match &copy {
         Some((_, Some(_))) => GuardRemoval::Required,
         Some((_, None)) => GuardRemoval::Optional,
@@ -220,11 +230,12 @@ fn plan_opt_in(
     }
     if declares {
         match declaration {
-            Ok(None) => result.add_write(
-                DECLARATION,
-                proposed_bytes.unwrap_or_else(|| CENTRAL.to_vec()),
-                None,
-            ),
+            Ok(None) => {
+                // An older form that a renewal set aside is replaced.
+                let older = result.renewal.as_ref().and_then(|r| r.declaration.clone());
+                let bytes = proposed_bytes.unwrap_or_else(|| CENTRAL.to_vec());
+                result.add_write(DECLARATION, bytes, older)
+            }
             Ok(Some(_)) => {
                 result.refuse(Refusal::at("declaration-changed", Path::new(DECLARATION)))
             }
@@ -272,6 +283,42 @@ fn plan_opt_in(
     }
 }
 
+/// A renewal also deletes the scripts of the served side jobs in `SIDE`. No index lists their
+/// versions, so every regular file at the path counts as Mir's.
+fn plan_side_scripts(
+    root: &Path,
+    deletes: &mut Vec<ConversionOperation>,
+    deleted_jobs: &mut Vec<&'static Job>,
+    result: &mut Conversion,
+) {
+    for (job, path) in SIDE.iter().zip(SIDE_SCRIPTS) {
+        if !result.renews_side(job.name) {
+            continue;
+        }
+        match read_file(root, Path::new(path)) {
+            Ok(None) => {}
+            Ok(Some(bytes)) => {
+                if let Some(renewal) = &mut result.renewal {
+                    renewal.unlisted.insert(path);
+                }
+                deletes.push(ConversionOperation {
+                    op: "delete",
+                    path,
+                    sha256: Some(sha256(&bytes)),
+                    bytes: None,
+                    preimage: None,
+                });
+                deleted_jobs.push(job);
+            }
+            Err(_) => {
+                let mut refusal = Refusal::at("copy-changed", Path::new(path));
+                refusal.detail = Some(job.name.into());
+                result.refuse(refusal);
+            }
+        }
+    }
+}
+
 fn plan_adoption_scripts(
     root: &Path,
     declaration: Option<&PluginDeclaration>,
@@ -289,8 +336,11 @@ fn plan_adoption_scripts(
             Ok(Some(bytes)) => Some(sha256(&bytes)),
             Err(_) => None,
         };
-        let state = if let Some(digest) = digest
-            && indexed(ADOPTION_DIGESTS, path, &digest)
+        let shipped = digest
+            .as_deref()
+            .is_some_and(|digest| indexed(ADOPTION_DIGESTS, path, digest));
+        if let Some(digest) = digest
+            && (shipped || result.renews_copy(path))
         {
             deletes.push(ConversionOperation {
                 op: "delete",
@@ -300,13 +350,12 @@ fn plan_adoption_scripts(
                 preimage: None,
             });
             deleted_jobs.push(job);
-            "shipped"
         } else {
             let mut refusal = Refusal::at("copy-changed", Path::new(path));
             refusal.detail = Some(job.name.into());
             result.refuse(refusal);
-            "changed"
-        };
+        }
+        let state = if shipped { "shipped" } else { "changed" };
         managed.push(ManagedCopy { path, state });
     }
     (deletes, deleted_jobs)
@@ -333,6 +382,7 @@ fn plan_adoption_registrations(
         .iter()
         .filter(|job| declaration.is_none_or(|declaration| declaration.serves(job.name)))
         .map(|job| job.name)
+        .chain((SIDE.iter().map(|job| job.name)).filter(|job| result.renews_side(job)))
         .collect();
     if jobs.is_empty() && guard == GuardRemoval::No {
         return;
@@ -366,6 +416,7 @@ fn remove_registrations(
             }
         };
         let remove = |jobs: &[&str]| match jobs {
+            _ if result.renewal.is_some() => registrations::renew_many(&bytes, jobs),
             [job] => registrations::remove(&bytes, job),
             _ => registrations::remove_many(&bytes, jobs),
         };
@@ -382,15 +433,36 @@ fn remove_registrations(
             Edit::Removed { .. } if is_generated(&bytes) => {
                 result.refuse(Refusal::at("registration-generated", Path::new(path)));
             }
-            Edit::Removed { bytes: edited, .. } => {
+            Edit::Removed {
+                bytes: edited,
+                removed,
+            } => {
+                // The shared guard serves one event fewer than a guard of the project.
+                if let Some(renewal) = &mut result.renewal
+                    && removed.iter().any(|item| {
+                        item.position.job == GUARD.name
+                            && !registrations::GUARD_SERVED_EVENTS
+                                .contains(&item.position.event.as_str())
+                    })
+                {
+                    renewal.unserved.insert(path);
+                }
                 result.add_write(path, edited, Some(sha256(&bytes)));
             }
             Edit::Unproved(unproved) => {
-                let unproved: std::collections::BTreeSet<_> =
-                    unproved.into_iter().map(|item| item.position.job).collect();
-                for job in unproved {
+                let renews = result.renewal.is_some();
+                let unproved: std::collections::BTreeSet<_> = unproved
+                    .into_iter()
+                    .map(|item| match item.position {
+                        position if renews => {
+                            format!("{} on {}", position.job, renew::event(&position.event))
+                        }
+                        position => position.job.into(),
+                    })
+                    .collect();
+                for detail in unproved {
                     let mut refusal = Refusal::at("registration-unproved", Path::new(path));
-                    refusal.detail = Some(job.into());
+                    refusal.detail = Some(detail);
                     result.refuse(refusal);
                 }
             }
@@ -402,6 +474,7 @@ fn remove_registrations(
                 if JOBS
                     .iter()
                     .chain([&GUARD])
+                    .chain(&SIDE)
                     .filter(|job| jobs.contains(&job.name))
                     .any(|job| named(&job))
                 {
@@ -487,10 +560,10 @@ fn plan_kit_conversion(
         }) {
             Ok((revision_record, rewritten)) => {
                 // Write the wrapper first so a failed wrapper write preserves the record.
-                match kit_wrapper_preimage(root, revision_record, console_available) {
+                match kit_wrapper_preimage(root, revision_record, console_available, result) {
                     Ok(preimage) => {
-                        if let Some(digest) = preimage {
-                            result.add_write(WRAPPER, ACCOUNT_WRAPPER.to_vec(), Some(digest));
+                        if let Some(preimage) = preimage {
+                            result.add_wrapper(root, preimage);
                         }
                         if let Some(rewritten) = rewritten {
                             result.add_write(KIT, rewritten, Some(sha256(&bytes)));
@@ -511,7 +584,10 @@ fn plan_kit_conversion(
     let mut replaces_legacy = false;
     match declaration {
         Ok(Some(bytes)) if bytes == CENTRAL || declared.is_some() => {}
-        Ok(Some(bytes)) if !indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes)) => {
+        Ok(Some(bytes))
+            if !indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes))
+                && !result.renews_older(&bytes) =>
+        {
             result.refusals.push(Refusal {
                 code: "declaration-changed",
                 path: None,
@@ -547,7 +623,8 @@ fn plan_kit_conversion(
                                 && root.get("enabledPlugins").is_some_and(Value::is_object)
                         },
                     );
-                if indexed(index, path, &digest) {
+                if indexed(index, path, &digest) || index == KIT_DIGESTS && result.renews_copy(path)
+                {
                     result.add_operation("delete", path, Some(digest));
                 } else if !switches_only {
                     result.refusals.push(Refusal::at(code, Path::new(path)));
@@ -624,13 +701,22 @@ fn plan_partial_kit(
     }
     // The tool never runs a project's generator, so the retained renderer needs an indexed digest.
     let renderer = Path::new(COPIES[0]);
-    if !matches!(read_file(root, renderer), Ok(Some(bytes)) if indexed(KIT_DIGESTS, COPIES[0], &sha256(&bytes)))
-    {
-        result.refuse(Refusal::at("renderer-changed", renderer));
+    match read_file(root, renderer) {
+        Ok(Some(bytes)) if indexed(KIT_DIGESTS, COPIES[0], &sha256(&bytes)) => {}
+        Ok(bytes) if result.renews_copy(COPIES[0]) => {
+            let preimage = bytes.as_deref().map(sha256);
+            result.add_write(COPIES[0], RENDERER.to_vec(), preimage);
+        }
+        _ => result.refuse(Refusal::at("renderer-changed", renderer)),
     }
     let legacy = match declaration {
         Ok(Some(_)) if declared.is_some() => None,
-        Ok(Some(bytes)) if indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes)) => Some(bytes),
+        Ok(Some(bytes))
+            if indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes))
+                || result.renews_older(&bytes) =>
+        {
+            Some(bytes)
+        }
         Ok(_) => {
             result.refuse(Refusal {
                 code: "declaration-changed",
@@ -671,8 +757,8 @@ fn plan_partial_kit(
     } else {
         // The wrapper goes before the record: only the form-3 revision proves a rendered wrapper.
         let revision_record = (kit.form == Form::Local).then_some(bytes);
-        match kit_wrapper_preimage(root, revision_record, console_available) {
-            Ok(Some(digest)) => result.add_write(WRAPPER, ACCOUNT_WRAPPER.to_vec(), Some(digest)),
+        match kit_wrapper_preimage(root, revision_record, console_available, result) {
+            Ok(Some(preimage)) => result.add_wrapper(root, preimage),
             Ok(None) => {}
             Err(refusal) => result.refuse(refusal),
         }
@@ -719,7 +805,7 @@ fn plan_partial_kit(
 // stays keeps the Kit helper copies it names. A registration in the local settings document of
 // a copy that goes is refused by the reference scan.
 fn plan_kit_guard(root: &Path, extra: &str, prune: bool, provider: bool, result: &mut Conversion) {
-    let Some(delete) = guard_copy::plan_delete(root, extra) else {
+    let Some(delete) = guard_copy::plan_delete(root, extra, result) else {
         if !provider {
             guard_copy::keep_sourced(root, result);
         }
@@ -760,20 +846,24 @@ fn console_differs() -> Refusal {
     Refusal::at("console-differs", Path::new(WRAPPER))
 }
 
+/// `None` when the account's wrapper is in place, else the pre-image of its write.
 fn kit_wrapper_preimage(
     root: &Path,
     revision_record: Option<&[u8]>,
     console_available: bool,
-) -> Result<Option<String>, Refusal> {
+    result: &mut Conversion,
+) -> Result<Option<Option<String>>, Refusal> {
     let path = Path::new(WRAPPER);
-    let bytes = read_file(root, path)?.ok_or_else(|| Refusal::at("copy-changed", path))?;
-    if bytes == ACCOUNT_WRAPPER {
+    let bytes = read_file(root, path)?;
+    if bytes.as_deref() == Some(ACCOUNT_WRAPPER) {
         return Ok(None);
     }
-    let digest = sha256(&bytes);
-    if !indexed(KIT_DIGESTS, WRAPPER, &digest)
-        && !revision_record.is_some_and(|record| matches_rendered_wrapper(&bytes, record))
-    {
+    let digest = bytes.as_deref().map(sha256);
+    let shipped = bytes.is_some_and(|bytes| {
+        indexed(KIT_DIGESTS, WRAPPER, &sha256(&bytes))
+            || revision_record.is_some_and(|record| matches_rendered_wrapper(&bytes, record))
+    });
+    if !shipped && !result.renews_copy(WRAPPER) {
         return Err(Refusal::at("copy-changed", path));
     }
     if !console_available {
@@ -844,6 +934,32 @@ fn record_detail(reason: RecordRefusal) -> String {
 }
 
 impl Conversion {
+    /// Whether a renewal takes a changed copy at a Mir path; it is then reported as changed.
+    pub(super) fn renews_copy(&mut self, path: &'static str) -> bool {
+        self.renewal
+            .as_mut()
+            .map(|renewal| renewal.changed.insert(path))
+            .is_some()
+    }
+
+    /// Whether a renewal replaces this definition, which is no valid declaration.
+    fn renews_older(&mut self, bytes: &[u8]) -> bool {
+        renew::older_form(bytes) && self.renews_copy(DECLARATION)
+    }
+
+    fn renews_side(&self, job: &str) -> bool {
+        self.renewal
+            .as_ref()
+            .is_some_and(|renewal| renewal.side.contains(&job))
+    }
+
+    fn add_wrapper(&mut self, root: &Path, preimage: Option<String>) {
+        if let Ok(None) = check_path(root, Path::new("scripts"), true) {
+            self.add_operation("mkdir", "scripts", None);
+        }
+        self.add_write(WRAPPER, ACCOUNT_WRAPPER.to_vec(), preimage);
+    }
+
     fn refuse(&mut self, refusal: Refusal) {
         if !self.refusals.contains(&refusal) {
             self.refusals.push(refusal);
@@ -1114,7 +1230,13 @@ impl ReferenceScan<'_> {
             };
             found.then_some(index + 1)
         });
-        for line in matches.take(if executable { 1 } else { 20 }) {
+        // A renewal lists every line to change, so that one round of repairs is enough.
+        let limit = match (executable, self.result.renewal.is_some()) {
+            (true, false) => 1,
+            (true, true) => usize::MAX,
+            (false, _) => 20,
+        };
+        for line in matches.take(limit) {
             if executable {
                 self.result.refusals.push(Refusal {
                     code: "reference",

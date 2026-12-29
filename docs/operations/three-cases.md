@@ -77,41 +77,49 @@ When work lies on several branches or work trees, bring it together first:
 **What you have.** A record of Mir Yoke and usually copies of its scripts in `.claude/hooks/` and
 `scripts/`. An update removes the copies, because the account now delivers these jobs.
 
-**What to expect.** In a trial with the harness files of twelve real projects of an earlier release,
-three could be updated at once or with `--except pre-tool-use`. Nine were refused, because the project
-had changed its Mir copies. A refusal writes nothing. `mir-init` cannot know whether a change matters, so
-it asks you.
+**What to expect.** The project usually changed some copies, and the plain plan refuses each of them. A refusal
+writes nothing. The option `--renew` takes the changed copies out as well, after a backup. In a trial with copies
+of the harness files of twelve real projects of an earlier release:
 
-**What you run.** The commands of case 2. When the guide lists something under "What stops it", solve
-that first and run the guide again. There is no option that overwrites changed copies. By hand:
+- two needed no renewal and one was renewed at once;
+- nine first needed a repair of lines in their own scripts that name a Mir file: 45 lines in 18 files. One of
+  them also has a generated hook file, whose source a person edits;
+- after that all twelve said `conversion: converted`, and every own hook, permission rule and other setting was
+  as before. The scripts of the projects were not run.
 
-1. Compare each named copy with the version that came with Mir Yoke, for example in the Git history of
-   the project. Save what you need of the change.
-2. Without the file `harness/project-agent-kit.json`, choose for each job:
-   - *Take the shared version.* Delete the script, and delete the commands that call it in
-     `.claude/settings.json`, `.claude/settings.local.json` and `.codex/hooks.json`.
-   - *Keep yours.* Add `--except <job>`; at least one of the nine plugin jobs must come from the account.
-     `--except pre-tool-use` keeps the project's own guard. A person should decide that, because
-     the shared guard then does not protect the project, and it gets no receipt.
-3. With that file, delete the changed copy. Replace `scripts/mir.sh` with the
-   [wrapper of the account](../../recipes/project-agent-kit/central/scripts/mir.sh) instead of deleting
-   it; that works only where the account has the `mir` console. To keep your own compact scripts, or your
-   own `scripts/mir.sh` with them, take
-   [another route](mir-init.md#a-kit-project-that-keeps-its-compact-scripts).
-4. Change each line that a `reference` names, even a comment, so that no script calls a file that goes.
+**What you run.** The guide names the lines and prints these commands for the project:
 
-Do these steps and `apply` in one go: a deleted job runs again only after `apply`.
+1. Commit. Then change each line that a `reference` names, even a comment, so that no script calls a file
+   that goes. All such lines are listed at once.
+2. `mir-init plan <target> --renew` is the preview. It writes nothing. It lists every file, says in plain
+   words what the project had changed, and ends with a value, `renew-plan:`.
+3. The person who decides about the project agrees to that preview.
+4. `mir-init apply <target> --renew --renew-plan <sha256>` does exactly that and nothing when anything
+   changed in between.
 
-**What is written.** The declaration, and in a project with that file also its new form and the new
-`scripts/mir.sh`. The copies and their hook commands go. `mir-init plan` lists every file.
+To keep a job, add `--except <job>` to each command; at least one of the nine plugin jobs must come from the
+account. `--except pre-tool-use` keeps the project's own guard. A person should decide that, because the shared
+guard then does not protect the project, and it gets no receipt.
+
+**The other way, by hand.** The guide says it under each group: save what you need of a changed copy, delete it
+and the commands that call it, then run `plan` and `apply` as in case 2, all in one go: a deleted job runs again
+only after `apply`. In a project with `harness/project-agent-kit.json`, replace `scripts/mir.sh` with the
+[wrapper of the account](../../recipes/project-agent-kit/central/scripts/mir.sh) instead of deleting it. To keep
+its compact scripts, take [another route](mir-init.md#a-kit-project-that-keeps-its-compact-scripts).
+
+**What is written.** The declaration, and in a project with that file also its new form and `scripts/mir.sh`. The
+copies and their hook commands go. A renewal first copies each file that it deletes or rewrites to
+`.mir/renewed/<UTC time>/`, which Git does not see.
 
 **What stays yours.** The same as in case 2, and every job that you kept with `--except`.
 
-**Check and undo.** As in case 2. If the project has `config/bootstrap-adoption.json` and takes the shared
-guard, delete that file after the update and run `apply` once more; it must print `receipt: issued`.
+**Check and undo.** As in case 2; the backup also holds the files as they were. If the project has
+`config/bootstrap-adoption.json` and takes the shared guard, delete that file after the update and run
+`mir-init apply <target>` once more; it must print `receipt: issued`.
 
-**Then an agent** does the same as in case 2, and corrects documents that still name the old copies; the
-`note:` lines of the plan say where.
+**Then an agent** does the same as in case 2 and reads the backup: what a changed file did for this project
+alone goes into `harness/project-policy.json`, into a hook of the project's own, or nowhere. It also corrects
+documents that still name the old copies; the `note:` lines of the plan say where.
 
 ## Afterwards
 

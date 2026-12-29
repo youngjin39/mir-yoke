@@ -308,6 +308,7 @@ mod tests {
             operations: vec![first, second],
             refusals: Vec::new(),
             notes: Vec::new(),
+            renewal: None,
         }
     }
 

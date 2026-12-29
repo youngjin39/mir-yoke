@@ -238,16 +238,22 @@ fn an_old_project_gets_its_refusals_in_groups_with_remedies() {
             "decide .claude/hooks/pre-compact.sh (a Mir file that the project changed",
             "decide .claude/hooks/pre-tool-use.sh (a guard of the project",
             "What stops it",
+            "--renew solves these; the text under each one is the way by hand:",
             "copy-changed: - .claude/hooks/pre-compact.sh (pre-compact) - .claude/hooks/mir-stop.sh (stop-audit) The project changed",
             "registration-unproved: - .claude/settings.json (pre-compact) A hook command",
             "double-pre-tool-guard: - .claude/settings.json - harness/project-hooks.json The project",
             "Next",
-            "Solve each group under \"What stops it\". Then ask again: mir-init guide target",
+            "mir-init plan target --renew",
+            "When the person who decides about the project agrees",
+            "mir-init apply target --renew --renew-plan <sha256>",
+            "harness/project-policy.json",
+            "The other way, without --renew: solve each group by hand",
             "mir-init plan target",
             "mir-init apply target",
         ],
     );
     assert_eq!(text.matches("copy-changed:").count(), 1, "{text}");
+    assert!(!text.contains("--renew leaves"), "{text}");
 }
 
 #[test]

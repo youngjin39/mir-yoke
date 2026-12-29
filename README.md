@@ -42,7 +42,7 @@ A project says what it takes in four files. Only the first one is needed:
    |---|---|---|---|
    | 1 `empty` | A new, empty folder | the recipe below, or `mir-init apply <target>` | [New](docs/operations/three-cases.md#case-1-a-new-project-empty) |
    | 2 `existing` | A project with its own content | `mir-init plan <target>`, then `apply` | [Content](docs/operations/three-cases.md#case-2-a-project-with-content-existing) |
-   | 3 `adopted` | A project from an earlier Mir Yoke | solve what `guide` names, then `plan` and `apply` | [Earlier](docs/operations/three-cases.md#case-3-a-project-from-an-earlier-mir-yoke-adopted) |
+   | 3 `adopted` | A project from an earlier Mir Yoke | solve what `guide` names, then `plan` and `apply`, with `--renew` when Mir copies were changed | [Earlier](docs/operations/three-cases.md#case-3-a-project-from-an-earlier-mir-yoke-adopted) |
 
    A `blocked` folder is none of the three, and the guide says why. `plan` writes nothing; `apply`
    works at a Git root and does what `plan` lists ([reference](docs/operations/mir-init.md)).

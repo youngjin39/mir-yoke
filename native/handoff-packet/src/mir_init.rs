@@ -8,15 +8,15 @@ use handoff_packet::init_plan::{
 };
 use handoff_packet::plugin_declaration::{PLUGIN_JOBS, SIDE_JOBS};
 use handoff_packet::repo_kind;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]\n",
-    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests] [--renew]\n",
+    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]] [--renew --renew-plan <sha256>]\n",
     "       mir-init guide [<target>] [--except <job>]...\n",
 );
 /// The largest extra guard index file read.
@@ -73,6 +73,8 @@ fn run() -> io::Result<ExitCode> {
     let mut switch_plugins = false;
     let mut tests = false;
     let mut tests_plan = None;
+    let mut renew = false;
+    let mut renew_plan = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             // The guide takes no other option of the plan.
@@ -81,17 +83,17 @@ fn run() -> io::Result<ExitCode> {
             }
             Some("--tests") if !tests => tests = true,
             Some("--tests-plan") if applying && tests_plan.is_none() => {
-                let Some(digest) = args.next().and_then(|a| a.into_string().ok()) else {
+                let Some(digest) = args.next().and_then(plan_digest) else {
                     return usage_error();
                 };
-                if digest.len() != 64
-                    || !digest
-                        .bytes()
-                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-                {
-                    return usage_error();
-                }
                 tests_plan = Some(digest);
+            }
+            Some("--renew") if !renew => renew = true,
+            Some("--renew-plan") if applying && renew_plan.is_none() => {
+                let Some(digest) = args.next().and_then(plan_digest) else {
+                    return usage_error();
+                };
+                renew_plan = Some(digest);
             }
             Some("--kind") if kind.is_none() => {
                 let Some(id) = args.next().and_then(|value| value.into_string().ok()) else {
@@ -165,7 +167,7 @@ fn run() -> io::Result<ExitCode> {
         }
     }
 
-    if tests_plan.is_some() && !tests {
+    if tests_plan.is_some() && !tests || renew_plan.is_some() && !renew {
         return usage_error();
     }
     if switch_plugins && kind.is_none() {
@@ -193,6 +195,7 @@ fn run() -> io::Result<ExitCode> {
         extra_index: &extra_index,
         keep_wrapper,
         switch_plugins,
+        renew,
     };
     if applying && target.is_none() {
         return usage_error();
@@ -209,11 +212,20 @@ fn run() -> io::Result<ExitCode> {
             return apply_error("test plan changed", 3);
         }
         let given = Path::new(target);
-        return apply(given, result.tests_root().unwrap_or(given), &result);
+        let target = result.tests_root().unwrap_or(given);
+        let yes = renew.then_some(renew_plan.as_deref());
+        return apply(given, target, &result, yes);
     }
     let mut stdout = io::stdout().lock();
     if guiding {
-        let guide = result.render_guide(Path::new(target), &except);
+        // Only a stopped plan can gain from a renewal.
+        let stopped = result.conversion().is_some_and(|c| c.state == "refused");
+        let options = PlanOptions {
+            renew: true,
+            ..options
+        };
+        let renewed = stopped.then(|| plan(Path::new(target), None, &options));
+        let guide = result.render_guide(Path::new(target), &except, renewed.as_ref());
         stdout.write_all(guide.as_bytes())?;
     } else if json {
         if !result.is_blocked() {
@@ -227,6 +239,19 @@ fn run() -> io::Result<ExitCode> {
     }
     stdout.flush()?;
     Ok(ExitCode::from(if result.is_blocked() { 3 } else { 0 }))
+}
+
+/// A plan digest: 64 lowercase hexadecimal digits.
+fn plan_digest(value: OsString) -> Option<String> {
+    value
+        .into_string()
+        .ok()
+        .filter(|digest| digest.len() == 64)
+        .filter(|digest| {
+            digest
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
 }
 
 fn apply_error(message: impl std::fmt::Display, code: u8) -> io::Result<ExitCode> {
@@ -268,8 +293,14 @@ fn receipt(stdout: &mut impl Write, target: &Path) -> io::Result<ExitCode> {
 }
 
 // `given` is the caller's spelling and is only printed. `target` is the root
-// that the plan resolved, and every file operation uses it.
-fn apply(given: &Path, target: &Path, result: &InitPlan) -> io::Result<ExitCode> {
+// that the plan resolved, and every file operation uses it. `yes` is present for `--renew` and
+// holds the digest of the preview that somebody agreed to.
+fn apply(
+    given: &Path,
+    target: &Path,
+    result: &InitPlan,
+    yes: Option<Option<&str>>,
+) -> io::Result<ExitCode> {
     let Some(conversion) = result.conversion() else {
         let reason = result.blocked_reason().unwrap_or("unknown");
         return apply_error(format_args!("target is blocked ({reason})"), 3);
@@ -292,12 +323,45 @@ fn apply(given: &Path, target: &Path, result: &InitPlan) -> io::Result<ExitCode>
         }
         "converted" => {
             writeln!(stdout, "conversion: converted")?;
+            if yes.is_some() {
+                // Without a preview to agree to, a renewal writes nothing, not even a receipt.
+                writeln!(stdout, "renew: there is nothing to renew")?;
+                return Ok(ExitCode::SUCCESS);
+            }
             if let Some(action) = result.apply_tests()? {
                 writeln!(stdout, "tests: {action} harness/project-tests.json")?;
             }
             return receipt(&mut stdout, target);
         }
         _ => {}
+    }
+
+    let mut backup = None;
+    if let Some(yes) = yes {
+        let Some(digest) = result.renew_digest() else {
+            return apply_error("nothing was changed: this project is not renewed", 3);
+        };
+        if yes != Some(digest) {
+            let reason = match yes {
+                None => "--renew needs --renew-plan",
+                Some(_) => "this is not the plan that --renew-plan names",
+            };
+            return apply_error(
+                format_args!(
+                    "nothing was changed: {reason}. Run `mir-init plan` with --renew and the same options, read it, and give the value of its line `renew-plan:`"
+                ),
+                3,
+            );
+        }
+        match result.save_renewed(target) {
+            Ok(saved) => backup = Some(saved),
+            Err(error) => {
+                return apply_error(
+                    format_args!("nothing was changed: the backup cannot be written: {error}"),
+                    1,
+                );
+            }
+        }
     }
 
     let execution = apply_conversion(target, conversion);
@@ -308,6 +372,18 @@ fn apply(given: &Path, target: &Path, result: &InitPlan) -> io::Result<ExitCode>
     for operation in &conversion.operations[..applied] {
         writeln!(stdout, "applied: {} {}", operation.op, operation.path)?;
     }
+    let mut saved = String::new();
+    if let Some(backup) = &mut backup {
+        writeln!(stdout, "backup: {}", backup.folder())?;
+        saved = format!("; {} holds the files as they were", backup.folder());
+        if let Err(error) = backup.finish(conversion, applied) {
+            // The copies are whole; only the list of what happened is not.
+            writeln!(
+                io::stderr(),
+                "mir-init: apply: manifest.json does not say what happened: {error}"
+            )?;
+        }
+    }
     if let Err(error) = execution {
         if let Some(index) = error.operation {
             let failed = &conversion.operations[index];
@@ -317,12 +393,15 @@ fn apply(given: &Path, target: &Path, result: &InitPlan) -> io::Result<ExitCode>
             }
         }
         stdout.flush()?;
-        return apply_error(error.cause, 1);
+        return apply_error(format_args!("{}{saved}", error.cause), 1);
     }
 
     writeln!(stdout, "conversion: converted")?;
     for note in &conversion.notes {
         writeln!(stdout, "{note}")?;
+    }
+    if let Some(text) = result.carry_over().filter(|_| backup.is_some()) {
+        writeln!(stdout, "renew: {text}")?;
     }
     writeln!(
         stdout,

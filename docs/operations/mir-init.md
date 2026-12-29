@@ -26,8 +26,8 @@ target/release/mir-init plan "/path/to/target" --provider-revision "$(git rev-pa
 ```
 
 ```text
-usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]
-       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]
+usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests] [--renew]
+       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]] [--renew --renew-plan <sha256>]
        mir-init guide [<target>] [--except <job>]...
 ```
 
@@ -36,7 +36,9 @@ Yoke commit to compare with; an abbreviated hash is refused. A target whose name
 hyphen is passed as `./-name`.
 
 `apply` executes the plan it makes with its own options, so pass `--except`, `--kind`,
-`--switch-plugins`, `--guard-index` and `--keep-wrapper` to both commands alike.
+`--switch-plugins`, `--guard-index`, `--keep-wrapper` and `--renew` to both commands alike.
+`--renew` takes an earlier Mir Yoke out of a project that changed its copies:
+[Renewing a changed project](#renewing-a-changed-project).
 
 ### The guide
 
@@ -51,6 +53,10 @@ of `plan`. It has no other option and no JSON form; `plan` is the form for progr
 | What is here | One line for each thing present, with one word. `keep`: the project's own. `goes`: a Mir copy that `apply` removes or replaces. `decide`: look at it yourself. |
 | What stops it | The refusals of the plan, grouped by code, with the paths and a remedy, and a target that is no Git root. |
 | Next | Numbered steps with the commands for this target and the given `--except` options. |
+
+When [`--renew`](#renewing-a-changed-project) solves a refusal, the guide proposes the renewal first and
+the way by hand second. "What stops it" then has two parts: what the renewal leaves to you, and what it
+solves.
 
 `decide` marks a Mir file that the project changed, a file that was not read or is not valid, a
 missing `CLAUDE.md` or `AGENTS.md` when only the other one exists, a hook that repeats a job of the
@@ -1278,6 +1284,69 @@ example path with that package's path.
 When the binary is unavailable or omits `mir-project-hooks-plugin-v2`, leave host delivery
 unverified. The repository check above still applies. Verify delivery in the configured CLI
 after [activation and restart](global-plugin-migration.md#4-restart-and-prove-activation).
+
+## Renewing a changed project
+
+A project of an earlier Mir Yoke often changed its Mir copies, and the plain plan refuses each one.
+With `--renew` the plan takes those files out, too:
+
+```bash
+mir-init plan "/path/to/target" --renew
+mir-init apply "/path/to/target" --renew --renew-plan <sha256>
+```
+
+What the project wrote itself stays: instructions, own hooks, permission rules, every other key of the
+settings, and each job that it keeps with `--except` or with its declaration.
+
+**The preview.** `plan --renew` prints the plan as it would be with the renewal and then `renew:` lines
+in plain words: how many files are saved, which files are no version that Mir Yoke published, which have no
+list of versions, and where a guard registration on `PermissionRequest` goes. The line
+`renew-plan: <sha256>` closes the preview. The digest covers the target, the options (with
+`--tests` also the test declaration), every operation with its result, and the present content and
+mode of each file that an operation names. A plan that is `refused` or `converted` has no digest.
+
+**The yes.** `apply --renew` acts only on exactly that digest. Without it, or with another one, it exits 3,
+writes nothing and says how to get it. On a converted target it exits 0 and writes nothing, not even a receipt;
+run `apply` without `--renew` for that.
+
+| With `--renew` | Rule |
+|---|---|
+| A changed lifecycle copy, guard script, guard helper, Kit script or wrapper, or an own `scripts/render-hook-configs.py` | Deleted or replaced as if it were the shipped file. A missing wrapper is written. A helper that a file still names stays, with the note `guard-helper-kept`. |
+| `.claude/hooks/session-start.sh` and `.claude/hooks/pre-merge-gate.sh` | Deleted with their registrations when no Kit record exists and the declaration serves the side job. No list of their versions exists, so the preview names both as possible changes of the project. |
+| A hook command that does nothing but call one Mir script of a served job | Removed under any matcher, on the event of the job; the guard also on `PermissionRequest`, because the shared guard runs on `PreToolUse` only. |
+| `harness/project-hooks.json` in an older form (`schema_version` 1 to 3 with `events`) | Replaced. A valid declaration is never touched, and every other content is still refused `declaration-changed`. |
+| `reference` | Still refused, because the line belongs to a file of the project. Every such line is listed; without `--renew` only the first one of a file is. |
+| A link, a folder or an unreadable file at a Mir path | Still refused. |
+| `.claude/settings.local.json`, a `registration-generated` document, a `generated-changed` document, `harness/local-hooks.json` | As without `--renew`. |
+
+A command is simple when it has only these parts, in this order. Everything else makes it the project's own:
+it stays and is refused as `registration-unproved <file> <job> on <event>`.
+
+1. Optional: `cd "$(git rev-parse --show-toplevel)" &&`, or `NAME="$(git rev-parse --show-toplevel)" &&`.
+   `2>/dev/null` may stand inside the parentheses.
+2. Assignments of `CLAUDE_PROJECT_DIR` or of a name that starts with `MIR_`, to plain text or to the project's root.
+3. Optional: `bash` or `sh`.
+4. The path `.claude/hooks/<script>`, alone or below `./`, `$CLAUDE_PROJECT_DIR`, `$PWD`, the variable of part
+   1 or the Git command itself, without an argument.
+5. Optional: `|| true`.
+
+**The backup.** Before the first change, `apply` copies every file that it deletes or rewrites, with its mode, to
+`.mir/renewed/<UTC time>/<same path>`. The folder has its own `.gitignore` with `*`, so Git never sees it. Its
+`manifest.json` (`mir.renewed@1`) lists `path`, `sha256`, `mode`, `happened` (`deleted`, `rewritten` or
+`not reached`) and `changed_by_project` (`null` where no list of versions exists). When the backup cannot be written
+completely, or a file differs from the plan, `apply` removes the unfinished folder and changes nothing.
+When a later step fails, the `failed:` and `remaining:` lines apply and the message names the backup; make a new
+preview to go on.
+
+At the end `apply` prints `backup: <folder>` and one `renew:` line with the files that the project had changed. An agent
+reads them there and carries over what still matters: into `harness/project-policy.json`, into a hook of the
+project's own, or nowhere.
+
+`plan --renew --json` adds the key `renew` with `digest` (`null` without one), `saves`, `changed`, `unlisted` and
+`unserved`: the files that are saved, the ones in no list of versions, the ones without such a list, and the
+documents that lose a guard registration on `PermissionRequest`.
+
+`--renew` changes nothing in the source repository of Mir Yoke.
 
 ## Bootstrap receipt
 

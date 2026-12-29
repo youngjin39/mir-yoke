@@ -2,9 +2,11 @@
 //! The guide names files, keys, events and counts. A value of a project's file may be a secret,
 //! so no value is ever printed.
 use super::convert::{ADOPTION_SCRIPTS, COPIES, GENERATED, directory, read_file};
+use super::renew::solves;
 use super::{
-    DECLARATION, DELIVERY_SETTINGS, GUARD_SCRIPT, InitPlan, KIT, MANIFEST, PRE_MERGE_SCRIPT,
-    STARTER, WRAPPER, guard_copy, guard_script_present, names_script,
+    Conversion, DECLARATION, DELIVERY_SETTINGS, GUARD_SCRIPT, InitPlan, KIT, MANIFEST,
+    PRE_MERGE_SCRIPT, Refusal, SESSION_START_SCRIPT, STARTER, WRAPPER, guard_copy,
+    guard_script_present, names_script,
 };
 use crate::plugin_declaration::{PLUGIN_JOBS, SIDE_JOBS};
 use serde_json::Value;
@@ -134,6 +136,22 @@ const KIT_REMEDIES: &[(&str, &str)] = &[(
     "The project changed these Mir files, so apply does not delete or replace them. Save what you need of your change, then delete the file. Two files must not be missing: replace scripts/mir.sh with recipes/project-agent-kit/central/scripts/mir.sh, which works only where the account has the `mir` console, and restore harness/local-hooks.json if it is named here. To keep changed compact scripts, or with --keep-wrapper your own scripts/mir.sh, see \"A Kit project that keeps its compact scripts\" in docs/operations/mir-init.md.",
 )];
 
+/// The codes that need another answer once `--renew` took everything that it can take.
+const RENEW_REMEDIES: &[(&str, &str)] = &[
+    (
+        "copy-changed",
+        "This path is a link, a folder or a file that cannot be read, or the file harness/local-hooks.json. Look at it and put the right file in its place, or remove it.",
+    ),
+    (
+        "registration-unproved",
+        "This hook command does more than call one Mir script, or stands on another event than the job in parentheses. So it is the project's own. Take the Mir script out of it or remove the command, or keep the job with --except <job>.",
+    ),
+    (
+        "reference",
+        "A file that stays names something that apply would remove; a comment counts, too. These are all such lines. Change each one so that it no longer names it.",
+    ),
+];
+
 /// Why a target has no case, and the step that gives it one.
 const BLOCKED: &[(&str, &str, &str)] = &[
     (
@@ -169,6 +187,11 @@ const GIT_NONE: &str = "Make the folder a Git repository, because apply works on
 const GIT_INSIDE: &str = "Name the root of the repository instead, because apply works only there. This prints it:\n    git -C <target> rev-parse --show-toplevel\nOnly if this folder is a project of its own, run `git init` in it.";
 const SAVE: &str = "Commit your present work first. Git is the way back, and mir-init itself never commits:\n    git -C <target> status --short";
 const SOLVE: &str = "Solve each group under \"What stops it\". Then ask again:\n    mir-init guide <target><options>";
+const RENEW_SOLVE: &str = "Solve the groups that --renew leaves, the first ones under \"What stops it\". Then ask again:\n    mir-init guide <target><options>";
+const RENEW_PLAN: &str = "Read the preview of the renewal. It deletes or replaces the changed Mir files, leaves alone what the project wrote itself, and names every file that it touches:\n    mir-init plan <target> --renew<options>";
+const RENEW_APPLY: &str = "When the person who decides about the project agrees, apply exactly that preview. Its line `renew-plan:` holds the value. Before the first change, every file that goes or changes is copied to a folder below .mir/renewed:\n    mir-init apply <target> --renew --renew-plan <sha256><options>";
+const BY_HAND: &str = "The other way, without --renew: solve each group by hand, as the text under it says, then run\n    mir-init plan <target><options>\n    mir-init apply <target><options>";
+const CARRY: &str = "Give the folder that apply names to an agent. What a changed file did for this project alone goes into harness/project-policy.json, into a hook of the project's own, or nowhere.";
 const REVIEW: &str =
     "Read the operations. They are all that apply will do:\n    mir-init plan <target><options>";
 const APPLY: &str = "Apply them:\n    mir-init apply <target><options>";
@@ -227,8 +250,6 @@ const FOLDERS: [(&str, usize, Wanted, &str); 5] = [
     (".githooks", 0, |_| true, "Git hooks"),
 ];
 const MEMORY: &str = ".mir/memory.db";
-/// Shipped by earlier releases, but in no index of the planner.
-const SESSION_START_SCRIPT: &str = ".claude/hooks/session-start.sh";
 
 /// The remedy that the guide prints for a refusal code; an unknown one leads to the document.
 pub fn refusal_remedy(code: &str) -> &'static str {
@@ -248,8 +269,19 @@ fn lookup(table: &[(&str, &'static str)], key: &str) -> Option<&'static str> {
 }
 
 impl InitPlan {
-    /// The guide for this plan of `target`, made with the exceptions `except`.
-    pub fn render_guide(&self, target: &Path, except: &[&str]) -> String {
+    /// The guide for this plan of `target`, made with the exceptions `except`. `renewed` is the
+    /// same plan with a renewal, for a target that something stops.
+    pub fn render_guide(
+        &self,
+        target: &Path,
+        except: &[&str],
+        renewed: Option<&InitPlan>,
+    ) -> String {
+        // A renewal that solves nothing is no proposal.
+        let renewed = renewed.and_then(InitPlan::conversion).filter(|renewed| {
+            let mut refusals = self.conversion.iter().flat_map(|c| &c.refusals);
+            refusals.any(|refusal| solves(renewed, refusal))
+        });
         let options: String = except
             .iter()
             .map(|job| format!(" --except {job}"))
@@ -282,11 +314,11 @@ impl InitPlan {
         }
 
         page.heading("What stops it");
-        self.stops(&mut page);
+        self.stops(&mut page, renewed);
 
         page.heading("Next");
         let undecided = here.iter().any(|(word, _)| *word == "decide");
-        for (index, step) in self.steps(except, undecided).iter().enumerate() {
+        for (index, step) in self.steps(except, undecided, renewed).iter().enumerate() {
             page.put(&format!("  {}. ", index + 1), step);
         }
         page.text.push('\n');
@@ -530,40 +562,18 @@ impl InitPlan {
         }
     }
 
-    fn stops(&self, page: &mut Page) {
+    fn stops(&self, page: &mut Page, renewed: Option<&Conversion>) {
         if let Some(reason) = self.reason {
             let marker = self.channels.first().map_or("", |channel| channel.marker);
             let meaning = blocked_meaning(reason);
             return page.put("  ", format!("{reason}: {meaning} {marker}").trim_end());
         }
+        let kit = self.has_channel(KIT);
         let refusals = self.conversion.iter().flat_map(|c| &c.refusals);
-        // One group for each code, one line for each path, both in the plan's order.
-        let mut groups: Vec<(&str, Paths)> = Vec::new();
-        for refusal in refusals {
-            let path = refusal.path.as_deref().unwrap_or(match refusal.code {
-                "record" => KIT,
-                "declaration-changed" => DECLARATION,
-                _ => "an option of the command",
-            });
-            let index = groups.iter().position(|group| group.0 == refusal.code);
-            let index = index.unwrap_or_else(|| {
-                groups.push((refusal.code, Vec::new()));
-                groups.len() - 1
-            });
-            let paths = &mut groups[index].1;
-            let at = paths.iter().position(|(known, _)| known == path);
-            let at = at.unwrap_or_else(|| {
-                paths.push((path.to_owned(), Vec::new()));
-                paths.len() - 1
-            });
-            paths[at].1.extend(refusal.detail.iter().map(|detail| {
-                if refusal.code == "reference" {
-                    format!("line {detail}")
-                } else {
-                    detail.clone()
-                }
-            }));
-        }
+        let groups = match renewed {
+            None => groups(refusals),
+            Some(renewed) => groups(refusals.filter(|refusal| solves(renewed, refusal))),
+        };
         if self.git != "root" {
             page.put(
                 "  ",
@@ -572,26 +582,34 @@ impl InitPlan {
         } else if groups.is_empty() {
             page.put("  ", "Nothing.");
         }
-        let kit = self.has_channel(KIT);
-        for (code, paths) in &groups {
-            page.put("  ", &format!("{code}:"));
-            for (path, details) in paths {
-                let details = match details.as_slice() {
-                    [] => String::new(),
-                    details => format!(" ({})", details.join(", ")),
-                };
-                page.put("    - ", &printable(&format!("{path}{details}")));
+        if let Some(renewed) = renewed {
+            if !renewed.refusals.is_empty() {
+                page.put("  ", "--renew leaves these to you:");
+                for (code, paths) in &self::groups(&renewed.refusals) {
+                    let remedy = lookup(RENEW_REMEDIES, code);
+                    page.group(code, paths, remedy.unwrap_or_else(|| refusal_remedy(code)));
+                }
             }
-            let remedy = (kit.then(|| lookup(KIT_REMEDIES, code)).flatten())
-                .unwrap_or_else(|| refusal_remedy(code));
-            page.put("    ", remedy);
+            page.put(
+                "  ",
+                "--renew solves these; the text under each one is the way by hand:",
+            );
+        }
+        for (code, paths) in &groups {
+            let remedy = kit.then(|| lookup(KIT_REMEDIES, code)).flatten();
+            page.group(code, paths, remedy.unwrap_or_else(|| refusal_remedy(code)));
         }
         if !groups.is_empty() && !kit {
             page.put("  ", "One cause can show up in several groups. Give the same --except options to guide, plan and apply; where harness/project-hooks.json is a valid declaration, edit its `except` list instead.");
         }
     }
 
-    fn steps(&self, except: &[&str], undecided: bool) -> Vec<&'static str> {
+    fn steps(
+        &self,
+        except: &[&str],
+        undecided: bool,
+        renewed: Option<&Conversion>,
+    ) -> Vec<&'static str> {
         if let Some(reason) = self.reason {
             let step = BLOCKED.iter().find(|row| row.0 == reason);
             return vec![
@@ -620,12 +638,48 @@ impl InitPlan {
             return steps;
         }
         steps.push(SAVE);
-        steps.extend((state == "refused").then_some(SOLVE));
-        steps.extend([REVIEW, APPLY, CHECK]);
+        if let Some(renewed) = renewed {
+            steps.extend((!renewed.refusals.is_empty()).then_some(RENEW_SOLVE));
+            steps.extend([RENEW_PLAN, RENEW_APPLY, CARRY, BY_HAND, CHECK]);
+        } else {
+            steps.extend((state == "refused").then_some(SOLVE));
+            steps.extend([REVIEW, APPLY, CHECK]);
+        }
         steps.extend(retire.then_some(RETIRE));
         steps.push(RECONCILE);
         steps
     }
+}
+
+/// One group for each code, one line for each path, both in the plan's order.
+fn groups<'a>(refusals: impl IntoIterator<Item = &'a Refusal>) -> Vec<(&'a str, Paths)> {
+    let mut groups: Vec<(&str, Paths)> = Vec::new();
+    for refusal in refusals {
+        let path = refusal.path.as_deref().unwrap_or(match refusal.code {
+            "record" => KIT,
+            "declaration-changed" => DECLARATION,
+            _ => "an option of the command",
+        });
+        let index = groups.iter().position(|group| group.0 == refusal.code);
+        let index = index.unwrap_or_else(|| {
+            groups.push((refusal.code, Vec::new()));
+            groups.len() - 1
+        });
+        let paths = &mut groups[index].1;
+        let at = paths.iter().position(|(known, _)| known == path);
+        let at = at.unwrap_or_else(|| {
+            paths.push((path.to_owned(), Vec::new()));
+            paths.len() - 1
+        });
+        paths[at].1.extend(refusal.detail.iter().map(|detail| {
+            if refusal.code == "reference" {
+                format!("line {detail}")
+            } else {
+                detail.clone()
+            }
+        }));
+    }
+    groups
 }
 
 /// The text under construction; `<target>` and `<options>` in a block become the caller's.
@@ -640,6 +694,18 @@ impl Page {
         self.text.push('\n');
         self.text.push_str(title);
         self.text.push('\n');
+    }
+
+    fn group(&mut self, code: &str, paths: &Paths, remedy: &str) {
+        self.put("  ", &format!("{code}:"));
+        for (path, details) in paths {
+            let details = match details.as_slice() {
+                [] => String::new(),
+                details => format!(" ({})", details.join(", ")),
+            };
+            self.put("    - ", &printable(&format!("{path}{details}")));
+        }
+        self.put("    ", remedy);
     }
 
     /// Prose is wrapped below `first`; a line that starts with four spaces is a command and
@@ -719,7 +785,7 @@ fn add_plain(lines: &mut Lines, target: &Path, name: &str) {
 }
 
 /// A path that the planner's reader refuses, once, with the reason in words.
-fn add_unread(lines: &mut Lines, path: &str, refusal: super::Refusal) {
+fn add_unread(lines: &mut Lines, path: &str, refusal: Refusal) {
     let name = refusal.path.as_deref().unwrap_or(path);
     let reason = match refusal.code {
         "linked" => "is a link or the wrong kind of entry",
@@ -753,7 +819,7 @@ impl Count {
         folder: &Path,
         depth: usize,
         wanted: Wanted,
-    ) -> Result<bool, super::Refusal> {
+    ) -> Result<bool, Refusal> {
         let Some(entries) = directory(root, folder)? else {
             return Ok(false);
         };
@@ -781,9 +847,7 @@ fn settings(bytes: &[u8]) -> Facts {
     let mut parts = Vec::new();
     if let Some(hooks) = root.get("hooks") {
         for (event, groups) in hooks.as_object()? {
-            // An event is one short word; any other key is not repeated.
-            let known = event.len() <= 40 && event.chars().all(|c| c.is_ascii_alphanumeric());
-            let event = if known { event } else { "an unknown event" };
+            let event = super::renew::event(event);
             let actions = groups
                 .as_array()?
                 .iter()

@@ -64,6 +64,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Added
 
+- `mir-init plan <target> --renew` previews, and `mir-init apply <target> --renew --renew-plan <sha256>` carries
+  out, the renewal of a project from an earlier Mir Yoke whose Mir copies were changed. The changed copies and
+  the hook commands that only call them go or are replaced, after a complete backup in `.mir/renewed/`. What the
+  project wrote itself stays. `apply` needs the digest of exactly that preview.
 - `mir-init guide <target>` says in plain words which of the three cases a folder is, what is there
   (`keep`, `goes` or `decide`), what stops an update with a remedy for each refusal code, and the next
   commands. It writes nothing and prints no value from a settings file. `plan` and `apply` are unchanged. The new page

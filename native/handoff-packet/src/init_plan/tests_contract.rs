@@ -225,6 +225,9 @@ pub fn plan_with_tests(target: &Path, provider: Option<&str>, options: &PlanOpti
         if let Some(bytes) = rewritten {
             tests.kit = Some(bytes.clone());
         }
+        if let Some(renew) = &mut plan.renew {
+            renew.cover(&tests.digest);
+        }
         plan.tests = Some(TestsReport::Planned(Box::new(tests)));
     }
     plan
