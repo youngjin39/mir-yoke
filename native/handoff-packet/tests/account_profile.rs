@@ -101,6 +101,7 @@ impl Computer {
             values: self.values.clone(),
             take: self.take.clone(),
             homes: self.homes(),
+            unlisted: false,
         }
     }
 
@@ -386,6 +387,32 @@ fn a_named_list_is_merged_by_entry() {
 }
 
 #[test]
+fn an_added_entry_leaves_a_comment_where_it_is() {
+    for (own, expected) in [
+        (
+            "n = [\n  \"o\", # mine\n]\n",
+            "n = [\n  \"o\", # mine\n  \"a\",\n]\n",
+        ),
+        (
+            "n = [\n  \"o\" # mine\n]\n",
+            "n = [\n  \"o\", # mine\n  \"a\"\n]\n",
+        ),
+        (
+            "n = [\"o\", # mine\n]\n",
+            "n = [\"o\", # mine\n  \"a\",\n]\n",
+        ),
+        ("n = [\"o\"]\n", "n = [\"o\", \"a\"]\n"),
+        ("n = []\n", "n = [\"a\"]\n"),
+    ] {
+        let body = format!("{CODEX}lists = [\"n\"]\n");
+        let computer = Computer::with(&body, &[("codex.toml", "n = [\"a\"]\n")]);
+        computer.put(CODEX_FILE, own);
+        computer.apply();
+        assert_eq!(computer.read(CODEX_FILE), expected);
+    }
+}
+
+#[test]
 fn a_new_profile_renews_what_nobody_changed_and_names_what_it_dropped() {
     let old = r#"{"model": "one", "gone": 1, "permissions": {"allow": ["A", "B"]}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "a"}, {"type": "command", "command": "b"}]}]}}"#;
     let extra =
@@ -414,11 +441,11 @@ fn a_new_profile_renews_what_nobody_changed_and_names_what_it_dropped() {
         ("rules", State::Renew),
         ("claude:model", State::Renew),
         ("claude:permissions.allow", State::Same),
-        ("claude:permissions.allow", State::Left),
+        ("claude:permissions.allow#left1", State::Left),
         ("claude:hooks.Stop#1", State::Renew),
-        ("claude:hooks.Stop", State::Left),
+        ("claude:hooks.Stop#left1", State::Left),
         ("claude:gone", State::Left),
-        ("extra", State::Left),
+        ("claude/extra.md", State::Left),
     ]);
     assert_eq!(states(&plan), after);
     assert_eq!(computer.read(RULES_FILE), "new\n");
@@ -436,6 +463,469 @@ fn a_new_profile_renews_what_nobody_changed_and_names_what_it_dropped() {
             ]}]},
         })
     );
+}
+
+fn hook(command: &str) -> Value {
+    json!({"type": "command", "command": command})
+}
+
+impl Computer {
+    fn settings(&self) -> Value {
+        serde_json::from_str(&self.read(CLAUDE_FILE)).unwrap()
+    }
+
+    fn taking(&mut self, ids: &[&str]) -> Plan {
+        self.take = ids.iter().map(|id| (*id).to_owned()).collect();
+        let plan = self.apply();
+        self.take.clear();
+        plan
+    }
+}
+
+#[test]
+fn a_leftover_is_removed_when_it_is_taken_and_a_restore_brings_it_back() {
+    let extra = "[[file]]\nid = \"extra\"\nsource = \"extra.md\"\nto = \"claude\"\npath = \"more/extra.md\"\n";
+    let old = json!({
+        "gone": 1,
+        "deep": {"er": {"x": 1}},
+        "own": {"added": 1},
+        "permissions": {"allow": ["A", "B", "C"], "deny": ["D"]},
+        "hooks": {
+            "Stop": [{"hooks": [hook("a"), hook("b")]}],
+            "PreToolUse": [{"matcher": "Bash", "hooks": [hook("c")]}],
+        },
+    });
+    let mut computer = Computer::with(
+        &format!("{RULES}{extra}{CLAUDE}"),
+        &[
+            ("rules.md", "x\n"),
+            ("extra.md", "extra\n"),
+            ("claude.json", &old.to_string()),
+        ],
+    );
+    computer.put(
+        CLAUDE_FILE,
+        "{\n  \"own\": {},\n  \"permissions\": {\n    \"allow\": [\n      \"Own\"\n    ]\n  }\n}\n",
+    );
+    let first = computer.read(CLAUDE_FILE);
+    computer.apply();
+    let new = json!({"hooks": {"Stop": [{"hooks": [hook("b")]}]}});
+    computer.profile(
+        &format!("{RULES}{CLAUDE}"),
+        &[("claude.json", &new.to_string())],
+    );
+    let left = [
+        "claude:hooks.Stop#left1",
+        "claude:deep.er.x",
+        "claude:gone",
+        "claude:hooks.PreToolUse#left1",
+        "claude:own.added",
+        "claude:permissions.allow#left2",
+        "claude:permissions.allow#left3",
+        "claude:permissions.allow#left4",
+        "claude:permissions.deny#left1",
+        "claude/more/extra.md",
+    ];
+    let before = computer.states();
+    let mut found: Vec<_> = (before.iter())
+        .filter(|(_, state)| *state == State::Left)
+        .map(|(id, _)| id.as_str())
+        .collect();
+    found.sort_unstable();
+    let mut all = left;
+    all.sort_unstable();
+    assert_eq!(found, all);
+    let applied = computer.listing();
+    // Without a word nothing goes.
+    computer.apply();
+    assert_eq!(computer.listing(), applied);
+
+    // One entry, one hook of two: the group and the list stay for the rest.
+    computer.taking(&["claude:permissions.allow#left3", "claude:hooks.Stop#left1"]);
+    let settings = computer.settings();
+    assert_eq!(settings["permissions"]["allow"], json!(["Own", "A", "C"]));
+    assert_eq!(settings["hooks"]["Stop"], json!([{"hooks": [hook("b")]}]));
+
+    let rest: Vec<_> = (computer.states().into_iter())
+        .filter(|(_, state)| *state == State::Left)
+        .map(|(id, _)| id)
+        .collect();
+    let rest: Vec<_> = rest.iter().map(String::as_str).collect();
+    let before = computer.listing();
+    let plan = computer.taking(&rest);
+    assert!(
+        plan.units
+            .iter()
+            .all(|unit| unit.state != State::Left || unit.write)
+    );
+    // What the program made is gone with its content. The maps and the list of the person stay.
+    assert_eq!(
+        computer.settings(),
+        json!({
+            "own": {},
+            "permissions": {"allow": ["Own"]},
+            "hooks": {"Stop": [{"hooks": [hook("b")]}]},
+        })
+    );
+    assert!(
+        computer
+            .read(CLAUDE_FILE)
+            .starts_with(first.trim_end_matches("\n}\n"))
+    );
+    assert!(!computer.root.join("home/.claude/more/extra.md").exists());
+    assert_eq!(computer.plan().count(State::Left), 0);
+
+    restore(&computer.restore(&[], true)).unwrap();
+    assert_eq!(computer.listing(), before);
+    assert_eq!(computer.plan().count(State::Left), rest.len());
+}
+
+#[test]
+fn a_leftover_that_was_changed_belongs_to_the_person() {
+    let extra = RULES
+        .replace("rules\"", "extra\"")
+        .replace("CLAUDE.md", "extra.md");
+    let old = json!({"a": 1, "hooks": {"Stop": [{"hooks": [hook("a")]}]}});
+    let mut computer = Computer::with(
+        &format!("{RULES}{extra}{CLAUDE}"),
+        &[("rules.md", "x\n"), ("claude.json", &old.to_string())],
+    );
+    computer.apply();
+    computer.profile(&format!("{RULES}{CLAUDE}"), &[("claude.json", "{}")]);
+    let mut edited = computer.settings();
+    edited["a"] = json!(2);
+    edited["hooks"]["Stop"][0]["hooks"][0]["timeout"] = json!(9);
+    computer.put(CLAUDE_FILE, &edited.to_string());
+    computer.put("home/.claude/extra.md", "edited\n");
+    let before = computer.listing();
+    for id in ["claude:a", "claude:hooks.Stop#left1", "claude/extra.md"] {
+        computer.take = [id.to_owned()].into();
+        let refusal = computer.refusal();
+        assert!(
+            refusal.contains(id) && refusal.contains("a person has it"),
+            "{refusal}"
+        );
+    }
+    assert_eq!(computer.listing(), before);
+}
+
+#[test]
+fn a_new_command_stands_beside_the_old_hook_and_replaces_it_in_one_step() {
+    let hooks = |stop: &[&str]| {
+        let stop: Vec<_> = stop.iter().map(|command| hook(command)).collect();
+        json!({"hooks": {
+            "PreToolUse": [{"matcher": "Edit", "hooks": [hook("guard")]}],
+            "Stop": [{"hooks": stop}],
+        }})
+        .to_string()
+    };
+    let mut computer = Computer::with(CLAUDE, &[("claude.json", &hooks(&["old", "keep"]))]);
+    computer.apply();
+    computer.put("profile/claude.json", &hooks(&["new", "keep"]));
+    let output = computer.run(&["plan", "profile"]);
+    let text = all_text(&output);
+    let id = "claude:hooks.Stop#left1";
+    let pair = format!(
+        "add      claude:hooks.Stop#1  claude/settings.json\nleft     {id}  claude/settings.json  (runs beside hooks.Stop#1; to replace it: --take '{id}')\n"
+    );
+    assert!(text.contains(&pair), "{text}");
+    let digest = digest_of(&computer.run(&["plan", "profile", "--take", id]));
+    let output = computer.run(&["apply", "profile", "--take", id, "--plan", &digest]);
+    assert!(
+        all_text(&output).contains(&format!("removed: {id}\n")),
+        "{output:?}"
+    );
+    assert_eq!(
+        computer.settings()["hooks"]["Stop"],
+        json!([{"hooks": [hook("keep")]}, {"hooks": [hook("new")]}])
+    );
+    let states = computer.states();
+    assert!(
+        states.iter().all(|(_, state)| *state == State::Same),
+        "{states:?}"
+    );
+
+    // A hook that the program put into the group of a person leaves that group behind.
+    let own = json!({"hooks": {"Stop": [{"hooks": [{"command": "own", "timeout": 1}]}]}});
+    let profile = json!({"hooks": {"Stop": [{"hooks": [hook("own")]}]}});
+    computer = Computer::with(CLAUDE, &[("claude.json", &profile.to_string())]);
+    computer.put(CLAUDE_FILE, &own.to_string());
+    computer.taking(&["claude:hooks.Stop#1"]);
+    computer.put("profile/claude.json", "{}");
+    computer.taking(&[id]);
+    assert_eq!(
+        computer.settings(),
+        json!({"hooks": {"Stop": [{"hooks": []}]}})
+    );
+}
+
+#[test]
+fn what_another_host_or_system_needs_is_no_leftover() {
+    let file = "[[file]]\nid = \"only\"\nsource = \"only.md\"\nto = \"claude\"\npath = \"only.md\"\nhosts = [\"desk\"]\n";
+    let body = format!(
+        "{file}{CLAUDE}\n[settings.host]\ndesk = \"desk.json\"\n[values]\nfolder = \"any\"\n[host.desk.values]\nfolder = \"desk\"\n"
+    );
+    let common = json!({"hooks": {"Stop": [{"hooks": [hook("{{folder}}/a")]}]}});
+    let desk = json!({"extra": "{{folder}}", "permissions": {"allow": ["D"]}});
+    let mut computer = Computer::with(
+        &body,
+        &[
+            ("only.md", "x\n"),
+            ("claude.json", &common.to_string()),
+            ("desk.json", &desk.to_string()),
+        ],
+    );
+    computer.host = Some("desk".to_owned());
+    computer.apply();
+    computer.host = None;
+    let ids = [
+        "only",
+        "claude:hooks.Stop#left1",
+        "claude:extra",
+        "claude:permissions.allow#left1",
+    ];
+    let states = computer.states();
+    for id in ids {
+        assert!(
+            states.contains(&(id.to_owned(), State::Skipped)),
+            "{id}: {states:?}"
+        );
+        computer.take = [id.to_owned()].into();
+        assert!(computer.refusal().contains("this unit is skipped"));
+    }
+    assert_eq!(computer.plan_without_take().count(State::Left), 0);
+    // An apply without the option changes nothing about that.
+    computer.take.clear();
+    computer.put(
+        "profile/desk.json",
+        &json!({"extra": 1, "more": 1}).to_string(),
+    );
+    computer.put(
+        "profile/claude.json",
+        &json!({"new": 1, "hooks": common["hooks"]}).to_string(),
+    );
+    computer.apply();
+    let plan = computer.plan();
+    assert!(plan.notes[0].contains("--host desk"));
+    assert_eq!(states_of(&plan)["claude:extra"], State::Skipped);
+    // Without its value the other host's hook cannot be compared, so it is not called a leftover.
+    computer.put(
+        "profile/desk.json",
+        &json!({"extra": "{{unknown}}", "hooks": {"Stop": [{"hooks": [hook("z")]}]}}).to_string(),
+    );
+    let states = states_of(&computer.plan_without_take());
+    assert_eq!(states["claude:hooks.Stop#left1"], State::Skipped);
+    assert_eq!(states["claude:permissions.allow#left1"], State::Left);
+}
+
+#[test]
+fn what_another_system_or_host_still_has_can_be_removed_here() {
+    let body = format!(
+        "{CLAUDE}\n[settings.system]\nlinux = \"other.json\"\n[settings.host]\nrack = \"other.json\"\ndesk = \"desk.json\"\n"
+    );
+    let stop = |command: &str| json!({"hooks": {"Stop": [{"hooks": [hook(command)]}]}}).to_string();
+    let (old, new) = (stop("old"), stop("new"));
+    let files = [
+        ("claude.json", old.as_str()),
+        ("other.json", &old),
+        ("desk.json", "{}"),
+    ];
+    for host in [None, Some("desk".to_owned())] {
+        let mut computer = Computer::with(&body, &files);
+        computer.host = host;
+        computer.apply();
+        computer.put("profile/claude.json", &new);
+        computer.taking(&["claude:hooks.Stop#left1"]);
+        assert_eq!(computer.read(CLAUDE_FILE).matches("command\":").count(), 1);
+        assert!(computer.read(CLAUDE_FILE).contains("new"));
+    }
+}
+
+impl Computer {
+    fn plan_without_take(&self) -> Plan {
+        let mut request = self.request();
+        request.take.clear();
+        plan(&request).unwrap()
+    }
+}
+
+fn states_of(plan: &Plan) -> BTreeMap<String, State> {
+    states(plan).into_iter().collect()
+}
+
+#[test]
+fn a_file_of_the_program_goes_when_nothing_is_left_in_it() {
+    let files = [
+        ("rules.md", "x\n"),
+        ("claude.json", r#"{"a": {"b": 1}}"#),
+        ("codex.toml", "[t]\na = 1\n"),
+    ];
+    let mut computer = Computer::with(&format!("{RULES}{CLAUDE}{CODEX}"), &files);
+    computer.apply();
+    // The profile no longer names the two settings files at all.
+    computer.profile(RULES, &[]);
+    let ids = ["claude/settings.json:a.b", "codex/config.toml:t.a"];
+    let left = ids.map(|id| (id, State::Left));
+    assert_eq!(computer.states()[1..], expected(&left));
+    let before = computer.listing();
+    computer.taking(&ids);
+    assert!(!computer.root.join(CLAUDE_FILE).exists());
+    assert!(!computer.root.join(CODEX_FILE).exists());
+    assert_eq!(computer.states(), expected(&[("rules", State::Same)]));
+    restore(&computer.restore(&[], true)).unwrap();
+    assert_eq!(computer.listing(), before);
+    // One that a person made stays, also when it is empty.
+    let mut computer = Computer::with(CLAUDE, &files);
+    computer.put(CLAUDE_FILE, "{}\n");
+    computer.apply();
+    computer.put("profile/claude.json", "{}");
+    computer.taking(&["claude:a.b"]);
+    assert_eq!(computer.settings(), json!({}));
+}
+
+#[test]
+fn a_removal_from_a_toml_keeps_every_comment() {
+    let body = format!("{CODEX}lists = [\"names\", \"line\"]\n");
+    let old =
+        "names = [\"a\", \"b\"]\nline = [\"a\", \"b\"]\nplain = 1\nnoted = 1\n[made]\nx = 1\n";
+    let mut computer = Computer::with(&body, &[("codex.toml", old)]);
+    computer.put(
+        CODEX_FILE,
+        "# top\nnames = [\n  \"own\", # mine\n]\nline = [\"own\"]\nkeep = 1 # why\n\n[own] # own\ny = '#' # \"no\"\n",
+    );
+    computer.apply();
+    let noted = computer
+        .read(CODEX_FILE)
+        .replace("noted = 1", "noted = 1 # a person's");
+    computer.put(CODEX_FILE, &noted);
+    computer.put("profile/codex.toml", "names = [\"b\"]\n");
+    computer.taking(&[
+        "codex:names#left2",
+        "codex:line#left2",
+        "codex:line#left3",
+        "codex:plain",
+        "codex:made.x",
+    ]);
+    assert_eq!(
+        computer.read(CODEX_FILE),
+        "# top\nnames = [\n  \"own\", # mine\n  \"b\",\n]\nline = [\"own\"]\nkeep = 1 # why\nnoted = 1 # a person's\n\n[own] # own\ny = '#' # \"no\"\n"
+    );
+    let before = computer.listing();
+    computer.take = ["codex:noted".to_owned()].into();
+    assert!(computer.refusal().contains("comment of a person"));
+    assert_eq!(computer.listing(), before);
+    computer.put("profile/codex.toml", "a = 1\n");
+    computer.taking(&["codex:names#left2"]);
+    assert!(computer.read(CODEX_FILE).contains("\"own\", # mine\n]\n"));
+}
+
+#[test]
+fn unlisted_names_what_the_profile_misses_and_no_value() {
+    let more = r#"
+[[file]]
+id = "policy"
+source = "rules.md"
+to = "claude"
+path = "policies/a.md"
+[[not_carried]]
+what = "things of this computer"
+reason = "known"
+covers = ["claude:known", "claude:hooks.Stop#covered.sh", "claude/policies/b", "claude/policies/covered.md", "claude:nothing.here", "codex:tab"]
+"#;
+    let profile = json!({"env": {"A": "1"}, "permissions": {"allow": ["Have"]}, "hooks": {"Stop": [{"hooks": [hook("have.sh")]}]}});
+    let computer = Computer::with(
+        &format!("{RULES}{more}{CLAUDE}{CODEX}"),
+        &[
+            ("rules.md", "x\n"),
+            ("claude.json", &profile.to_string()),
+            ("codex.toml", "a = 1\n"),
+        ],
+    );
+    let own = json!({
+        "env": {"A": MARKER, "B": MARKER},
+        "top": MARKER,
+        "known": {"x": MARKER, "y": 1},
+        "permissions": {"allow": ["Have", MARKER, "More"], "deny": [MARKER]},
+        "hooks": {
+            "Stop": [{"hooks": [hook("have.sh"), hook(&format!("sh /x/own.sh {MARKER}")), hook("/x/covered.sh")]}],
+            "Start": [{"matcher": MARKER, "hooks": [hook(&format!("curl https://example.org/{MARKER}"))]}],
+        },
+    });
+    computer.put(CLAUDE_FILE, &own.to_string());
+    computer.put(
+        CODEX_FILE,
+        &format!("table = \"{MARKER}\"\n[tab]\nx = 1\n[projects.\"{MARKER}\"]\ntrust_level = \"trusted\"\n[hooks.state]\ny = 1\n"),
+    );
+    for name in ["a.md", "b.md", "covered.md", "deep/no.md", ".DS_Store"] {
+        computer.put(&format!("home/.claude/policies/{name}"), MARKER);
+    }
+    computer.put("home/.claude/history.jsonl", MARKER);
+    symlink("a.md", computer.root.join("home/.claude/policies/link.md")).unwrap();
+    let before = listing(&computer.root);
+    let plain = computer.run(&["plan", "profile"]);
+    assert!(!all_text(&plain).contains("unlisted"));
+    let output = computer.run(&["plan", "profile", "--unlisted"]);
+    let text = all_text(&output);
+    assert!(!text.contains(MARKER), "{text}");
+    assert_eq!(digest_of(&output), digest_of(&plain));
+    assert_eq!(output.status.code(), plain.status.code());
+    let found: Vec<_> = (text.lines())
+        .filter_map(|line| line.strip_prefix("unlisted "))
+        .collect();
+    let wanted = [
+        "claude:env.B",
+        "claude:hooks.Start  (a hook without a script)",
+        "claude:hooks.Stop#own.sh",
+        "claude:permissions.allow  (2 entries)",
+        "claude:permissions.deny  (1 entry)",
+        "claude:top",
+        // A part of a name covers nothing: `codex:tab` is another key, and so is `policies/b`.
+        "codex:table",
+        "claude/policies/b.md",
+    ];
+    let as_set = |lines: &[&str]| {
+        lines
+            .iter()
+            .map(|line| (*line).to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(as_set(&found), as_set(&wanted), "{text}");
+    assert!(
+        text.contains("note: unlisted, but covered by not_carried: 5\n"),
+        "{text}"
+    );
+    assert!(text.contains("note: the trust tables of Codex"), "{text}");
+    let output = computer.run(&["plan", "profile", "--unlisted", "--json"]);
+    assert!(!all_text(&output).contains(MARKER));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let things = report["unlisted"].as_array().unwrap();
+    assert_eq!(things.len(), wanted.len());
+    assert!(things.iter().all(|thing| thing["state"] == "unlisted"));
+    assert_eq!(listing(&computer.root), before);
+    // It is no unit: it cannot be taken, and an apply does not know the option.
+    let output = computer.run(&["plan", "profile", "--take", "claude:top"]);
+    assert_eq!(output.status.code(), Some(3));
+    let output = computer.run(&["apply", "profile", "--unlisted", "--plan", "x"]);
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn what_has_a_state_is_not_unlisted() {
+    let computer = Computer::with(
+        CLAUDE,
+        &[(
+            "claude.json",
+            r#"{"a": 1, "permissions": {"allow": ["A"]}, "ui": "x"}"#,
+        )],
+    );
+    computer.put(CLAUDE_FILE, r#"{"ui": {"theme": 1}}"#);
+    computer.apply();
+    computer.put("profile/claude.json", r#"{"ui": "x"}"#);
+    let mut request = computer.request();
+    request.unlisted = true;
+    let plan = plan(&request).unwrap();
+    assert_eq!(plan.count(State::Left), 2);
+    assert_eq!(plan.unlisted.unwrap().len(), 0);
 }
 
 #[test]

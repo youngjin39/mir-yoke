@@ -12,11 +12,13 @@ use std::{
 };
 
 const USAGE: &str = "\
-usage: mir-init account plan    <profile> [--host <name>] [--value <name>=<text>]... [--take <id>]... [--json]
+usage: mir-init account plan    <profile> [--host <name>] [--value <name>=<text>]... [--take <id>]... [--json] [--unlisted]
        mir-init account apply   <profile> [the same options] --plan <digest>
        mir-init account restore [<backup>] [--take <id>]... [--apply]
 
 plan writes nothing. apply writes only the plan whose digest it gets, after a backup.
+--take replaces a unit that is yours, and removes one that is left.
+--unlisted also lists what this computer has and the profile does not name.
 restore lists what the last or the named backup would put back; --apply does it.
 
 for a trial, name every folder: --home <folder>, or --claude-home, --codex-home, --mir-home and
@@ -34,6 +36,7 @@ struct Options {
     values: BTreeMap<String, String>,
     take: BTreeSet<String>,
     json: bool,
+    unlisted: bool,
     apply: bool,
     digest: Option<String>,
     folders: BTreeMap<&'static str, PathBuf>,
@@ -90,6 +93,7 @@ pub fn run(mut arguments: impl Iterator<Item = OsString>) -> io::Result<ExitCode
                 values: options.values,
                 take: options.take,
                 homes,
+                unlisted: options.unlisted,
             };
             let plan = match plan(&request) {
                 Ok(plan) => plan,
@@ -167,6 +171,9 @@ fn read(
         let restoring = command == Command::Restore;
         match name {
             "--json" if !restoring && !options.json => options.json = true,
+            "--unlisted" if command == Command::Plan && !options.unlisted => {
+                options.unlisted = true
+            }
             "--apply" if restoring && !options.apply => options.apply = true,
             "--take" => {
                 options.take.insert(text()?);
@@ -292,7 +299,7 @@ fn as_json(plan: &Plan) -> Value {
     let named = |pairs: Vec<(&str, Value)>| -> Value {
         Value::Object(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
     };
-    json!({
+    let mut report = json!({
         "schema": "mir.account-profile-plan@1",
         "facts": named(facts(plan).into_iter().map(|(name, text)| (name, text.into())).collect()),
         "units": units,
@@ -301,7 +308,14 @@ fn as_json(plan: &Plan) -> Value {
         "not_carried": pairs(&plan.not_carried, ("what", "reason")),
         "notes": plan.notes,
         "plan": plan.digest,
-    })
+    });
+    if let Some(unlisted) = &plan.unlisted {
+        let things = unlisted.iter();
+        report["unlisted"] = things
+            .map(|thing| json!({"id": thing.id, "state": "unlisted", "detail": thing.detail}))
+            .collect();
+    }
+    report
 }
 
 fn show_plan(plan: &Plan, json: bool) -> String {
@@ -317,6 +331,7 @@ fn show_plan(plan: &Plan, json: bool) -> String {
         let detail = match (&unit.detail, unit.state) {
             (Some(detail), _) => format!("  ({detail})"),
             (None, State::Yours) => "  (stays as it is)".to_owned(),
+            (None, State::Left) => "  (stays; --take removes it)".to_owned(),
             _ => String::new(),
         };
         let place = format!("{}/{}", unit.to.name(), unit.path);
@@ -330,6 +345,15 @@ fn show_plan(plan: &Plan, json: bool) -> String {
         .map(|(name, count)| format!("{count} {name}"))
         .collect();
     lines.extend([String::new(), count.join(", ")]);
+    if let Some(unlisted) = &plan.unlisted {
+        lines.push(String::new());
+        lines.extend(unlisted.iter().map(|thing| {
+            let detail = thing.detail.as_ref();
+            let detail = detail.map_or_else(String::new, |detail| format!("  ({detail})"));
+            format!("unlisted {}{detail}", thing.id)
+        }));
+        lines.push(format!("{} unlisted", unlisted.len()));
+    }
     lines.extend(show_steps(plan));
     if !plan.not_carried.is_empty() {
         lines.extend([String::new(), "not carried:".to_owned()]);
@@ -359,10 +383,17 @@ fn show_steps(plan: &Plan) -> Vec<String> {
 fn show_applied(plan: &Plan, applied: &super::Applied, json: bool) -> String {
     let written: Vec<_> = plan.units.iter().filter(|unit| unit.write).collect();
     if json {
-        let ids: Vec<_> = written.iter().map(|unit| &unit.id).collect();
+        let ids = |left: bool| -> Vec<_> {
+            let units = written.iter();
+            units
+                .filter(|unit| (unit.state == State::Left) == left)
+                .map(|unit| &unit.id)
+                .collect()
+        };
         let done = json!({
             "schema": "mir.account-profile-apply@1",
-            "written": ids,
+            "written": ids(false),
+            "removed": ids(true),
             "files": applied.files,
             "backup": applied.backup,
             "refused": plan.count(State::Refused),
@@ -373,7 +404,10 @@ fn show_applied(plan: &Plan, applied: &super::Applied, json: bool) -> String {
         return "nothing to write\n".to_owned();
     };
     let mut lines: Vec<_> = (written.iter())
-        .map(|unit| format!("written: {}", unit.id))
+        .map(|unit| match unit.state {
+            State::Left => format!("removed: {}", unit.id),
+            _ => format!("written: {}", unit.id),
+        })
         .collect();
     lines.push(format!("files: {}", applied.files));
     let refused = (plan.units.iter()).filter(|unit| unit.state == State::Refused);

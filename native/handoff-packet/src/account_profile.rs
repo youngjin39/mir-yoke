@@ -17,9 +17,10 @@ mod screen;
 mod store;
 mod target;
 mod toml_text;
+mod unlisted;
 
 pub use cli::run;
-pub use plan::{Plan, State, Unit, plan};
+pub use plan::{Plan, State, Unit, Unlisted, plan};
 pub use store::{Applied, Restore, Restored, apply, apply_with, restore};
 
 use std::{
@@ -123,7 +124,7 @@ impl Homes {
     }
 }
 
-/// What a plan is made from. The digest covers all of it.
+/// What a plan is made from. The digest covers all of it but `unlisted`, which changes no unit.
 #[derive(Clone, Debug)]
 pub struct Request {
     pub profile: PathBuf,
@@ -132,4 +133,6 @@ pub struct Request {
     pub values: BTreeMap<String, String>,
     pub take: BTreeSet<String>,
     pub homes: Homes,
+    /// Also list what the computer has and the profile does not name.
+    pub unlisted: bool,
 }

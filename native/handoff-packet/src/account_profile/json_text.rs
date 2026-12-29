@@ -40,6 +40,10 @@ pub(super) fn change(text: &str, edit: &Edit) -> Option<String> {
             }
             _ => put(text, &root, path, &Node::List(values.clone())),
         },
+        Edit::Remove(path) => {
+            let (last, parents) = path.split_last()?;
+            cut(text, find(&root, parents)?, last)
+        }
     }
 }
 
@@ -207,6 +211,34 @@ fn replace(text: &str, span: &Span, value: &Node) -> String {
     let layout = Layout::of(text);
     let new = layout.render(value, indent(text, span.range.start), layout.flat);
     splice(text, span.range.clone(), &new)
+}
+
+/// Takes one member or entry out, with its comma and the blanks that led to it or to the next one.
+fn cut(text: &str, container: &Span, last: &Step) -> Option<String> {
+    let (index, places): (_, Vec<(usize, usize)>) = match (last, &container.kind) {
+        (Step::Key(key), Kind::Map(members)) => (
+            members.iter().position(|(name, ..)| name == key)?,
+            (members.iter())
+                .map(|(_, start, value)| (*start, value.range.end))
+                .collect(),
+        ),
+        (Step::Index(index), Kind::List(entries)) => (
+            *index,
+            (entries.iter())
+                .map(|entry| (entry.range.start, entry.range.end))
+                .collect(),
+        ),
+        _ => return None,
+    };
+    let (start, end) = *places.get(index)?;
+    let range = if let Some((next, _)) = places.get(index + 1) {
+        start..*next
+    } else if let Some((_, before)) = index.checked_sub(1).and_then(|index| places.get(index)) {
+        *before..end
+    } else {
+        container.range.start + 1..container.range.end - 1
+    };
+    Some(splice(text, range, ""))
 }
 
 /// Adds members or entries behind the last one, laid out like the first one.

@@ -66,7 +66,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 - `mir-init account plan|apply|restore` brings the global settings of Claude Code and Codex from a private
   profile folder to another computer. What a person wrote there stays, what is missing is added, and what an
-  earlier apply wrote and nobody changed is renewed. `apply` needs the digest of the plan and makes a backup,
+  earlier apply wrote and nobody changed is renewed. What the profile no longer names is `left` until
+  `--take` removes it, and `plan --unlisted` lists what the profile misses. `apply` needs the digest of the plan and makes a backup,
   and `restore` goes back. A profile that looks like it holds a credential is refused. The format and an
   example with neutral values: [the guide](docs/operations/account-profile.md), `templates/account-profile/`.
   Observed on macOS only.

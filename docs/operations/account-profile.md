@@ -29,7 +29,8 @@ the plan again and refuses when the profile, an option or a file changed since t
 | --- | --- |
 | `--host <name>` | This computer is the host `<name>` of the profile. A name that the profile does not know is refused. Pass it every time: without it the parts for that host go away again, and the plan says so. |
 | `--value <name>=<text>` | The value of a placeholder, stronger than the profile. It is not stored, so pass it every time. |
-| `--take <id>` | Replace this one unit, although a person wrote it. Can be repeated. |
+| `--take <id>` | Replace this one unit, although a person wrote it, or remove one that is `left`. Can be repeated. |
+| `--unlisted` | Only for `plan`: also list [what the profile misses](#keep-the-profile-true). |
 | `--json` | One JSON object in place of the text. |
 
 The home folders are those of the account: `CLAUDE_CONFIG_DIR` or `.claude`, `CODEX_HOME` or `.codex`, and
@@ -52,7 +53,7 @@ and what this program wrote and nobody changed since is renewed.
 | `renew` | It is exactly what the last apply wrote, and the profile has something newer. | writes it |
 | `yours` | It is there and different. | keeps it, except with `--take <id>` |
 | `same` | It is equal. | writes nothing |
-| `left` | An earlier apply wrote it and the profile no longer names it. | keeps it; remove it by hand |
+| `left` | An earlier apply wrote it and the profile no longer names it. | keeps it; `--take <id>` removes it |
 | `skipped` | It is for another system or host. | writes nothing |
 | `refused` | A link, unreadable, read-only, larger than 1 MiB or no valid document. | keeps it, applies the rest and ends with 3 |
 
@@ -64,7 +65,15 @@ and what this program wrote and nobody changed since is renewed.
   or an order must not be mixed.
 - **Hooks** are compared by event, matcher and command. A missing one is added in a group of its own, none
   is doubled, and one that differs only in a detail such as its time limit is `yours` or `renew`. When the
-  profile gives a hook a new command, the old hook is `left` and **both run** until somebody removes it.
+  profile gives a hook a new command, the old hook is `left` and **both run** until it is removed. The plan shows
+  the two lines together and names the exact `--take` that removes the old one in the same apply.
+- **A `left` unit** is removed only with `--take`. In a list and in the hooks of an event the id ends in
+  `#left<number>`, its place on the computer. A file is named by its home and path, such as
+  `claude/policies/old.md`. A group, map, list or settings file that this program made goes with its last content;
+  one of a person stays, also when it is empty, and so does a folder. A unit that was changed since the apply belongs
+  to a person, and `--take` refuses it. It also refuses something in a TOML file that has a comment of a person.
+- **A forgotten `--host`** makes no leftovers: what the host of an earlier apply still needs is `skipped`, stays, and
+  cannot be taken.
 - **The text of a settings file** keeps its order, comments, line ends and unknown keys. The result is read
   again before it is written and must mean what was planned.
 - **The mode** of a file that exists stays. A `mode` in the profile is part of the unit.
@@ -132,6 +141,7 @@ systems = ["macos"]
 [[not_carried]]
 what = "trusted folders"
 reason = "trust is given on the computer that it is for"
+covers = ["claude-settings:hooks.Stop"]   # optional; see "Keep the profile true"
 ```
 
 - **`host_sections`** leaves out a Markdown section, from its heading to the next one of the same or a higher
@@ -193,4 +203,32 @@ A text file with CRLF counts as equal to one with LF and keeps CRLF when it is r
 
    On the first computer nearly everything should be `same`. Each `yours` is a difference between your profile
    and the settings that you really use.
-7. Commit the profile. On the other computer, clone it and go on with [Use it](#use-it).
+7. Add `--unlisted` to the second plan. It lists what this computer has and the profile does not name, so nothing is
+   forgotten. Take each line into the profile, or name it under `[[not_carried]]` with the reason.
+8. Commit the profile. On the other computer, clone it and go on with [Use it](#use-it).
+
+## Keep the profile true
+
+Settings change on the first computer, and the profile does not notice. Run this there from time to time:
+
+```bash
+mir-init account plan '<profile>' --host '<name>' --unlisted
+```
+
+`yours` shows what differs from the profile. `unlisted` shows what stands on the computer and in no unit for it:
+
+| Id | What it is |
+| --- | --- |
+| `claude-settings:env.EDITOR` | A key of a settings file that the profile names. |
+| `claude-settings:permissions.allow` | A list that is merged by entry, with the number of entries that the profile lacks. |
+| `claude-settings:hooks.Stop#note.sh` | A hook, by its event and the file name of its script. Without a script it ends at the event. |
+| `claude/policies/old.md` | Another file in a folder that gets a whole file from the profile. Folders inside it are not searched. |
+
+It never shows a value or a command. It does not search the home folders themselves, because they hold sign-ins
+and sessions, nor the tables `projects` and `hooks` of a Codex `config.toml`, which hold trust. It is no unit:
+nothing can be taken, and the digest and the exit code stay the same.
+
+What is known and stays on the computer goes into `covers` of a `[[not_carried]]` entry, so that it does not show
+again; the plan then only gives the number. An id covers itself and everything below it, in whole parts:
+`claude-settings`, `claude-settings:hooks` and `claude/policies` are ids, too, and `claude/pol` covers nothing. An
+id that matches nothing on this computer is no error.

@@ -18,7 +18,7 @@ const SCHEMA: &str = "mir.account-profile-receipt@1";
 #[serde(deny_unknown_fields)]
 pub(super) struct Receipt {
     schema: String,
-    /// The host name of the last apply.
+    /// The last host name that an apply was given.
     pub(super) host: Option<String>,
     /// By the complete path, because one account can have several home folders.
     pub(super) files: BTreeMap<String, Written>,
@@ -39,7 +39,18 @@ pub(super) enum Content {
         sha256: String,
         mode: Option<u32>,
     },
-    Settings(Leaves),
+    Settings(Owned),
+}
+
+/// What this program wrote into a settings file that a person writes, too.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Owned {
+    pub(super) leaves: Leaves,
+    /// Maps and lists that it made, as key paths. An empty path is the file itself.
+    pub(super) made: BTreeSet<String>,
+    /// Hooks that it put into a group of their own.
+    pub(super) groups: BTreeSet<String>,
 }
 
 /// By the key path as a JSON list.

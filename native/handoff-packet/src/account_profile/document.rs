@@ -29,6 +29,8 @@ pub(super) enum Edit {
     Set(Vec<Step>, Node),
     /// Adds entries to the end of a list, which is made when it is missing.
     Append(Vec<Step>, Vec<Node>),
+    /// Takes out a member of a map or an entry of a list.
+    Remove(Vec<Step>),
 }
 
 impl Node {
@@ -91,6 +93,15 @@ impl Node {
         self.value() == other.value()
     }
 
+    /// A map without members or a list without entries.
+    pub(super) fn is_empty(&self) -> bool {
+        match self {
+            Self::Map(members) => members.is_empty(),
+            Self::List(entries) => entries.is_empty(),
+            _ => false,
+        }
+    }
+
     /// Lays `over` on this document: maps go down to their leaves, everything else is replaced.
     pub(super) fn overlay(&mut self, over: &Self) {
         let (Self::Map(members), Self::Map(above)) = (&mut *self, over) else {
@@ -115,6 +126,19 @@ impl Node {
                     entries.extend(values.iter().cloned());
                 } else {
                     *place = Self::List(values.clone());
+                }
+            }
+            Edit::Remove(path) => {
+                let (last, parents) = path.split_last()?;
+                match (last, self.make(parents)?) {
+                    (Step::Key(key), Self::Map(members)) => {
+                        let index = members.iter().position(|(name, _)| name == key)?;
+                        members.remove(index);
+                    }
+                    (Step::Index(index), Self::List(entries)) if *index < entries.len() => {
+                        entries.remove(*index);
+                    }
+                    _ => return None,
                 }
             }
         }

@@ -29,7 +29,7 @@ const MODES: [(&str, u32); 6] = [
 ];
 /// Tables of a Codex `config.toml` that hold trust: which folders and which hooks a person trusts.
 /// `hooks` is refused as a whole, because its `state` holds the trust and `hooks.json` the hooks.
-const CODEX_TRUST: [&str; 2] = ["projects", "hooks"];
+pub(super) const CODEX_TRUST: [&str; 2] = ["projects", "hooks"];
 const BUILT_IN: [&str; 3] = ["home", "claude_home", "codex_home"];
 
 /// Where and on which computers a unit applies.
@@ -84,6 +84,8 @@ pub(super) struct Profile {
     pub(super) settings: Vec<SettingsUnit>,
     pub(super) manual: Vec<Manual>,
     pub(super) not_carried: Vec<(String, String)>,
+    /// What `not_carried` names as known, by the ids that `--unlisted` prints.
+    pub(super) covers: Vec<String>,
     values: render::Values,
     system_values: Vec<(System, render::Values)>,
     host_values: Vec<(String, render::Values)>,
@@ -141,6 +143,7 @@ pub(super) fn load(folder: &Path) -> Checked<Profile> {
         settings: Vec::new(),
         manual: Vec::new(),
         not_carried: Vec::new(),
+        covers: Vec::new(),
         values: BTreeMap::new(),
         system_values: Vec::new(),
         host_values: Vec::new(),
@@ -188,6 +191,7 @@ pub(super) fn load(folder: &Path) -> Checked<Profile> {
     for (index, node) in fields.list("not_carried")?.into_iter().enumerate() {
         let mut fields = Fields::new(&format!("{MANIFEST}: not_carried {}", index + 1), node)?;
         let left_out = (fields.line("what")?, fields.line("reason")?);
+        profile.covers.extend(fields.texts("covers")?);
         fields.end()?;
         profile.not_carried.push(left_out);
     }

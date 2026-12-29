@@ -1,15 +1,16 @@
 //! From a profile and one computer to the state of every unit, and the exact bytes of an apply.
 use super::{
     Checked, Home, Refusal, Request, System,
-    document::Node,
+    document::{Edit, Node},
     json_text,
-    merge::{Rules, merge},
+    merge::{CHANGED, Elsewhere, Rules, merge},
     profile::{self, Entry, FileUnit, Format, Profile, SettingsUnit},
-    receipt::{self, Content, Leaves, Receipt, Written},
+    receipt::{self, Content, Owned, Receipt, Written},
     render,
     store::Change,
     target::{Found, Held, check_home, look},
     toml_text,
+    unlisted::{self, Thing},
 };
 use crate::digest::sha256;
 use serde_json::{Value, json};
@@ -62,14 +63,22 @@ impl State {
 /// A file, or one leaf of a settings file.
 #[derive(Clone, Debug)]
 pub struct Unit {
-    /// What `--take` names: the id of the profile, for a leaf with `:` and its key path.
+    /// What `--take` names: the id of the profile, for a leaf with `:` and its key path. A file that the
+    /// profile no longer names has its home and path instead.
     pub id: String,
     pub state: State,
     pub to: Home,
     pub path: String,
     pub detail: Option<String>,
-    /// An apply of this plan writes it.
+    /// An apply of this plan writes it, or removes it when it is `left`.
     pub write: bool,
+}
+
+/// Something on the computer that no unit of the profile names. It has no value in it.
+#[derive(Clone, Debug)]
+pub struct Unlisted {
+    pub id: String,
+    pub detail: Option<String>,
 }
 
 #[derive(Debug)]
@@ -81,6 +90,8 @@ pub struct Plan {
     /// What stays on the first computer, and why.
     pub not_carried: Vec<(String, String)>,
     pub notes: Vec<String>,
+    /// Only when the request asks for it.
+    pub unlisted: Option<Vec<Unlisted>>,
     pub(super) request: Request,
     pub(super) changes: Vec<Change>,
 }
@@ -97,6 +108,9 @@ impl Plan {
 
 struct Planner<'a> {
     request: &'a Request,
+    profile: &'a Profile,
+    unlisted: Vec<Thing>,
+    has_trust: bool,
     values: render::Values,
     receipt: Receipt,
     units: Vec<Unit>,
@@ -129,6 +143,9 @@ pub fn plan(request: &Request) -> Checked<Plan> {
     let (receipt, receipt_bytes) = Receipt::read(homes)?;
     let mut planner = Planner {
         request,
+        profile: &profile,
+        unlisted: Vec::new(),
+        has_trust: false,
         values: values(&profile, request)?,
         receipt: receipt.clone(),
         units: Vec::new(),
@@ -140,18 +157,37 @@ pub fn plan(request: &Request) -> Checked<Plan> {
         planner.file(unit)?;
     }
     for unit in &profile.settings {
-        planner.settings(unit)?;
+        planner.settings(unit, false)?;
     }
-    planner.left(&profile);
+    planner.left()?;
     planner.check_taken()?;
+    if request.unlisted {
+        planner.unlisted_files();
+    }
 
     let mut notes = Vec::new();
     if let Some(last) = &receipt.host
         && request.host.as_ref() != Some(last)
     {
         notes.push(format!(
-            "the last apply was made with --host {last}; without it the parts for that host go away"
+            "an earlier apply was made with --host {last}; without it the parts for that host go away"
         ));
+    }
+    let unlisted = request.unlisted.then(|| {
+        let (covered, open): (Vec<_>, Vec<_>) =
+            (planner.unlisted.drain(..)).partition(|thing| thing.is_covered(&profile.covers));
+        if !covered.is_empty() {
+            let count = covered.len();
+            notes.push(format!("unlisted, but covered by not_carried: {count}"));
+        }
+        let open = open.into_iter().map(|thing| Unlisted {
+            id: thing.id().to_owned(),
+            detail: thing.detail,
+        });
+        open.collect()
+    });
+    if request.unlisted && planner.has_trust {
+        notes.push("the trust tables of Codex (projects, hooks) are not looked at".to_owned());
     }
     let Planner {
         receipt: mut after,
@@ -161,7 +197,10 @@ pub fn plan(request: &Request) -> Checked<Plan> {
         ..
     } = planner;
     if !changes.is_empty() {
-        after.host.clone_from(&request.host);
+        // A host stays known when the option is forgotten, so that every later plan says so.
+        if request.host.is_some() {
+            after.host.clone_from(&request.host);
+        }
         let bytes = after.bytes()?;
         if receipt_bytes.as_ref() != Some(&bytes) {
             changes.push(Change {
@@ -206,23 +245,32 @@ pub fn plan(request: &Request) -> Checked<Plan> {
         manual,
         not_carried: profile.not_carried,
         notes,
+        unlisted,
         request: request.clone(),
         changes,
     })
 }
 
 fn values(profile: &Profile, request: &Request) -> Checked<render::Values> {
-    let mut values = profile.values(request.system, request.host.as_deref());
-    for (name, text) in &request.values {
-        // A typing error would leave the profile's own value in force.
-        if !profile.used.contains(name) && !profile.is_declared(name) {
-            return Err(Refusal::new(format!(
-                "--value {}: the profile has no such placeholder",
-                name.escape_debug()
-            )));
-        }
-        values.insert(name.clone(), text.clone());
+    // A typing error would leave the profile's own value in force.
+    let unknown = |name: &&String| !profile.used.contains(*name) && !profile.is_declared(name);
+    if let Some(name) = request.values.keys().find(unknown) {
+        return Err(Refusal::new(format!(
+            "--value {}: the profile has no such placeholder",
+            name.escape_debug()
+        )));
     }
+    values_for(profile, request, request.system, request.host.as_deref())
+}
+
+fn values_for(
+    profile: &Profile,
+    request: &Request,
+    system: System,
+    host: Option<&str>,
+) -> Checked<render::Values> {
+    let mut values = profile.values(system, host);
+    values.extend(request.values.clone());
     let homes = &request.homes;
     for (name, home) in [
         ("home", &homes.home),
@@ -240,6 +288,29 @@ fn values(profile: &Profile, request: &Request) -> Checked<render::Values> {
         values.insert(name.to_owned(), home);
     }
     Ok(values)
+}
+
+fn applies(entry: &Entry, system: System, host: Option<&str>) -> Result<(), &'static str> {
+    if !entry.systems.is_empty() && !entry.systems.contains(&system) {
+        return Err("for another system");
+    }
+    let here = |host: &str| entry.hosts.iter().any(|name| name == host);
+    if !entry.hosts.is_empty() && !host.is_some_and(here) {
+        return Err("for another host");
+    }
+    Ok(())
+}
+
+/// The document of the profile for one computer: the common one, then the system, then the host.
+fn document(unit: &SettingsUnit, system: System, host: Option<&str>) -> Node {
+    let mut document = unit.common.clone();
+    for (_, over) in (unit.for_system.iter()).filter(|(name, _)| *name == system) {
+        document.overlay(over);
+    }
+    for (_, over) in (unit.for_host.iter()).filter(|(name, _)| Some(name.as_str()) == host) {
+        document.overlay(over);
+    }
+    document
 }
 
 /// Text files with LF and with CRLF count as equal.
@@ -262,14 +333,7 @@ fn like(text: String, old: &[u8]) -> Vec<u8> {
 
 impl Planner<'_> {
     fn applies(&self, entry: &Entry) -> Result<(), &'static str> {
-        if !entry.systems.is_empty() && !entry.systems.contains(&self.request.system) {
-            return Err("for another system");
-        }
-        let host = self.request.host.as_ref();
-        if !entry.hosts.is_empty() && !host.is_some_and(|host| entry.hosts.contains(host)) {
-            return Err("for another host");
-        }
-        Ok(())
+        applies(entry, self.request.system, self.request.host.as_deref())
     }
 
     /// Two units that apply here must not write one file. Two of the systems ignore the case.
@@ -446,28 +510,45 @@ impl Planner<'_> {
         self.receipt.files.insert(self.key(entry), written);
     }
 
-    /// The document of the profile for this computer: the common one, then the system, then the host.
-    fn document(&self, unit: &SettingsUnit) -> Checked<Node> {
-        let mut document = unit.common.clone();
-        for (_, over) in (unit.for_system.iter()).filter(|(name, _)| *name == self.request.system) {
-            document.overlay(over);
-        }
-        let host = self.request.host.as_ref();
-        for (_, over) in (unit.for_host.iter()).filter(|(name, _)| Some(name) == host) {
-            document.overlay(over);
-        }
-        render::expand_node(&unit.source, &mut document, &self.values)?;
-        Ok(document)
+    fn remove(&mut self, entry: &Entry, held: Option<Held>) {
+        self.changes.push(Change {
+            id: entry.id.clone(),
+            path: self.path(entry),
+            before: held.map(|held| (held.bytes, held.mode)),
+            after: None,
+        });
+        let key = self.key(entry);
+        self.receipt.files.remove(&key);
     }
 
-    fn settings(&mut self, unit: &SettingsUnit) -> Checked<()> {
+    /// The document for the host of an earlier apply, when this call names another one or none.
+    fn elsewhere(&self, unit: &SettingsUnit) -> Checked<Option<Elsewhere>> {
+        let system = self.request.system;
+        let last = self.receipt.host.as_deref();
+        let Some(host) = last.filter(|host| self.request.host.as_deref() != Some(host)) else {
+            return Ok(None);
+        };
+        if applies(&unit.entry, system, Some(host)).is_err() {
+            return Ok(None);
+        }
+        let values = values_for(self.profile, self.request, system, Some(host))?;
+        let mut document = document(unit, system, Some(host));
+        let blind = render::expand_node(&unit.source, &mut document, &values).is_err();
+        Ok(Some(Elsewhere { document, blind }))
+    }
+
+    /// `dropped` is a file that only the receipt names: nothing is wanted there any more.
+    fn settings(&mut self, unit: &SettingsUnit, dropped: bool) -> Checked<()> {
         let entry = &unit.entry;
         let Some(held) = self.found(entry) else {
             return Ok(());
         };
-        let desired = self.document(unit)?;
+        let host = self.request.host.as_deref();
+        let mut desired = document(unit, self.request.system, host);
+        render::expand_node(&unit.source, &mut desired, &self.values)?;
         let refuse = |planner: &mut Self, reason: String| {
-            planner.whole(entry, State::Refused, Some(reason), false);
+            let state = if dropped { State::Left } else { State::Refused };
+            planner.whole(entry, state, Some(reason), false);
             Ok(())
         };
         let text = match &held {
@@ -492,17 +573,35 @@ impl Planner<'_> {
         };
         let key = self.key(entry);
         let owned = match self.receipt.files.get(&key).map(|file| &file.content) {
-            Some(Content::Settings(leaves)) => leaves.clone(),
-            _ => Leaves::new(),
+            Some(Content::Settings(owned)) => owned.clone(),
+            _ => Owned::default(),
         };
         let rules = Rules {
             id: &entry.id,
             source: &unit.source,
             client: entry.to != Home::Mir,
             lists: &unit.lists,
+            fresh: held.is_none(),
         };
         let take = &self.request.take;
-        let merged = merge(&rules, &desired, &current, &owned, &|id| take.contains(id))?;
+        let elsewhere = self.elsewhere(unit)?;
+        let merged = merge(
+            &rules,
+            &desired,
+            &current,
+            &owned,
+            elsewhere.as_ref(),
+            &|id| take.contains(id),
+        )?;
+        if self.request.unlisted && !dropped {
+            let trust: &[&str] = match (entry.to, unit.format) {
+                (Home::Codex, Format::Toml) => &profile::CODEX_TRUST,
+                _ => &[],
+            };
+            self.has_trust |= trust.iter().any(|key| current.get(key).is_some());
+            let found = unlisted::keys(&rules, &desired, &current, &owned.leaves, trust);
+            self.unlisted.extend(found);
+        }
         let writes = !merged.edits.is_empty();
         if writes && held.as_ref().is_some_and(|held| held.read_only) {
             return refuse(self, "read-only".to_owned());
@@ -518,6 +617,12 @@ impl Planner<'_> {
                 Format::Toml => toml_text::change(&new, edit),
             };
             let (Some(edited), Some(())) = (edited, expected.change(edit)) else {
+                if matches!(edit, Edit::Remove(_)) {
+                    return Err(Refusal::new(format!(
+                        "{}: something that --take removes has a comment of a person in the file; remove it by hand",
+                        entry.id
+                    )));
+                }
                 return refuse(self, "cannot take the settings of the profile".to_owned());
             };
             new = edited;
@@ -531,61 +636,138 @@ impl Planner<'_> {
         }
         if writes {
             let bytes = format!("{mark}{new}").into_bytes();
-            let content = Content::Settings(merged.leaves);
+            let is_blank = unit.format == Format::Json || new.trim().is_empty();
+            if merged.emptied && is_blank {
+                self.remove(entry, held);
+                return Ok(());
+            }
+            let nothing = merged.owned.leaves.is_empty();
+            let content = Content::Settings(merged.owned);
             self.write(entry, held, bytes, None, NEW_SETTINGS, content);
+            if nothing {
+                self.receipt.files.remove(&key);
+            }
         }
         Ok(())
     }
 
-    /// Files that an earlier apply wrote and that no unit of the profile names here any more.
-    fn left(&mut self, profile: &Profile) {
-        let files = profile.files.iter().map(|unit| &unit.entry);
+    /// Files that an earlier apply wrote and that the profile no longer names. A file that it names for
+    /// another system or host is no leftover: it is `skipped`.
+    fn left(&mut self) -> Checked<()> {
+        let files = self.profile.files.iter().map(|unit| &unit.entry);
         let named: BTreeSet<String> = files
-            .chain(profile.settings.iter().map(|unit| &unit.entry))
-            .filter(|entry| self.applies(entry).is_ok())
+            .chain(self.profile.settings.iter().map(|unit| &unit.entry))
             .map(|entry| self.key(entry))
             .collect();
-        let mut left = Vec::new();
-        for (path, written) in &self.receipt.files {
-            if named.contains(path) {
+        for (path, written) in self.receipt.files.clone() {
+            let below = Home::ALL.into_iter().find_map(|to| {
+                let relative = Path::new(&path).strip_prefix(self.request.homes.of(to));
+                Some((to, relative.ok()?.to_string_lossy().replace('\\', "/")))
+            });
+            let Some((to, relative)) = below.filter(|_| !named.contains(&path)) else {
                 continue;
-            }
-            for to in Home::ALL {
-                let home = self.request.homes.of(to);
-                let Ok(relative) = Path::new(path).strip_prefix(home) else {
-                    continue;
-                };
-                if !matches!(look(home, relative), Found::Missing) {
-                    left.push(Unit {
-                        id: written.id.clone(),
-                        state: State::Left,
-                        to,
-                        path: relative.to_string_lossy().replace('\\', "/"),
-                        detail: None,
-                        write: false,
-                    });
+            };
+            let entry = Entry {
+                // No id of a profile holds a slash, so this one is free.
+                id: format!("{}/{relative}", to.name()),
+                to,
+                path: relative,
+                systems: Vec::new(),
+                hosts: Vec::new(),
+            };
+            match look(self.request.homes.of(to), Path::new(&entry.path)) {
+                Found::Missing => {}
+                Found::Refused(reason) => {
+                    self.whole(&entry, State::Left, Some(reason.to_owned()), false);
                 }
-                break;
+                Found::File(held) => match written.content {
+                    Content::File { sha256, mode } => self.left_file(&entry, held, &sha256, mode),
+                    Content::Settings(_) => self.left_settings(entry)?,
+                },
             }
         }
-        self.units.extend(left);
+        Ok(())
+    }
+
+    fn left_file(&mut self, entry: &Entry, held: Held, last: &str, mode: Option<u32>) {
+        let key = self.key(entry);
+        let preimage = json!([sha256(&held.bytes), held.mode, held.read_only]);
+        self.preimages.insert(key, preimage);
+        let same = sha256(&with_lf(&held.bytes)) == last && (mode.is_none() || mode == held.mode);
+        let taken = same && !held.read_only && self.request.take.contains(&entry.id);
+        let detail = match (same, held.read_only, taken) {
+            (false, ..) => Some(CHANGED.to_owned()),
+            (_, true, _) => Some("read-only".to_owned()),
+            (.., true) => Some("removed by --take".to_owned()),
+            _ => None,
+        };
+        self.whole(entry, State::Left, detail, taken);
+        if taken {
+            self.remove(entry, Some(held));
+        }
+    }
+
+    /// A settings file is never removed as a whole, because a person writes there, too.
+    fn left_settings(&mut self, entry: Entry) -> Checked<()> {
+        let Some(format) = profile::format(&entry.path) else {
+            return Ok(());
+        };
+        let unit = SettingsUnit {
+            source: entry.path.clone(),
+            entry,
+            format,
+            common: Node::Map(Vec::new()),
+            for_system: Vec::new(),
+            for_host: Vec::new(),
+            lists: Vec::new(),
+        };
+        self.settings(&unit, true)
+    }
+
+    /// The other files in each folder that gets a whole file. The home folders themselves are left out:
+    /// they hold sign-ins and sessions.
+    fn unlisted_files(&mut self) {
+        let mut folders: Vec<(Home, &str)> = Vec::new();
+        for entry in self.profile.files.iter().map(|unit| &unit.entry) {
+            let Some((folder, _)) = entry.path.rsplit_once('/') else {
+                continue;
+            };
+            if self.applies(entry).is_ok() && !folders.contains(&(entry.to, folder)) {
+                folders.push((entry.to, folder));
+            }
+        }
+        let listed: BTreeSet<_> = (self.units.iter())
+            .map(|unit| (unit.to.name(), unit.path.as_str()))
+            .collect();
+        for (to, folder) in folders {
+            for name in unlisted::files(self.request.homes.of(to), folder) {
+                let path = format!("{folder}/{name}");
+                if !listed.contains(&(to.name(), path.as_str())) {
+                    self.unlisted.push(Thing::file(to.name(), &path));
+                }
+            }
+        }
     }
 
     /// A `--take` that names nothing is a typing error, and the plan would not be the one that was meant.
     fn check_taken(&self) -> Checked<()> {
-        let known = |id: &String| {
-            let mut units = self.units.iter();
-            units.any(|unit| {
-                unit.id == *id
-                    && !matches!(unit.state, State::Left | State::Skipped | State::Refused)
-            })
-        };
-        match self.request.take.iter().find(|id| !known(id)) {
-            None => Ok(()),
-            Some(id) => Err(Refusal::new(format!(
-                "--take {}: the plan has no such unit to replace",
+        for id in &self.request.take {
+            let unit = self.units.iter().find(|unit| unit.id == *id);
+            let reason = match unit.map(|unit| (unit, unit.state)) {
+                Some((unit, State::Left)) if unit.write => continue,
+                Some((_, State::Add | State::Renew | State::Yours | State::Same)) => continue,
+                // It is a person's now, or it cannot be touched.
+                Some((unit, State::Left | State::Refused | State::Skipped)) => {
+                    let detail = unit.detail.as_deref().unwrap_or("it stays");
+                    format!("this unit is {}: {detail}", unit.state.name())
+                }
+                None => "the plan has no such unit".to_owned(),
+            };
+            return Err(Refusal::new(format!(
+                "--take {}: {reason}",
                 id.escape_debug()
-            ))),
+            )));
         }
+        Ok(())
     }
 }
