@@ -327,6 +327,18 @@ fn files(root: &Path, extension: &str, output: &mut Vec<PathBuf>, deadline: Inst
     }
 }
 
+/// A relative link of the plan leads nowhere from the folder of the handoff: only its words stay.
+fn without_relative_links(line: &str) -> String {
+    let Ok(link) = Regex::new(r"\[([^\[\]]+)\]\(([^()\s]+)\)") else {
+        return line.into();
+    };
+    link.replace_all(line, |found: &regex::Captures| {
+        let kept = if found[2].contains("://") { 0 } else { 1 };
+        found[kept].to_owned()
+    })
+    .into_owned()
+}
+
 fn snapshot(project: &Path, deadline: Instant) -> (String, String) {
     let mut body = format!("{BEGIN}\n## Runtime Snapshot (Generated)\n\n### Active Plan Items\n");
     if let Ok(plan) = fs::read_to_string(project.join("tasks/plan.md")) {
@@ -350,6 +362,7 @@ fn snapshot(project: &Path, deadline: Instant) -> (String, String) {
                     line.into()
                 }
             })
+            .map(|item: String| without_relative_links(&item))
             .collect();
         body.push_str(&if items.is_empty() {
             "- No open item was read from `tasks/plan.md`; the instructions of the project name the current work.".into()

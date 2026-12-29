@@ -87,7 +87,7 @@ fn the_snapshot_names_each_open_step_that_the_loop_reads() {
         Step 5: pending\n\
         Step 6: SUPERSEDED | old\n\
         Step 7: only words\n\
-        - [ ] a box\n";
+        - [ ] a box ([record](records/a.md), [site](https://example.org/a))\n";
     fs::write(root.join("project/tasks/plan.md"), plan).unwrap();
     assert!(
         command
@@ -106,7 +106,7 @@ fn the_snapshot_names_each_open_step_that_the_loop_reads() {
         "- Step 3: write the parser | TODO | brief=a.md\n\
          - Step 4: DOING | test the parser\n\
          - Step 5: pending\n\
-         - a box"
+         - a box (record, [site](https://example.org/a))"
     );
 }
 
