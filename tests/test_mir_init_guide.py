@@ -66,9 +66,13 @@ def test_guide_and_readme_carry_the_usage() -> None:
     assert usage is not None
     guide = GUIDE.read_text(encoding="utf-8")
     assert usage.group(1) in guide
-    assert "       mir-init apply <target>" in guide
+    lines = re.findall(r'"( {7}mir-init [^"\\]+)\\n"', source)
+    assert len(lines) == 2
+    assert all(line in guide for line in lines), lines
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/operations/mir-init.md" in readme
+    assert "docs/operations/three-cases.md" in readme
+    assert "mir-init guide <target>" in readme
     assert "mir-init plan <target>" in readme
     assert "mir-init apply <target>" in readme
     assert all(f"`{case}`" in readme for case in ("empty", "existing", "adopted", "blocked"))

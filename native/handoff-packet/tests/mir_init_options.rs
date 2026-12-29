@@ -16,6 +16,7 @@ use tempfile::TempDir;
 const USAGE: &str = concat!(
     "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]\n",
     "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]\n",
+    "       mir-init guide [<target>] [--except <job>]...\n",
 );
 const HOST: &str = "host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2\n";
 const DECLARATION: &str = "harness/project-hooks.json";

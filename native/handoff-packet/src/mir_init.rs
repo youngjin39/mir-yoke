@@ -17,6 +17,7 @@ use std::process::ExitCode;
 const USAGE: &str = concat!(
     "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]\n",
     "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]\n",
+    "       mir-init guide [<target>] [--except <job>]...\n",
 );
 /// The largest extra guard index file read.
 const GUARD_INDEX_BYTES: u64 = 1_048_576;
@@ -43,6 +44,7 @@ fn except_usage_error(reason: impl std::fmt::Display) -> io::Result<ExitCode> {
 
 fn run() -> io::Result<ExitCode> {
     let mut args = std::env::args_os().skip(1);
+    let mut guiding = false;
     let applying = match args.next().as_deref().and_then(OsStr::to_str) {
         Some("--help" | "-h") if args.next().is_none() => {
             io::stdout().write_all(USAGE.as_bytes())?;
@@ -54,6 +56,10 @@ fn run() -> io::Result<ExitCode> {
         }
         Some("apply") => true,
         Some("plan") => false,
+        Some("guide") => {
+            guiding = true;
+            false
+        }
         _ => return usage_error(),
     };
 
@@ -69,6 +75,10 @@ fn run() -> io::Result<ExitCode> {
     let mut tests_plan = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            // The guide takes no other option of the plan.
+            Some(option) if guiding && option.starts_with('-') && option != "--except" => {
+                return usage_error();
+            }
             Some("--tests") if !tests => tests = true,
             Some("--tests-plan") if applying && tests_plan.is_none() => {
                 let Some(digest) = args.next().and_then(|a| a.into_string().ok()) else {
@@ -202,7 +212,10 @@ fn run() -> io::Result<ExitCode> {
         return apply(given, result.tests_root().unwrap_or(given), &result);
     }
     let mut stdout = io::stdout().lock();
-    if json {
+    if guiding {
+        let guide = result.render_guide(Path::new(target), &except);
+        stdout.write_all(guide.as_bytes())?;
+    } else if json {
         if !result.is_blocked() {
             let root = result.tests_root().unwrap_or(Path::new(target)).to_owned();
             result.enrich_knowledge(&root);

@@ -28,6 +28,7 @@ target/release/mir-init plan "/path/to/target" --provider-revision "$(git rev-pa
 ```text
 usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]
        mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]
+       mir-init guide [<target>] [--except <job>]...
 ```
 
 For `plan`, the target defaults to the working directory. `--provider-revision` is the full Mir
@@ -36,6 +37,31 @@ hyphen is passed as `./-name`.
 
 `apply` executes the plan it makes with its own options, so pass `--except`, `--kind`,
 `--switch-plugins`, `--guard-index` and `--keep-wrapper` to both commands alike.
+
+### The guide
+
+`mir-init guide [<target>] [--except <job>]...` makes the same plan as `plan` and prints it as
+plain English for a person or an agent. It writes nothing and starts no process. Exit codes are those
+of `plan`. It has no other option and no JSON form; `plan` is the form for programs.
+[The three cases](three-cases.md) is the page that goes with it.
+
+| Part | What it says |
+|---|---|
+| the first lines | The case as 1, 2 or 3 of 3, and the Git state. |
+| What is here | One line for each thing present, with one word. `keep`: the project's own. `goes`: a Mir copy that `apply` removes or replaces. `decide`: look at it yourself. |
+| What stops it | The refusals of the plan, grouped by code, with the paths and a remedy, and a target that is no Git root. |
+| Next | Numbered steps with the commands for this target and the given `--except` options. |
+
+`decide` marks a Mir file that the project changed, a file that was not read or is not valid, a
+missing `CLAUDE.md` or `AGENTS.md` when only the other one exists, a hook that repeats a job of the
+account, and a fixed `model` (in `.claude/settings.json`, `.claude/settings.local.json` or
+`.codex/config.toml`) or `model_reasoning_effort`.
+
+The guide reads those settings files, `.codex/hooks.json` and `.mcp.json` with the no-follow checks and
+the size limit of the conversion. It prints the names of files, keys and events, and counts: hook
+commands for each event, the ones that name a Mir script apart; the permission rules under `allow`,
+`ask` and `deny`; MCP servers, skills, agents, commands and Git hooks. It prints no value from these files,
+because settings can hold secrets. It never opens `.mir/memory.db`.
 
 ## The three cases and what to do next
 

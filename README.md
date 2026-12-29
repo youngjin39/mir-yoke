@@ -35,25 +35,26 @@ A project says what it takes in four files. Only the first one is needed:
    is installed, what must be reviewed first and how to check the result in both CLIs. Nothing is
    written to a home folder before the owner of the computer agrees.
    Cloning or pulling Yoke never installs anything by itself.
-2. **Bring a project in.** The lifecycle plugin ships the command `mir-init`.
+2. **Bring a project in.** Run `mir-init guide <target>`, a command of the lifecycle plugin. It writes
+   nothing and says which case the folder is, what stops it and what to do next.
 
-   ```bash
-   mir-init plan <target>
-   mir-init apply <target>
-   ```
+   | Case | What you have | Command | Read |
+   |---|---|---|---|
+   | 1 `empty` | A new, empty folder | the recipe below, or `mir-init apply <target>` | [New](docs/operations/three-cases.md#case-1-a-new-project-empty) |
+   | 2 `existing` | A project with its own content | `mir-init plan <target>`, then `apply` | [Content](docs/operations/three-cases.md#case-2-a-project-with-content-existing) |
+   | 3 `adopted` | A project from an earlier Mir Yoke | solve what `guide` names, then `plan` and `apply` | [Earlier](docs/operations/three-cases.md#case-3-a-project-from-an-earlier-mir-yoke-adopted) |
 
-   `plan` writes nothing. It says whether the folder is `empty`, `existing`, `adopted` or `blocked`
-   and lists each operation or the reason for a refusal. `apply` works at a Git root and carries out
-   that plan. The [`mir-init` guide](docs/operations/mir-init.md) describes every case.
+   A `blocked` folder is none of the three, and the guide says why. `plan` writes nothing; `apply`
+   works at a Git root and does what `plan` lists ([reference](docs/operations/mir-init.md)).
 3. **Update the computer, not the project.** A new release changes no tracked file of a project for
    the parts that the account delivers.
 
 ### A new project with a full foundation
 
-For an empty Git repository, `mir-init` writes the declaration and an ignore file and stops there. The
-[Project Agent Kit recipe](recipes/project-agent-kit/README.md) is for an agent that should also
-write the project's brief, its contract for both CLIs, a reviewer, memory, real checks and a first
-commit. It keeps a record of these files in a form that `mir-init` reads.
+In an empty folder `mir-init` writes only the connection. The
+[Project Agent Kit recipe](recipes/project-agent-kit/README.md) is for an agent that also writes the
+brief, the contract for both CLIs, a reviewer, memory, real checks and a first commit. It comes
+before `apply`, because it wants an empty folder.
 
 ### Without an install
 
@@ -99,6 +100,7 @@ the operation. The project keeps its goals, data, policy, adapters and checks.
 
 ## Read on
 
+- [The three cases](docs/operations/three-cases.md): which one a repository is in, and what to do.
 - [Architecture](ARCHITECTURE.md): the parts and how they fit together.
 - [Decisions](docs/decisions/INDEX.md): what is in force, and what is history.
 - [Bootstrap](BOOTSTRAP.md): the ways to begin, and recovery of a bootstrap receipt.

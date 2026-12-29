@@ -8,6 +8,7 @@
 ## Start here
 - `README.md` — what it is and how to begin
 - `docs/operations/new-machine-setup.md` — the account install; show the plan and get agreement before a home folder is written
+- `docs/operations/three-cases.md` — new project, project with content, project from an earlier release: what to run
 - `docs/operations/mir-init.md` — plan and apply for a project, kinds, policy, refusals
 - `ARCHITECTURE.md` — the parts, their owners and the rules
 

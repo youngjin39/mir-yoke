@@ -43,6 +43,7 @@ const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const USAGE: &str = concat!(
     "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]\n",
     "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]\n",
+    "       mir-init guide [<target>] [--except <job>]...\n",
 );
 
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {

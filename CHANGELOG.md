@@ -64,6 +64,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Added
 
+- `mir-init guide <target>` says in plain words which of the three cases a folder is, what is there
+  (`keep`, `goes` or `decide`), what stops an update with a remedy for each refusal code, and the next
+  commands. It writes nothing and prints no value from a settings file. `plan` and `apply` are unchanged. The new page
+  [The three cases](docs/operations/three-cases.md) goes with it.
 - `mir memory` runs in the native console without a Python interpreter.
 - A release reaches the machine that holds the source repository without a push. The account
   record `.local/state/mir/local-source.json` names the local repository and the folder of the

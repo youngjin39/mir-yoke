@@ -35,7 +35,7 @@ pub(super) const MAX_BYTES: u64 = 1_048_576;
 const MAX_FILES: usize = 2_000;
 const IGNORE: &str = ".gitignore";
 const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
-const COPIES: &[&str] = &[
+pub(super) const COPIES: &[&str] = &[
     "scripts/render-hook-configs.py",
     ".claude/hooks/_lib/invocation_log.sh",
     ".claude/hooks/_lib/run-python.sh",
