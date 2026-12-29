@@ -186,10 +186,11 @@ fn catalog_marks_guard_and_loosening_rows() {
             "delegation.mode=per_project",
             "delegation.mode=unrestricted",
             "delegation.mode=user_command_priority",
-            "context_pull.facts=all"
+            "context_pull.facts=all",
+            "closing_check.mode=off"
         ]
     );
-    // Every row's class, counted: 18 apply, 18 confirm, 2 never.
+    // Every row's class, counted: 19 apply, 20 confirm, 2 never.
     let all = rows(&catalog, &["job", "side-job", "policy", "deny-list"]);
     assert_eq!(
         all.len(),
@@ -199,7 +200,7 @@ fn catalog_marks_guard_and_loosening_rows() {
     let count = |class: &str| all.iter().filter(|row| text(row, "agent") == class).count();
     assert_eq!(
         (count("apply"), count("confirm"), count("never")),
-        (18, 18, 2)
+        (19, 20, 2)
     );
     let deny = rows(&catalog, &["deny-list"]);
     let marks: Vec<(&str, &str)> = deny

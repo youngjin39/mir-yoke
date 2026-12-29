@@ -83,8 +83,8 @@ without either event has no corresponding supply/check; for a packet without the
 explicit transcript or retry flag, checking warns and skips. Do not claim runtime parity
 from fixtures. This preparation does not change runtime bindings or receipts.
 
-The twelve opt-in project entries (`PreCompact`, `PostCompact`, two on `SessionStart`, one with
-`^compact$`, `Stop`, `StopFailure`, `UserPromptSubmit`, `SessionEnd`, two on `PostToolUse` and
+The thirteen opt-in project entries (`PreCompact`, `PostCompact`, two on `SessionStart`, one with
+`^compact$`, two on `Stop`, `StopFailure`, `UserPromptSubmit`, `SessionEnd`, two on `PostToolUse` and
 two on `PreToolUse`, one with `^Bash$`) are silent
 without a valid plugin-form declaration in `harness/project-hooks.json`. For an opted-in
 repository, they read and write its handoff file, logs and memory index as their jobs require.

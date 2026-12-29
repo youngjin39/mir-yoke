@@ -253,6 +253,17 @@ pub fn refusal(root: &Path) -> Option<String> {
     }
 }
 
+/// The findings for a session that ends, each with its file and as its line; nothing in a project
+/// without a document. As for the gate, the memory store stays closed.
+pub(crate) fn findings(root: &Path) -> Result<Option<Vec<(String, String)>>, String> {
+    let report = check(root, &settings(root)?)?;
+    let lines = report.findings.into_iter().map(|at| {
+        let line = format!("{}:{}: {}: {}", at.file, at.line, at.rule, at.message);
+        (at.file, line)
+    });
+    Ok((report.documents > 0).then(|| lines.collect()))
+}
+
 fn docs() -> Result<Report, String> {
     let root = std::env::current_dir().map_err(|error| error.to_string())?;
     let settings = settings(&root)?;

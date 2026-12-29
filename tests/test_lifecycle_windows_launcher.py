@@ -87,7 +87,7 @@ def test_launcher_refuses_other_arguments(plugin, launcher, monkeypatch):
 def test_launcher_absent_uses_event_class(plugin):
     pairs = [('runtime-continuity', 'SessionStart'), ('handoff-packet', 'PreToolUse'),
              ('handoff-packet', 'Stop'), ('guard-launcher', 'PreToolUse'),
-             ('project-hooks', 'pre-merge-gate')]
+             ('project-hooks', 'pre-merge-gate'), ('project-hooks', 'closing-check')]
     assert [launch(plugin, *pair) for pair in pairs] == [unavailable(*pair) for pair in pairs]
 
 

@@ -1,4 +1,4 @@
-//! The sixteen commands that the lifecycle plugin registers: their form, and what the system
+//! The seventeen commands that the lifecycle plugin registers: their form, and what the system
 //! shells make of it.
 #[path = "support/executable.rs"]
 mod executable;
@@ -50,7 +50,7 @@ const fn hook(
 
 const EDITS: Option<&str> = Some("^(Bash|apply_patch|Edit|Write)$");
 #[rustfmt::skip]
-const REGISTERED: [Registered; 16] = [
+const REGISTERED: [Registered; 17] = [
     hook("SessionStart", (0, 0), None, "runtime-continuity", Nothing),
     hook("SessionStart", (0, 1), None, "project-hooks", Job("session-start")),
     hook("SessionStart", (1, 0), Some("^compact$"), "project-hooks", Job("compact-resume")),
@@ -61,6 +61,7 @@ const REGISTERED: [Registered; 16] = [
     hook("PreToolUse", (1, 0), Some("^Bash$"), "project-hooks", Job("pre-merge-gate")),
     Registered { announces: true, ..hook("Stop", (0, 0), None, "handoff-packet", Nothing) },
     hook("Stop", (0, 1), None, "project-hooks", Job("stop-audit")),
+    hook("Stop", (0, 2), None, "project-hooks", Job("closing-check")),
     hook("PreCompact", (0, 0), None, "project-hooks", Job("pre-compact")),
     hook("PostCompact", (0, 0), None, "project-hooks", Job("post-compact")),
     hook("SessionEnd", (0, 0), None, "project-hooks", Job("session-end")),

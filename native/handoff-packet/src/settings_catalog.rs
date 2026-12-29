@@ -11,7 +11,7 @@ use serde_json::Value;
 const GUARD: &str = "pre-tool-use";
 
 /// `job|event|effect` for each central and side job.
-const JOBS: [&str; 12] = [
+const JOBS: [&str; 13] = [
     "pre-compact|PreCompact|Refreshes the session handoff before compaction.",
     "post-compact|PostCompact|Checks the handoff snapshot after compaction.",
     "compact-resume|SessionStart|Gives the resumed session its handoff after compaction.",
@@ -24,12 +24,13 @@ const JOBS: [&str; 12] = [
     "pre-tool-use|PreToolUse|The guard: checks commands and file writes, with the deny-list.",
     "session-start|SessionStart|Adds the repository memory block when a session starts.",
     "pre-merge-gate|PreToolUse|Gates merge commands run through Bash.",
+    "closing-check|Stop|Goes on once after many changed files, to compare documents, memory and checks with them.",
 ];
 
 /// `family|key|values|default|loosens|effect`, in the plan's policy table order. `values` is
-/// `path`, `paths` (a JSON list), `count` (a whole number of at least 1) or a comma list; each value in `loosens`,
-/// also a comma list, switches a check off.
-const POLICY: [&str; 24] = [
+/// `path`, `paths` (a JSON list), `count` (a whole number of at least 1, as a string), `number` (a
+/// JSON number) or a comma list; each value in `loosens`, also a comma list, switches a check off.
+const POLICY: [&str; 26] = [
     "stop_audit|stop_directory|path|tasks/sessions||Directory for Stop records.",
     "stop_audit|stop_failure_directory|path|tasks/sessions||Directory for StopFailure records.",
     "stop_audit|assistant_record|snippet,none,chars,length_sha256|snippet||What a Stop record keeps of the last assistant message.",
@@ -55,6 +56,8 @@ const POLICY: [&str; 24] = [
     "context_pull|facts|all,linked_documents|all|all|With linked_documents, context pull shows only facts that the store links to an indexed document, so facts of a private ledger in the same store stay out. memory query is not a pull and still finds every fact.",
     "documents|check_paths|paths|||Further documents in which mir check docs looks for paths that do not exist, code spans included.",
     "documents|memory_map_exclude|paths|||Documents that mir memory render leaves out of the memory map, by the start of their path; mir check docs compares with the same list.",
+    "closing_check|mode|continue,notice,off|continue|off|What happens at the end of a turn after which many files differ from the last check: the session goes on once, the person sees a notice, or nothing. Without a value the account file decides.",
+    "closing_check|files|number|10||From how many changed files on, 1 to 10000. Without a value the account file decides.",
 ];
 
 /// What adding a deny-list row, and removing or downgrading one, does.
@@ -114,8 +117,13 @@ pub fn render() -> Vec<u8> {
     }
     for line in POLICY {
         let [family, key, values, default, loosens, effect] = fields::<6>(line);
+        // The default is written as the policy file takes it.
+        let default = match default.parse::<u32>() {
+            Ok(number) if values == "number" => number.into(),
+            _ => text(default),
+        };
         let values = match values {
-            "path" | "paths" | "count" => Value::from(values),
+            "path" | "paths" | "count" | "number" => Value::from(values),
             _ => Value::from(values.split(',').collect::<Vec<_>>()),
         };
         let (loosens, agent) = match loosens {
@@ -131,7 +139,7 @@ pub fn render() -> Vec<u8> {
             ("family", family.into()),
             ("key", key.into()),
             ("values", values),
-            ("default", text(default)),
+            ("default", default),
             ("loosens", loosens),
             ("agent", agent.into()),
             ("effect", text(effect)),
@@ -190,10 +198,23 @@ mod tests {
             .iter()
             .filter(|row| row["kind"] == "policy")
             .collect();
-        assert_eq!(rows.len(), 24);
+        assert_eq!(rows.len(), 26);
         for row in rows {
             let family = row["family"].as_str().unwrap();
             let key = row["key"].as_str().unwrap();
+            if row["values"] == "number" {
+                for (value, valid) in [
+                    (row["default"].clone(), true),
+                    (json!(1), true),
+                    (json!(0), false),
+                    (json!("10"), false),
+                ] {
+                    let reason = (!valid).then(|| format!("{family}: invalid {key}"));
+                    let answer = first_reason(&policy(family, key, value.clone()));
+                    assert_eq!(answer, reason, "{family}.{key}: {value}");
+                }
+                continue;
+            }
             let list = row["values"] == "paths";
             let path = list || row["values"] == "path";
             // A family takes a list or one text, never the other form.

@@ -85,7 +85,7 @@ below it.
 
 The same hook file registers the project jobs: the compaction jobs, of which `compact-resume` runs on
 `SessionStart` with the matcher `^compact$`, the audits, the checks after an edit, the merge gate, the
-session start and the guard. They call `project-hooks plugin <job>` and the guard launcher.
+session start, the check after large work on `Stop` and the guard. They call `project-hooks plugin <job>` and the guard launcher.
 
 A job works only in a repository whose tracked `harness/project-hooks.json` selects it. Without a declaration it
 exits 0 with no output and no write. In a repository that opted in, a job reads and writes that repository's own

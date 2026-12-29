@@ -28,7 +28,7 @@ Conventions:
 | Binary | Source | Started by | Arguments and single-argument modes | Exit statuses and their meaning to the caller | Tag |
 |---|---|---|---|---|---|
 | `mir-init` | `src/mir_init.rs` | The operator, outside a session | `plan [<target>] [--provider-revision <40 or 64 lowercase hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--renew]`; `apply <target>` with the same options except `--provider-revision` and `--json`, and with `--renew-plan <sha256>` beside `--renew`. `--help`/`-h` and `--version` alone. `guide [<target>] [--except <job>]...` prints the plan in plain words. `plan` and `guide` without a target use `.`. | `plan` and `guide`: 0 for every plan that is not blocked, including a refused conversion; 3 for a blocked plan. `apply`: 0 converted (or already converted); 1 not a Git root, refused conversion, failed operation, pre-image changed or final plan not converted, or with `--renew` no complete backup; 3 blocked plan, or `--renew` without the digest of this plan. All: 2 for a usage error (unknown option, repeated option, unknown kind, unknown or repeated `--except` job, excepting all nine plugin jobs, `--switch-plugins` without `--kind`, a `--guard-index` that is no regular file of at most 1 MiB). 1 with `mir-init: <error>` for an I/O error. The receipt line never changes the status. | [built] `src/mir_init.rs` `fn run`, `fn apply`, `fn receipt`; `src/init_plan/guide.rs`, `src/init_plan/renew.rs` |
-| `project-hooks` | `src/project_hooks.rs` | Plugin hook commands (`plugin <job>`), the launcher (`plugin pre-tool-use-worker-v1`), local project hooks (direct subcommands) | A lone `--mir-warmup`: 0. Beside other arguments it also gives 0 unless a subcommand branch takes the list first (`tdd-matrix`, `tdd-guard`, three-argument `invocation-log`, the two-argument `plugin` forms); `invocation-log <name> --mir-warmup` gives 64. `capabilities`: prints 15 capability lines, last `mir-project-hooks-plugin-pre-tool-use-v1`. `plugin <job>` for the nine plugin jobs, `plugin session-start`, `plugin pre-merge-gate`, `plugin pre-tool-use`, `plugin pre-tool-use-worker-v1` (prints the marker line `mir-project-hooks-plugin-pre-tool-use-v1` first). Direct: `pre-tool-use`, `session-start`, `pre-merge-gate`, `post-edit-memory-sync`, `invocation-log <name> <exit>`, the compact jobs and others. | 0 for every plugin job whose project is not admitted (no declaration or the job not served), without reading stdin. Guard paths: 0 allow, 2 block. `pre-merge-gate`: 0 or 2; `plugin pre-merge-gate` with a declaration that exists but cannot be used: one stderr line, 0. `session-start`: 0, 1 only when stdout cannot be written; a receipt refusal is one stderr line. `post-edit-memory-sync`: 1 when the sync fails. `invocation-log`: the given exit. Unknown subcommand: 64. | [built] `src/project_hooks.rs` `fn main`, `fn response` |
+| `project-hooks` | `src/project_hooks.rs` | Plugin hook commands (`plugin <job>`), the launcher (`plugin pre-tool-use-worker-v1`), local project hooks (direct subcommands) | A lone `--mir-warmup`: 0. Beside other arguments it also gives 0 unless a subcommand branch takes the list first (`tdd-matrix`, `tdd-guard`, three-argument `invocation-log`, the two-argument `plugin` forms); `invocation-log <name> --mir-warmup` gives 64. `capabilities`: prints 15 capability lines, last `mir-project-hooks-plugin-pre-tool-use-v1`. `plugin <job>` for the nine plugin jobs, `plugin session-start`, `plugin pre-merge-gate`, `plugin closing-check`, `plugin pre-tool-use`, `plugin pre-tool-use-worker-v1` (prints the marker line `mir-project-hooks-plugin-pre-tool-use-v1` first). Direct: `pre-tool-use`, `session-start`, `pre-merge-gate`, `post-edit-memory-sync`, `invocation-log <name> <exit>`, the compact jobs and others. | 0 for every plugin job whose project is not admitted (no declaration or the job not served), without reading stdin; `plugin prompt-submit` reads it also where only `closing-check` is served. `plugin closing-check`: always 0. Guard paths: 0 allow, 2 block. `pre-merge-gate`: 0 or 2; `plugin pre-merge-gate` with a declaration that exists but cannot be used: one stderr line, 0. `session-start`: 0, 1 only when stdout cannot be written; a receipt refusal is one stderr line. `post-edit-memory-sync`: 1 when the sync fails. `invocation-log`: the given exit. Unknown subcommand: 64. | [built] `src/project_hooks.rs` `fn main`, `fn response` |
 | `guard-launcher` | `src/guard_launcher_main.rs`, `src/guard_launcher.rs` | The plugin `PreToolUse` registration | `--mir-warmup` alone: 0 before admission. `--mir-record-failure` alone: the record writer. `--mir-reprobe` alone (Unix): the recheck. Any other argument list, including the registered `PreToolUse`, is not read and runs the supervisor. | Not admitted: 0. Event unreadable or over 16 MiB: 2 with the guard's refusal line. Budget spent while reading: 0. Worker verdict: the worker's status, stdout and stderr relayed. Supply failure (worker cannot start, exits, or misses the 7.5 s budget): a failure record is attempted, then the shared delegation check may refuse (its status), else 0. Off Unix: 0. Record writer: 0 recorded, 80 request, 81 member, 82 deadline, 83 writer. | [built] `src/guard_launcher.rs` `fn run_cli`, `fn supervise`, `fn relay`, `const DEFAULT_BUDGET`; `src/guard_record_writer.rs` `const EXIT_*` |
 | `bootstrap-gate` | `src/bootstrap_gate.rs` | A repository's pinned copy `.mir/bin/bootstrap-gate`, run with `<root>` by the adoption check; callers of the other modes were not read. The guard calls the modules, not the binary. | `--mir-warmup`; `--capabilities` (three protocols `mir.bootstrap-state@1`, `mir.bootstrap-enforce@1`, `mir.bootstrap-instructions@1`); `--version`; `state --protocol 1 <root>` (prints one JSON line: `schema` `mir.bootstrap-state@1`, `supported`, `state`, `mode`, `shell_exit`); `enforce --protocol 1 <root>` (event on stdin); `instructions --protocol 1 <state> <root>`; `<root>` alone (adoption verdict). | `state`: 0 ready or provider source, 1 any other state, 64 unsupported (Windows, a root with a backslash, control character or drive letter). `enforce`: 0 allow, 2 block, 64 unsupported. `<root>`: 0 `ready`, 1 `invalid`, 64 undecided. Any malformed call: 64. | [built] `src/bootstrap_gate.rs` `fn main`; `src/bootstrap_state.rs` `fn evaluate`, `fn native_verdict`; `src/bootstrap_enforce.rs` `fn enforce` |
 | `handoff-packet` | `src/main.rs` | Plugin `UserPromptSubmit`, `PreToolUse`, `Stop` | `--mir-warmup`; otherwise one event on stdin. | `PreToolUse`: 2 with a `deny` decision when the delegation check refuses, else 0. Other events: 0, with a warning line when the event cannot be handled. | [built] `src/main.rs` `fn handle`, `fn main` |
@@ -66,10 +66,11 @@ tag): the `use` lines and named functions of the file in the first column.
 | `src/bootstrap_enforce.rs` | Bootstrap gate decision for one tool event; recovery instructions | `fn enforce`, `fn instructions` | `bootstrap_state`, `bootstrap_json`, `project_path` |
 | `src/plugin_pre_tool_entry.rs` | Project root, harness file reader, admission, bounded event read, delegation framing | `fn read_harness_object`, `fn admit_project`, `fn plugin_opted_in`, `fn plugin_project`, `fn direct_project`, `fn read_event`, `fn delegation_decision`, `fn run` | `plugin_declaration`, `delegation_policy`, `project_path` |
 | `src/project_path.rs` | One spelling of the project path, and what lies below it | `fn clean`, `fn below` | none |
+| `src/closing_check.rs` | The check at the end of large work: stored state, changed files, settings, text | `fn first_prompt`, `fn stop`, `fn settings`, `fn decode` | `project_policy`, `delegation_policy`, `plugin_pre_tool_entry`, `invocation_log`, `readonly_index`, `mir_cli::check_docs` |
 | `src/shell_read.rs` | Reads a command as Bash does, for the merge gate, the check for raw `codex exec` and the Mir subcommands of a call | `fn runs`, `enum Search` | none |
 | `src/pre_tool_use.rs` (in `project-hooks`) | The guard: central receipt issue, bootstrap gate, deny-list and path policy | `fn run`, `fn run_for_project` | `central_receipt`, `bootstrap_state`, `bootstrap_enforce`, `invocation_log`, `mir_use`, `pre_commit_verification`, `tool_contract_hook`, `project_path`, `shell_read` |
 | `src/guard_launcher.rs` (+ `guard_record_*`, `guard_reprobe`, `guard_supply_state`) | Supervises the worker under a time budget; records supply failures | `fn run_cli`, `fn supervise`, `const DEFAULT_BUDGET`, `const WRITER_ALLOWANCE` | `plugin_pre_tool_entry`, `guard_record_facts`, `guard_record_writer`, `guard_supply_state` |
-| `src/project_hooks.rs` (bin) | Dispatch of plugin and direct jobs | `fn main` | `plugin_declaration`, `plugin_pre_tool_entry`, `session_start_memory`, `central_receipt`, `pre_merge_gate`, `post_edit_memory_sync`, `checkpoint`, `stop_audit`, `prompt_submit`, `post_edit_check` |
+| `src/project_hooks.rs` (bin) | Dispatch of plugin and direct jobs | `fn main` | `plugin_declaration`, `plugin_pre_tool_entry`, `session_start_memory`, `central_receipt`, `pre_merge_gate`, `post_edit_memory_sync`, `checkpoint`, `stop_audit`, `prompt_submit`, `closing_check`, `post_edit_check` |
 | `src/project_policy.rs` | Reads one family of the project policy, envelope first | `fn read_family`, `enum Family` | `plugin_declaration` |
 | `src/session_start_memory.rs` | Memory index block for the `session-start` side job (Codex sessions) | `fn plugin_block`, `fn memory_block`, `fn session_memory_block` | `plugin_pre_tool_entry`, `plugin_declaration`, `adoption_fs`, `account_home` |
 | `src/pre_merge_gate.rs` (in `project-hooks`) | Merge gate for Bash merge commands | `fn run`, `fn run_for` | `project_policy`, `plugin_pre_tool_entry`, `pre_merge_classify`, `pre_merge_checks`, `tdd_ledger`, `mir_cli::check_docs` |
@@ -84,10 +85,10 @@ tag): the `use` lines and named functions of the file in the first column.
 
 ### 3.1 Registrations in `plugins/mir-lifecycle-hooks/hooks/hooks.json`
 
-Sixteen commands, each in the guarded form of section 3.2 with a `commandWindows` of the form
+Seventeen commands, each in the guarded form of section 3.2 with a `commandWindows` of the form
 `python3 "${CLAUDE_PLUGIN_ROOT}\hooks\windows_hook.py" <binary> <second argument> ; exit $LASTEXITCODE`: the fourteen
-below and the two side-job commands of section 3.3. [built] hooks.json. The manager compares an installed hooks file
-with its hook schema table, which holds the same sixteen commands, the guard included. [built]
+below and the three side-job commands of section 3.3. [built] hooks.json. The manager compares an installed hooks file
+with its hook schema table, which holds the same seventeen commands, the guard included. [built]
 the repository file `src/mir/core/capabilities/manager.py` `_HOOKS_SCHEMA`
 
 | Event | Matcher | Binary and arguments | Timeout (s) | Windows second argument | Tag |
@@ -125,6 +126,7 @@ silently, as today, and records only what it can.
 |---|---|---|---|---|---|
 | `SessionStart` | none (second command of the first group) | `project-hooks plugin session-start` | 30 | same form as all others, second argument `session-start` | [built] hooks.json; `tests/plugin_side_job_registration.rs` `registers_session_start_side_job_once` |
 | `PreToolUse` | `^Bash$` (own group) | `project-hooks plugin pre-merge-gate` | 90 | same form as all others, second argument `pre-merge-gate` | [built] hooks.json; `tests/plugin_side_job_registration.rs` `registers_pre_merge_gate_for_bash_only` |
+| `Stop` | none (third command of the group) | `project-hooks plugin closing-check` | 30 | same form as all others, second argument `closing-check` | [built] hooks.json; `tests/plugin_hook_commands.rs` `every_registered_command_has_the_one_form` |
 
 The guard's registration is in section 3.1 (test `tests/plugin_guard_registration.rs` `registers_one_silent_guard_command`).
 A release never calls a side job served unless its hooks file registers it, checked at release. [planned] No script
@@ -137,7 +139,7 @@ The Windows hook launcher `plugins/mir-lifecycle-hooks/hooks/windows_hook.py` ta
 probe, with `plugin <job>` for `project-hooks` and no argument otherwise. A missing or linked binary,
 `MIR_NATIVE_HOOKS=0`, a failed probe or a status 64, 126 or 127 returns 0, with the line
 `mir-lifecycle-hooks: native <binary> unavailable for <event>` when the second argument is `PreToolUse` or `Stop`
-(so a missing `guard-launcher` prints it, a missing `project-hooks` for `session-start` or `pre-merge-gate` does not).
+(so a missing `guard-launcher` prints it, a missing `project-hooks` for a side job does not).
 [built] `windows_hook.py` `EVENTS`, `fn main`, `fn unavailable`; the repository's top-level `tests/` folder,
 `test_lifecycle_windows_launcher.py` `test_every_registered_windows_command_is_admitted`,
 `test_launcher_absent_uses_event_class`
@@ -146,7 +148,7 @@ probe, with `plugin <job>` for `project-hooks` and no argument otherwise. A miss
 |---|---|---|
 | `runtime-continuity` | `SessionStart` | [built] `EVENTS` |
 | `handoff-packet` | `UserPromptSubmit`, `PreToolUse`, `Stop` | [built] `EVENTS` |
-| `project-hooks` | the nine plugin jobs, `session-start`, `pre-merge-gate` | [built] `EVENTS` |
+| `project-hooks` | the nine plugin jobs, `session-start`, `pre-merge-gate`, `closing-check` | [built] `EVENTS` |
 | `guard-launcher` | `PreToolUse` (run with no argument) | [built] `EVENTS`, `fn main` |
 
 The Windows hook launcher's digest is pinned in the repository file `src/mir/core/capabilities/manager.py`
@@ -189,10 +191,10 @@ first non-space byte `{`. [built] `src/plugin_declaration.rs` `fn parse`, `const
 | `except` | array of strings | yes | unique names | Jobs left to the project; an exception wins over `jobs` | [built] `fn parse` |
 
 No other member. Names outside the nine plugin jobs, side-job names included, go to `unknown` in first order. Served: a
-plugin job when selected and not excepted; a side job (`pre-tool-use`, `session-start`, `pre-merge-gate`) the same way,
-so `"all"` serves all twelve. The rendered form is
+plugin job when selected and not excepted; a side job (`pre-tool-use`, `session-start`, `pre-merge-gate`,
+`closing-check`) the same way, so `"all"` serves all thirteen. The rendered form is
 `{"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": [<names>]}` plus LF, names in the fixed order of
-the nine jobs then the three side jobs; with no exception it equals the shipped central bytes
+the nine jobs then the four side jobs; with no exception it equals the shipped central bytes
 `recipes/project-agent-kit/central/harness/project-hooks.json`. [built] `src/plugin_declaration.rs` `fn parse`,
 `fn render_plugin_declaration`; `src/init_plan/convert.rs` `const CENTRAL`. A declaration that cannot be read or parsed
 serves no plugin job, as with no declaration. The guard keeps the rules that need no declaration, without the
@@ -242,6 +244,8 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `context_pull` | `fail_when_only_outdated` | `false`, `true` | `false` | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
 | `context_pull` | `facts` | `all`, `linked_documents` | `all` | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
 | `documents` | `check_paths`, `memory_map_exclude` | a list of project-relative paths; each as `stop_directory`, a `/` at the end is allowed | absent: no path | `src/mir_cli/check_docs.rs` `fn settings` | [built] `fn documents` |
+| `closing_check` | `mode` | `continue`, `notice`, `off` | the account's value, else `continue` | `src/closing_check.rs` `fn settings` | [built] `fn closing_check` |
+| `closing_check` | `files` | a JSON number from 1 to 10000 | the account's value, else 10 | `src/closing_check.rs` `fn settings` | [built] `fn closing_check` |
 
 Defaults live only in the catalogue table. [built] `src/settings_catalog.rs` `const POLICY`. The planner and
 `checkpoint` `fn policy` share the `recovery_file` rule. The planner also refuses `policy-invalid` (reason
@@ -306,8 +310,8 @@ In `plugins/mir-lifecycle-hooks/skills/runtime-continuity/`, read by agents; byt
 
 | Row kind | Members (null members left out) | Classes | Tag |
 |---|---|---|---|
-| `job`, `side-job` | `id` `job:<name>`, `kind`, `event`, `default` `served`, `set` `except`, `agent`, `effect` | `never` for `pre-tool-use`, `confirm` for the other eleven | [built] `fn render`, `const JOBS` |
-| `policy` | `id` `policy:<family>.<key>`, `kind`, `family`, `key`, `values` (`"path"`, `"paths"`, `"count"` or a list), `default`, `loosens`, `agent`, `effect` | `confirm` when `loosens` is set (`stop_audit.review` off, `pre_compact.handoff` preserve, `merge_gate.mode` off, `merge_gate.missing_sanitize_list` silent, `delegation.mode` every mode but `force_codex`), else `apply` | [built] `fn render`, `const POLICY` |
+| `job`, `side-job` | `id` `job:<name>`, `kind`, `event`, `default` `served`, `set` `except`, `agent`, `effect` | `never` for `pre-tool-use`, `confirm` for the other twelve | [built] `fn render`, `const JOBS` |
+| `policy` | `id` `policy:<family>.<key>`, `kind`, `family`, `key`, `values` (`"path"`, `"paths"`, `"count"`, `"number"` or a list), `default`, `loosens`, `agent`, `effect` | `confirm` when `loosens` is set (`stop_audit.review` off, `pre_compact.handoff` preserve, `merge_gate.mode` off, `merge_gate.missing_sanitize_list` silent, `delegation.mode` every mode but `force_codex`, `context_pull.facts` all, `closing_check.mode` off), else `apply` | [built] `fn render`, `const POLICY` |
 | `deny-list` | add row: `id`, `kind`, `fields`, `severity`, `agent`, `effect`; remove row: `id`, `kind`, `agent`, `effect` | `confirm` to add, `never` to remove or downgrade | [built] `fn render` |
 
 Totals: 18 `apply`, 17 `confirm`, 2 `never`. [built] `const JOBS`, `const POLICY`, `fn render`
@@ -465,6 +469,11 @@ One JSON line per entry, appended by two kinds of writers. [built] `src/invocati
   name the classes that the project itself reported at least twice in 14 days, with their count, at most five. The
   sentence of a report is never shown. [built] `fn repeated_problems`; `src/runtime_continuity.rs`
 
+- Beside the log, `.mir/runtime/closing-check/<SHA-256 of the session>.json` holds what one session compares with:
+  `{"head":<commit or null>,"start":<UTC seconds>,"dirty":{"<path>":"<size>:<time>"}}`. It is written whole, at most
+  8 MiB, and never through a link at `.mir`, `.mir/runtime` or the folder. [built] `src/closing_check.rs` `fn store`,
+  `fn state_file`, `fn drop_old`; `tests/closing_check.rs`
+
 ### 4.12 Request lines `harness/requests.jsonl`
 
 An agent appends a line for a `never` or uncovered request; no code here reads or writes it. [built] `fn render`. The
@@ -561,8 +570,8 @@ The readiness check runs every `command` of a `skills-hooks` plugin's `hooks.jso
 with a synthetic event: one double-quoted executable under the plugin root, one `exec`, the warmup, then
 `--mir-warmup 0`, `event 0` and the exact payload seen. `commandWindows` is not run or checked. [built]
 `scripts/verify_release_readiness.py` `fn _hook_probe`, `fn _run_manifest_hook`, `fn _probe_hooks`. Its test stubs cover
-`guard-launcher` (the warmup alone, then `PreToolUse` with a `PreToolUse` event) and the two side jobs (`session-start`
-with a `SessionStart` event, `pre-merge-gate` with a `PreToolUse` event). [built] the repository's top-level `tests/`
+`guard-launcher` (the warmup alone, then `PreToolUse` with a `PreToolUse` event) and the three side jobs (`session-start`
+with a `SessionStart` event, `pre-merge-gate` with a `PreToolUse` event, `closing-check` with a `Stop` event). [built] the repository's top-level `tests/`
 folder, `test_release_readiness.py` fixture `consumer_candidate`, test `test_consumer_contract_passes_candidate_manifests`
 
 ## 6. Where the material is silent or disagrees

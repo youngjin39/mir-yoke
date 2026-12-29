@@ -124,5 +124,10 @@ documents that still name the old copies; the `note:` lines of the plan say wher
 ## Afterwards
 
 When nothing is left to do, a later release needs no step in the project: update the computer and
-start a new session. When the folder is `blocked`, the guide says why. The
-[reference of `mir-init`](mir-init.md) explains every option, code and note.
+start a new session. When the folder is `blocked`, the guide says why.
+
+After large work, 10 changed files or more, a session goes on once before its end and checks the changed files
+against documents, memory and declared checks. It never blocks. A project sets its own number or turns it off in
+[`harness/project-policy.json`](mir-init.md#a-projects-own-values).
+
+The [reference of `mir-init`](mir-init.md) explains every option, code and note.

@@ -41,7 +41,7 @@
     {
       "name": "mir-lifecycle-hooks",
       "source": "./plugins/mir-lifecycle-hooks",
-      "description": "Supplies four common continuity and handoff handlers with a supporting skill, plus twelve opt-in project jobs: compaction, stop audit, prompt advisory, session start and end, post-edit check, memory sync, the write guard and the pre-merge gate. The opt-in jobs are silent without a valid plugin-form declaration in harness/project-hooks.json and read and write the opted-in repository's handoff file, logs and memory index as their jobs require.",
+      "description": "Supplies four common continuity and handoff handlers with a supporting skill, plus thirteen opt-in project jobs: compaction, stop audit, closing check, prompt advisory, session start and end, post-edit check, memory sync, the write guard and the pre-merge gate. The opt-in jobs are silent without a valid plugin-form declaration in harness/project-hooks.json and read and write the opted-in repository's handoff file, logs and memory index as their jobs require.",
       "version": "0.18.0",
       "author": {"name": "Harness Contributors"},
       "category": "Development"

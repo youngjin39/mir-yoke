@@ -34,6 +34,7 @@ mod bootstrap_json;
 #[forbid(unsafe_code)]
 pub mod bootstrap_state;
 pub mod central_receipt;
+pub mod closing_check;
 #[forbid(unsafe_code)]
 pub mod codex_binary;
 pub mod delegation_policy;

@@ -81,7 +81,7 @@ def consumer_candidate(tmp_path, monkeypatch):
                 b'  pre-compact) event=PreCompact ;;\n'
                 b'  post-compact) event=PostCompact ;;\n'
                 b'  prompt-submit) event=UserPromptSubmit ;;\n'
-                b'  stop-audit) event=Stop ;;\n'
+                b'  stop-audit|closing-check) event=Stop ;;\n'
                 b'  session-end) event=SessionEnd ;;\n'
                 b'  stop-failure-audit) event=StopFailure ;;\n'
                 b'  post-edit-check|post-edit-memory-sync) event=PostToolUse ;;\n'
@@ -213,6 +213,7 @@ def test_consumer_contract_blocks_bad_candidate(
         ("pre-tool-use", "PreToolUse", 0, 1),
         ("session-start", "SessionStart", 0, 1),
         ("pre-merge-gate", "PreToolUse", 1, 0),
+        ("closing-check", "Stop", 0, 2),
     ],
 )
 def test_consumer_contract_blocks_missing_served_side_job(
@@ -252,8 +253,8 @@ def test_consumer_contract_passes_candidate_manifests(consumer_candidate, monkey
         '[ -x "$1/plugins/mir-lifecycle-hooks/bin/guard-launcher" ] &&\n'
         '[ -x "$1/plugins/mir-mcp/bin/mir-mcp" ] &&\n'
         'printf "session-start\\ncompact-resume\\nprompt-submit\\npre-merge-gate\\nstop-audit\\n'
-        'pre-compact\\npost-compact\\nsession-end\\nstop-failure-audit\\npost-edit-check\\n'
-        'post-edit-memory-sync\\n"'
+        'closing-check\\npre-compact\\npost-compact\\nsession-end\\nstop-failure-audit\\n'
+        'post-edit-check\\npost-edit-memory-sync\\n"'
         ' | cmp - project-events &&\n'
         'touch "$1/consumer-check-ran"\n'
     )

@@ -1,7 +1,7 @@
 [
   {
     "name": "no file at all",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": ""
   },
   {
@@ -11,7 +11,7 @@
       "config/sub-agent-policy.json": "{\"mode\": \"force_codex\", \"routing\": {\"default\": {\"model\": \"local-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"local-edge\", \"reasoning_effort\": \"high\"}}}}"
     },
     "account": "{\"delegation\": {\"mode\": \"select\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"account-edge\", \"reasoning_effort\": \"high\"}}}}",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: select (account)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: select (account)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": ""
   },
   {
@@ -20,7 +20,7 @@
       "config/model-routing.lock.json": "{\"policy\": {\"delegation\": {\"mode\": \"force_codex\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"lock-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"lock-edge\", \"reasoning_effort\": \"high\"}}}}}"
     },
     "account": "{\"delegation\":{\"mode\":\"select\"}}",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: select (account)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: select (account)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": ""
   },
   {
@@ -29,19 +29,19 @@
       "config/model-routing.lock.json": "{\"policy\": {\"routing\": {\"by_category\": {\"edge\": {\"model\": \"copy-edge\"}}}}, \"routes\": {\"headline_ideas\": {\"model\": \"own-model\", \"effort\": \"low\", \"tier\": \"economy\"}}}"
     },
     "account": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"account-edge\", \"reasoning_effort\": \"high\"}}}}",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\nrouting.by_category.headline_ideas: own-model low (project)\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\nrouting.by_category.headline_ideas: own-model low (project)\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": ""
   },
   {
     "name": "a route without a value of its own takes the default route",
     "account": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"low\"}, \"by_category\": {\"edge\": {\"reasoning_effort\": \"high\"}, \"unit\": {}}}}",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model low (account)\nrouting.by_category.edge: account-model high (account)\nrouting.by_category.unit: account-model low (account)\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model low (account)\nrouting.by_category.edge: account-model high (account)\nrouting.by_category.unit: account-model low (account)\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": ""
   },
   {
     "name": "a route with a model alone",
     "account": "{\"routing\":{\"default\":{\"model\":\"account-model\"}}}",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model - (account)\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model - (account)\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": ""
   },
   {
@@ -51,7 +51,7 @@
     },
     "folder": "src/deep",
     "account": "{\"delegation\": {\"mode\": \"select\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"account-edge\", \"reasoning_effort\": \"high\"}}}}",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: force_claude (project)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: force_claude (project)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": ""
   },
   {
@@ -60,7 +60,7 @@
       "harness/project-policy.json": "{\"schema_version\":1,\"context_pull\":{\"fail_when_only_outdated\":\"true\",\"max_results\":\"20\",\"max_query_bytes\":\"2048\"}}"
     },
     "folder": "src/deep",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\ncontext_pull.max_query_bytes: 2048 (project)\ncontext_pull.max_results: 20 (project)\ncontext_pull.fail_when_only_outdated: true (project)\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\ncontext_pull.max_query_bytes: 2048 (project)\ncontext_pull.max_results: 20 (project)\ncontext_pull.fail_when_only_outdated: true (project)\n",
     "stderr": ""
   },
   {
@@ -68,8 +68,31 @@
     "project": {
       "harness/project-policy.json": "{\"schema_version\":1,\"context_pull\":{\"max_results\":20,\"max_query_bytes\":\"2048\"}}"
     },
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": "[mir settings] harness/project-policy.json (context_pull): invalid max_results\n"
+  },
+  {
+    "name": "the closing check from three layers",
+    "project": {
+      "harness/project-policy.json": "{\"schema_version\":1,\"closing_check\":{\"mode\":\"notice\"}}"
+    },
+    "account": "{\"closing_check\":{\"mode\":\"off\",\"files\":25}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\nclosing_check.mode: notice (project)\nclosing_check.files: 25 (account)\n",
+    "stderr": ""
+  },
+  {
+    "name": "an invalid closing check of the project is named",
+    "project": {
+      "harness/project-policy.json": "{\"schema_version\":1,\"closing_check\":{\"files\":\"25\"}}"
+    },
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stderr": "[mir settings] harness/project-policy.json (closing_check): invalid files\n"
+  },
+  {
+    "name": "an invalid closing check of the account is named and the release decides",
+    "account": "{\"closing_check\":{\"mode\":\"off\",\"files\":0}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
+    "stderr": "[mir settings] ${ACCOUNT_FILE} (closing_check): invalid files\n"
   },
   {
     "name": "the lock's copy without an account file",
@@ -77,7 +100,7 @@
       "config/model-routing.lock.json": "{\"policy\": {\"delegation\": {\"mode\": \"force_codex\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"lock-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"lock-edge\", \"reasoning_effort\": \"high\"}}}}}",
       "config/sub-agent-policy.json": "{\"mode\": \"force_codex\", \"routing\": {\"default\": {\"model\": \"local-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"local-edge\", \"reasoning_effort\": \"high\"}}}}"
     },
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: lock-model medium (lock)\nrouting.by_category.edge: lock-edge high (lock)\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: lock-model medium (lock)\nrouting.by_category.edge: lock-edge high (lock)\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": ""
   },
   {
@@ -86,15 +109,15 @@
       "config/model-routing.lock.json": "{\"policy\": {\"delegation\": {\"mode\": \"force_codex\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"lock-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"lock-edge\", \"reasoning_effort\": \"high\"}}}}}"
     },
     "account": "{",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: lock-model medium (lock)\nrouting.by_category.edge: lock-edge high (lock)\n",
-    "stderr": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n[mir policy] ${ACCOUNT_FILE} (routing): invalid JSON object\n"
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: lock-model medium (lock)\nrouting.by_category.edge: lock-edge high (lock)\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
+    "stderr": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n[mir policy] ${ACCOUNT_FILE} (routing): invalid JSON object\n[mir settings] ${ACCOUNT_FILE} (closing_check): invalid JSON object\n"
   },
   {
     "name": "an unreadable lock leaves no route",
     "project": {
       "config/model-routing.lock.json": "[]"
     },
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": "[mir policy] unreadable sub-agent policy (sub-agent policy must be a JSON object); using default routes\n"
   },
   {
@@ -103,7 +126,7 @@
       "config/sub-agent-policy.json": "{\"mode\": \"force_codex\", \"routing\": {\"default\": {\"model\": \"local-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"local-edge\", \"reasoning_effort\": \"high\"}}}}"
     },
     "account": "{\"delegation\":{\"claude_sub_agent_codex_launch\":\"forbidden\"}}",
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (account)\nrouting.default: local-model medium (project)\nrouting.by_category.edge: local-edge high (project)\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (account)\nrouting.default: local-model medium (project)\nrouting.by_category.edge: local-edge high (project)\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": ""
   },
   {
@@ -112,7 +135,7 @@
     "env": {
       "MIR_SUB_AGENT_POLICY": "elsewhere.json"
     },
-    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: select (account)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\n",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: select (account)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\nclosing_check.mode: continue (release)\nclosing_check.files: 10 (release)\n",
     "stderr": "[mir settings] MIR_SUB_AGENT_POLICY is set: the executor reads the file it names in place of the account file\n"
   },
   {
@@ -143,6 +166,19 @@
       "/delegation/mode": "select"
     },
     "stdout": "${ACCOUNT_FILE} (written by release 0.9.0) and the defaults of release ${VERSION}:\ndelegation.mode: account \"select\", release ${RELEASE:/delegation/mode}\nmine: account true, release not set\nrouting.default.model: account \"my-model\", release ${RELEASE:/routing/default/model}\n",
+    "stderr": ""
+  },
+  {
+    "name": "compare: the closing check of the account",
+    "args": [
+      "--diff-release"
+    ],
+    "account": {
+      "/closing_check": {
+        "files": 25
+      }
+    },
+    "stdout": "${ACCOUNT_FILE} (written by release 0.9.0) and the defaults of release ${VERSION}:\nclosing_check.files: account 25, release 10\n",
     "stderr": ""
   },
   {

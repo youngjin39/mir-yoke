@@ -20,7 +20,7 @@ type Rules = fn(&Map<String, Value>) -> Result<(), &'static str>;
 
 /// Each family a central job reads: its known keys and its value rules, checked in the job's
 /// order so the first reason is the job's.
-const FAMILIES: [(&str, &[&str], Rules); 12] = [
+const FAMILIES: [(&str, &[&str], Rules); 13] = [
     (
         "stop_audit",
         &[
@@ -61,6 +61,7 @@ const FAMILIES: [(&str, &[&str], Rules); 12] = [
         &["check_paths", "memory_map_exclude"],
         documents,
     ),
+    ("closing_check", &["mode", "files"], closing_check),
 ];
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -216,6 +217,10 @@ fn context_pull(fields: &Map<String, Value>) -> Result<(), &'static str> {
 /// Not a job: `mir check docs` and `mir memory render` read it.
 fn documents(fields: &Map<String, Value>) -> Result<(), &'static str> {
     crate::mir_cli::check_docs::decode(fields).map(|_| ())
+}
+
+fn closing_check(fields: &Map<String, Value>) -> Result<(), &'static str> {
+    crate::closing_check::decode(fields).map(|_| ())
 }
 
 /// The family lines and refusal details of a policy's bytes. An envelope error gives its reason

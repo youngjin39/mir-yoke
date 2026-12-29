@@ -72,6 +72,7 @@ SERVED_SIDE_JOBS = {
     "pre-tool-use": ("PreToolUse", None, "bin/guard-launcher", ("PreToolUse",)),
     "session-start": ("SessionStart", None, "bin/project-hooks", ("plugin", "session-start")),
     "pre-merge-gate": ("PreToolUse", "^Bash$", "bin/project-hooks", ("plugin", "pre-merge-gate")),
+    "closing-check": ("Stop", None, "bin/project-hooks", ("plugin", "closing-check")),
 }
 
 

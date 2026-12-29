@@ -25,7 +25,12 @@ const STOP: &str = ".claude/hooks/mir-stop.sh";
 const STOP_BYTES: &[u8] =
     include_bytes!("../../../docs/_archive/before-mir-central/.claude/hooks/mir-stop.sh");
 const COMPACT: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
-const SIDE: [&str; 3] = ["pre-tool-use", "session-start", "pre-merge-gate"];
+const SIDE: [&str; 4] = [
+    "pre-tool-use",
+    "session-start",
+    "pre-merge-gate",
+    "closing-check",
+];
 
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {
     let path = root.join(path);
