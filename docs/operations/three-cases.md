@@ -8,8 +8,9 @@ mir-init guide <target>
 ```
 
 It says which case the folder is in, what is there, what stops an update and what to do next, with
-the commands for your folder. `mir-init` is `bin/mir-init` in the installed `mir-lifecycle-hooks`
-plugin. If it is missing, do the [account install](new-machine-setup.md) first.
+the commands for your folder. On macOS
+`mir init` is the same program under the console that stands on PATH. `mir-init` itself is
+`bin/mir-init` in the installed `mir-lifecycle-hooks` plugin. If it is missing, do the [account install](new-machine-setup.md) first.
 
 Three rules hold in every case:
 

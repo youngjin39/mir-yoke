@@ -7,6 +7,38 @@ Mir Yoke is public. It is versioned source files and the plugins, commands and p
 them. It is not an agent runtime, not a service and not a control plane, and it has no standing
 authority over a repository that uses it.
 
+## Give this address to your agent
+
+Open the folder of your project with Claude Code or Codex. An empty folder is fine. Then write:
+
+> Apply https://github.com/youngjin39/mir-yoke to this folder and make the first commit.
+> The project is for: (one or two sentences).
+
+### If you are the agent
+
+Read what you need here over the web or from a copy outside the folder. Never clone into it.
+
+1. **Ask the computer.** Run `mir init guide .` in the folder. It writes nothing. Where `mir` has no
+   `init`, look for the program `mir-init` in the `bin` folder of the installed `mir-lifecycle-hooks`
+   plugin, and use its name in the commands below.
+   Without either one, or when it knows no `guide`, this computer has no current Mir Yoke. Say so, let the
+   user choose, and write nothing before the answer:
+   - *Install it for the account.* Follow the [setup guide](docs/operations/new-machine-setup.md): it shows
+     its plan first. Then start again here.
+   - *Without an install.* Run `git init .` where there is no repository, and go to step 3. The project gets
+     the texts of [`starter/`](starter/) and no hook, and nothing updates them later.
+2. **Do what the guide says under "Next".** For an empty folder that is `git init .` and
+   `mir init apply .`. Take the [full foundation](#a-new-project-with-a-full-foundation) instead only when
+   the user names it: a brief, memory, a reviewer and checks. For a folder with content, show the user the
+   plan before `apply`.
+3. **Give the project its words.** `apply` writes no instructions. Where the guide found none, write a short
+   `HARNESS.md` from what the user said, after the [pattern](starter/HARNESS.md), and `CLAUDE.md` and
+   `AGENTS.md` that lead to it. Keep the general rules of the pattern, and leave out each line about a file
+   that the folder does not have. List what is not decided yet, such as the language and the check
+   command, instead of inventing it. Ask when the purpose is missing.
+4. **Check and hand over.** After an `apply`, `mir init plan .` must say `conversion: converted`. Commit only if
+   the user asked for it. Say what was written, what is still open, and that a new session reads it.
+
 ## How Mir Central works
 
 | Part | What it does |

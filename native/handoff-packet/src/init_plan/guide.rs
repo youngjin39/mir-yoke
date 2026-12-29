@@ -716,7 +716,7 @@ impl Page {
         for line in text.lines() {
             if let Some(command) = line.strip_prefix("    ") {
                 // The options first: they are known names, a path can hold anything.
-                let command = command
+                let command = crate::mir_front::spoken(command)
                     .replace("<options>", &self.options)
                     .replace("<target>", &self.target);
                 self.text.push_str(&format!("{rest}    {command}\n"));

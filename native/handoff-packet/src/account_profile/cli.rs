@@ -1,5 +1,6 @@
 //! `mir-init account`: the command line, and the only place that finds the folders of the account.
 use super::{Checked, Homes, Plan, Refusal, Request, Restore, State, System, apply, plan, restore};
+use crate::mir_front::spoken;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -62,7 +63,7 @@ pub fn run(mut arguments: impl Iterator<Item = OsString>) -> io::Result<ExitCode
     let first = arguments.next();
     let command = match first.as_deref().and_then(|name| name.to_str()) {
         Some("--help" | "-h") => {
-            io::stdout().write_all(USAGE.as_bytes())?;
+            io::stdout().write_all(spoken(USAGE).as_bytes())?;
             return Ok(ExitCode::SUCCESS);
         }
         Some("plan") => Command::Plan,
@@ -129,12 +130,13 @@ fn finish(text: &str, code: u8) -> io::Result<ExitCode> {
 }
 
 fn usage(reason: &str) -> io::Result<ExitCode> {
-    write!(io::stderr(), "mir-init: account: {reason}\n{USAGE}")?;
+    let (name, usage) = (spoken("mir-init:"), spoken(USAGE));
+    write!(io::stderr(), "{name} account: {reason}\n{usage}")?;
     Ok(ExitCode::from(2))
 }
 
 fn refused(refusal: &Refusal, code: u8) -> io::Result<ExitCode> {
-    writeln!(io::stderr(), "mir-init: account: {refusal}")?;
+    writeln!(io::stderr(), "{} account: {refusal}", spoken("mir-init:"))?;
     Ok(ExitCode::from(code))
 }
 
@@ -203,7 +205,9 @@ fn read(
         return Err("the profile folder is missing".to_owned());
     }
     if command == Command::Apply && options.digest.is_none() {
-        return Err("--plan <digest> is missing; `mir-init account plan` prints it".to_owned());
+        return Err(
+            spoken("--plan <digest> is missing; `mir-init account plan` prints it").into_owned(),
+        );
     }
     Ok(options)
 }
@@ -413,7 +417,10 @@ fn show_applied(plan: &Plan, applied: &super::Applied, json: bool) -> String {
     let refused = (plan.units.iter()).filter(|unit| unit.state == State::Refused);
     lines.extend(refused.map(|unit| format!("refused: {}", unit.id)));
     lines.push(format!("backup: {backup}"));
-    lines.push(format!("way back: mir-init account restore {backup}"));
+    lines.push(format!(
+        "{} {backup}",
+        spoken("way back: mir-init account restore")
+    ));
     lines.extend(show_steps(plan));
     lines.join("\n") + "\n"
 }

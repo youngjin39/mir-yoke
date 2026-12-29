@@ -6,6 +6,7 @@ use handoff_packet::central_receipt::{self, Issue};
 use handoff_packet::init_plan::{
     InitPlan, PlanOptions, apply_conversion, plan_with_options, plan_with_tests,
 };
+use handoff_packet::mir_front::spoken;
 use handoff_packet::plugin_declaration::{PLUGIN_JOBS, SIDE_JOBS};
 use handoff_packet::repo_kind;
 use std::ffi::{OsStr, OsString};
@@ -24,31 +25,35 @@ const USAGE: &str = concat!(
 const GUARD_INDEX_BYTES: u64 = 1_048_576;
 
 fn main() -> ExitCode {
-    match run() {
+    console(std::env::args_os().skip(1))
+}
+
+/// The program `mir-init`, and the family `init` of the console `mir`.
+pub fn console(args: impl Iterator<Item = OsString>) -> ExitCode {
+    match run(args) {
         Ok(code) => code,
         Err(error) => {
-            let _ = writeln!(io::stderr(), "mir-init: {error}");
+            let _ = writeln!(io::stderr(), "{} {error}", spoken("mir-init:"));
             ExitCode::FAILURE
         }
     }
 }
 
 fn usage_error() -> io::Result<ExitCode> {
-    io::stderr().write_all(USAGE.as_bytes())?;
+    io::stderr().write_all(spoken(USAGE).as_bytes())?;
     Ok(ExitCode::from(2))
 }
 
 fn except_usage_error(reason: impl std::fmt::Display) -> io::Result<ExitCode> {
-    writeln!(io::stderr(), "mir-init: --except: {reason}")?;
+    writeln!(io::stderr(), "{} --except: {reason}", spoken("mir-init:"))?;
     usage_error()
 }
 
-fn run() -> io::Result<ExitCode> {
-    let mut args = std::env::args_os().skip(1);
+fn run(mut args: impl Iterator<Item = OsString>) -> io::Result<ExitCode> {
     let mut guiding = false;
     let applying = match args.next().as_deref().and_then(OsStr::to_str) {
         Some("--help" | "-h") if args.next().is_none() => {
-            io::stdout().write_all(USAGE.as_bytes())?;
+            io::stdout().write_all(spoken(USAGE).as_bytes())?;
             return Ok(ExitCode::SUCCESS);
         }
         Some("--version") if args.next().is_none() => {
@@ -108,7 +113,8 @@ fn run() -> io::Result<ExitCode> {
                         .collect();
                     writeln!(
                         io::stderr(),
-                        "mir-init: unknown kind '{}' (known: {})",
+                        "{} unknown kind '{}' (known: {})",
+                        spoken("mir-init:"),
                         id.escape_debug(),
                         known.join(", ")
                     )?;
@@ -173,7 +179,11 @@ fn run() -> io::Result<ExitCode> {
         return usage_error();
     }
     if switch_plugins && kind.is_none() {
-        writeln!(io::stderr(), "mir-init: --switch-plugins needs --kind")?;
+        writeln!(
+            io::stderr(),
+            "{} --switch-plugins needs --kind",
+            spoken("mir-init:")
+        )?;
         return usage_error();
     }
     let extra_index = match guard_index.as_deref().map(Path::new) {
@@ -183,7 +193,8 @@ fn run() -> io::Result<ExitCode> {
             None => {
                 writeln!(
                     io::stderr(),
-                    "mir-init: --guard-index: {}: not a regular file of at most 1 MiB",
+                    "{} --guard-index: {}: not a regular file of at most 1 MiB",
+                    spoken("mir-init:"),
                     path.display()
                 )?;
                 return usage_error();
@@ -258,7 +269,7 @@ fn plan_digest(value: OsString) -> Option<String> {
 
 fn apply_error(message: impl std::fmt::Display, code: u8) -> io::Result<ExitCode> {
     let message = message.to_string().replace(['\r', '\n'], " ");
-    writeln!(io::stderr(), "mir-init: apply: {message}")?;
+    writeln!(io::stderr(), "{} apply: {message}", spoken("mir-init:"))?;
     Ok(ExitCode::from(code))
 }
 
@@ -350,7 +361,8 @@ fn apply(
             };
             return apply_error(
                 format_args!(
-                    "nothing was changed: {reason}. Run `mir-init plan` with --renew and the same options, read it, and give the value of its line `renew-plan:`"
+                    "nothing was changed: {reason}. Run `{} plan` with --renew and the same options, read it, and give the value of its line `renew-plan:`",
+                    spoken("mir-init ").trim_end()
                 ),
                 3,
             );
@@ -382,7 +394,8 @@ fn apply(
             // The copies are whole; only the list of what happened is not.
             writeln!(
                 io::stderr(),
-                "mir-init: apply: manifest.json does not say what happened: {error}"
+                "{} apply: manifest.json does not say what happened: {error}",
+                spoken("mir-init:")
             )?;
         }
     }

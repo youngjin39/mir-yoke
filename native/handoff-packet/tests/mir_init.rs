@@ -680,3 +680,65 @@ fn cli_all_jobs_check_counts_only_plugin_jobs() {
         .collect();
     check_except_usage(&nine, "cannot except all jobs");
 }
+
+/// The console on PATH reaches the same program, and prints commands that run there.
+#[test]
+fn mir_init_is_the_same_program_under_the_name_of_the_console() {
+    let tree = TempDir::new().unwrap();
+    // The name of the folder must not be rewritten with the commands.
+    let target = "mir-init new";
+    git_root(&tree, target);
+    let console = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mir"))
+            .current_dir(tree.path())
+            .env("MIR_CAPABILITY_HOME", tree.path().join("capabilities"))
+            .arg("init")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let named = |bytes: Vec<u8>| {
+        String::from_utf8(bytes)
+            .unwrap()
+            .replace(target, "TARGET")
+            .replace("mir-init ", "mir init ")
+            .replace("mir-init:", "mir init:")
+            .replace("TARGET", target)
+    };
+    for args in [
+        &["--help"][..],
+        &["account", "--help"],
+        &["account"],
+        &["account", "apply", "profile"],
+        &["other"],
+        &["plan", target, "--except", "other"],
+        &["plan", target],
+        &["plan", target, "--json"],
+        &["guide", target],
+        &["guide", "missing"],
+        &["apply", target, "--renew", "--tests-plan"],
+    ] {
+        let own = run(&tree, args);
+        let through = console(args);
+        assert_eq!(through.status.code(), own.status.code(), "{args:?}");
+        assert_eq!(
+            String::from_utf8(through.stdout).unwrap(),
+            named(own.stdout),
+            "{args:?}"
+        );
+        assert_eq!(
+            String::from_utf8(through.stderr).unwrap(),
+            named(own.stderr),
+            "{args:?}"
+        );
+    }
+    let guide = String::from_utf8(console(&["guide", target]).stdout).unwrap();
+    assert!(
+        guide.contains("    mir init apply 'mir-init new'\n"),
+        "{guide}"
+    );
+    assert_eq!(console(&["apply", target]).status.code(), Some(0));
+    let again = console(&["plan", target]);
+    let again = String::from_utf8(again.stdout).unwrap();
+    assert!(again.contains("conversion: converted\n"), "{again}");
+}

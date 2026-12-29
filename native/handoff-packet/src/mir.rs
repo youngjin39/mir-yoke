@@ -1,8 +1,11 @@
 //! Native console root. Caller/package switching belongs to the closing slice.
 use handoff_packet::{executor_text, mir_cli, mir_front, python_json::Text};
-use std::{ffi::OsString, io::Write};
+use std::{ffi::OsString, io::Write, process::ExitCode};
 
 mod entry_supply;
+#[allow(dead_code)] // The `main` of the program `mir-init`.
+#[path = "mir_init.rs"]
+mod init;
 #[path = "runtime_manifest.rs"]
 mod manifest;
 #[path = "run_python.rs"]
@@ -507,8 +510,12 @@ mod tests {
 
 const EXECUTOR_REFUSAL: &str = "mir: this mir has no executor; the one of an account is bin/mir of the installed plugin mir-lifecycle-hooks\n";
 
-fn main() {
+fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|family| family == "init") {
+        mir_front::speak_as_init();
+        return init::console(args.into_iter().skip(1));
+    }
     if args.first().is_some_and(|family| family == "test") {
         std::process::exit(handoff_packet::test_console::console(&args[1..]));
     }

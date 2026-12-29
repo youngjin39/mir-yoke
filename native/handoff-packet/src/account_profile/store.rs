@@ -161,8 +161,9 @@ fn commit(
         let failed = format!("{} was not written: {error}", change.id);
         if !stuck.is_empty() {
             return Err(Refusal::new(format!(
-                "{failed}; not put back: {}; see `mir-init account restore {name}`",
-                stuck.join(", ")
+                "{failed}; not put back: {}; see `{} {name}`",
+                stuck.join(", "),
+                crate::mir_front::spoken("mir-init account restore")
             )));
         }
         manifest.kind = Kind::Undone;

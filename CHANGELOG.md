@@ -72,6 +72,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   (`keep`, `goes` or `decide`), what stops an update with a remedy for each refusal code, and the next
   commands. It writes nothing and prints no value from a settings file. `plan` and `apply` are unchanged. The new page
   [The three cases](docs/operations/three-cases.md) goes with it.
+- `mir init <arguments>` is `mir-init` under the native console, which stands on PATH, so a person or an agent finds it.
+  The README says in four steps what an agent does that got the address of Mir Yoke and a folder.
 - `mir-init account plan|apply|restore` brings the global settings of Claude Code and Codex from a private
   profile folder to another computer. What a person wrote there stays, what is missing is added, and what an
   earlier apply wrote and nobody changed is renewed. What the profile no longer names is `left` until
