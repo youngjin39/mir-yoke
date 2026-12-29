@@ -7,6 +7,7 @@ const USAGE: &str = concat!(
     "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests] [--renew]\n",
     "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]] [--renew --renew-plan <sha256>]\n",
     "       mir-init guide [<target>] [--except <job>]...\n",
+    "       mir-init account <plan|apply|restore> ... (see mir-init account --help)\n",
 );
 const REVISION: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const REVISION_64: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";

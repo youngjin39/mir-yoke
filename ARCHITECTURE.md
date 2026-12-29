@@ -61,7 +61,8 @@ The detailed architecture of the main flow, with a code pointer for each stateme
   common contract of `mir-core:ontology`.
 - **Forms**: [`recipes/project-agent-kit/`](recipes/project-agent-kit/) holds the record form that
   `mir-init` reads and the recipe for a new project; [`templates/common-harness/`](templates/common-harness/)
-  holds the files by which older copies are recognized. [`starter/`](starter/) is the four-file way
+  holds the files by which older copies are recognized;
+  [`templates/account-profile/`](templates/account-profile/) is an example for `mir-init account`. [`starter/`](starter/) is the four-file way
   without an install.
 
 ## Rules that hold everywhere

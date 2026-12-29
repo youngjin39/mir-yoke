@@ -18,6 +18,7 @@ const USAGE: &str = concat!(
     "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests] [--renew]\n",
     "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]] [--renew --renew-plan <sha256>]\n",
     "       mir-init guide [<target>] [--except <job>]...\n",
+    "       mir-init account <plan|apply|restore> ... (see mir-init account --help)\n",
 );
 /// The largest extra guard index file read.
 const GUARD_INDEX_BYTES: u64 = 1_048_576;
@@ -54,6 +55,7 @@ fn run() -> io::Result<ExitCode> {
             io::stdout().write_all(b"mir-init 0.1.0\n")?;
             return Ok(ExitCode::SUCCESS);
         }
+        Some("account") => return handoff_packet::account_profile::run(args),
         Some("apply") => true,
         Some("plan") => false,
         Some("guide") => {

@@ -29,6 +29,7 @@ target/release/mir-init plan "/path/to/target" --provider-revision "$(git rev-pa
 usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests] [--renew]
        mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]] [--renew --renew-plan <sha256>]
        mir-init guide [<target>] [--except <job>]...
+       mir-init account <plan|apply|restore> ... (see mir-init account --help)
 ```
 
 For `plan`, the target defaults to the working directory. `--provider-revision` is the full Mir
@@ -68,6 +69,9 @@ the size limit of the conversion. It prints the names of files, keys and events,
 commands for each event, the ones that name a Mir script apart; the permission rules under `allow`,
 `ask` and `deny`; MCP servers, skills, agents, commands and Git hooks. It prints no value from these files,
 because settings can hold secrets. It never opens `.mir/memory.db`.
+
+`mir-init account` is about the computer and not about a repository: it brings the owner's global settings of
+Claude Code and Codex from a profile folder. It has [a guide of its own](account-profile.md).
 
 ## The three cases and what to do next
 

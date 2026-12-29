@@ -1,0 +1,7 @@
+# Trust of folders and hooks stays out of this file.
+model_reasoning_effort = "medium"
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+
+[features]
+hooks = true

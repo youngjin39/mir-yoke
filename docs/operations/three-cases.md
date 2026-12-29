@@ -130,4 +130,6 @@ After large work, 10 changed files or more, a session goes on once before its en
 against documents, memory and declared checks. It never blocks. A project sets its own number or turns it off in
 [`harness/project-policy.json`](mir-init.md#a-projects-own-values).
 
+The global settings of the computer are another matter: [the same settings on every computer](account-profile.md).
+
 The [reference of `mir-init`](mir-init.md) explains every option, code and note.
