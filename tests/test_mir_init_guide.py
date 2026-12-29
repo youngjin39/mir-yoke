@@ -67,7 +67,7 @@ def test_guide_and_readme_carry_the_usage() -> None:
     guide = GUIDE.read_text(encoding="utf-8")
     assert usage.group(1) in guide
     lines = re.findall(r'"( {7}mir-init [^"\\]+)\\n"', source)
-    assert len(lines) == 2
+    assert len(lines) == 3  # apply, guide, account
     assert all(line in guide for line in lines), lines
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/operations/mir-init.md" in readme

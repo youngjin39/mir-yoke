@@ -1,6 +1,7 @@
 tests/test_codex_derivation_script.py::test_generator_skips_non_agent_markdown_and_empty_targets[python]
 tests/test_link_integrity.py
 tests/test_minimal_starter.py
+tests/test_mir_init_guide.py
 tests/test_no_korean_in_user_facing.py
 tests/test_plugin_skill_packages.py
 tests/test_project_agent_kit.py

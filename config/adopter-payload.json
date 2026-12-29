@@ -14897,7 +14897,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_init_guide.py",
-      "sha256": "7e4004789edb05754631d13e43fd9b46ab17ee8b9e5dfd3faf0a87eff5e46991"
+      "sha256": "86531647d89bfce1b029e8787e36470f2bda71f3475eef09ee1a41db27c8b4be"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15545,7 +15545,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/whole-tree.txt",
-      "sha256": "2ef4a635a49aa2319356658695a9f1fff08105f17bcb44841c38be17d2cd79b1"
+      "sha256": "2ab4fca02084d99c4d10f968f7a193dbac898cfff617f98601523ccadca3c0f0"
     },
     {
       "classification": "template-maintainer-tool",
