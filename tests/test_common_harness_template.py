@@ -117,9 +117,9 @@ def test_should_ship_one_portable_compact_hook_definition_and_renderer() -> None
 
 
 def test_should_keep_the_pinned_bytes_in_the_kit_compact_scripts() -> None:
+    # Without `pre-compact.sh` since 2026-12-29: it records no state of the working tree any more.
     for relative in (
         ".claude/hooks/_lib/invocation_log.sh",
-        ".claude/hooks/pre-compact.sh",
         ".claude/hooks/post-compact.sh",
         ".claude/hooks/compact-resume.sh",
     ):

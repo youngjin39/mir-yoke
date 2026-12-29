@@ -604,6 +604,11 @@ Family `plan_cursor` is read by `mir loop next` and `mir loop mark` in the curre
 job either: an invalid policy file makes both refuse with exit 1, because the other section of the plan
 could hold finished or old work.
 
+`next` answers `BLOCKED` with the reason `no_machine_steps` when the section has no `Step N:` line with
+a status word. That does not say that work is blocked, only that the cursor finds no step to read: read
+`tasks/plan.md` itself. A step that is marked `BLOCKED` gives its own `reason=...`, or `circuit breaker state=open`
+when the line holds none.
+
 | Key | Values | Default | Effect |
 |---|---|---|---|
 | `section` | `first`, `first_open`, `active`, `marked` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, with `first_open` the first one that has an open step, with `active` the first one whose heading is `Active`, alone or with a blank and an em dash (U+2014) behind it, or with `marked` the first one with an open step whose heading holds the word `ACTIVE` or `IN_PROGRESS`, else the one of `first_open`. Without such a section `next` answers `BLOCKED` with the reason `no_active_section`, and `mark` refuses. With `active`, `mark` never changes a step of another section. |

@@ -25,6 +25,23 @@ def test_failed_step_returns_control_without_attempt_block(tmp_path: Path) -> No
     assert result.reason == "operator_decision_required"
 
 
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        (" | reason=wait for the key", "wait for the key"),
+        ("", "circuit breaker state=open"),
+        (" | reason=", "circuit breaker state=open"),
+    ],
+)
+def test_blocked_step_gives_its_own_reason(tmp_path: Path, fields: str, reason: str) -> None:
+    plan = tmp_path / "plan.md"
+    plan.write_text(f"# Plan\n\n## Active\nStep 1: BLOCKED{fields}\n", encoding="utf-8")
+
+    result = next_step(plan)
+
+    assert (result.status, result.reason) == ("BLOCKED", reason)
+
+
 def test_explicitly_complete_prose_section_returns_complete(tmp_path: Path) -> None:
     plan = tmp_path / "plan.md"
     plan.write_text(

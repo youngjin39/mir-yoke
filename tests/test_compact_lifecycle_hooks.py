@@ -103,6 +103,23 @@ def test_should_include_ordered_incomplete_plan_cursors_in_precompact_snapshot(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell entrypoint")
+def test_should_record_no_state_of_the_working_tree(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+
+    completed = _run_hook("pre-compact.sh", project, {"trigger": "auto"})
+
+    assert completed.returncode == 0, completed.stderr
+    snapshot = (project / "tasks/handoffs/session-handoff-LATEST.md").read_text(encoding="utf-8")
+    line = snapshot.split("### Working Tree\n", 1)[1].splitlines()[0]
+    assert line == (
+        "- Not recorded here, because the next command changes it: "
+        "`git status --short`, `git log -3 --oneline`."
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell entrypoint")
 def test_should_warn_and_keep_bounded_snapshot_when_dispatch_json_is_invalid(
     tmp_path: Path,
 ) -> None:

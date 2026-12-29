@@ -184,8 +184,8 @@ def next_step(plan_path: Path = PLAN_PATH) -> NextResult:
             continue
         if step.status == "BLOCKED":
             trigger = trigger_circuit_breaker({"state": "open"})
-            reason = trigger.reason if trigger else "step_blocked"
-            return _blocked_result(step, reason)
+            general = trigger.reason if trigger else "step_blocked"
+            return _blocked_result(step, step.fields.get("reason") or general)
         if step.status == "FAILED":
             return _failed_result(step)
         return _step_result(step)

@@ -9,14 +9,17 @@ use handoff_packet::{
 use regex::Regex;
 use std::{
     fs,
-    io::{self, Read, Seek, Write},
+    io::{self, Write},
     path::{Component, Path, PathBuf},
-    process::{Command, Output, Stdio},
     time::{Duration, Instant},
 };
 
 /// Replaces a lost handoff. It says so, because an empty form looks like a session without a request.
 const SCAFFOLD: &str = "# Session Handoff \u{2014} Current\n\nThis file was missing when the context was compacted. If Git has an earlier version, restore that one (`git log -- tasks/handoffs/session-handoff-LATEST.md`); otherwise fill this form in and delete this line.\n\n## User Intent\n- (nothing recorded)\n\n## Completed Work\n- (nothing recorded)\n\n## Decisions\n- (nothing recorded)\n\n## Unresolved Issues\n- (nothing recorded)\n\n## Next Actions\n- (nothing recorded)\n\n## Modified Files\n- (nothing recorded)\n\n## Verification Results\n- (nothing recorded)\n\n## Key Risks\n- (nothing recorded)\n";
+
+/// Git tracks the handoff in many projects: a count or a commit in it is old after the next command,
+/// and writing it again makes a clean tree dirty.
+const WORKING_TREE: &str = "- Not recorded here, because the next command changes it: `git status --short`, `git log -3 --oneline`.\n";
 
 pub const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
 pub const POLICY_FILE: &str = "project-policy.json";
@@ -297,51 +300,10 @@ fn persist_windows(
     }
 }
 
-// One shared budget for both Git commands and recursive runner/dispatch discovery.
+// The budget of the recursive runner/dispatch discovery.
 pub(crate) const COLLECTION_BUDGET: Duration = Duration::from_secs(2);
 // Claude Code gives all SessionEnd hooks 1.5 seconds in total.
 pub(crate) const PLUGIN_SESSION_END_COLLECTION_BUDGET: Duration = Duration::from_secs(1);
-
-fn git(project: &Path, args: &[&str], deadline: Instant) -> io::Result<Output> {
-    if Instant::now() >= deadline {
-        return Err(io::ErrorKind::TimedOut.into());
-    }
-    // File-backed capture avoids pipe-buffer deadlock while polling the child.
-    let mut stdout = tempfile::tempfile()?;
-    let mut stderr = tempfile::tempfile()?;
-    let mut child = Command::new("git")
-        .arg("--no-optional-locks")
-        .arg("-C")
-        .arg(project)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(stdout.try_clone()?)
-        .stderr(stderr.try_clone()?)
-        .spawn()?;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
-            result => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(result
-                    .err()
-                    .unwrap_or_else(|| io::ErrorKind::TimedOut.into()));
-            }
-        }
-    };
-    stdout.rewind()?;
-    stderr.rewind()?;
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    stdout.read_to_end(&mut out)?;
-    stderr.read_to_end(&mut err)?;
-    Ok(Output {
-        status,
-        stdout: out,
-        stderr: err,
-    })
-}
 
 fn files(root: &Path, extension: &str, output: &mut Vec<PathBuf>, deadline: Instant) {
     if Instant::now() >= deadline {
@@ -400,29 +362,7 @@ fn snapshot(project: &Path, deadline: Instant) -> (String, String) {
         );
     }
     body.push_str("\n\n### Working Tree\n");
-    let status = git(project, &["rev-parse", "--is-inside-work-tree"], deadline)
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|_| {
-            git(
-                project,
-                &["status", "--short", "--untracked-files=all"],
-                deadline,
-            )
-            .ok()
-        });
-    if let Some(output) = status {
-        let count = output.stdout.iter().filter(|byte| **byte == b'\n').count();
-        if count == 0 {
-            body.push_str("- Working tree clean.\n");
-        } else {
-            body.push_str(&format!(
-                "- Working tree dirty ({count} paths; inspect git status --short).\n"
-            ));
-        }
-    } else {
-        body.push_str("- Git status unavailable.\n");
-    }
+    body.push_str(WORKING_TREE);
     let mut runners = Vec::new();
     files(&project.join("tasks/runner"), "md", &mut runners, deadline);
     runners.sort_by(|a, b| b.cmp(a));
@@ -645,7 +585,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_read_persist_overlap() {
-        use std::{os::windows::fs::OpenOptionsExt, sync::Barrier};
+        use std::{io::Read, os::windows::fs::OpenOptionsExt, sync::Barrier};
         use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 
         for no_delete_share in [false, true] {
@@ -774,7 +714,7 @@ mod tests {
         fs::write(&path, b"curated").unwrap();
         let result = atomic_write(&path, b"replacement", || {
             fs::remove_file(&path)?;
-            let output = Command::new("cmd")
+            let output = std::process::Command::new("cmd")
                 .args(["/d", "/c", "mklink", "/J"])
                 .arg(&path)
                 .arg(&outside)

@@ -195,7 +195,7 @@ fn recovery_file_gets_only_the_generated_block_and_is_replaced_in_place() {
             assert_eq!(
                 fs::read_to_string(root.join(RECOVERY)).unwrap(),
                 format!(
-                    "{BEGIN}\n## Runtime Snapshot (Generated)\n\n### Active Plan Items\n- {item}\n\n### Working Tree\n- Git status unavailable.\n{END}"
+                    "{BEGIN}\n## Runtime Snapshot (Generated)\n\n### Active Plan Items\n- {item}\n\n### Working Tree\n- Not recorded here, because the next command changes it: `git status --short`, `git log -3 --oneline`.\n{END}"
                 )
             );
             assert_curated(root, modified);
