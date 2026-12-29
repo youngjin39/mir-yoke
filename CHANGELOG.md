@@ -64,6 +64,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Added
 
+- One command installs Mir Yoke for the account of a Mac: `install.sh` of a release. It downloads one archive, compares it with
+  `SHA256SUMS`, shows the plan, waits for a yes and hands over to the capability manager. It needs no Python, uv or
+  Rust. `install.sh profile <folder>` applies an account profile afterwards, and `install.sh back` takes the
+  installation away. A version tag now publishes these files (`scripts/build-release-archive.sh`).
 - `mir-init plan <target> --renew` previews, and `mir-init apply <target> --renew --renew-plan <sha256>` carries
   out, the renewal of a project from an earlier Mir Yoke whose Mir copies were changed. The changed copies and
   the hook commands that only call them go or are replaced, after a complete backup in `.mir/renewed/`. What the

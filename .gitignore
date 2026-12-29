@@ -52,6 +52,7 @@ out/
 .mir/slim-transaction.json
 .mir/slim.lock
 .mir/runtime/
+.mir/bin/
 
 # Host-local consumer approvals of active package digests; a clone starts with none.
 config/capability-acknowledgements.local.json

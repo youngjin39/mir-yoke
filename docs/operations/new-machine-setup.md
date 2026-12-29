@@ -6,6 +6,35 @@ on. Cloning Mir Yoke installs nothing. A home folder is written only after its o
 concrete plan. The home configuration of another person is never copied. An owner with several computers can
 keep their global settings in a [profile](account-profile.md) and bring them to each one.
 
+## On a Mac: one command
+
+```bash
+curl -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
+bash install.sh
+```
+
+It needs Git (`xcode-select --install`), Claude Code and Codex, signed in. It needs no Python, uv or Rust,
+because every program of a release is built. The script covers sections 2 and 3 and the restart line of
+section 6; the other sections hold as they are.
+
+| Step | What happens |
+| --- | --- |
+| Download | `SHA256SUMS` and one archive of the same release. A damaged, incomplete or other archive ends the run, and nothing is written. |
+| Plan | What is there now, the commit, the packages, the digests of the two that run code, and every place that is written. |
+| Yes | You type `yes`. Without a terminal the run ends with status 3 and a value; the same command with `--agreed <value>` does exactly that plan. Your yes is the approval of the two digests, and the script writes it into the file of its own folder. |
+| Installation | The [capability manager](global-plugin-migration.md) of the console does it, takes everything back when it fails or is stopped with Ctrl-C, and checks both clients. The script adds the five commands, keeps those that you changed, and links `~/.local/bin/mir`. |
+| Way back | `bash install.sh back` takes away what was installed. The script of the release before goes back to that release. |
+
+- Everything lies in `~/.local/share/mir-yoke`, or the packages in the folder that `MIR_CAPABILITY_HOME` names. Copies
+  of `settings.json` and `config.toml` as they were lie in its folder `backups`.
+- After a kill or a power failure run the same command again: it says so in the plan and starts afresh.
+- An account that got its packages in another way is refused. Renew it that way.
+- `bash install.sh profile <folder>` runs `plan` and `apply` of `mir init account` for a [profile](account-profile.md), with
+  the same options and the same question.
+- The skills are there from the next session on. The hooks run after you looked at them and trusted them in each client.
+
+It was tried with a release in a folder (`--from <folder>`), throwaway homes and stand-ins for both clients.
+
 ## 1. Look at the system
 
 | System | Needed | What to expect |
@@ -52,10 +81,21 @@ evidence. For global instructions and settings, `mir-init account plan` makes th
 
 Work from a reviewed checkout of Mir Yoke at a fixed commit.
 
+On a Mac the [one command](#on-a-mac-one-command) does this section. The steps below are for Linux and WSL, and
+for an account that a repository of its own manages.
+
 The capability manager pins the release, checks every program against
 [the lock](../../.mir/capability-lock.json), places it in the capability home, and registers the
 plugins at user scope in both CLIs. `<root>` is one repository that carries a capability configuration
-and is approved for this. `sync` also writes the lock and the commands into that repository.
+and is approved for this. `sync` also writes the lock and the commands into that repository. An empty folder
+is refused: `<root>` holds every path of `required_project_paths` in
+[capability-sources.json](../../config/capability-sources.json), and its derivative script runs in `sync --apply`.
+A copy of Mir Yoke can be `<root>` when its `.mir/capability-lock.json` is moved away first, because that is
+the lock of the source and not of an installation. Its script needs Rust and, once,
+`cargo fetch --locked` in `native/handoff-packet`.
+
+Write the [approval of the exact bytes](global-plugin-migration.md#approve-the-exact-bytes) before the first
+`sync`; without it the preview is refused, too.
 
 ```bash
 uv run mir capability status --project-root '<root>' --json
@@ -63,9 +103,6 @@ uv run mir capability sync --project-root '<root>' --json
 # after the review, the backups and the agreement:
 uv run mir capability sync --project-root '<root>' --apply --json
 ```
-
-The hook package and the MCP package need an approval of their exact bytes first:
-[Activate one pinned provider](global-plugin-migration.md#3-activate-one-pinned-provider).
 
 The plugins can also be registered straight from the checkout, with the commands of the two CLIs. This
 gives the skills. It gives no hook jobs and no `mir-init`, because the checkout holds no programs, and
@@ -87,9 +124,10 @@ project jobs with its declaration. Do not register the same job locally and thro
 
 ### Commands for Claude Code
 
-`scripts/install_user_runtime_agents.py` installs the common commands. Mir Yoke has no common roles: a
-project owns its roles. On macOS, Linux and WSL, build the installer in this checkout first and pin its
-bytes. The launcher ends with status 3 when the bytes differ from the pin.
+The one command brings them. Without it `scripts/install_user_runtime_agents.py` installs the common commands.
+Mir Yoke has no common roles: a project owns its roles. On macOS, Linux and WSL, build the installer with Rust in a
+clean checkout first and pin its bytes. The launcher ends with status 3 when the bytes differ from the pin, and
+the installer refuses a checkout with changes, such as the lock that `sync` wrote.
 
 ```bash
 (cd native/handoff-packet && cargo build --locked --release --bin user-runtime-install)
@@ -178,7 +216,8 @@ codex mcp list --json
 
 Then record the observations of a managed install:
 [Restart and prove activation](global-plugin-migration.md#4-restart-and-prove-activation). Now
-`mir-init plan <project>` works for the first project.
+`mir init guide <project>` works for the first project. Where no `mir` is on PATH, the program is `bin/mir-init` in
+`active/plugins/mir-lifecycle-hooks/` below the capability home.
 
 ## 7. Native Windows
 

@@ -23,8 +23,8 @@ Read what you need here over the web or from a copy outside the folder. Never cl
    plugin, and use its name in the commands below.
    Without either one, or when it knows no `guide`, this computer has no current Mir Yoke. Say so, let the
    user choose, and write nothing before the answer:
-   - *Install it for the account.* Follow the [setup guide](docs/operations/new-machine-setup.md): it shows
-     its plan first. Then start again here.
+   - *Install it for the account.* On a Mac [one command](#install-on-a-mac) shows its plan and then installs;
+     elsewhere follow the [setup guide](docs/operations/new-machine-setup.md). Then start again here.
    - *Without an install.* Run `git init .` where there is no repository, and go to step 3. The project gets
      the texts of [`starter/`](starter/) and no hook, and nothing updates them later.
 2. **Do what the guide says under "Next".** For an empty folder that is `git init .` and
@@ -61,9 +61,32 @@ A project says what it takes in four files. Only the first one is needed:
 | `project-policy.json` | The [project's own values](docs/operations/mir-init.md#a-projects-own-values) where they differ from the shared ones. |
 | `project-tests.json` | The [checks](docs/operations/mir-init.md#declare-project-tests) that `mir test` may run. |
 
+## Install on a Mac
+
+You need Git, Claude Code and Codex, signed in, and nothing else: no Python, no uv, no Rust.
+
+```bash
+curl -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
+bash install.sh
+```
+
+The [script](scripts/install-account.sh) belongs to one release and is short enough to read first. It
+downloads one archive of that release, compares it with the digest in `SHA256SUMS`, shows the plan and
+waits for your `yes`. An agent gets the plan and a value; it shows you the plan and uses the value only
+after your yes. The digest finds a damaged or mixed download. It is no signature.
+
+```bash
+bash install.sh profile <folder>   # then, when you have one: your own global settings
+bash install.sh back               # the way back
+```
+
+A newer release has a script of its own that renews the installation.
+[More about it](docs/operations/new-machine-setup.md#on-a-mac-one-command).
+
 ## Start
 
-1. **Install once per computer.** The [setup guide](docs/operations/new-machine-setup.md) shows what
+1. **Install once per computer.** On a Mac use the command above. The
+   [setup guide](docs/operations/new-machine-setup.md) shows what
    is installed, what must be reviewed first and how to check the result in both CLIs. Nothing is
    written to a home folder before the owner of the computer agrees.
    Cloning or pulling Yoke never installs anything by itself.

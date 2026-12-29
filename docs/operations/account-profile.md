@@ -22,6 +22,10 @@ mir-init account restore                                # lists the way back of 
 mir-init account restore --apply                        # goes that way
 ```
 
+The console has the same command as `mir init account`. On a Mac `bash install.sh profile '<profile>'` of the
+[release](new-machine-setup.md#on-a-mac-one-command) shows the plan, asks and applies it in one go. A profile that switches on
+`mir-mcp@mir-yoke` needs that package installed; by hand that is `mir capability sync --mcp --apply`.
+
 Show the output of `plan` to the owner of the computer and wait for a yes before `apply`. `apply` makes
 the plan again and refuses when the profile, an option or a file changed since then.
 

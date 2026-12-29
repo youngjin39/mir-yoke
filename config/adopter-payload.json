@@ -161,7 +161,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/release.yml",
-      "sha256": "402542edfc1d396ceed87d791c8c7cbd62478358d2f915a1c7b74506cf84546c"
+      "sha256": "47921393595652a5c1187ea1bd6dc8bf76f2d6018ae1a883b65e6c472c0fa6ca"
     },
     {
       "classification": "template-maintainer-tool",
@@ -173,7 +173,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".gitignore",
-      "sha256": "48a130e47dcea2638f772593f7a16edb4761fd1f3336b2bc814c3f0554638578"
+      "sha256": "fa5366f3ce60a555f717d954497e18d20186ff4c67935a2595c7feff13171f0d"
     },
     {
       "classification": "reference",
@@ -239,7 +239,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "ce23c56fb0c8285612c20505eae34aed6d25b12a6c3f301da3fbdcd7e6e1631f"
+      "sha256": "7b36783205b7a18db65a9db236da71d6ab2518116ca6ef119fb82884c2fcc9f4"
     },
     {
       "classification": "reference",
@@ -263,13 +263,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "MIGRATION.md",
-      "sha256": "b9f2b897f3d0e27e86ca415d3c8aea6a4f67b77f3eaa61da0ae4e167237d77bf"
+      "sha256": "d968ff34e4882ce2ca7fd523a2a493b27b569732c6444b75d14a2b7027c3ffdc"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "README.md",
-      "sha256": "0251685de7428747e5e5b5a64fa2401c36283761586153bd25c7a9e1655c0df9"
+      "sha256": "c96368c68f39a65e6498554aae0d18ba6369b7c2a4a3f2af5150b4e7c022e1ca"
     },
     {
       "classification": "reference",
@@ -3335,7 +3335,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/account-profile.md",
-      "sha256": "0b810e406368d21609f5dffe8fdd38ff64e5974d14e5788bbffe97e7fbd54868"
+      "sha256": "6e09b984b5f8b482d71897e5a28f25f580c9bf1ed2496b21308b8662b13909db"
     },
     {
       "classification": "reference",
@@ -3347,7 +3347,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/global-plugin-migration.md",
-      "sha256": "67128936b3f48a71c27213995ee6a268df4a570242c1b03a33808d1f962c6ffe"
+      "sha256": "d727730850c021f8f8f64ed1e74dfbd954a49c282e4716b9c07bf748f2035b3f"
     },
     {
       "classification": "reference",
@@ -3383,7 +3383,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "a80f76d349c903a7ea30c0f7cfd9a28ff4ca72037e7a6117cd8b519ff89f1298"
+      "sha256": "b3be5357c32c2a22ccef725cc0e702e427f17e0185db9566abd521bc9f7851d9"
     },
     {
       "classification": "reference",
@@ -3719,7 +3719,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/checkpoint.rs",
-      "sha256": "e9094f4d7803c846c3d342e6dfd7218bb1e81deb23bde3ad3e4ea0aef640c5a8"
+      "sha256": "0bf9fc89ee7937014e6068d1fa36536e6d81032716ccd70f773161a948d44ff1"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11825,7 +11825,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks_checkpoint.rs",
-      "sha256": "f830a2f6356bba331d88bfe1c4ee3647d1b5b679811e6f884afc879e872640f6"
+      "sha256": "503a5ab826724e48a8728e4d63e5712cb35183a2005a9e2a79d5fc234229dd32"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12998,6 +12998,12 @@
       "sha256": "33ee5b22fa13571d278fb709dfd5810da82ecd825e175ab2888d411aa5418158"
     },
     {
+      "classification": "reference",
+      "disposition": "remove",
+      "path": "scripts/build-release-archive.sh",
+      "sha256": "42dbe1e72368331637a92a73ffb4324f31294d7a77e28ec3055d5c82e4e17ce8"
+    },
+    {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "scripts/ci_preflight.py",
@@ -13020,6 +13026,12 @@
       "disposition": "remove",
       "path": "scripts/generate_codex_derivatives.sh",
       "sha256": "793eb89bb629299d2dc8da6acd4acb5a741b7acb1690209e48eab7b9baca41b8"
+    },
+    {
+      "classification": "reference",
+      "disposition": "remove",
+      "path": "scripts/install-account.sh",
+      "sha256": "5ac513f172395e851f24977dd8f79c1fc15dd7ea56068af72812b1f4810e3374"
     },
     {
       "classification": "reference",
@@ -14796,6 +14808,12 @@
       "disposition": "remove",
       "path": "tests/test_hook_state_contract.py",
       "sha256": "a31532af9266ae5c0ccf739f30690d9782a6661826f71ca6b835f38ef9716c2e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_install_account.py",
+      "sha256": "0c38b6a30f63d167f40e18e143071b39d8939b9daf77f7b57c64c5508870efea"
     },
     {
       "classification": "template-maintainer-tool",

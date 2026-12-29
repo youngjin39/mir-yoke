@@ -190,3 +190,10 @@ places the pinned files; `MIR_CAPABILITY_NATIVE_ARTIFACTS=0` turns the placement
 
 `VERSION`, `pyproject.toml`, the package entry in `uv.lock` and the heading in `CHANGELOG.md` must
 agree (`tests/test_release_metadata.py`). The version tag is separate from the native tag.
+
+A version tag stands on a commit whose lock pins both macOS targets to one native prerelease. The release workflow
+downloads those files, and `scripts/build-release-archive.sh` makes what `install.sh` needs and publishes with the
+version: `install.sh`, `mir-yoke-aarch64-apple-darwin.tar.gz`, `mir-yoke-x86_64-apple-darwin.tar.gz` and
+`SHA256SUMS`. An archive holds `VERSION`, `source.git` with the one commit, and the eleven programs of its target.
+To try a release before its tag, build the files from a folder and run `bash install.sh --from <folder> --trial` with a
+throwaway `HOME`.

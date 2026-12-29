@@ -60,6 +60,15 @@ jobs:
         run: uv run python scripts/verify_release_readiness.py --current-clean-tree --repository-only
         env:
           MIR_MCP_NATIVE_BINARY: ${{ github.workspace }}/native/mir-mcp/target/release/mir-mcp
+      # scripts/install-account.sh downloads these files. The programs are the ones that the lock pins.
+      - name: Build the files of the one-command installation
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          native="$(jq -er '.native_artifacts.mir.targets["aarch64-apple-darwin"].url | split("/")[-2]' .mir/capability-lock.json)"
+          gh release download "$native" --dir "$RUNNER_TEMP/native" --pattern '*-apple-darwin'
+          bash scripts/build-release-archive.sh "$GITHUB_SHA" "$RUNNER_TEMP/native" "$RUNNER_TEMP/release-files"
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -68,7 +77,7 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo "GitHub Release $GITHUB_REF_NAME already exists; leaving it unchanged."
           else
-            gh release create "$GITHUB_REF_NAME" \
+            gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/release-files/* \
               --verify-tag \
               --generate-notes \
               --title "$GITHUB_REF_NAME"

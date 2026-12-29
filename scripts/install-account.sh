@@ -1,0 +1,222 @@
+#!/bin/bash
+# Mir Yoke for one account of a Mac: skills, hooks, a server with read-only tools, and the console `mir`, for Claude Code and Codex.
+#
+#   bash install.sh                     show the plan, ask, install the release that this file belongs to
+#   bash install.sh v1.2.3              the same with another release, newer or older
+#   bash install.sh profile <folder>    then: the owner's own global settings, with the options of `mir init account`
+#   bash install.sh back                take the installation away
+#
+# It needs Git and both clients, signed in. It needs no Python, no uv and no Rust.
+# Without a terminal it shows the plan and ends with a value; the same command with `--agreed <value>` does that plan.
+# `--from <folder>` reads the release from a folder in place of GitHub. `--trial` allows a HOME that is not the one of the account.
+set -euo pipefail
+
+SOURCE=https://github.com/youngjin39/mir-yoke
+RELEASE=''                                                              # build-release-archive.sh writes the tag here
+say() { printf '%s\n' "$@"; }
+die() { printf 'install: %s\n' "$*" >&2; exit 1; }
+digest() { shasum -a 256 "$1" | cut -c1-64; }
+field() { plutil -extract "$2" raw -o - "$1" 2>/dev/null || true; }     # one value of a JSON file, or the keys of an object
+
+FROM='' AGREED='' TRIAL='' WORDS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --from) FROM="${2:?--from needs a folder}"; shift 2 ;;
+    --agreed) AGREED="${2:?--agreed needs a value}"; shift 2 ;;
+    --trial) TRIAL=1; shift ;;
+    *) WORDS+=("$1"); shift ;;
+  esac
+done
+VERB="${WORDS[0]:-$RELEASE}"
+
+[ "$(uname -s)" = Darwin ] || die "this way is for macOS; see docs/operations/new-machine-setup.md"
+case "$(uname -m)" in arm64) TARGET=aarch64-apple-darwin ;; *) TARGET=x86_64-apple-darwin ;; esac
+: "${HOME:?}"
+eval "ACCOUNT_HOME=~$(id -un)"
+[ -n "$TRIAL" ] || [ "$HOME" -ef "$ACCOUNT_HOME" ] || die "HOME is $HOME, but the home of this account is $ACCOUNT_HOME"
+
+DATA="$HOME/.local/share/mir-yoke"
+ROOT="$DATA/account"                                                    # the folder that the installer of the console works for
+CAP="${MIR_CAPABILITY_HOME:-$DATA/capabilities}"                        # the packages and programs
+CONSOLE="$CAP/active/plugins/mir-lifecycle-hooks/bin/mir"
+LINK="$HOME/.local/bin/mir"
+POINTER="$HOME/.local/state/mir/capability-home"
+CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" CODEX="${CODEX_HOME:-$HOME/.codex}"
+PLUGINS=(mir-core mir-code mir-content mir-lifecycle-hooks mir-mcp)
+
+agree() {                                                               # <value of the plan>
+  [ "$AGREED" != "$1" ] || return 0
+  [ -z "$AGREED" ] || die "this is not the plan that was agreed to; nothing was written"
+  if [ -t 0 ]; then
+    printf '\nType yes to do this: '; read -r answer
+    [ "$answer" = yes ] || { say "Nothing was written."; exit 1; }
+  else
+    say "" "Nothing was written. After a yes: the same command with --agreed $1"; exit 3
+  fi
+}
+
+# A stop by Ctrl-C is taken back by the console. After a kill or a power failure its lock folder stays: then nothing of that attempt counts.
+cut_off() { [ -d "$CAP/.apply.lock" ] || [ -d "$CAP/.active.previous" ]; }
+others() { field "$CAP/consumers.json" consumers | grep -vxF "$(cd "$ROOT" 2>/dev/null && pwd -P)" || true; }
+alone() { [ -z "$(others)" ] || die "other folders are enrolled in $CAP; take them out first:"$'\n'"$(others)"; }
+clear_home() {
+  rm -rf "$CAP"/active "$CAP"/.active.* "$CAP"/.apply.lock "$CAP"/tmp "$CAP"/{active,consumers,consumer-bindings}.json "$ROOT"
+  rmdir "$CAP" 2>/dev/null || true
+}
+
+clients() {
+  local missing=''
+  if [ "$(command -v git)" = /usr/bin/git ]; then xcode-select -p >/dev/null 2>&1 || missing='Git (xcode-select --install)'
+  else command -v git >/dev/null || missing=Git; fi
+  command -v claude >/dev/null || missing="${missing:+$missing, }Claude Code"
+  command -v codex >/dev/null || missing="${missing:+$missing, }Codex"
+  [ -z "$missing" ] || die "missing on this computer: $missing"
+}
+
+fetch() {                                                               # <file of the release> <where to>
+  if [ -n "$FROM" ]; then cp "$FROM/$1" "$2"
+  else curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -o "$2" "$SOURCE/releases/download/$TAG/$1"; fi ||
+    die "no $1 in the release $TAG; nothing was written"
+}
+
+# The installer of the console keeps its lock and its approvals in a project. This folder is one that holds nothing else.
+account_folder() {                                                      # <folder>
+  local text
+  mkdir -p "$1"/{config,tasks,scripts,.ai-harness,.codex,.claude/agents}
+  for text in CLAUDE.md AGENTS.md .codex/config.toml; do : > "$1/$text"; done
+  for text in config/project-hooks.json .claude/settings.json .codex/hooks.json; do say '{}' > "$1/$text"; done
+  say '#!/bin/sh' > "$1/scripts/generate_codex_derivatives.sh"
+  cp "$TREE/config/capability-sources.json" "$1/config/"
+  say "{\"active_package_digest_acknowledgements\": {\"mir-lifecycle-hooks\": \"$HOOKS\", \"mir-mcp\": \"$SERVER\"}}" \
+    > "$1/config/capability-acknowledgements.local.json"
+}
+
+install_release() {
+  TAG="$1"; clients
+  [ ! -s "$POINTER" ] || [ "$(cat "$POINTER")" = "$CAP" ] || die "this account has an installation in $(cat "$POINTER"); renew it the way it was made"
+  [ ! -e "$CAP/active.json" ] || [ -d "$ROOT" ] || die "$CAP was installed in another way; renew it that way"
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/mir-yoke.XXXXXX")"; WORK="$(cd "$WORK" && pwd -P)"
+  trap 'rm -rf "$WORK"' EXIT
+  local seen="$CAP" now; now="$(field "$CAP/active.json" commit)"
+  if cut_off; then
+    alone; seen="$WORK/none"; now="an installation that was cut off, or that runs at this moment; it is cleared away first"
+    [ -z "$(find "$CAP/.apply.lock" -maxdepth 0 -mmin -5 2>/dev/null)" ] || [ -n "$TRIAL" ] || die "an installation started less than five minutes ago; wait for it, or try again then"
+  fi
+
+  # 1. The release: one archive, and the file of the same release that names its digest.
+  local archive="mir-yoke-$TARGET.tar.gz" named got program native
+  fetch SHA256SUMS "$WORK/SHA256SUMS"; fetch "$archive" "$WORK/$archive"
+  named="$(awk -v name="$archive" '$2 == name { print $1 }' "$WORK/SHA256SUMS")"; got="$(digest "$WORK/$archive")"
+  [ "$got" = "$named" ] || die "$archive is damaged or not of this release (SHA-256 $got, named ${named:-nowhere}); nothing was written"
+  tar -xzf "$WORK/$archive" -C "$WORK"
+  [ "$(cat "$WORK/release/VERSION")" = "${TAG#v}" ] || die "the archive holds release $(cat "$WORK/release/VERSION"), not $TAG; nothing was written"
+  native="$(ls "$WORK/release/native")"; program="$WORK/release/native/$native/mir-$TARGET"
+  TREE="$WORK/tree"; git clone -q "$WORK/release/source.git" "$TREE"
+  # The console asks the published addresses. This record says where their files lie, so that it reads no network.
+  say "{\"schema_version\": 1, \"copies\": {\"$SOURCE.git\": \"$WORK/release/source.git\", \"$SOURCE/releases/download/\": \"$WORK/release/native/\"}}" > "$WORK/record.json"
+  export MIR_LOCAL_SOURCE="$WORK/record.json"
+
+  # 2. The plan, made by the console for a folder that goes away again.
+  HOOKS="$("$program" capability digest "$TREE/plugins/mir-lifecycle-hooks")"; SERVER="$("$program" capability digest "$TREE/plugins/mir-mcp")"
+  account_folder "$WORK/account"
+  "$program" capability update --mcp --project-root "$WORK/account" --capability-home "$seen" --json > "$WORK/plan.json" || die "no plan; nothing was written"
+  if [ "$(field "$WORK/plan.json" ready_to_apply)" != true ]; then
+    say "The console would refuse this:" "$(field "$WORK/plan.json" refusal)$(field "$WORK/plan.json" reason)"
+    plutil -extract collisions xml1 -o - "$WORK/plan.json" 2>/dev/null | sed -n 's|.*<string>\(.*\)</string>.*|  a skill of the same name: \1|p'
+    die "nothing was written"
+  fi
+  cat <<PLAN
+Mir Yoke $TAG for the account $(id -un), $TARGET
+  now        ${now:-not installed}
+  then       $(field "$WORK/plan.json" required_commit)
+  archive    SHA-256 $got, as the release names it
+
+Both clients get, for every project of this account:
+  mir-core, mir-code, mir-content   skills
+  mir-lifecycle-hooks               programs that run at the start and the end of a session, with a prompt and before a tool
+                                    $HOOKS
+  mir-mcp                           a local server with five read-only tools
+                                    $SERVER
+  Your yes approves these two packages, which run code, with exactly these bytes.
+
+Written:
+  $DATA   packages, programs, the memory of this installer
+  $CLAUDE_HOME, $CODEX   by \`claude plugin\` and \`codex plugin\`; and five commands in $CLAUDE_HOME/commands
+  $LINK   a link to the console
+  $POINTER   where the console is
+Your instructions, permissions, MCP servers and projects stay. Copies of both settings files come first.
+Way back: bash $0 back
+PLAN
+  agree "$got"
+
+  # 3. The installation. The console takes everything back when it fails or is stopped.
+  local backup own old="$WORK/old"
+  backup="$DATA/backups/$(date -u +%Y%m%dT%H%M%SZ)"; (umask 077; mkdir -p "$backup" "$DATA")
+  for own in "$CLAUDE_HOME/settings.json" "$CODEX/config.toml"; do [ ! -f "$own" ] || cp -p "$own" "$backup/"; done
+  trap '' HUP TERM                                                       # a closed window does not cut it off; Ctrl-C takes it back
+  ! cut_off || clear_home
+  mkdir -p "$old"; [ ! -d "$ROOT" ] || cp -Rp "$ROOT/." "$old/"
+  account_folder "$ROOT"
+  if ! "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then
+    rm -rf "$ROOT"; [ ! -f "$old/.mir/capability-lock.json" ] || cp -Rp "$old" "$ROOT"
+    die "not installed; what stood before is in force"
+  fi
+  mkdir -p "$CLAUDE_HOME/commands" "${LINK%/*}"
+  for own in "$ROOT"/.claude/commands/*.md; do
+    named="$CLAUDE_HOME/commands/${own##*/}"
+    if [ ! -e "$named" ] || cmp -s "$named" "$old/.claude/commands/${own##*/}"; then cp "$own" "$named"
+    elif ! cmp -s "$named" "$own"; then say "kept: $named is not from Mir Yoke"; fi
+  done
+  if [ ! -e "$LINK" ] && [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" = "$CONSOLE" ]; then ln -sf "$CONSOLE" "$LINK"
+  else say "kept: $LINK is another program; the console is $CONSOLE"; fi
+  say "" "Installed: Mir Yoke $TAG. Now open a new session in each client, look at the hooks that it shows, and trust them there."
+  case ":$PATH:" in *":${LINK%/*}:"*) ;; *) say "Add ${LINK%/*} to your PATH, so that \`mir\` is found." ;; esac
+  say "Your own global settings: bash $0 profile <folder>. A project: mir init guide <folder>"
+}
+
+apply_profile() {
+  [ -x "$CONSOLE" ] || die "install a release first"
+  [ $# -gt 0 ] || die "name the profile folder"
+  local plan code=0; [ -z "$TRIAL" ] || set -- "$@" --home "$HOME"
+  plan="$("$CONSOLE" init account plan "$@")" || code=$?
+  say "$plan"; [ "$code" = 0 ] || [ "$code" = 3 ] || exit "$code"
+  plan="$(say "$plan" | sed -n 's/^plan: //p')"; agree "$plan"
+  "$CONSOLE" init account apply "$@" --plan "$plan"
+}
+
+take_away() {
+  [ -d "$ROOT" ] || die "no installation of this script in $DATA"
+  alone
+  local name client commit; commit="$(field "$CAP/active.json" commit)"; commit="${commit:-cut-off}"
+  cat <<PLAN
+Take Mir Yoke ($commit) away from the account $(id -un):
+  the five plugins and their marketplace, from both clients
+  the unchanged commands in $CLAUDE_HOME/commands, $LINK and $POINTER
+  $CAP and $ROOT
+What stays: copies of your settings files in $DATA/backups, and each project with its files. Its Mir hooks no longer run.
+PLAN
+  [ ! -f "$HOME/.local/state/mir/account-profile/receipt.json" ] || say "The settings of a profile stay, too. To take them back, do that first: mir init account restore"
+  agree "$commit"
+  for client in claude codex; do
+    command -v "$client" >/dev/null || die "$client is missing, so its plugins cannot leave; nothing more was removed"
+    for name in "${PLUGINS[@]}"; do
+      if [ "$client" = claude ]; then claude plugin uninstall "$name@mir-yoke" --scope user; else codex plugin remove "$name@mir-yoke" --json; fi
+    done >/dev/null 2>&1 </dev/null || true
+    if [ "$client" = claude ]; then claude plugin marketplace remove mir-yoke --scope user; else codex plugin marketplace remove mir-yoke --json; fi >/dev/null 2>&1 </dev/null || true
+    ! "$client" plugin list --json </dev/null | grep -q '@mir-yoke' || die "$client still lists a plugin of mir-yoke; remove it there and run this again"
+  done
+  for name in "$ROOT"/.claude/commands/*.md; do
+    ! cmp -s "$name" "$CLAUDE_HOME/commands/${name##*/}" || rm "$CLAUDE_HOME/commands/${name##*/}"
+  done
+  [ "$(readlink "$LINK")" != "$CONSOLE" ] || rm "$LINK"
+  [ ! -f "$POINTER" ] || [ "$(cat "$POINTER")" != "$CAP" ] || rm "$POINTER"
+  clear_home
+  say "" "Taken away."
+}
+
+case "$VERB" in
+  v[0-9]*) install_release "$VERB" ;;
+  profile) apply_profile "${WORDS[@]:1}" ;;
+  back) take_away ;;
+  *) sed -n '2,11p' "$0" | cut -c3-; exit 2 ;;
+esac
