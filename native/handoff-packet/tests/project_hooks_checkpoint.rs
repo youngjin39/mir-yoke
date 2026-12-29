@@ -171,3 +171,42 @@ fn plugin_checkpoints_disable_optional_git_locks() {
         );
     }
 }
+
+/// The snapshot and `mir loop` read the same plan, so they see the same open steps.
+#[test]
+fn the_snapshot_names_each_open_step_that_the_loop_reads() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut command = frozen::prepare(root);
+    fs::create_dir_all(root.join("project/tasks")).unwrap();
+    let plan = "## Active\n\
+        Step 1: DONE | first\n\
+        Step 2: read the parser | CLOSED\n\
+        Step 3: write the parser | TODO | brief=a.md\n\
+        Step 4: DOING | test the parser\n\
+        Step 5: pending\n\
+        Step 6: SUPERSEDED | old\n\
+        Step 7: only words\n\
+        - [ ] a box\n";
+    fs::write(root.join("project/tasks/plan.md"), plan).unwrap();
+    assert!(
+        command
+            .arg("pre-compact")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let handoff = root.join("project/tasks/handoffs/session-handoff-LATEST.md");
+    let text = fs::read_to_string(handoff).unwrap();
+    let items = text.split("### Active Plan Items\n").nth(1).unwrap();
+    let items = items.split("\n\n").next().unwrap();
+    assert_eq!(
+        items,
+        "- Step 3: write the parser | TODO | brief=a.md\n\
+         - Step 4: DOING | test the parser\n\
+         - Step 5: pending\n\
+         - a box"
+    );
+}

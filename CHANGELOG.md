@@ -53,7 +53,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `started_at`; what is lost is the comparison of that time with the time limit of the job. The `sweep` of
   a project's own copy stays, with `--apply`.
 - Only the `mir` of an account has the command `executor`. Every other console, and Windows, refuses it
-  with exit 127 and `mir: account executor unavailable; sync Mir capabilities for this account`. They
+  with exit 127 and names the one that has it, `bin/mir` of the installed plugin `mir-lifecycle-hooks`. They
   started the Python executor before. `mir policy resolve` starts the pinned program itself.
 - The Python executor `tools/mir_executor/` and the tool that copied it into projects,
   `tools/executor_sync.py`, left the package and the wheel. Nothing in Mir Yoke starts an executor in
@@ -343,6 +343,26 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- The write guard judges a forced push by the branch of the folder in which the session works: another work tree, or a folder
+  inside one. It looked at the root of the project only, so `git push -f` on `main` passed from any subfolder.
+  A folder written with `~` or `$HOME` counts, too, and a `cd` in `( ... )` ends with the bracket.
+- The write guard refuses a `git clean -x` or `-X` that would delete `.mir/memory.db`. Git ignores that file and no commit holds
+  it. A dry run, `-e .mir` and a clean of named folders without the database pass; `-e .mir/memory.db` does not, because it
+  leaves the log of the database, which can hold the last facts, to the cleaning. An `rm` of the database is refused from every
+  folder, also without `-f`.
+- The write guard refuses a download that a shell runs without a pipe, such as `sh -c "$(curl …)"` and `bash <(curl …)`, and
+  one that goes to `/bin/bash`, `env bash` or `NAME=value bash`, also behind `tee`, `|&`, `exec` or `nohup`. Only a pipe to the
+  bare name of the shell was refused.
+- The write guard no longer takes the option of `docker build --rm -f ./Dockerfile .` for a removal, and a delegated session may
+  read `tasks/plan.md` with `2>/dev/null` in the command. A `cp`, `mv`, `tee`, `dd` or `truncate` that starts the command and
+  writes this file is refused, too.
+- `mir context pull` no longer ends without an answer when a passage of many short lines reaches the size limit of the answer.
+- A settings file nested many thousand levels deep, which the evidence of an adoption names, no longer ends the guard. It is
+  refused as unreadable.
+- `mir memory ingest-md` stores a document again that `reconcile-missing` had ended and that came back unchanged. It answered
+  `no_op[unchanged]`, and the text stayed out of every search.
+- `mir memory reconcile-missing --db` from another folder no longer ends the facts of documents that are still in their project.
+- The snapshot of a compaction names every open step that `mir loop` reads, such as `Step 2: text | TODO`.
 - The write guard finds a forced or recursive removal by its words: a target in quotes, in second place, after `--`, with
   `-rfv`, the long options or `${HOME}`. An exact path below a folder `tmp` passes in quotes. `git commit -n` counts like
   its long form, and secret names, `.git` and `.mir/memory.db` are protected in any case of the letters.
@@ -375,6 +395,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - PreCompact replaces a file at the path of `recovery_file` only when that file is a snapshot, and never one in `.git` or
   the memory database. A refresh that failed prints one line, and the log of the hooks has exit code 1 for it.
 - `mir-mcp` answers `ping`, also before the session is open.
+- The write guard refuses a push that deletes a protected branch (`--delete`, `-d` or `:main`), and a Git command that
+  switches the hooks off with `core.hooksPath` (empty or `/dev/null`). A forced push without a branch counts for the
+  branch of the folder that a `cd` before it names.
 - The write guard refuses a forced push to a protected branch also as `git -C <folder> push --force`, as
   `HEAD:main` and in the quoted command of `ssh`. It let these through before.
 - Codex refuses a tool call when it cannot run the guard of `mir-lifecycle-hooks`

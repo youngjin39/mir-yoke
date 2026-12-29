@@ -6,7 +6,11 @@
 //! ones of `shell_texts` are: not `tar --to-command` or `tmux new-session`.
 //!
 //! Two repositories hold this file with the same bytes; a change in one belongs in the other, too.
-use std::ops::Range;
+use std::{
+    fs,
+    ops::Range,
+    path::{Path, PathBuf},
+};
 
 /// The longest spelling first.
 const OPERATORS: &[&str] = &[
@@ -47,13 +51,11 @@ pub enum Search {
     Merge,
     /// `git commit`
     Commit,
-    /// `git push` with force to `main`, `master` or a release
-    ForcePush,
     /// `git` that writes the history of a shared branch anew
     Rewrite,
     /// `rm` with force or recursion on a target that is not plainly inside the project
     Removal,
-    /// `git commit -n`, the short form of `--no-verify`
+    /// `git commit -n`, the short form of `--no-verify`, and Git with its hooks switched off
     NoVerify,
     /// One of these programs
     Program(&'static [&'static str]),
@@ -77,29 +79,6 @@ impl Search {
                         .all(|v| words.next().is_some_and(|w| w == v))
             }
             Self::Commit => git(name, args).first().is_some_and(|v| v == "commit"),
-            Self::ForcePush => {
-                let words = git(name, args);
-                let mut value = false;
-                words.first().is_some_and(|v| v == "push")
-                    && words.iter().any(|v| {
-                        let skip = value;
-                        // `-o` is the only short flag with a value: the rest of its word, or the
-                        // next word.
-                        let flags = v.strip_prefix('-').filter(|v| !v.starts_with('-'));
-                        let flags = flags.unwrap_or("");
-                        value = !skip && flags.split_once('o').is_some_and(|(_, v)| v.is_empty());
-                        let flags = flags.split('o').next().unwrap_or("");
-                        !skip
-                            && (flags.contains('f')
-                                || v.starts_with("--force")
-                                || v.starts_with('+'))
-                    })
-                    && words.iter().any(|v| {
-                        v.trim_start_matches('+')
-                            .split([':', '/'])
-                            .any(|v| ["main", "master"].contains(&v) || v.starts_with("release"))
-                    })
-            }
             Self::Rewrite => match git(name, args) {
                 [reset, hard, to, ..] if reset == "reset" && hard == "--hard" => {
                     to.starts_with("origin")
@@ -112,8 +91,20 @@ impl Search {
             },
             Self::Removal => name == "rm" && removes_outside(args),
             Self::NoVerify => match git(name, args) {
-                [commit, words @ ..] if commit == "commit" => skips_hooks(words),
-                _ => false,
+                [commit, words @ ..] if commit == "commit" && skips_hooks(words) => true,
+                [config, words @ ..] if config == "config" => words
+                    .windows(2)
+                    .any(|pair| without_hooks(&pair[0], &pair[1])),
+                words @ [verb, ..] => {
+                    HOOKED.contains(&verb.as_str())
+                        && options(args, words).any(|(option, value)| {
+                            option == "-c"
+                                && value
+                                    .split_once('=')
+                                    .is_some_and(|(key, value)| without_hooks(key, value))
+                        })
+                }
+                [] => false,
             },
             Self::Program(names) => names.contains(&name),
         }
@@ -144,9 +135,100 @@ fn removes_outside(args: &[String]) -> bool {
                     && (["/", "~", "$HOME", "${HOME", "*", ".*", "./"]
                         .iter()
                         .any(|start| target.starts_with(start))
-                        || [".", ".git", ".mir"].contains(&parts.join("/").as_str())
+                        || target == "."
+                        || matches!(&parts[..], [one] if [".git", ".mir"].iter().any(|v| can_be(one, v)))
+                        // `.git/*`: the commits that nobody pushed are nowhere else.
+                        || matches!(&parts[..], [git, one] if can_be(git, ".git")
+                            && ["HEAD", "objects", "refs"].iter().any(|v| can_be(one, v)))
                         || target.starts_with(".mir/memory.db"))
         })
+}
+
+/// Whether the shell can make `name` out of this word, which holds no `/`. A pattern takes a hidden
+/// name only when it starts with the dot itself.
+pub fn can_be(word: &str, name: &str) -> bool {
+    if !word.contains(PATTERN) {
+        return word.eq_ignore_ascii_case(name);
+    }
+    if name.starts_with('.') && word.starts_with(['*', '?', '[']) {
+        return false;
+    }
+    let (word, name): (Vec<_>, Vec<_>) = (word.chars().collect(), name.chars().collect());
+    let mut at = vec![false; name.len() + 1];
+    at[0] = true;
+    read_pattern(&word, &name, at)[name.len()]
+}
+
+const PATTERN: [char; 4] = ['*', '?', '[', '{'];
+
+/// Every place in `name` at which the word can end when it starts at one of the places `at`.
+fn read_pattern(mut word: &[char], name: &[char], mut at: Vec<bool>) -> Vec<bool> {
+    let step = |at: &[bool], fits: &dyn Fn(char) -> bool| {
+        let mut next = vec![false; at.len()];
+        for (i, found) in name.iter().enumerate() {
+            next[i + 1] = at[i] && fits(*found);
+        }
+        next
+    };
+    while let [first, rest @ ..] = word {
+        word = rest;
+        let end = |close: char| rest.iter().skip(1).position(|v| *v == close).map(|i| i + 1);
+        match first {
+            '*' => {
+                let start = at.iter().position(|v| *v).unwrap_or(at.len());
+                at[start..].fill(true);
+            }
+            '?' => at = step(&at, &|_| true),
+            // What stands in the brackets does not count: any character fits.
+            '[' if end(']').is_some() => {
+                at = step(&at, &|_| true);
+                word = &rest[end(']').unwrap_or(0) + 1..];
+            }
+            '{' if end('}').is_some_and(|i| rest[..i].contains(&',')) => {
+                let close = end('}').unwrap_or(0);
+                let mut next = vec![false; at.len()];
+                for one in rest[..close].split(|v| *v == ',') {
+                    let ends = read_pattern(one, name, at.clone());
+                    next.iter_mut().zip(ends).for_each(|(v, end)| *v |= end);
+                }
+                (at, word) = (next, &rest[close + 1..]);
+            }
+            _ => at = step(&at, &|v| v == *first),
+        }
+    }
+    at
+}
+
+/// Whether this word of a command in `folder` stands for `file`, whose path is resolved, or with
+/// `whole` for a folder that holds it. The word can be a pattern.
+pub fn reaches(folder: &Path, word: &str, file: &Path, whole: bool) -> bool {
+    let start = if word.starts_with('/') {
+        Path::new("/")
+    } else {
+        folder
+    };
+    let parts: Vec<_> = word.split('/').filter(|v| !["", "."].contains(v)).collect();
+    // A link goes away itself, not what it points to.
+    let path = start.join(parts.join("/"));
+    let known = if path.is_dir() && !path.is_symlink() {
+        parts.len()
+    } else {
+        parts.len().saturating_sub(1)
+    };
+    let known = parts
+        .iter()
+        .position(|v| v.contains(PATTERN))
+        .unwrap_or(known);
+    let Ok(place) = start.join(parts[..known].join("/")).canonicalize() else {
+        return false;
+    };
+    let Ok(rest) = file.strip_prefix(place) else {
+        return false;
+    };
+    let rest: Vec<_> = rest.iter().map(|v| v.to_str().unwrap_or("")).collect();
+    let tail = &parts[known..];
+    (tail.len() == rest.len() || whole && tail.len() < rest.len())
+        && tail.iter().zip(rest).all(|(word, name)| can_be(word, name))
 }
 
 /// Whether the words of `git commit` hold `-n`, also in a group. The value of another option does
@@ -180,6 +262,277 @@ fn skips_hooks(words: &[String]) -> bool {
         }
     }
     false
+}
+
+/// The subcommands of `git` that ask a hook before they write or send.
+const HOOKED: &[&str] = &[
+    "commit",
+    "push",
+    "merge",
+    "pull",
+    "rebase",
+    "am",
+    "cherry-pick",
+    "revert",
+];
+
+/// Whether this setting leaves Git without any hook.
+fn without_hooks(key: &str, value: &str) -> bool {
+    key.eq_ignore_ascii_case("core.hooksPath") && matches!(value, "" | "/dev/null")
+}
+
+/// The options of `git` before its subcommand, each with the word behind it. `words` is what `git`
+/// gives for the same words.
+fn options<'a>(args: &'a [String], words: &[String]) -> impl Iterator<Item = (&'a str, &'a str)> {
+    args[..args.len() - words.len()]
+        .windows(2)
+        .map(|pair| (pair[0].as_str(), pair[1].as_str()))
+}
+
+/// The folder that a word names. The reader leaves `~` and `$HOME` as they are written.
+fn named(folder: &Path, to: &str, home: Option<&Path>) -> PathBuf {
+    let below = ["~", "$HOME", "${HOME}"]
+        .iter()
+        .find_map(|start| to.strip_prefix(start))
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    match (below, home) {
+        (Some(rest), Some(home)) => home.join(rest.trim_start_matches('/')),
+        _ => folder.join(to),
+    }
+}
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+/// The folder of the next command after this start, if it is a `cd`. One that is not there, such as
+/// another variable, changes nothing.
+pub fn follows_cd(start: &Start, folder: &mut PathBuf) -> bool {
+    if start.name != "cd" {
+        return false;
+    }
+    let to = start.args.iter().find(|v| !v.starts_with('-'));
+    let to = to.map(|v| named(folder, v, home().as_deref()));
+    if let Some(to) = to.filter(|v| v.is_dir()) {
+        *folder = to;
+    }
+    true
+}
+
+/// The folder in which `git` works: this one, or the one of its `-C`. `words` is what `git` gives.
+pub fn git_folder(start: &Start, words: &[String], folder: &Path) -> PathBuf {
+    options(start.args, words)
+        .filter(|(option, _)| *option == "-C")
+        .fold(folder.to_path_buf(), |folder, (_, to)| {
+            named(&folder, to, home().as_deref())
+        })
+}
+
+/// The branch that is checked out in the work tree of this folder, read without starting Git.
+fn checked_out(folder: &Path) -> Option<String> {
+    let folder = folder.canonicalize().ok()?;
+    let folder = folder.ancestors().find(|v| v.join(".git").exists())?;
+    let mut git = folder.join(".git");
+    if git.is_file() {
+        // A linked work tree names its folder in a file.
+        let line = fs::read_to_string(&git).ok()?;
+        git = folder.join(
+            line.trim_end_matches(['\r', '\n'])
+                .strip_prefix("gitdir: ")?,
+        );
+    }
+    let head = fs::read_to_string(git.join("HEAD")).ok()?;
+    Some(
+        head.trim_end_matches(['\r', '\n'])
+            .strip_prefix("ref: refs/heads/")?
+            .to_owned(),
+    )
+}
+
+/// Whether a push forces or deletes a branch that is `protected`. A push that names no branch, or
+/// `HEAD`, counts as the branch that is checked out: in `root`, or in the folder of a `cd` before it
+/// or of `git -C`.
+pub fn forces_protected(root: &Path, command: &str, protected: impl Fn(&str) -> bool) -> bool {
+    let found = starts(command, root.to_path_buf(), |start, folder| {
+        if follows_cd(start, folder) {
+            return false;
+        }
+        let words = git(start.name, start.args);
+        if words.first().is_none_or(|v| v != "push") {
+            return false;
+        }
+        let (mut force, mut delete, mut all) = (false, false, false);
+        let mut names = Vec::new();
+        let mut rest = words[1..].iter().map(String::as_str);
+        while let Some(word) = rest.next() {
+            match word {
+                // It forces and deletes every branch without a further word.
+                "--mirror" => return true,
+                "--delete" => delete = true,
+                "--all" | "--branches" => all = true,
+                "--push-option" | "--repo" | "--receive-pack" | "--exec" => {
+                    rest.next();
+                }
+                _ if word.starts_with("--force") => force = true,
+                _ if word.starts_with("--") => (),
+                _ => match word.strip_prefix('-') {
+                    Some(flags) => {
+                        // `-o` is the only short flag with a value: the rest of its word, or the
+                        // next word.
+                        let (flags, value) = flags.split_once('o').unwrap_or((flags, "-"));
+                        force |= flags.contains('f');
+                        delete |= flags.contains('d');
+                        if value.is_empty() {
+                            rest.next();
+                        }
+                    }
+                    None => names.push(word),
+                },
+            }
+        }
+        force |= names.iter().any(|v| v.starts_with('+'));
+        if force && all {
+            return true;
+        }
+        let known = |v: &&str| {
+            let name = v.trim_start_matches('+').rsplit(':').next();
+            (force || delete || v.starts_with(':')) && name.is_some_and(&protected)
+        };
+        if names.iter().any(known) {
+            return true;
+        }
+        // The first name is the remote, the ones after it are the branches.
+        let mut named = names.iter().skip(1);
+        let current = |v: &&str| matches!(v.trim_start_matches('+'), "HEAD" | "@");
+        if !force || names.len() > 1 && !named.any(current) {
+            return false;
+        }
+        checked_out(&git_folder(start, words, folder)).is_some_and(|v| protected(&v))
+    });
+    found == Some(true)
+}
+
+/// Whether a forced `git clean` with `-x` or `-X`, which also deletes what Git ignores, takes something
+/// that the gate protects. `takes` sees the places that it cleans and the exclusions that keep a file;
+/// with `-X` there are none, because an exclusion then names one more file to delete.
+pub fn cleans(folder: &Path, command: &str, takes: impl Fn(&[PathBuf], &[&str]) -> bool) -> bool {
+    let found = starts(command, folder.to_path_buf(), |start, folder| {
+        if follows_cd(start, folder) {
+            return false;
+        }
+        let words = git(start.name, start.args);
+        if words.first().is_none_or(|v| v != "clean") {
+            return false;
+        }
+        let (mut force, mut dry, mut ignored, mut only) = (false, false, false, false);
+        let mut kept = Vec::new();
+        let mut targets = Vec::new();
+        let mut rest = words[1..].iter().map(String::as_str);
+        while let Some(word) = rest.next() {
+            match word {
+                "--" => targets.extend(rest.by_ref()),
+                "--force" => force = true,
+                "--dry-run" => dry = true,
+                "--exclude" => kept.extend(rest.next()),
+                _ if word.starts_with("--") => kept.extend(word.strip_prefix("--exclude=")),
+                _ => match word.strip_prefix('-') {
+                    Some(flags) => {
+                        // The value of `-e` is the rest of its word, or the next word.
+                        let (flags, value) = match flags.split_once('e') {
+                            Some((flags, "")) => (flags, rest.next()),
+                            Some((flags, value)) => (flags, Some(value)),
+                            None => (flags, None),
+                        };
+                        force |= flags.contains('f');
+                        dry |= flags.contains('n');
+                        ignored |= flags.contains(['x', 'X']);
+                        only |= flags.contains('X');
+                        kept.extend(value);
+                    }
+                    None => targets.push(word),
+                },
+            }
+        }
+        if !force || dry || !ignored {
+            return false;
+        }
+        if only {
+            kept.clear();
+        }
+        if targets.is_empty() {
+            targets.push(".");
+        }
+        let folder = git_folder(start, words, folder);
+        let targets: Vec<_> = targets.iter().map(|v| folder.join(v)).collect();
+        takes(&targets, &kept)
+    });
+    found == Some(true)
+}
+
+/// Whether a `git clean` takes an `.env` away: the values in it are nowhere else.
+pub fn cleans_env(folder: &Path, command: &str) -> bool {
+    cleans(folder, command, |targets, kept| {
+        let mut left = 20_000;
+        targets
+            .iter()
+            .any(|v| holds_env(v, &mut Vec::new(), kept, &mut left))
+    })
+}
+
+/// Folders that a program makes anew. An `.env` in them is its copy.
+const MADE: &[&str] = &[
+    ".dart_tool",
+    ".next",
+    ".venv",
+    "build",
+    "dist",
+    "node_modules",
+    "target",
+    "venv",
+];
+
+/// Whether an `.env`, or an `.env.local` that by custom no commit holds, lies here and no exclusion
+/// keeps it. `below` is the way from the place that is cleaned. The search ends after `left` entries.
+fn holds_env(path: &Path, below: &mut Vec<String>, kept: &[&str], left: &mut usize) -> bool {
+    let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("");
+    let Ok(entry) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !entry.is_dir() {
+        let env = name == ".env" || name.starts_with(".env.") && name.ends_with(".local");
+        return env && !kept.iter().any(|v| excludes(v, below, name));
+    }
+    // Git leaves a repository in this one alone.
+    let nested = !below.is_empty() && path.join(".git").exists();
+    if nested || below.len() > 6 || [".git"].iter().chain(MADE).any(|v| *v == name) {
+        return false;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        if *left == 0 {
+            return false;
+        }
+        *left -= 1;
+        below.push(entry.file_name().to_string_lossy().into_owned());
+        let found = holds_env(&entry.path(), below, kept, left);
+        below.pop();
+        if found {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether this exclusion of `git clean` keeps the file `name`, which lies at `below`.
+fn excludes(pattern: &str, below: &[String], name: &str) -> bool {
+    let anywhere = pattern.strip_prefix("**/").unwrap_or(pattern);
+    let anywhere = anywhere.trim_end_matches('/');
+    if anywhere.contains('/') {
+        let parts: Vec<_> = anywhere.trim_start_matches('/').split('/').collect();
+        return parts.len() <= below.len() && parts.iter().zip(below).all(|(v, w)| can_be(v, w));
+    }
+    can_be(anywhere, name) || below.iter().any(|v| can_be(anywhere, v))
 }
 
 /// The words of `git` from its subcommand on, without the options that stand before it.
@@ -908,6 +1261,8 @@ impl<S: Clone, F: FnMut(&Start, &mut S) -> bool> Reader<S, F> {
         let mut complete = read.complete;
         let mut piped = None;
         let mut words = Vec::new();
+        // What `( ... )` changes ends with it.
+        let mut outside = Vec::new();
         for (i, token) in read.tokens.into_iter().enumerate() {
             if !token.operator || !BOUNDARIES.contains(&token.text.as_str()) {
                 words.push(token);
@@ -926,6 +1281,13 @@ impl<S: Clone, F: FnMut(&Start, &mut S) -> bool> Reader<S, F> {
             }
             piped = stdin.filter(|v| words.is_empty() || token.text == "|" && self.has_room(v));
             words.clear();
+            if token.text == "(" {
+                outside.push(self.state.clone());
+            } else if token.text == ")"
+                && let Some(state) = outside.pop()
+            {
+                self.state = state;
+            }
         }
         // Bash does not run the last command of a text that does not end.
         for (_, text) in inner {
@@ -2004,7 +2366,6 @@ mod tests {
             for (program, search) in [
                 ("codex exec x", Search::CodexExec),
                 ("gh pr merge 42", Search::Merge),
-                ("git push -f origin main", Search::ForcePush),
                 ("git reset --hard origin/main", Search::Rewrite),
                 ("rm x", Search::Program(&["shred", "rm"])),
             ] {
@@ -2458,34 +2819,6 @@ mod tests {
             ("gitk commit", Search::Commit, false),
             ("git -C", Search::Commit, false),
             ("git", Search::Commit, false),
-            ("git push origin main --force", Search::ForcePush, true),
-            (
-                "git push --force-with-lease origin 'master'",
-                Search::ForcePush,
-                true,
-            ),
-            ("git push origin +HEAD:release/1.0", Search::ForcePush, true),
-            ("git push +main", Search::ForcePush, true),
-            ("git -C x push -f origin main", Search::ForcePush, true),
-            ("git push -fu origin main", Search::ForcePush, true),
-            ("git push -4uf origin main", Search::ForcePush, true),
-            ("git push -fo x origin main", Search::ForcePush, true),
-            ("git push -o x -f origin main", Search::ForcePush, true),
-            // The value of `-o` holds no flags.
-            ("git push -of origin main", Search::ForcePush, false),
-            ("git push -uoff origin main", Search::ForcePush, false),
-            ("git push -uo -f origin main", Search::ForcePush, false),
-            (
-                "git push --follow-tags origin main",
-                Search::ForcePush,
-                false,
-            ),
-            ("git push origin main", Search::ForcePush, false),
-            ("git push -f origin dev", Search::ForcePush, false),
-            ("git push -f origin dev;echo main", Search::ForcePush, false),
-            ("git push origin main;echo -f", Search::ForcePush, false),
-            ("git stash push -f main", Search::ForcePush, false),
-            ("git -C main push -f origin dev", Search::ForcePush, false),
             ("git -C x reset --hard origin/main", Search::Rewrite, true),
             ("git -c a=b rebase --onto main x", Search::Rewrite, true),
             ("git -C x filter-branch --all", Search::Rewrite, true),
@@ -2594,6 +2927,14 @@ mod tests {
             ("env -S load;use", false),
             ("bash <<<load;use", false),
             ("trap load EXIT;use", false),
+            ("(load);use", false),
+            ("(load;use)", true),
+            ("(load;a) && use", false),
+            ("load;(a);use", true),
+            ("load;(use)", true),
+            ("(a;(load);use)", false),
+            ("f() { load; };use", true),
+            ("case x in x) load;; esac;use", true),
         ] {
             let found = starts(command, false, |start, loaded| {
                 *loaded |= start.name == "load";
@@ -2616,9 +2957,20 @@ mod tests {
             ("rm -rf ${HOME}/x", true),
             ("rm -rf build/../..", true),
             ("rm -rf .git", true),
+            ("rm -rf .g*", true),
+            ("rm -rf .[!.]*", true),
+            ("rm -rf .?*", true),
+            ("rm -rf .{venv,git}", true),
+            ("rm -rf .git/*", true),
+            ("rm -rf .git/objects/", true),
+            ("rm -rf .{venv,next} .pytest* .m[a-h]*x {build,dist}", false),
             ("rm -rf .mir/", true),
             ("rm -f .mir/memory.db-wal", true),
             ("rm -f .mir/logs/x.jsonl .git/index.lock", false),
+            (
+                "rm -rf .git/*.lock .git/rebase-* .git/hooks/* .git/refs/old",
+                false,
+            ),
             ("true; sudo rm -r ~/x", true),
             ("rm -rf /tmp", true),
             ("rm -rf '/a/tmp/'", true),
@@ -2652,24 +3004,153 @@ mod tests {
             ("git commit --message -n", false),
             ("git push -n", false),
             ("git log -n 3", false),
+            ("git -c core.hooksPath=/dev/null commit -m x", true),
+            ("git -C x -c core.hookspath= push origin dev", true),
+            ("git config core.hooksPath /dev/null", true),
+            ("git config --local core.hooksPath ''", true),
+            ("git -C x config set core.hooksPath /dev/null", true),
+            // Reading asks no hook, and another folder of hooks is no bypass.
+            ("git -c core.hooksPath=/dev/null status", false),
+            ("git -c core.hooksPath=.githooks commit -m x", false),
+            ("git config core.hooksPath .githooks", false),
+            ("git config --get core.hooksPath", false),
+            ("git commit -m 'core.hooksPath= /dev/null'", false),
         ] {
             assert_eq!(runs(command, Search::NoVerify), Some(expected), "{command}");
         }
     }
 
     #[test]
+    fn a_push_is_judged_by_its_words() {
+        // No branch is checked out there, so only a name counts.
+        let nowhere = Path::new("/nowhere");
+        let protected = |v: &str| {
+            v.split('/')
+                .any(|v| ["main", "master"].contains(&v) || v.starts_with("release"))
+        };
+        for (command, expected) in [
+            ("git push origin main --force", true),
+            ("git push --force-with-lease origin 'master'", true),
+            ("git push origin +HEAD:release/1.0", true),
+            ("git push +main", true),
+            ("git -C x push -f origin main", true),
+            ("git push -fu origin main", true),
+            ("git push -4uf origin main", true),
+            ("git push -fo x origin main", true),
+            ("git push -o x -f origin main", true),
+            ("git push origin +x:refs/heads/master", true),
+            ("git push -f origin release-1.2", true),
+            ("git push --mirror", true),
+            ("git push private --mirror", true),
+            ("git push -f --all", true),
+            // The value of an option holds no flags.
+            ("git push -of origin main", false),
+            ("git push -uoff origin main", false),
+            ("git push -uo -f origin main", false),
+            ("git push --push-option -f origin main", false),
+            ("git push --follow-tags origin main", false),
+            ("git push origin main", false),
+            ("git push --all", false),
+            ("git push -f origin dev", false),
+            ("git push -f origin dev;echo main", false),
+            ("git push origin main;echo -f", false),
+            ("git push -f origin maintenance", false),
+            ("git push -f origin fix/domain", false),
+            ("git push -f origin main:dev", false),
+            ("git stash push -f main", false),
+            ("git -C main push -f origin dev", false),
+            // To delete a branch needs no force.
+            ("git push --delete private main", true),
+            ("git push private --delete main", true),
+            ("git push -d origin release/1.2", true),
+            ("git push private :main", true),
+            ("git push private dev :refs/heads/main", true),
+            ("git push -d origin dev", false),
+            ("git push origin :dev", false),
+            ("git push origin main:dev", false),
+            ("git push -od origin main", false),
+        ] {
+            let found = forces_protected(nowhere, command, protected);
+            assert_eq!(found, expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_word_names_a_folder_below_the_home_folder() {
+        let (here, home) = (Path::new("/here"), Path::new("/own"));
+        for (word, with, without) in [
+            ("~", "/own", "/here/~"),
+            ("~/x", "/own/x", "/here/~/x"),
+            ("$HOME/x", "/own/x", "/here/$HOME/x"),
+            ("${HOME}/x", "/own/x", "/here/${HOME}/x"),
+            ("~you/x", "/here/~you/x", "/here/~you/x"),
+            ("$HOMES/x", "/here/$HOMES/x", "/here/$HOMES/x"),
+            ("x", "/here/x", "/here/x"),
+            ("/x", "/x", "/x"),
+        ] {
+            assert_eq!(named(here, word, Some(home)), Path::new(with), "{word}");
+            assert_eq!(named(here, word, None), Path::new(without), "{word}");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)] // A folder that cannot be made ends the test.
+    fn a_forced_push_without_a_branch_counts_as_the_branch_checked_out() {
+        let temp = std::env::temp_dir().join(format!("shell-read-{}", std::process::id()));
+        let on = |name: &str, branch: &str| {
+            let git = temp.join(name).join(".git");
+            fs::create_dir_all(&git).unwrap();
+            fs::write(git.join("HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
+            temp.join(name)
+        };
+        let (main, topic) = (on("main", "main"), on("topic", "fix/menu"));
+        let linked = temp.join("linked");
+        fs::create_dir(&linked).unwrap();
+        let line = format!("gitdir: {}\n", main.join(".git").display());
+        fs::write(linked.join(".git"), line).unwrap();
+        let bare = temp.join("bare");
+        fs::create_dir(&bare).unwrap();
+        let forces = |root: &Path, command: &str| forces_protected(root, command, |v| v == "main");
+        for command in [
+            "git push -f",
+            "git push --force-with-lease",
+            "git push -f origin",
+            "git push origin -f",
+            "git push -fu origin HEAD",
+            "git push origin +HEAD",
+            "git push -fo x origin",
+            "git fetch && git push --force",
+            "cd nowhere; git push -f",
+        ] {
+            assert!(forces(&main, command), "{command}");
+            assert!(forces(&linked, command), "{command}");
+            assert!(!forces(&topic, command), "{command}");
+            assert!(!forces(&bare, command), "{command}");
+        }
+        for command in [
+            "git -C ../main push -f",
+            "git -c a=b -C ../main push -f",
+            "cd ../main && git push -f",
+            "cd .. && git -C main push -f",
+        ] {
+            assert!(forces(&topic, command), "{command}");
+        }
+        for command in [
+            "git push",
+            "git push origin HEAD",
+            "git push -f origin topic",
+            "git push --follow-tags",
+            "git -C ../topic push -f",
+            "cd ../topic && git push -f",
+        ] {
+            assert!(!forces(&main, command), "{command}");
+        }
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
     fn a_branch_counts_by_its_whole_name() {
         for (command, search, expected) in [
-            ("git push -f origin main", Search::ForcePush, true),
-            (
-                "git push origin +x:refs/heads/master",
-                Search::ForcePush,
-                true,
-            ),
-            ("git push -f origin release/1.2", Search::ForcePush, true),
-            ("git push -f origin release-1.2", Search::ForcePush, true),
-            ("git push -f origin maintenance", Search::ForcePush, false),
-            ("git push -f origin fix/domain", Search::ForcePush, false),
             ("git rebase origin/main", Search::Rewrite, true),
             ("git rebase --onto x main~2", Search::Rewrite, true),
             ("git rebase maintenance", Search::Rewrite, false),
@@ -2705,5 +3186,59 @@ mod tests {
         }
         let _ = runs(&nested, Search::Merge);
         assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_clean_takes_an_env_that_no_exclusion_keeps() {
+        let base = std::env::temp_dir().join(format!("cleans-env-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        for file in ["app/.env", "web/.env.local", "nest/.git/HEAD", "nest/.env"] {
+            let file = base.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "A=1\n").unwrap();
+        }
+        for file in [
+            "made/node_modules/x/.env",
+            "made/build/.env",
+            "made/.env.example",
+        ] {
+            let file = base.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "A=1\n").unwrap();
+        }
+        for (command, expected) in [
+            ("git clean -fdx", true),
+            ("git clean -fdX", true),
+            ("git clean -fdX -e '.env*'", true),
+            ("git clean -xf app", true),
+            ("git clean -fx app/.env", true),
+            ("cd app && git clean -fdx", true),
+            ("git -C app clean -fdx", true),
+            ("git clean -fdx -e .mir", true),
+            // It keeps `.env`, not `.env.local`.
+            ("git clean -fdx -e .env", true),
+            ("git clean -fdx -e /app", true),
+            ("git clean -fdx -e .env app", false),
+            ("git clean -fdx -e '.env*'", false),
+            ("git clean -fdxe '.env*'", false),
+            ("git clean -fdx --exclude='**/.env*'", false),
+            ("git clean -fdx -e /app/.env -e web/.env.local", false),
+            ("git clean -fdx -e app -e web/", false),
+            ("git clean -fdx made", false),
+            ("git clean -fdx nest/.git made none", false),
+            ("git clean -fd", false),
+            ("git clean -ndx", false),
+            ("git clean -fdxn", false),
+            ("cd made && git clean -fdx", false),
+            ("git commit -m 'git clean -fdx'", false),
+        ] {
+            assert_eq!(cleans_env(&base, command), expected, "{command}");
+        }
+        // Git leaves the repository in this one alone.
+        fs::remove_dir_all(base.join("app")).unwrap();
+        fs::remove_dir_all(base.join("web")).unwrap();
+        assert!(!cleans_env(&base, "git clean -fdx"));
+        fs::remove_dir_all(&base).unwrap();
     }
 }

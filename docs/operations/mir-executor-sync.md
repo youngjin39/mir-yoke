@@ -13,7 +13,8 @@ says how the tool behaves when it is, and where the mode of delegation is set.
 | `cancel` | asks a job to stop |
 | `mir policy resolve` | says which model, effort and backend a category gets |
 
-The commands belong to the `mir` of an account on macOS and Linux, which starts the native program
+The commands belong to the `mir` inside the installed plugin `mir-lifecycle-hooks` (`bin/mir`) of an account
+on macOS and Linux, not to the account command `mir` on `PATH`. It starts the native program
 `executor-query` that the account verified. There is no Python version behind them. Every other `mir`,
 and Windows, refuses `mir executor` with exit 127. A project whose own hook file
 `tools/mir_executor/local.py` is active, and an uncommon text encoding of the streams, are refused with a

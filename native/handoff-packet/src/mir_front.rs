@@ -28,7 +28,7 @@ const PURPOSES: [&str; 18] = [
     "the account installation of Mir: state, check, update",
     "check the documents and decision records of the project",
     "find documents and facts of the project; renew the search index",
-    "run and follow a task in a separate Codex job",
+    "run and follow a separate Codex job (only the mir of the plugin)",
     "read or mark the next step of the plan",
     "store, find, change and end single facts of the project",
     "bring the memory database to the current schema",

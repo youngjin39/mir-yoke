@@ -134,8 +134,7 @@ fn write_script(path: &Path, script: &str, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
-const EXECUTOR_REFUSAL: &str =
-    "mir: account executor unavailable; sync Mir capabilities for this account\n";
+const EXECUTOR_REFUSAL: &str = "mir: this mir has no executor; the one of an account is bin/mir of the installed plugin mir-lifecycle-hooks\n";
 
 #[test]
 fn no_family_starts_an_interpreter_beside_the_console() {

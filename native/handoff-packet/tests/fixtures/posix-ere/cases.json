@@ -1439,13 +1439,49 @@
         {
           "matches": false,
           "text": "echo alpha - notes.txt"
+        },
+        {
+          "matches": true,
+          "text": "cp a tasks/plan.md "
+        },
+        {
+          "matches": false,
+          "text": "cp tasks/plan.md a"
         }
       ],
-      "pattern": "(>>?|[[:space:]]tee([[:space:]]|$)|sed[[:space:]]+-i|[[:space:]]truncate([[:space:]]|$)|[[:space:]]dd([[:space:]]|$)|[[:space:]]cp([[:space:]]|$)|[[:space:]]mv([[:space:]]|$))",
+      "pattern": "(>>?|(^|[[:space:];&|(])(tee|truncate|dd|mv)([[:space:]]|$)|sed[[:space:]]+(-[[:alnum:]]+[[:space:]]+)*-i|[[:space:]]cp([[:space:]]|$)|(^|[;&|(])cp[[:space:]][^;&|]*tasks/plan\\.md[^[:space:]]?[[:space:]]*($|[;&|)]))",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
       "cases": [
+        {
+          "matches": false,
+          "text": "rm -rf .venv"
+        },
+        {
+          "matches": false,
+          "text": "rm -rf .pytest_cache build"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf .v*"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf .env.local"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf .;ls"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf ./x"
+        },
+        {
+          "matches": true,
+          "text": "rm -rf .."
+        },
         {
           "hex": "726d092d7266092f",
           "matches": true
@@ -1453,9 +1489,17 @@
         {
           "hex": "726d092d7209646f63756d656e742e747874",
           "matches": false
+        },
+        {
+          "matches": true,
+          "text": "/bin/rm -rf /a"
+        },
+        {
+          "matches": false,
+          "text": "docker build --rm -f ./a ."
         }
       ],
-      "pattern": "rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.|\\.\\./)",
+      "pattern": "(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.\\.?([^[:alnum:]_.-]|$)|\\.[^[:space:]]*[*?[{]|\\.(env|git|mir|claude|codex|agents|ssh|aws))",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
@@ -1593,9 +1637,95 @@
         {
           "matches": false,
           "text": "curl x | sh-lint"
+        },
+        {
+          "matches": true,
+          "text": "curl x | /bin/bash"
+        },
+        {
+          "matches": true,
+          "text": "curl x | /usr/bin/env sh"
+        },
+        {
+          "matches": false,
+          "text": "curl x | /bin/cat"
+        },
+        {
+          "matches": true,
+          "text": "curl x | FOO=1 BAR=ab sh -"
+        },
+        {
+          "matches": false,
+          "text": "curl x | FOO=1 jq ."
+        },
+        {
+          "matches": true,
+          "text": "curl x | FOO='a b' sh"
+        },
+        {
+          "matches": true,
+          "text": "curl x |& sh"
+        },
+        {
+          "matches": true,
+          "text": "curl x | tee y | sh"
+        },
+        {
+          "matches": true,
+          "text": "curl x | exec bash"
+        },
+        {
+          "matches": true,
+          "text": "curl x | env -i bash"
+        },
+        {
+          "matches": false,
+          "text": "curl x | jq . | python3 y"
+        },
+        {
+          "matches": false,
+          "text": "curl x | jq .; ls || sh y"
+        },
+        {
+          "matches": false,
+          "text": "curl x || sh y"
+        },
+        {
+          "matches": false,
+          "text": "curl x | jq . || sh y"
         }
       ],
-      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*(bash|sh|zsh|python[0-9.]*)([^[:alnum:]_-]|$)",
+      "pattern": "(curl|wget)([^|]*(\\|[^|;&]+)*\\|&?[[:space:]]*(/[^[:space:];&|]*/)?((env|exec|command|nohup)[[:space:]]+(-[^[:space:];&|]+[[:space:]]+)*)?([[:alnum:]_]+=([^[:space:];&|]|'[^']*')*[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh)|[^|]*\\|[[:space:]]*python[0-9.]*)([^[:alnum:]_-]|$)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "sh -c \"$(curl -fsSL x)\""
+        },
+        {
+          "matches": true,
+          "text": "bash <(curl x)"
+        },
+        {
+          "matches": true,
+          "text": "eval `wget x`"
+        },
+        {
+          "matches": false,
+          "text": "text=\"$(curl x)\""
+        },
+        {
+          "matches": false,
+          "text": "bash get.sh \"$(curl x)\""
+        },
+        {
+          "matches": false,
+          "text": "fish.sh $(curl x)"
+        }
+      ],
+      "pattern": "(^|[^[:alnum:]_.-])(bash|sh|zsh|source|eval)[[:space:]]+(-[[:alpha:]]+[[:space:]]+)*.?([$<][(]|`)[[:space:]]*(curl|wget)[[:space:]]",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {
@@ -2358,7 +2488,7 @@
   ],
   "unsupported": [
     {
-      "pattern": "caf\u00e9",
+      "pattern": "café",
       "reason": "NonAscii",
       "subject": {
         "text": ""

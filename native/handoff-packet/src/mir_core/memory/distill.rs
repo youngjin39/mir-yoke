@@ -470,9 +470,14 @@ fn existing_hash(
     let root = root
         .to_str()
         .ok_or_else(|| std::io::Error::other("non-UTF-8 root"))?;
+    // `reconcile_missing_source` ends the facts of a deleted document. When the text comes back it
+    // has to be stored again, so an expiry after the last ingestion leaves no hash to compare.
     Ok(conn
         .query_row(
-            "SELECT text_hash FROM content_items WHERE source='self_ingest_md'
+            "SELECT text_hash FROM content_items c WHERE source='self_ingest_md'
+        AND NOT EXISTS (SELECT 1 FROM content_items o JOIN facts f ON f.created_from=o.id
+            WHERE o.source='self_ingest_md' AND f.status='expired' AND f.valid_to>c.ingested_at
+            AND json_extract(o.metadata_json,'$.path')=json_extract(c.metadata_json,'$.path'))
         AND json_extract(metadata_json,'$.path')=? AND (?=0 OR
         (json_extract(metadata_json,'$.relation_schema')=? AND
         json_extract(metadata_json,'$.relation_project_path')=?)) ORDER BY id DESC LIMIT 1",
@@ -996,7 +1001,14 @@ pub fn reconcile_missing_source(
         else {
             continue;
         };
-        if !root.join(path).exists() {
+        // Started in another folder, the command finds none of the documents there. One that is
+        // still where it was ingested is not missing.
+        let ingested = meta.get("relation_project_path").and_then(Value::as_str);
+        if ![Some(root.as_path()), ingested.map(Path::new)]
+            .into_iter()
+            .flatten()
+            .any(|root| root.join(path).exists())
+        {
             missing.push(id);
         }
     }

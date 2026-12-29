@@ -2172,7 +2172,7 @@ fn account_executor_non_account_control() {
             .output()
             .unwrap(),
         127,
-        "mir: account executor unavailable; sync Mir capabilities for this account\n",
+        "mir: this mir has no executor; the one of an account is bin/mir of the installed plugin mir-lifecycle-hooks\n",
     );
 }
 
@@ -2201,7 +2201,7 @@ fn account_shaped_link_to_non_account_console_is_refused_like_the_console() {
     refusal(
         expected,
         127,
-        "mir: account executor unavailable; sync Mir capabilities for this account\n",
+        "mir: this mir has no executor; the one of an account is bin/mir of the installed plugin mir-lifecycle-hooks\n",
     );
 }
 

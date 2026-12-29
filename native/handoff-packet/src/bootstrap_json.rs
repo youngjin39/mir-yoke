@@ -5,6 +5,10 @@ use std::collections::BTreeMap;
 
 type Object = BTreeMap<String, Box<RawValue>>;
 
+/// The depth that serde_json reads by default. A raw value has no limit of its own, and one that
+/// ends the stack ends the guard, which then refuses nothing.
+const MAX_DEPTH: usize = 128;
+
 fn decimal(raw: &str) -> Option<String> {
     let (sign, raw) = raw.strip_prefix('-').map_or(("", raw), |s| ("-", s));
     let (coefficient, exponent) = if let Some(i) = raw.find(['e', 'E']) {
@@ -39,7 +43,10 @@ fn decimal(raw: &str) -> Option<String> {
     };
     Some(format!("{sign}{number}"))
 }
-fn canonical(value: &RawValue) -> Option<String> {
+fn canonical(value: &RawValue, depth: usize) -> Option<String> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
     let raw = value.get();
     match raw.as_bytes().first()? {
         b'{' => {
@@ -49,14 +56,14 @@ fn canonical(value: &RawValue) -> Option<String> {
                 fields.push(format!(
                     "{}:{}",
                     serde_json::to_string(&key).ok()?,
-                    canonical(&value)?
+                    canonical(&value, depth + 1)?
                 ));
             }
             Some(format!("{{{}}}", fields.join(",")))
         }
         b'[' => {
             let array: Vec<Box<RawValue>> = serde_json::from_str(raw).ok()?;
-            let elements: Option<Vec<_>> = array.iter().map(|v| canonical(v)).collect();
+            let elements: Option<Vec<_>> = array.iter().map(|v| canonical(v, depth + 1)).collect();
             Some(format!("[{}]", elements?.join(",")))
         }
         b'"' => {
@@ -74,7 +81,8 @@ pub fn hook_hash(bytes: &[u8]) -> Option<String> {
     if object.is_empty() {
         return None;
     }
-    let canonical = format!("{{\"hooks\":{}}}\n", canonical(hooks)?).replace('\u{7f}', "\\u007f");
+    let canonical =
+        format!("{{\"hooks\":{}}}\n", canonical(hooks, 0)?).replace('\u{7f}', "\\u007f");
     Some(crate::digest::sha256(canonical.as_bytes()))
 }
 
@@ -110,6 +118,9 @@ impl<'de> serde::Deserialize<'de> for OrderedObject {
 }
 
 fn pretty(value: &RawValue, depth: usize) -> Option<String> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
     let indent = "  ".repeat(depth + 1);
     let (open, close, entries) = match value.get().as_bytes().first()? {
         b'{' => {
@@ -135,7 +146,7 @@ fn pretty(value: &RawValue, depth: usize) -> Option<String> {
                 .collect();
             ('[', ']', entries?)
         }
-        _ => return canonical(value),
+        _ => return canonical(value, depth),
     };
     if entries.is_empty() {
         return Some(format!("{open}{close}"));

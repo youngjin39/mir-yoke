@@ -9,7 +9,10 @@ use handoff_packet::{
     },
     posix_ere,
     project_path::{below, clean},
-    shell_read::{Search, git, runs, starts, without_carried, without_json_tool},
+    shell_read::{
+        Search, cleans, cleans_env, follows_cd, forces_protected, reaches, runs, starts,
+        without_carried, without_json_tool,
+    },
 };
 use serde_json::Value;
 use std::{
@@ -79,62 +82,6 @@ fn safety(subject: &str, pattern: &str) -> Result<bool, Refusal> {
 /// command only carries. A project's own rule sees the raw text: it can be about a commit message.
 const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
 const PROTECTED: [&str; 3] = ["main", "master", "release"];
-/// The branch that is checked out in this folder, read without starting Git.
-fn checked_out(folder: &Path) -> Option<String> {
-    let mut git = folder.join(".git");
-    if git.is_file() {
-        // A linked work tree names its folder in a file.
-        let line = fs::read_to_string(&git).ok()?;
-        git = folder.join(line.trim().strip_prefix("gitdir: ")?);
-    }
-    let head = fs::read_to_string(git.join("HEAD")).ok()?;
-    Some(head.trim().strip_prefix("ref: refs/heads/")?.to_owned())
-}
-/// Whether a push forces a protected branch. The pattern over the raw text finds one in the text for
-/// another program (`ssh x '...'`); this finds the ones that it does not see: behind an option of
-/// `git` (`git -C x push`), `HEAD:main`, and a push that names no branch while a protected one is
-/// checked out.
-fn forces_protected(root: &Path, command: &str) -> bool {
-    let found = starts(command, (), |start, ()| {
-        let words = match git(start.name, start.args) {
-            [push, words @ ..] if push == "push" => words,
-            _ => return false,
-        };
-        let forces = |v: &String| {
-            v.starts_with("--force")
-                || v.starts_with('+')
-                || v.strip_prefix('-')
-                    .is_some_and(|v| !v.starts_with('-') && !v.contains('o') && v.contains('f'))
-        };
-        let protected = |v: &String| {
-            let name = v.trim_start_matches('+').rsplit([':', '/']).next();
-            name.is_some_and(|v| PROTECTED.contains(&v))
-        };
-        let has = |names: &[&str]| words.iter().any(|v| names.contains(&v.as_str()));
-        // `--mirror` forces every branch without a further word.
-        if has(&["--mirror"]) {
-            return true;
-        }
-        if !words.iter().any(forces) {
-            return false;
-        }
-        if words.iter().any(protected) || has(&["--all", "--branches"]) {
-            return true;
-        }
-        // The first word that is no option is the remote, the ones after it are the branches.
-        let mut named = words.iter().filter(|v| !v.starts_with('-')).skip(1);
-        let current = |v: &String| matches!(v.trim_start_matches('+'), "HEAD" | "@");
-        if named.clone().next().is_some() && !named.any(current) {
-            return false;
-        }
-        let folder = match start.args {
-            [option, folder, ..] if option == "-C" => root.join(folder),
-            _ => root.to_path_buf(),
-        };
-        checked_out(&folder).is_some_and(|v| PROTECTED.contains(&v.as_str()))
-    });
-    found == Some(true)
-}
 fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) -> Gate {
     let path = root.join(".ai-harness/deny-list.yaml");
     if raw.is_empty() || !path.is_file() {
@@ -351,6 +298,79 @@ const STORE: &str =
 /// Whether a path in lower case names the memory database or a file beside it.
 fn memory_store(path: &str) -> bool {
     path.starts_with(".mir/memory.db") || path.contains("/.mir/memory.db")
+}
+/// Whether a recursive or forced `rm` names a hidden file or folder that nothing makes anew. Others,
+/// such as `.venv` or `.pytest_cache`, are the output of a program.
+fn removes_state(command: &str) -> bool {
+    const STATE: [&str; 8] = [
+        ".env", ".git", ".mir", ".claude", ".codex", ".agents", ".ssh", ".aws",
+    ];
+    let found = starts(command, (), |start, ()| {
+        let (flags, files): (Vec<_>, Vec<_>) = start.args.iter().partition(|v| v.starts_with('-'));
+        let forced = flags.iter().any(|v| {
+            ["--recursive", "--force"].contains(&v.as_str())
+                || !v.starts_with("--") && v.contains(['r', 'R', 'f'])
+        });
+        start.name == "rm"
+            && forced
+            && files.iter().any(|v| {
+                STATE.iter().any(|name| v.starts_with(name))
+                    || v.starts_with('.') && v.contains(['*', '?', '[', '{'])
+            })
+    });
+    found == Some(true)
+}
+/// Whether `rm` takes the memory database of the project away, from whatever folder.
+fn removes_memory(root: &Path, folder: &Path, command: &str) -> bool {
+    let Ok(store) = root.join(".mir").canonicalize() else {
+        return false;
+    };
+    if !store.join("memory.db").exists() {
+        return false;
+    }
+    let found = starts(command, folder.to_path_buf(), |start, folder| {
+        if follows_cd(start, folder) || start.name != "rm" {
+            return false;
+        }
+        let (flags, files): (Vec<_>, Vec<_>) = start.args.iter().partition(|v| v.starts_with('-'));
+        let whole = flags
+            .iter()
+            .any(|v| *v == "--recursive" || !v.starts_with("--") && v.contains(['r', 'R']));
+        // The database alone is not enough: its last facts can be in `memory.db-wal`.
+        ["memory.db", "memory.db-wal", "memory.db-shm"]
+            .iter()
+            .any(|name| {
+                let file = store.join(name);
+                files.iter().any(|v| reaches(folder, v, &file, whole))
+            })
+    });
+    found == Some(true)
+}
+/// Whether a `git clean` takes the memory database of the project away. Git ignores that file, so
+/// `-x` and `-X` delete it, and no commit holds it.
+fn cleans_memory(root: &Path, folder: &Path, command: &str) -> bool {
+    let Ok(store) = resolve(&root.join(".mir/memory.db")) else {
+        return false;
+    };
+    if !store.is_file() {
+        return false;
+    }
+    cleans(folder, command, |targets, kept| {
+        // The database alone is not enough: its last facts can be in `memory.db-wal`.
+        let names = [".mir", ".mir/*", ".mir/**", ".mir/memory.db*"];
+        let keeps = |v: &&str| names.contains(&v.trim_start_matches('/').trim_end_matches('/'));
+        !kept.iter().any(keeps)
+            && targets
+                .iter()
+                .any(|v| resolve(v).is_ok_and(|v| store.starts_with(v)))
+    })
+}
+/// The command without the redirections that write to no file: `2>/dev/null`, `2>&1`.
+fn without_quiet(command: &str) -> String {
+    regex::Regex::new(r"(?:[0-9]*>&[0-9-]|[0-9&]*>>?[ \t]*/dev/null)([\s;|&)]|$)").map_or_else(
+        |_| command.into(),
+        |quiet| quiet.replace_all(command, "$1").into(),
+    )
 }
 /// What the rules for a target say, or `Err` when it cannot be inspected.
 fn root_gate(root: &Path, path: &str) -> Result<Gate, ()> {
@@ -670,11 +690,11 @@ fn policy(
                 ));
             }
         } else if tool == "Bash" {
-            let command = tin_extract(&["command"]).unwrap_or_default();
+            let command = without_quiet(&tin_extract(&["command"]).unwrap_or_default());
             if safety(&command, r"tasks/plan\.md")?
                 && safety(
                     &command,
-                    r"(>>?|[[:space:]]tee([[:space:]]|$)|sed[[:space:]]+-i|[[:space:]]truncate([[:space:]]|$)|[[:space:]]dd([[:space:]]|$)|[[:space:]]cp([[:space:]]|$)|[[:space:]]mv([[:space:]]|$))",
+                    r"(>>?|(^|[[:space:];&|(])(tee|truncate|dd|mv)([[:space:]]|$)|sed[[:space:]]+(-[[:alnum:]]+[[:space:]]+)*-i|[[:space:]]cp([[:space:]]|$)|(^|[;&|(])cp[[:space:]][^;&|]*tasks/plan\.md[^[:space:]]?[[:space:]]*($|[;&|)]))",
                 )?
             {
                 return Err(block(
@@ -699,12 +719,34 @@ fn policy(
         let text = &*without_json_tool(&text);
         if safety(
             text,
-            r"rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.|\.\./)",
+            r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.\.?([^[:alnum:]_.-]|$)|\.[^[:space:]]*[*?[{]|\.(env|git|mir|claude|codex|agents|ssh|aws))",
         )? || runs(&command, Search::Removal) == Some(true)
+            || removes_state(&command)
         {
             return Err(block(
                 "rm-target",
-                "Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.",
+                "Destructive rm pattern: a recursive or forced rm is always refused when its target starts with /, ~, $HOME, * or ./, is . or .., is a pattern with a dot in front, or is .env or a folder such as .git, .mir, .claude or .codex. Inside the repository name the folder by its relative path. An exact path below a folder tmp passes in quotes. Any other deletion is the user's to run.",
+            ));
+        }
+        // The folder of the session: another work tree, or a folder in one.
+        let folder = root.join(expand(&cwd));
+        let folder = if folder.is_dir() { &*folder } else { root };
+        if removes_memory(root, folder, &command) {
+            return Err(block(
+                PATH_PROTECTED,
+                "This `rm` deletes the memory database .mir/memory.db, which Git ignores and no commit holds. Its removal is the user's to run.",
+            ));
+        }
+        if cleans_memory(root, folder, &command) {
+            return Err(block(
+                PATH_PROTECTED,
+                "This `git clean` deletes the memory database .mir/memory.db, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir`, or name the folders to clean.",
+            ));
+        }
+        if cleans_env(folder, &command) {
+            return Err(block(
+                PATH_PROTECTED,
+                "This `git clean` deletes an .env file, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir -e '.env*'`, or name the folders to clean.",
             ));
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
@@ -714,8 +756,9 @@ fn policy(
         )? && safety(
             text,
             &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)"),
-        )? || forces_protected(root, &command)
-        {
+        )? || forces_protected(folder, &command, |v| {
+            v.rsplit('/').next().is_some_and(|v| PROTECTED.contains(&v))
+        }) {
             return Err(block(
                 "force-push",
                 "Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text. Words that are only a quote, a search or test data pass in quotes when the call starts nothing but echo, printf, cat, grep, rg or git add, commit, log; write a longer text, or a file that the same call commits, with the Write tool.",
@@ -734,8 +777,13 @@ fn policy(
             ),
             (
                 "piped-install",
-                r"(curl|wget)[^|]*\|[[:space:]]*(bash|sh|zsh|python[0-9.]*)([^[:alnum:]_-]|$)",
+                r"(curl|wget)([^|]*(\|[^|;&]+)*\|&?[[:space:]]*(/[^[:space:];&|]*/)?((env|exec|command|nohup)[[:space:]]+(-[^[:space:];&|]+[[:space:]]+)*)?([[:alnum:]_]+=([^[:space:];&|]|'[^']*')*[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh)|[^|]*\|[[:space:]]*python[0-9.]*)([^[:alnum:]_-]|$)",
                 "Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.",
+            ),
+            (
+                "piped-install",
+                r"(^|[^[:alnum:]_.-])(bash|sh|zsh|source|eval)[[:space:]]+(-[[:alpha:]]+[[:space:]]+)*.?([$<][(]|`)[[:space:]]*(curl|wget)[[:space:]]",
+                "A shell that runs a download is always refused. Tell the user the source and what it installs; the user runs it.",
             ),
             (
                 "admin-rights",
@@ -1154,62 +1202,13 @@ fn rules(
 // The surfaces are POSIX paths; a drive-letter host reads none of these as absolute.
 #[cfg(all(test, unix))]
 mod surface_tests {
-    use super::{forces_protected, resolve, sanctioned_surface, screen_path};
-    use std::{fs, path::Path};
+    use super::{resolve, sanctioned_surface, screen_path};
+    use std::path::Path;
 
     const CONFIG: &str = "/claude-fixture/.claude";
 
     fn same(path: &str) -> bool {
         sanctioned_surface(Path::new(path), Path::new(path), Some(Path::new(CONFIG)))
-    }
-
-    #[test]
-    fn a_forced_push_without_a_branch_counts_as_the_branch_checked_out() {
-        let temp = tempfile::tempdir().unwrap();
-        let on = |name: &str, branch: &str| {
-            let git = temp.path().join(name).join(".git");
-            fs::create_dir_all(&git).unwrap();
-            fs::write(git.join("HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
-            temp.path().join(name)
-        };
-        let (main, topic) = (on("main", "main"), on("topic", "fix/main-menu"));
-        let linked = temp.path().join("linked");
-        fs::create_dir(&linked).unwrap();
-        let line = format!("gitdir: {}\n", main.join(".git").display());
-        fs::write(linked.join(".git"), line).unwrap();
-        let bare = temp.path().join("bare");
-        fs::create_dir(&bare).unwrap();
-        for command in [
-            "git push -f",
-            "git push --force-with-lease",
-            "git push -f origin",
-            "git push -fu origin HEAD",
-            "git push origin +HEAD",
-            "git fetch && git push --force",
-        ] {
-            assert!(forces_protected(&main, command), "{command}");
-            assert!(forces_protected(&linked, command), "{command}");
-            assert!(!forces_protected(&topic, command), "{command}");
-            assert!(!forces_protected(&bare, command), "{command}");
-        }
-        for command in [
-            "git push --mirror",
-            "git push -f --all",
-            "git push -f origin main",
-            "git -C ../main push -f",
-        ] {
-            assert!(forces_protected(&topic, command), "{command}");
-        }
-        for command in [
-            "git push",
-            "git push origin main",
-            "git push --all",
-            "git push -f origin topic",
-            "git push --follow-tags",
-            "git -C ../topic push -f",
-        ] {
-            assert!(!forces_protected(&main, command), "{command}");
-        }
     }
 
     #[test]
