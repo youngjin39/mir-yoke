@@ -362,6 +362,12 @@ mod tests {
         for (tool, command, unread) in [
             ("Bash", format!("cat > a <<'E'\n{long}E"), None),
             ("Bash", piped(2), None),
+            // One word of 1 MiB with an ordinary rest around it.
+            (
+                "Bash",
+                format!("printf {}; /usr/bin/sudo true", "x".repeat(1 << 20)),
+                None,
+            ),
             ("Bash", piped(30), Some(Stop::Long)),
             ("Bash", format!("bash -c '{long}'"), None),
             (

@@ -2,6 +2,7 @@
 //! time there is, and then it passed unchecked.
 #![cfg(unix)]
 
+use handoff_packet::power_read;
 use serde_json::json;
 use std::{
     fs,
@@ -80,7 +81,7 @@ fn a_long_command_is_read_or_refused_within_its_memory() {
     .unwrap();
     let long = "x".repeat(60_000);
     let list = |word: &str| vec![word; 150].join(",");
-    let words = "ab ".repeat((1 << 20) / 3 - 10);
+    let words = "ab ".repeat(power_read::LONGEST / 3 - 10);
     // No text stands deeper than three others: the quotes of one more level need many times the text.
     let shells = format!(
         "bash -c 'bash -c \"cat <<E{}\n{long}\nE\"'",
