@@ -148,6 +148,15 @@ pub(crate) fn file_identity(file: &File) -> io::Result<Identity> {
     windows::file_identity(file)
 }
 
+/// Is nothing at the path that was read from a record? On Windows no file has a name with `<` or `|`,
+/// and the system has codes of its own for one: ERROR_INVALID_NAME and ERROR_BAD_PATHNAME. A writer
+/// does not ask this, because such a place is not free either.
+pub(crate) fn absent(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    ) || cfg!(windows) && matches!(error.raw_os_error(), Some(123 | 161))
+}
 pub(crate) fn missing_metadata(error: &io::Error) -> bool {
     #[cfg(unix)]
     let codes = [libc::ENOENT, libc::ENOTDIR, libc::EBADF, libc::ELOOP];

@@ -173,7 +173,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/windows.yml",
-      "sha256": "f3a46d4033cff6b966946eb1512dd3c5250cb6425416fb2303f087e36dbe7e1d"
+      "sha256": "9054fe14002d1ad36efabe1c7c19f57fb52654408be61a9d80480c15b635736f"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "92cf89947c63238f31913fa260709884babbac1a8e09dffc8914f1e2c752bcdb"
+      "sha256": "28fe24468f5a624c4652ecd557afcf98b30a028db1085e071712be10ffd564a4"
     },
     {
       "classification": "reference",
@@ -3665,7 +3665,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/adoption_fs.rs",
-      "sha256": "6eed1d956181fa984ef27ad984e8d648e1961dbad9aca3a99b8e0c74c3a50755"
+      "sha256": "8ea18d5485cb2ec3c98fdb371e1fc42a1f2dcc5e8fddf7d4437a668f05fdd74d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4469,7 +4469,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_process_host.rs",
-      "sha256": "bad4ef00aedb8e052ab4ccd837f99073c92ddbcb676fce0f13ed3e47e7bed550"
+      "sha256": "8b30f551a87dbcf561da3db48f6a11f3941b67043cd77623a12172a710628d86"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4817,7 +4817,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/config/loader.rs",
-      "sha256": "4c3f75b8e46fdcac8625e6f36ed52c0fbbf4361939f5e59b2992715fc2d445a4"
+      "sha256": "5d990f303d91b5636da38d2cd4a4940c84720223a8f5ec11b0048f349da956f9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5705,7 +5705,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/capability_port.rs",
-      "sha256": "8aded06d5eeec0d8419a24eb5e7c03c243622bb3ee8866389887a596d68de363"
+      "sha256": "a8104a4d3686927e916a95eba358edc2955394b3120399818d33369d5ca1dad9"
     },
     {
       "classification": "template-maintainer-tool",

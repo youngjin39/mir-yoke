@@ -262,6 +262,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   the Python program had it, in `%LOCALAPPDATA%\Mir\capabilities`, and what that program wrote is read. The script that
   derives the files of an older project runs with the Bash of Git for Windows, never with the one of WSL. Checked with the
   recorded cases of macOS and stand-ins for the two clients; not tried with the real ones or on a computer of a user.
+  A place in a receipt that Windows cannot name, such as one with `<`, counts as not there, and no home can lie there.
 - On Windows a program that runs from the package folder of the account does not stop an update. The folder of before gets
   another name first, and what is left of it goes with a later apply. A folder that cannot move, because somebody works in
   it, stays as it was, and the command says so.
