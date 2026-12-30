@@ -6,7 +6,18 @@ use handoff_packet::{
     mir_core::capabilities::native,
 };
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+/// As the installer writes its record; with a umask of 002 a plain write is one that others may change.
+fn private(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+}
 
 #[test]
 fn address_and_local_copy() {
@@ -21,7 +32,7 @@ fn address_and_local_copy() {
     for case in cases {
         let _ = fs::remove_file(&record);
         if let Some(text) = case["record"].as_str() {
-            fs::write(&record, text).unwrap();
+            private(&record, text);
         }
         let actual = native::local_copy_from(&record, case["url"].as_str().unwrap());
         if case["error"] == true {
@@ -43,7 +54,7 @@ fn record_of_somebody_else_is_refused() {
     let temp = tempfile::tempdir().unwrap();
     let other = temp.path().join("other.json");
     let record = temp.path().join("local-source.json");
-    fs::write(&other, r#"{"schema_version":1,"copies":{}}"#).unwrap();
+    private(&other, r#"{"schema_version":1,"copies":{}}"#);
     assert_eq!(native::local_copy_from(&other, "https://a/b"), Ok(None));
     symlink(&other, &record).unwrap();
     assert!(native::local_copy_from(&record, "https://a/b").is_err());
@@ -97,11 +108,10 @@ fn an_https_pin_is_placed_from_the_local_copy_and_keeps_its_digest() {
         let record = root.join("local-source.json");
         if held != "no record" {
             let copies = json!({"https://127.0.0.1:1/releases/": root.join("own copies")});
-            fs::write(
+            private(
                 &record,
-                json!({"schema_version":1,"copies":copies}).to_string(),
-            )
-            .unwrap();
+                &json!({"schema_version":1,"copies":copies}).to_string(),
+            );
         }
         let out = Command::new(std::env::current_exe().unwrap())
             .args([

@@ -1,6 +1,6 @@
 //! Compare both direct entries to the shipped shell's frozen POSIX outcomes.
 #![cfg(unix)]
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 #[path = "../src/digest.rs"]
 mod digest;
@@ -10,6 +10,8 @@ mod executable;
 mod guard_answer;
 #[path = "support/shared_program.rs"]
 mod shared_program;
+#[path = "support/umask.rs"]
+mod umask;
 
 use serde::Deserialize;
 use serde_json::{Value, json};

@@ -3,6 +3,9 @@
 mod parent_help;
 #[path = "support/shared_program.rs"]
 mod shared_program;
+#[cfg(unix)]
+#[path = "support/umask.rs"]
+mod umask;
 use serde_json::Value;
 use std::{fs, process::Command};
 

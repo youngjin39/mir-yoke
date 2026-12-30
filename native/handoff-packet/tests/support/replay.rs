@@ -1,6 +1,8 @@
 //! Frozen W1 isolation, setup and full-effect comparison, without an interpreter.
 #[path = "executable.rs"]
 pub mod executable;
+#[path = "umask.rs"]
+mod umask;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::{

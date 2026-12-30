@@ -17,6 +17,9 @@ mod account_home;
 #[cfg(unix)]
 #[allow(unsafe_code)]
 pub mod executor_process_unix;
+#[cfg(all(test, unix))]
+#[path = "../tests/support/umask.rs"]
+mod recorded_umask;
 #[cfg(test)]
 #[path = "../tests/support/windows_oracle.rs"]
 mod windows_oracle;

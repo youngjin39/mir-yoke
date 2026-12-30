@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/umask.rs"]
+mod umask;
+
 use std::{
     collections::BTreeMap,
     fs,
@@ -23,7 +27,12 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, (u32, Content)> {
         #[cfg(unix)]
         let mode = {
             use std::os::unix::fs::PermissionsExt;
-            metadata.permissions().mode() & 0o7777
+            let mode = metadata.permissions().mode() & 0o7777;
+            if root.starts_with(FIXTURES) {
+                umask::of_checkout(mode)
+            } else {
+                mode
+            }
         };
         #[cfg(windows)]
         let mode = u32::from(metadata.permissions().readonly());
@@ -83,6 +92,8 @@ fn project_copy(scratch: &Path) -> PathBuf {
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::copy(input, target).unwrap();
     }
+    #[cfg(unix)]
+    umask::settle(&project);
     project
 }
 

@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/umask.rs"]
+mod umask;
+
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -37,7 +40,10 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Entry, Identity)> {
     let mut pending = vec![root.to_path_buf()];
     while let Some(path) = pending.pop() {
         let metadata = fs::symlink_metadata(&path).unwrap();
-        let mode = metadata.mode() & 0o7777;
+        let mut mode = metadata.mode() & 0o7777;
+        if root.starts_with(FIXTURES) {
+            mode = umask::of_checkout(mode);
+        }
         let entry = if metadata.is_symlink() {
             Entry::Link(mode, fs::read_link(&path).unwrap())
         } else if metadata.is_dir() {
@@ -92,15 +98,17 @@ fn fixture_copy(scratch: &Path, name: &str) -> PathBuf {
         &["project"]
     };
     for side in sides {
+        let copy = scratch.join(side);
         assert!(
             Command::new("cp")
                 .arg("-pR")
                 .arg(fixture.join(side))
-                .arg(scratch.join(side))
+                .arg(&copy)
                 .status()
                 .unwrap()
                 .success()
         );
+        umask::settle(&copy);
     }
     if name == "nested" {
         let links: BTreeMap<String, BTreeMap<PathBuf, PathBuf>> =

@@ -12,7 +12,7 @@
 use std::{
     cell::RefCell,
     env, fs,
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -107,6 +107,8 @@ fn copy(source: &Path, parent: &Path) -> Program {
     fs::create_dir(&folder).expect("folder for a shared test program");
     let copy = folder.join(source.file_name().expect("program name"));
     executable::copy(source, &copy).expect("copy a test program");
+    // The cases give their link this mode; what Cargo built has the umask of the build.
+    fs::set_permissions(&copy, fs::Permissions::from_mode(0o755)).expect("mode of a test program");
     Program {
         source: source.into(),
         parent: parent.into(),

@@ -605,6 +605,33 @@ fn a_bootstrap_tells_why_nothing_was_activated() {
         assert_eq!(changes.keys().find(state), None);
     }
 }
+/// Blocks or takes an interrupt on this thread.
+fn interrupts(how: std::ffi::c_int) {
+    // SAFETY: the set is initialised before it is used, and the old mask is not asked for.
+    unsafe {
+        let mut set = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        libc::pthread_sigmask(how, &set, std::ptr::null_mut());
+    }
+}
+/// The harness runs a test beside its main thread, also with one test thread. A signal that the
+/// main thread takes can come one step later than the one that it belongs to. So in the program of
+/// a case only the thread of the case takes it, as in the console, which has one.
+extern "C" fn leave_interrupts_to_the_case() {
+    if ["MIR_CASE_WORDS", "MIR_CASE_BOOTSTRAP"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+    {
+        interrupts(libc::SIG_BLOCK);
+    }
+}
+// SAFETY: both systems call each function of this section once before `main`.
+#[used]
+#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+#[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__mod_init_func"))]
+static BEFORE_MAIN: extern "C" fn() = leave_interrupts_to_the_case;
+
 /// Not a test of its own: the program of a case of the bootstrap, as `bootstrap.py` for Python.
 #[test]
 fn bootstraps_where_a_case_says() {
@@ -612,6 +639,7 @@ fn bootstraps_where_a_case_says() {
     let Ok(words) = std::env::var("MIR_CASE_BOOTSTRAP") else {
         return;
     };
+    interrupts(libc::SIG_UNBLOCK);
     let words: Vec<_> = words.split(' ').skip(1).collect();
     let root = std::env::current_dir().unwrap();
     let mut host = b::ProductionHost::default();
@@ -633,6 +661,7 @@ fn bootstraps_where_a_case_says() {
 #[test]
 fn stops_where_a_case_says() {
     if let Ok(words) = std::env::var("MIR_CASE_WORDS") {
+        interrupts(libc::SIG_UNBLOCK);
         stop::run(&words);
     }
 }
@@ -1085,6 +1114,8 @@ fn target() -> String {
     };
     host_target(system, std::env::consts::ARCH).unwrap()
 }
+/// The commits of the revisions were recorded on this one.
+const RECORDED_ON: &str = "aarch64-apple-darwin";
 /// `json.dumps(value, indent=2, sort_keys=True)` and a newline.
 fn dumped(value: &Value) -> String {
     python_json::Value::from(value).json_sorted(true) + "\n"
@@ -1294,7 +1325,7 @@ impl Remote {
         let target = target();
         let base = provider["revisions"]["A"].as_object().unwrap();
         let (mut commits, mut sources) = (BTreeMap::new(), BTreeMap::<String, Vec<String>>::new());
-        let mut hooks = String::new();
+        let (mut hooks, mut of_this_host) = (String::new(), Vec::new());
         let revisions = provider["revisions"].as_object().unwrap();
         // The records know no release that has the guard and its program.
         let mut guarded = revisions["hooks"].clone();
@@ -1345,8 +1376,14 @@ impl Remote {
             run(&tree, &["add", "--all"]);
             run(&tree, &["commit", "-q", "-m", name]);
             let commit = run(&tree, &["rev-parse", "HEAD"]).trim().to_owned();
-            let recorded = &provider["commits"][name.as_str()];
-            assert!(recorded.is_null() || *recorded == json!(commit), "{name}");
+            if let Some(recorded) = provider["commits"][name.as_str()].as_str() {
+                // Such a tree names the target, so on another one its commit is another one, too.
+                if target != RECORDED_ON && changes.to_string().contains("<target>") {
+                    of_this_host.push((commit.clone(), recorded.to_owned()));
+                } else {
+                    assert_eq!(recorded, commit, "{name}");
+                }
+            }
             let branch = format!("HEAD:refs/heads/{name}");
             run(&bare, &["fetch", "-q", tree.to_str().unwrap(), &branch]);
             commits.insert(name.clone(), commit);
@@ -1356,7 +1393,7 @@ impl Remote {
         } else {
             "linux"
         };
-        let tokens = [
+        let mut tokens: Vec<_> = [
             (commits["hooks"].clone(), "<commit:hooks>"),
             (commits["native"].clone(), "<commit:native>"),
             (hooks, "<digest:hooks>"),
@@ -1368,6 +1405,7 @@ impl Remote {
         ]
         .map(|(value, token)| (value, token.to_owned()))
         .into();
+        tokens.extend(of_this_host);
         let described: Map<String, Value> =
             serde_json::from_str(&fixture("cases/states.json")).unwrap();
         let mut states = BTreeMap::new();
@@ -1743,11 +1781,8 @@ impl Console {
                 "bootstraps_where_a_case_says",
             ),
         ] {
-            // On its only thread, as the console: with a second one, a signal can reach that one
-            // later than the step that it belongs to.
             let script = format!(
-                "#!/bin/sh\n{variable}=\"$*\" exec '{test}' --exact {child} --quiet --nocapture \
-                --test-threads=1\n"
+                "#!/bin/sh\n{variable}=\"$*\" exec '{test}' --exact {child} --quiet --nocapture\n"
             );
             let path = folder.path().join(name);
             executable::write(&path, script).unwrap();
@@ -1864,7 +1899,7 @@ impl Console {
         for step in case["then"].as_array().into_iter().flatten() {
             if let Some(hands) = step.as_str() {
                 let hands = Command::new("/bin/sh")
-                    .args(["-ec", hands])
+                    .args(["-ec", &format!("umask 022; {hands}")])
                     .current_dir(root)
                     .status();
                 assert!(hands.unwrap().success(), "{}", case["name"]);

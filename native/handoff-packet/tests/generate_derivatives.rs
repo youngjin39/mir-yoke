@@ -2,6 +2,8 @@
 
 #[path = "../src/generate_derivatives/staging.rs"]
 mod staging;
+#[path = "support/umask.rs"]
+mod umask;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -25,7 +27,10 @@ enum Entry {
 fn tree(root: &Path) -> BTreeMap<PathBuf, Entry> {
     fn walk(root: &Path, path: &Path, entries: &mut BTreeMap<PathBuf, Entry>) {
         let metadata = fs::symlink_metadata(path).unwrap();
-        let mode = metadata.permissions().mode() & 0o7777;
+        let mut mode = metadata.permissions().mode() & 0o7777;
+        if root.starts_with(FIXTURES) {
+            mode = umask::of_checkout(mode);
+        }
         let entry = if metadata.is_symlink() {
             Entry::Link(mode, fs::read_link(path).unwrap())
         } else if metadata.is_dir() {
@@ -166,6 +171,7 @@ fn copy_nested_fixture(fixture: &Path, scratch: &Path) {
                 .unwrap()
                 .success()
         );
+        umask::settle(&copy);
         for (path, target) in &links[side] {
             symlink(target, copy.join(path)).unwrap();
         }

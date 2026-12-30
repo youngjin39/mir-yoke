@@ -12,6 +12,8 @@ mod executable;
 mod interpreter;
 #[path = "support/executor_records_stage_d.rs"]
 mod stage_d;
+#[path = "support/umask.rs"]
+mod umask;
 
 use rusqlite::{Connection, OpenFlags, types::ValueRef};
 use serde_json::{Value, json};

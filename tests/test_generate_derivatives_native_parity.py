@@ -21,6 +21,14 @@ WINDOWS_FIXTURES = ("profile-git-bash", "profile-powershell", "profile-pwsh", "p
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and symlinks")
 
 
+@pytest.fixture(autouse=True)
+def _umask_of_the_records():
+    """The frozen trees hold the modes of umask 022; a terminal of Ubuntu has 002."""
+    before = os.umask(0o022)
+    yield
+    os.umask(before)
+
+
 CASES = (
     "adopter",
     "bad-catalog-item",
@@ -121,6 +129,8 @@ def copy_project(fixture, project):
     shutil.copytree(fixture / "project", project, symlinks=True)
     (project / "scripts").mkdir(exist_ok=True)
     shutil.copy2(ROOT / GENERATOR, project / GENERATOR)
+    # Git records no group rights: a checkout has those of its umask.
+    subprocess.run(["chmod", "-R", "go-w", project], check=True)
     if fixture.name != "nested":
         return fixture / "expected"
     expected = project.with_name("expected")
@@ -142,7 +152,8 @@ def note(fixture, label):
 
 def frozen(fixture, expected):
     """A frozen tree, with what the repository cannot hold put back as the README says."""
-    entries = tree(expected)
+    entries = {path: (mode if stat.S_ISLNK(mode) else mode & ~0o022, body)
+               for path, (mode, body) in tree(expected).items()}
     if note(fixture, "Frozen UTF-8 scalars: "):
         for path, (mode, body) in entries.items():
             if isinstance(body, bytes):
