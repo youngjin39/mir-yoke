@@ -114,16 +114,10 @@ fn open(event: &Value) -> Result<File> {
     let path = Path::new(event["transcript_path"].as_str().ok_or(Error::Shape)?);
     let mut options = File::options();
     options.read(true);
-    // Native O_NOFOLLOW | O_NONBLOCK constants; safe std open, no libc dependency.
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(0x100 | 0x4);
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(0x20000 | 0x800);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(windows)]
     {
@@ -349,6 +343,23 @@ pub(crate) fn truthy(v: &Value) -> bool {
         Value::String(s) => !s.is_empty(),
         Value::Array(a) => !a.is_empty(),
         Value::Object(m) => !m.is_empty(),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod open_tests {
+    use super::*;
+
+    /// The open itself refuses the link; the look at the name behind it can come too late.
+    #[test]
+    fn a_link_is_refused_by_the_open() {
+        let folder = tempfile::tempdir().unwrap();
+        let (file, link) = (folder.path().join("file"), folder.path().join("link"));
+        std::fs::write(&file, "{}\n").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(open(&json!({"transcript_path": file})).is_ok());
+        let refused = open(&json!({"transcript_path": link}));
+        assert!(matches!(refused, Err(Error::Io(e)) if e.raw_os_error() == Some(libc::ELOOP)));
     }
 }
 

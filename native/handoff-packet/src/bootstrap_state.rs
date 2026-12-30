@@ -113,7 +113,9 @@ pub(crate) fn provider(root: &Path) -> bool {
         return false;
     }
     Command::new("git")
-        .args(["--no-replace-objects", "--no-lazy-fetch", "-C"])
+        // As a variable: Git before 2.45 refuses the option `--no-lazy-fetch`.
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .args(["--no-replace-objects", "-C"])
         .arg(root)
         .args(["remote", "get-url", "origin"])
         .stdin(Stdio::null())

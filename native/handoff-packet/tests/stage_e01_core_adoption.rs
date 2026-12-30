@@ -1,8 +1,10 @@
 //! Replay the pinned Python core-adoption oracle, including bytes, modes and order.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![cfg(unix)]
 #[path = "../src/digest.rs"]
 mod digest;
+#[path = "support/umask.rs"]
+mod umask;
 use handoff_packet::mir_cli::bootstrap::{self as m, CommandOutput, CommandRequest, Error, Host};
 use serde_json::{Value, json};
 use std::{
@@ -392,7 +394,6 @@ const PIN: &str = "9ce2c2efcf10862b907f7c801b8ff40a9dbfb04f";
 
 #[test]
 fn pinned_core_adoption_records() {
-    // Run with the capture runner's umask 022 to replay frozen file modes.
     let fixture: Value =
         serde_json::from_str(include_str!("fixtures/stage-e01-core-adoption.json")).unwrap();
     assert_eq!(fixture["reference"], PIN);

@@ -72,10 +72,19 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   removal of `secrets`. A folder below, such as `"$PWD/build"`, passes as before.
 - Two rows of the shipped deny list hold in every project that has no row of the same id: a recursive `chmod 777` and a `dd` to a device.
   A mistake in a project's own `.ai-harness/deny-list.yaml` no longer refuses the edit that repairs it.
-- One command installs Mir Yoke for the account of a Mac: `install.sh` of a release. It downloads one archive, compares it with
+- One command installs Mir Yoke for an account on macOS or Linux: `install.sh` of a release. It downloads one archive, compares it with
   `SHA256SUMS`, shows the plan, waits for a yes and hands over to the capability manager. It needs no Python, uv or
   Rust. `install.sh profile <folder>` applies an account profile afterwards, and `install.sh back` takes the
   installation away. A version tag now publishes these files (`scripts/build-release-archive.sh`).
+- Linux has what a Mac has: a native `mir` for x86-64 and arm64, an archive of each release, and the same `install.sh` with
+  plan, yes, `back` and `profile`. The programs need glibc 2.34 or newer. In WSL a client of Windows on the PATH is refused.
+  Tried on Ubuntu 24.04 (arm64) with both real clients and no sign-in; x86-64 and WSL were not tried.
+- A failure of the guard is recorded again, and now on Linux, too. The record needed two fields of the receipt that no
+  installer writes any more, so no installation left one. On macOS the records in `~/.local/state/mir/pre-tool-guard/` begin
+  with this release, and with them the line `central guard not working` at the start of a session while a failure of the
+  installed release is open. The line ends when `guard-launcher --mir-reprobe` has passed after the failure, or with the
+  next release; the record itself stays open. Its answer names only what a user of Mir Yoke can do. On Linux the host is named
+  by a digest of `/etc/machine-id`.
 - `mir-init plan <target> --renew` previews, and `mir-init apply <target> --renew --renew-plan <sha256>` carries
   out, the renewal of a project from an earlier Mir Yoke whose Mir copies were changed. The changed copies and
   the hook commands that only call them go or are replaced, after a complete backup in `.mir/renewed/`. What the
@@ -416,6 +425,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- On Linux for arm64 the server `mir-mcp` refused every project with `E_PATH`, and the check of links let one through: both had
+  the open flags of x86-64.
+- The bootstrap gate and the check for the source repository work with a Git before 2.45, as Ubuntu 22.04 and 24.04 have it.
+- The memory store takes a folder of an account whose group is its own, as the umask of Ubuntu makes it. It still refuses one
+  that anybody else can write.
 - The write guard lets a topic branch be rebased on `main` or `origin/main`. It refused each command in which `main` follows the
   words `git rebase`; one with an option before `rebase`, such as `git -C <folder> rebase main`, passed and still passes, on
   every branch. Now a rebase also passes when the whole command is plain (`git fetch origin && git rebase origin/main`,
@@ -432,7 +446,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - Ctrl-C during `install.sh` puts the approvals of the installation before back until the console has finished, also when it
   comes twice or while they are written. The file named the packages of the release that was not installed. After that nothing
   goes back: the last steps are done to the end, and a failure there says that the new release is in force and that the same
-  command finishes it. When the approvals cannot be put back, their only copy stays and the script names its place.
+  command finishes it. The lock, the last file of the console, tells whether it finished, so a Ctrl-C right after it does not take
+  back an installation that is in force. A command of an earlier release is known by a copy beside those of the settings, so
+  that a second run renews it. A full disk leaves each command as it was, and a Ctrl-C after the last step is no failure.
+  When the approvals cannot be put back, their only copy stays and the script names its place.
 - `mir bootstrap` no longer reports `.claude/settings.json has no active hooks` for a project whose valid
   `harness/project-hooks.json` says `"delivery": "plugin"`: there an empty `hooks` and a missing one are both right.
 - The write guard judges a forced push by the branch of the folder in which the session works: another work tree, or a folder

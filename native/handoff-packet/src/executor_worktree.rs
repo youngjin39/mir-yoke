@@ -4,7 +4,7 @@
 //! removes inheritance and grants only the current `whoami` account full control
 //! before any content is written. A new empty file briefly inherits its parent's
 //! ACL; failures to establish or verify the private ACL fail closed. Windows
-//! requires those system utilities; Unix requires a supported O_NOFOLLOW constant.
+//! requires those system utilities.
 //! Selected roots resolve directory aliases once, including terminal links;
 //! descendant checks reject existing symlinks/reparse points. Callers must keep
 //! ancestor directories under their control for Git operations. Unix artifact
@@ -459,47 +459,8 @@ fn ensure_dir(path: &DispatchPath) -> Result<()> {
 #[cfg(unix)]
 fn nofollow(options: &mut fs::OpenOptions) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "dragonfly",
-        target_os = "openbsd",
-        target_os = "netbsd"
-    ))]
-    const FLAG: i32 = 0x100;
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    const FLAG: i32 = 0x20000;
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "dragonfly",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "linux",
-        target_os = "android"
-    ))]
-    {
-        options.custom_flags(FLAG).mode(0o600);
-        Ok(())
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "dragonfly",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "linux",
-        target_os = "android"
-    )))]
-    {
-        let _ = options;
-        Err(Error::Invalid(
-            "O_NOFOLLOW unsupported on this target".into(),
-        ))
-    }
+    options.custom_flags(libc::O_NOFOLLOW).mode(0o600);
+    Ok(())
 }
 #[cfg(windows)]
 fn nofollow(options: &mut fs::OpenOptions) -> Result<()> {

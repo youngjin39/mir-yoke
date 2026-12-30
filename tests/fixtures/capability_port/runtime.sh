@@ -81,7 +81,8 @@ case "$1 $2${3:+ $3}" in
     forget "$plugin"; rm -rf "${cache:?}/$plugin"; mkdir -p "$cache/$plugin"
     cp -R "$market/plugins/$plugin" "$cache/$plugin/$(version "$market/plugins/$plugin")"
     printf '%s\n' "$plugin" >> "$state/installed"
-    sort -o "$state/installed" "$state/installed"; persist ;;
+    sort -o "$state/installed" "$state/installed"
+    chmod 600 "$state/installed"; persist ;; # The sort of macOS makes a new file with this mode, that of GNU does not.
   "plugin uninstall "* | "plugin remove "*) forget "$plugin"; rm -rf "${cache:?}/$plugin"; persist ;;
   "plugin update "*)
     for held in "$cache/$plugin"/*/; do held=${held%/}; done

@@ -697,28 +697,10 @@ fn bracket(value: char, set: &[char]) -> bool {
 #[allow(unsafe_code)]
 mod platform {
     use super::{File, Path, Result, Stamp};
-    use std::ffi::{CString, c_char, c_int};
+    use libc::{O_CLOEXEC, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK};
+    use std::ffi::CString;
     use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::fs::OpenOptionsExt;
-    #[cfg(target_os = "macos")]
-    const NOFOLLOW: c_int = 0x100;
-    #[cfg(target_os = "macos")]
-    const DIRECTORY: c_int = 0x100000;
-    #[cfg(target_os = "macos")]
-    const NONBLOCK: c_int = 4;
-    #[cfg(target_os = "macos")]
-    const CLOEXEC: c_int = 0x1000000;
-    #[cfg(target_os = "linux")]
-    const NOFOLLOW: c_int = 0x20000;
-    #[cfg(target_os = "linux")]
-    const DIRECTORY: c_int = 0x10000;
-    #[cfg(target_os = "linux")]
-    const NONBLOCK: c_int = 0x800;
-    #[cfg(target_os = "linux")]
-    const CLOEXEC: c_int = 0x80000;
-    unsafe extern "C" {
-        fn openat(directory: c_int, path: *const c_char, flags: c_int, ...) -> c_int;
-    }
     pub fn stamp(file: &File) -> Result<Stamp> {
         Ok(Stamp::new(&file.metadata().map_err(|_| "E_PATH")?))
     }
@@ -728,16 +710,17 @@ mod platform {
     pub fn open_root(path: &Path) -> Result<File> {
         File::options()
             .read(true)
-            .custom_flags(DIRECTORY | NOFOLLOW | CLOEXEC)
+            .custom_flags(O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             .open(path)
             .map_err(|_| "E_PATH")
     }
     pub fn open_child(parent: &File, part: &str, directory: bool) -> Result<Option<File>> {
         let part = CString::new(part).map_err(|_| "E_PATH")?;
-        let flags = NOFOLLOW | NONBLOCK | CLOEXEC | if directory { DIRECTORY } else { 0 };
+        let folder = if directory { O_DIRECTORY } else { 0 };
+        let flags = O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | folder;
         // SAFETY: parent remains live; part is a terminated CString. No O_CREAT
         // flag is passed, so openat does not consume a variadic mode argument.
-        let descriptor = unsafe { openat(parent.as_raw_fd(), part.as_ptr(), flags) };
+        let descriptor = unsafe { libc::openat(parent.as_raw_fd(), part.as_ptr(), flags) };
         if descriptor < 0 {
             return if std::io::Error::last_os_error().kind() == std::io::ErrorKind::NotFound {
                 Ok(None)
@@ -853,6 +836,22 @@ mod tests {
         assert_eq!(guard.tick(), Ok(()));
         assert_eq!(guard.read("readme"), Ok(b"ok".to_vec()));
         assert_eq!(guard.read(".mir/repo-profile.toml"), Err("E_PROTECTED"));
+    }
+    #[test]
+    fn a_folder_opens_and_no_link_or_file_stands_for_one() {
+        use std::os::unix::fs::symlink;
+        let fixture = Fixture::new();
+        fixture.write("folder/file", b"ok");
+        symlink("folder", fixture.0.join("link")).unwrap();
+        let root = platform::open_root(&fixture.0).unwrap();
+        let folder = platform::open_child(&root, "folder", true)
+            .unwrap()
+            .unwrap();
+        assert!(platform::open_child(&folder, "file", false).is_ok_and(|file| file.is_some()));
+        for name in ["link", "folder/file"] {
+            assert!(platform::open_child(&root, name, true).is_err(), "{name}");
+            assert!(platform::open_root(&fixture.0.join(name)).is_err());
+        }
     }
     #[test]
     fn root_replacement_and_symlink_components_refuse_access() {

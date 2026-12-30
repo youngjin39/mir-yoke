@@ -129,9 +129,21 @@ fn release_facts_from_active_receipt() {
     assert_eq!(without_package, Some(expected));
 }
 
+/// `capability_port.rs` holds the same to a receipt that the console wrote.
 #[test]
-fn release_facts_none_without_release_tag() {
-    assert_eq!(with_defect(|r| remove(r, "", "release_tag")), None);
+fn release_facts_from_the_commit_without_release_tag() {
+    let facts = with_defect(|r| remove(r, "", "release_tag")).unwrap();
+    assert_eq!(facts.release_id.as_str(), hex('c', 40));
+    assert_eq!(facts.release_commit, CommitId::new(&hex('c', 40)).unwrap());
+    let neither = with_defect(|r| {
+        remove(r, "", "release_tag");
+        remove(r, "", "commit");
+    });
+    assert_eq!(neither, None);
+}
+
+#[test]
+fn release_facts_none_with_a_wrong_release_tag() {
     assert_eq!(
         with_defect(|r| set(r, "/release_tag", json!("v 0.14"))),
         None

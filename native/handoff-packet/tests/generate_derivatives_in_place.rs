@@ -1,6 +1,9 @@
 #[path = "support/entries.rs"]
 mod entries;
 
+#[path = "support/umask.rs"]
+mod umask;
+
 use entries::{mode, symlink};
 use handoff_packet::project_path::canonical;
 #[cfg(unix)]
@@ -59,7 +62,10 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Entry, Identity)> {
     let mut pending = vec![root.to_path_buf()];
     while let Some(path) = pending.pop() {
         let metadata = fs::symlink_metadata(&path).unwrap();
-        let mode = mode(&metadata);
+        let mut mode = mode(&metadata);
+        if root.starts_with(FIXTURES) {
+            mode = umask::of_checkout(mode);
+        }
         let entry = if metadata.is_symlink() {
             Entry::Link(mode, fs::read_link(&path).unwrap())
         } else if metadata.is_dir() {
@@ -110,7 +116,9 @@ fn fixture_copy(scratch: &Path, name: &str) -> PathBuf {
         &["project"]
     };
     for side in sides {
-        entries::copy(&fixture.join(side), &scratch.join(side));
+        let copy = scratch.join(side);
+        entries::copy(&fixture.join(side), &copy);
+        umask::settle(&copy);
     }
     if name == "nested" {
         let links: BTreeMap<String, BTreeMap<PathBuf, PathBuf>> =

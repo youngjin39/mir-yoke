@@ -6,15 +6,16 @@ on. Cloning Mir Yoke installs nothing. A home folder is written only after its o
 concrete plan. The home configuration of another person is never copied. An owner with several computers can
 keep their global settings in a [profile](account-profile.md) and bring them to each one.
 
-## On a Mac: one command
+## One command
 
 ```bash
 curl -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
 bash install.sh
 ```
 
-It needs Git (`xcode-select --install`), Claude Code and Codex, signed in. It needs no Python, uv or Rust,
-because every program of a release is built. The script covers sections 2 and 3 and the restart line of
+For macOS, and for Linux on arm64 or x86-64, WSL included. It needs Git (on a Mac `xcode-select --install`), Claude
+Code and Codex, signed in, and on Linux curl. It needs no Python, uv or Rust, because every program of a release is
+built. The script covers sections 2 and 3 and the restart line of
 section 6; the other sections hold as they are.
 
 | Step | What happens |
@@ -26,21 +27,49 @@ section 6; the other sections hold as they are.
 | Way back | `bash install.sh back` takes away what was installed. The script of the release before goes back to that release. |
 
 - Everything lies in `~/.local/share/mir-yoke`, or the packages in the folder that `MIR_CAPABILITY_HOME` names. Copies
-  of `settings.json` and `config.toml` as they were lie in its folder `backups`.
+  of `settings.json` and `config.toml` as they were, and the five commands of the release before, lie in its folder `backups`.
 - After a kill or a power failure run the same command again: it says so in the plan and starts afresh.
 - An account that got its packages in another way is refused. Renew it that way.
 - `bash install.sh profile <folder>` runs `plan` and `apply` of `mir init account` for a [profile](account-profile.md), with
   the same options and the same question.
 - The skills are there from the next session on. The hooks run after you looked at them and trusted them in each client.
 
-It was tried with a release in a folder (`--from <folder>`), throwaway homes and stand-ins for both clients.
+### On Linux
+
+- The programs need glibc 2.34 or newer: Ubuntu 22.04, Debian 12, RHEL 9 and what is newer. An older system, or one
+  with musl such as Alpine, gets `the programs of <release> do not start on this system`, and nothing is written.
+- Ubuntu puts `~/.local/bin` on the PATH at the next login, when that folder exists.
+- Ubuntu gives new folders to the group of the account, too. The memory store takes such a folder only when the local
+  account files show that nobody else is in that group and the folder has no access list. Any other folder that a group
+  can write is refused, as on a Mac.
+- A file that you write by hand gets mode 0664 there. `mir` refuses such a `~/.local/state/mir/local-source.json`: give it
+  mode 0644 with `chmod g-w`.
+
+### In WSL
+
+It is a Linux with homes of its own: install Git, both clients and Mir Yoke inside it, and nothing there changes Windows.
+
+- WSL puts the programs of Windows on the PATH. The script refuses a `claude` or `codex` below `/mnt/<drive>`, because
+  that client keeps its plugins in the home on Windows.
+- Keep projects in the Linux file system. Below `/mnt/<drive>` every file can look open to everybody, and the memory store
+  refuses such a folder.
+- Without systemd there can be no `/etc/machine-id`. Then a failure of the guard leaves no record.
+
+This part follows from the code. Nobody has tried it in WSL.
+
+### What was tried
+
+On macOS: a release in a folder (`--from <folder>`), throwaway homes and stand-ins for both clients. On Ubuntu 24.04
+(arm64): the same, and a release built there with the real Claude Code 2.1.358 and Codex 0.180.0, without a sign-in: plan,
+installation, update and `back`, with what `plugin list` of both says after each. The programs started with the glibc of
+Ubuntu 22.04. Not tried: x86-64, whose need of glibc the release build checks, WSL, a session of a signed-in client on Linux, and a download from a published release there.
 
 ## 1. Look at the system
 
 | System | Needed | What to expect |
 | --- | --- | --- |
 | macOS | Git, Python 3.12 or newer, uv, Bash, Claude Code, and Codex with plugin support | The first platform: releases are built, installed and proven here. |
-| Linux | The same tools for the Linux user | A lane of its own. The commands below were not run by the maintainer on Linux. |
+| Linux | The same tools for the Linux user | A lane of its own. The [one command](#one-command) was tried on Ubuntu 24.04; the commands below were not. |
 | WSL | The same tools inside WSL | A Linux lane with its own homes, caches, trust and receipts, never those of Windows. The commands below were not run by the maintainer there. |
 | Native Windows | Git, the native Claude Code and Codex, and Python | See [section 7](#7-native-windows). |
 
@@ -81,8 +110,8 @@ evidence. For global instructions and settings, `mir-init account plan` makes th
 
 Work from a reviewed checkout of Mir Yoke at a fixed commit.
 
-On a Mac the [one command](#on-a-mac-one-command) does this section. The steps below are for Linux and WSL, and
-for an account that a repository of its own manages.
+The [one command](#one-command) does this section. The steps below are for an account that a repository of its own
+manages.
 
 The capability manager pins the release, checks every program against
 [the lock](../../.mir/capability-lock.json), places it in the capability home, and registers the

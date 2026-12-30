@@ -252,6 +252,16 @@ pub fn session_notice(served: bool) -> Option<String> {
     )
 }
 
+/// The launcher worked again after the latest failure of this row.
+fn rechecked(row: &crate::guard_supply_state::Row) -> bool {
+    use crate::guard_supply_state::{Outcome, Source};
+    row.latest_reprobe.as_ref().is_some_and(|last| {
+        last.source == Source::Launcher
+            && last.probe.outcome == Outcome::Pass
+            && last.probe.observation_revision == row.revision
+    })
+}
+
 fn notice(
     served: bool,
     cli: Option<Cli>,
@@ -274,7 +284,8 @@ fn notice(
         .scopes
         .iter()
         .find(|scope| &scope.account_id == account && &scope.key == key)?;
-    let open = scope.rows.iter().filter(|row| row.open);
+    // Only a check of the host closes a row. The recheck that this line asks for is enough to end it.
+    let open = scope.rows.iter().filter(|row| row.open && !rechecked(row));
     let n = open.clone().count();
     let latest = open.max_by_key(|row| row.last_utc_ms)?;
     let repair = "repair the launcher and run guard-launcher --mir-reprobe";
@@ -436,6 +447,38 @@ mod guard_notice_tests {
                 "[mir] central guard not working for claude: timeout (2 open in the supply record); tool calls run without the central guard. Remedy: repair the launcher and run guard-launcher --mir-reprobe."
             )
         );
+    }
+
+    #[test]
+    fn a_passed_recheck_of_the_latest_failure_ends_the_line() {
+        for (source, outcome, revision, silent) in [
+            ("launcher", "pass", 1, true),
+            ("launcher", "fail", 1, false),
+            ("launcher", "unknown", 1, false),
+            ("launcher", "pass", 0, false), // The guard failed again after it.
+            ("live_cli_witness", "pass", 1, false),
+        ] {
+            let mut data = snapshot();
+            let scope = &mut data.scopes[0];
+            let mut failed = row(Timeout, 5, true);
+            failed.latest_reprobe = Some(
+                serde_json::from_value(serde_json::json!({"source":source, "probe":{
+                    "host_id":"host", "account_id":"uid-1", "key":scope.key, "pins":scope.pins,
+                    "class":"failed_launch", "observation_revision":revision, "outcome":outcome,
+                    "utc_ms":6, "receipt_digest":"0".repeat(64)
+                }}))
+                .unwrap(),
+            );
+            scope.rows.push(failed);
+            assert_eq!(
+                line(&data).is_none(),
+                silent,
+                "{source} {outcome} {revision}"
+            );
+            data.scopes[0].rows.push(row(FailedLaunch, 2, true));
+            let other = line(&data).unwrap();
+            assert_eq!(other.contains("failed_launch (1 open"), silent, "{other}");
+        }
     }
 
     #[test]

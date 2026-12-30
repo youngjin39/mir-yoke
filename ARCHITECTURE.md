@@ -47,9 +47,9 @@ The detailed architecture of the main flow, with a code pointer for each stateme
   CLIs. A skill loads from its own package and needs no file of this repository.
 - **MCP server**: [`native/mir-mcp/`](native/mir-mcp/) and [`plugins/mir-mcp/`](plugins/mir-mcp/), five
   read-only tools over stdio.
-- **Console**: `mir` is a native program on macOS, delivered with the lifecycle plugin. The Python
-  package in [`src/mir/`](src/mir/) is the console on Linux, WSL and Windows, and holds their
-  capability manager. For `mir capability` on macOS it starts the native console that it pins.
+- **Console**: `mir` is a native program on macOS and Linux, delivered with the lifecycle plugin. The Python
+  package in [`src/mir/`](src/mir/) is the console on Windows, and holds its capability manager. For
+  `mir capability` it starts the native console wherever it pins one for the system.
 - **Executor**: `mir executor` runs Codex once for a ledger entry, through `codex app-server`, and keeps
   the job registry. [Its guide](docs/operations/mir-executor-sync.md) also says where the delegation mode is set.
 - **Mirrors for Codex**: a project authors its instructions and roles for Claude Code, and

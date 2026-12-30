@@ -12,7 +12,7 @@ the plugins, MCP), [one account file](#global-settings) holds the global setting
 Since Mir Yoke 0.15.0 the `mir-lifecycle-hooks` plugin ships `mir-init` as a release binary for
 every supported target (`mir-init.exe` on Windows). After the account install it is `bin/mir-init`
 in the installed plugin, for example `active/plugins/mir-lifecycle-hooks/bin/mir-init` under the
-capability home. A source build, shown below, gives the same command. On macOS the console on PATH has
+capability home. A source build, shown below, gives the same command. On macOS and Linux the console on PATH has
 it as `mir init`, with the same arguments, output and exit codes; the commands that it prints then start
 with `mir init`.
 

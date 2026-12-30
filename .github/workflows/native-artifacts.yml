@@ -30,13 +30,15 @@ jobs:
       fail-fast: false
       matrix:
         # Keep a single build gate. A Mac publication schedules only its two Darwin jobs.
+        # A Linux program needs the glibc of the system that linked it, or an older one: hence the
+        # oldest system that is promised, and the step "lowest glibc" that holds the promise.
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
             '{"os":"macos-latest","target":"aarch64-apple-darwin","exe":"","cohort":"macOS","lane":"blocking"},
              {"os":"macos-15-intel","target":"x86_64-apple-darwin","exe":"","cohort":"macOS","lane":"blocking"}',
             (!inputs.publish || !inputs.mac_only) &&
-            ',{"os":"ubuntu-latest","target":"x86_64-unknown-linux-gnu","exe":"","cohort":"Linux","lane":"advisory"},
-              {"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","exe":"","cohort":"Linux","lane":"advisory"},
+            ',{"os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","exe":"","cohort":"Linux","lane":"advisory"},
+              {"os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","exe":"","cohort":"Linux","lane":"advisory"},
               {"os":"windows-latest","target":"x86_64-pc-windows-msvc","exe":".exe","cohort":"Windows","lane":"advisory"}' || ''
           )) }}
     defaults:
@@ -101,7 +103,7 @@ jobs:
             "$init" plan "$init_root" > init.out
             grep -qx 'case: empty' init.out
           )
-          if [[ '${{ matrix.target }}' == *-apple-darwin ]]; then
+          if [[ '${{ matrix.target }}' != *-windows-msvc ]]; then
             mir="target/${{ matrix.target }}/release/mir"
             "$mir" --help
             "$mir" capability digest ../../plugins/mir-core | grep -Eqx '[0-9a-f]{64}'
@@ -117,7 +119,7 @@ jobs:
           mkdir -p ../../dist-native
           cd ../../dist-native
           console=""
-          if [[ '${{ matrix.target }}' == *-apple-darwin ]]; then console=mir; fi
+          if [[ '${{ matrix.target }}' != *-windows-msvc ]]; then console=mir; fi
           for name in handoff-packet runtime-continuity bootstrap-gate runtime-verify executor-query delegation-gate project-hooks mir-init guard-launcher mir-mcp $console; do
             f="$name-${{ matrix.target }}${{ matrix.exe }}"
             crate=handoff-packet
@@ -127,6 +129,13 @@ jobs:
           done > "SHA256-${{ matrix.target }}.txt"
           cat "SHA256-${{ matrix.target }}.txt"
           ls -l
+      - name: lowest glibc
+        if: contains(matrix.target, '-linux-gnu')
+        run: |
+          for f in ../../dist-native/*-${{ matrix.target }}; do
+            printf '%s %s\n' "$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -Vu | tail -1)" "${f##*/}"
+          done | sort -V | tee glibc.out
+          test "$(printf '%s\n' "$(tail -1 glibc.out | cut -d' ' -f1)" 2.34 | sort -V | tail -1)" = 2.34
       - uses: actions/upload-artifact@v4
         with:
           name: handoff-packet-${{ matrix.target }}
@@ -158,7 +167,7 @@ jobs:
           set -euo pipefail
           tag="native-${SOURCE_SHA:0:12}"
           cd dist-native
-          expected=57
+          expected=59
           if [[ "$MAC_ONLY" == true ]]; then expected=24; fi
           test "$(find . -maxdepth 1 -type f | wc -l)" -eq "$expected"
           for digest in SHA256-*.txt; do
@@ -182,6 +191,6 @@ jobs:
             gh release edit "$tag" --prerelease --title "$tag"
           else
             gh release create "$tag" --target "$SOURCE_SHA" --prerelease --title "$tag" \
-              --notes "Native lifecycle, MCP and macOS CLI binaries from source $SOURCE_SHA."
+              --notes "Native lifecycle, MCP and console binaries from source $SOURCE_SHA."
           fi
           gh release upload "$tag" "${uploads[@]}" --clobber

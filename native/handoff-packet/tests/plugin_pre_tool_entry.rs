@@ -278,6 +278,13 @@ fn normalize(project: &Path, binary_copies: &[PathBuf], before: &Tree, after: &m
     }
 }
 
+/// The tree after one call, whose log line names a time that no two calls share.
+fn after_call(root: &Path, project: &str) -> Tree {
+    let mut after = snapshot(root);
+    normalize(Path::new(project), &[], &Tree::new(), &mut after);
+    after
+}
+
 fn command(binary: &Path, scratch: &Path, cwd: &Path, job: &str) -> Command {
     let mut child = Command::new(binary);
     child
@@ -454,7 +461,7 @@ fn check_admission_and_read(compare: &mut Compare, protocol: &Protocol, job: &st
                 _ => {}
             }
             let output = invoke(&mut command(binary, root, &project, job), ALLOW);
-            (output, snapshot(root))
+            (output, after_call(root, "project"))
         });
     }
 
@@ -512,7 +519,7 @@ fn check_delegation(compare: &mut Compare, protocol: &Protocol, job: &str) {
                     child.env("MIR_R3_FALLBACK", "1");
                 }
                 let output = invoke(account.apply(&mut child), payload.as_bytes());
-                (output, snapshot(root))
+                (output, after_call(root, ""))
             },
         );
     }

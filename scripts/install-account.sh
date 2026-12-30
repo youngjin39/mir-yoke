@@ -1,12 +1,12 @@
 #!/bin/bash
-# Mir Yoke for one account of a Mac: skills, hooks, a server with read-only tools, and the console `mir`, for Claude Code and Codex.
+# Mir Yoke for one account of a Mac or a Linux system: skills, hooks, a server with read-only tools, and the console `mir`, for Claude Code and Codex.
 #
 #   bash install.sh                     show the plan, ask, install the release that this file belongs to
 #   bash install.sh v1.2.3              the same with another release, newer or older
 #   bash install.sh profile <folder>    then: the owner's own global settings, with the options of `mir init account`
 #   bash install.sh back                take the installation away
 #
-# It needs Git and both clients, signed in. It needs no Python, no uv and no Rust.
+# It needs Git and both clients, signed in, and on Linux curl. It needs no Python, no uv and no Rust.
 # Without a terminal it shows the plan and ends with a value; the same command with `--agreed <value>` does that plan.
 # `--from <folder>` reads the release from a folder in place of GitHub. `--trial` allows a HOME that is not the one of the account.
 set -euo pipefail
@@ -15,8 +15,41 @@ SOURCE=https://github.com/youngjin39/mir-yoke
 RELEASE=''                                                              # build-release-archive.sh writes the tag here
 say() { printf '%s\n' "$@"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
-digest() { shasum -a 256 "$1" | cut -c1-64; }
-field() { plutil -extract "$2" raw -o - "$1" 2>/dev/null || true; }     # one value of a JSON file, or the keys of an object
+
+# JSON for awk, which both systems have: a value of the outer object by its name, the keys if it is an object, the rows if a list.
+JSON='
+function letter(c) {
+  if (c < 128) return sprintf("%c", c)
+  if (c < 2048) return sprintf("%c%c", 192 + int(c / 64), 128 + c % 64)
+  if (c < 65536) return sprintf("%c%c%c", 224 + int(c / 4096), 128 + int(c / 64) % 64, 128 + c % 64)
+  return sprintf("%c%c%c%c", 240 + int(c / 262144), 128 + int(c / 4096) % 64, 128 + int(c / 64) % 64, 128 + c % 64)
+}
+function hex(s,  i, n) { for (i = 1; i <= 4; i++) n = n * 16 + index("0123456789abcdef", tolower(substr(s, i, 1))) - 1; return n }
+function plain(s,  out, at, c) {
+  while ((at = index(s, "\\")) > 0) {
+    out = out substr(s, 1, at - 1); c = substr(s, at + 1, 1)
+    if (c != "u") { out = out (c == "n" ? "\n" : c == "t" ? "\t" : c); s = substr(s, at + 2); continue }
+    c = hex(substr(s, at + 2)); s = substr(s, at + 6)
+    if (c >= 55296 && c < 56320) { c = 65536 + (c - 55296) * 1024 + hex(substr(s, 3)) - 56320; s = substr(s, 7) }
+    out = out letter(c)
+  }
+  return out s
+}
+{
+  while (match($0, /"([^"\\]|\\.)*"|[][{}:,]|[^][{}:, \t"]+/)) {
+    t = substr($0, RSTART, RLENGTH); $0 = substr($0, RSTART + RLENGTH)
+    if (t ~ /^[[{]$/) { kind[++depth] = t; name = t == "{" }
+    else if (t ~ /^[]}]$/) { depth--; name = 0 }
+    else if (t == ",") name = kind[depth] == "{"
+    else if (t == ":") name = 0
+    else {
+      s = t ~ /^"/ ? plain(substr(t, 2, length(t) - 2)) : t == "null" ? "" : t
+      if (depth == 1 && name) key = s
+      else if (key == want && (depth == 1 || depth == 2 && (name || kind[2] == "["))) print s
+    }
+  }
+}'
+field() { [ ! -f "$1" ] || LC_ALL=C awk -v want="$2" "$JSON" "$1" 2>/dev/null || true; }
 
 FROM='' AGREED='' TRIAL='' WORDS=()
 while [ $# -gt 0 ]; do
@@ -29,8 +62,12 @@ while [ $# -gt 0 ]; do
 done
 VERB="${WORDS[0]:-$RELEASE}"
 
-[ "$(uname -s)" = Darwin ] || die "this way is for macOS; see docs/operations/new-machine-setup.md"
-case "$(uname -m)" in arm64) TARGET=aarch64-apple-darwin ;; *) TARGET=x86_64-apple-darwin ;; esac
+case "$(uname -m)" in arm64 | aarch64) TARGET=aarch64 ;; x86_64) TARGET=x86_64 ;; *) die "there are no programs for $(uname -m)" ;; esac
+case "$(uname -s)" in
+  Darwin) TARGET="$TARGET-apple-darwin"; digest() { shasum -a 256 "$1" | cut -c1-64; } ;;
+  Linux) TARGET="$TARGET-unknown-linux-gnu"; digest() { sha256sum "$1" | cut -c1-64; } ;;
+  *) die "this way is for macOS and Linux; see docs/operations/new-machine-setup.md" ;;
+esac
 : "${HOME:?}"
 eval "ACCOUNT_HOME=~$(id -un)"
 [ -n "$TRIAL" ] || [ "$HOME" -ef "$ACCOUNT_HOME" ] || die "HOME is $HOME, but the home of this account is $ACCOUNT_HOME"
@@ -42,7 +79,7 @@ POINTER="$HOME/.local/state/mir/capability-home"
 CAP="${MIR_CAPABILITY_HOME:-}"                                          # the packages and programs
 if [ -z "$CAP" ] && [ -d "$ROOT" ] && [ -s "$POINTER" ]; then           # where this installation put them, and no other one
   CAP="$(cat "$POINTER")"
-  field "$CAP/consumers.json" consumers | grep -qxF "$(cd "$ROOT" && pwd -P)" || CAP=''
+  field "$CAP/consumers.json" consumers | grep -xF "$(cd "$ROOT" && pwd -P)" >/dev/null || CAP=''
 fi
 CAP="${CAP:-$DATA/capabilities}"
 CONSOLE="$CAP/active/plugins/mir-lifecycle-hooks/bin/mir"
@@ -72,12 +109,17 @@ clear_home() {
 }
 
 clients() {
-  local missing=''
-  if [ "$(command -v git)" = /usr/bin/git ]; then xcode-select -p >/dev/null 2>&1 || missing='Git (xcode-select --install)'
+  local missing='' name
+  if [ "$(uname -s) $(command -v git)" = 'Darwin /usr/bin/git' ]; then xcode-select -p >/dev/null 2>&1 || missing='Git (xcode-select --install)'
   else command -v git >/dev/null || missing=Git; fi
+  [ -n "$FROM" ] || command -v curl >/dev/null || missing="${missing:+$missing, }curl"
   command -v claude >/dev/null || missing="${missing:+$missing, }Claude Code"
   command -v codex >/dev/null || missing="${missing:+$missing, }Codex"
   [ -z "$missing" ] || die "missing on this computer: $missing"
+  # WSL puts the programs of Windows on the PATH, too. Such a client keeps its plugins in the home on Windows.
+  [ -z "${WSL_DISTRO_NAME:-}" ] || for name in claude codex; do
+    case "$(command -v "$name")" in /mnt/[a-z]/*) die "$name is the one of Windows ($(command -v "$name")); install it in this Linux, too" ;; esac
+  done
 }
 
 listed() {                                                              # <client>: does it hold a plugin of mir-yoke?
@@ -122,6 +164,18 @@ approval() {                                                            # <folde
 RECORD
 }
 
+ours() {                                                                # <command>: does the account have it as a release brought it?
+  local one
+  for one in "$ROOT/.claude/commands/$1" "$DATA"/backups/*/commands/"$1"; do ! cmp -s "$CLAUDE_HOME/commands/$1" "$one" || return 0; done
+  return 1
+}
+
+# The console writes the lock last, and before it everything goes back. So these two files tell whether it finished.
+finished() {                                                            # <commit> <copy of the account folder of before>
+  local lock=.mir/capability-lock.json
+  [ "$(field "$CAP/active.json" commit)" = "$1" ] && [ -f "$ROOT/$lock" ] && ! cmp -s "$ROOT/$lock" "$2/$lock"
+}
+
 install_release() {
   TAG="$1"; clients
   [ ! -s "$POINTER" ] || [ "$(cat "$POINTER")" = "$CAP" ] || die "this account has an installation in $(cat "$POINTER"); renew it the way it was made"
@@ -146,9 +200,11 @@ install_release() {
   tar -xzf "$WORK/$archive" -C "$WORK"
   [ "$(cat "$WORK/release/VERSION")" = "${TAG#v}" ] || die "the archive holds release $(cat "$WORK/release/VERSION"), not $TAG; nothing was written"
   native="$(ls "$WORK/release/native")"; program="$WORK/release/native/$native/mir-$TARGET"
+  "$program" --help >/dev/null || die "the programs of $TAG do not start on this system; nothing was written"
   TREE="$WORK/tree"; git clone -q "$WORK/release/source.git" "$TREE"
   # The console asks the published addresses. This record says where their files lie, so that it reads no network.
-  say "{\"schema_version\": 1, \"copies\": {\"$SOURCE.git\": \"$WORK/release/source.git\", \"$SOURCE/releases/download/\": \"$WORK/release/native/\"}}" > "$WORK/record.json"
+  # It takes the record only when nobody else may write it, which the umask of Ubuntu allows a group.
+  (umask 077; say "{\"schema_version\": 1, \"copies\": {\"$SOURCE.git\": \"$WORK/release/source.git\", \"$SOURCE/releases/download/\": \"$WORK/release/native/\"}}" > "$WORK/record.json")
   export MIR_LOCAL_SOURCE="$WORK/record.json"
 
   # 2. The plan, made by the console for a folder that goes away again.
@@ -157,7 +213,7 @@ install_release() {
   "$program" capability update --mcp --project-root "$WORK/account" --capability-home "$seen" --json > "$WORK/plan.json" || die "no plan; nothing was written"
   if [ "$(field "$WORK/plan.json" ready_to_apply)" != true ]; then
     say "The console would refuse this:" "$(field "$WORK/plan.json" refusal)$(field "$WORK/plan.json" reason)"
-    plutil -extract collisions xml1 -o - "$WORK/plan.json" 2>/dev/null | sed -n 's|.*<string>\(.*\)</string>.*|  a skill of the same name: \1|p'
+    field "$WORK/plan.json" collisions | sed 's/^/  a skill of the same name: /'
     die "nothing was written"
   fi
   local commit at; commit="$(field "$WORK/plan.json" required_commit)"
@@ -187,16 +243,23 @@ PLAN
   cat "$WORK/plan.txt"
   agree "$got"; at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-  # 3. The installation. The console takes everything back when it fails or is stopped.
-  local backup own old="$WORK/old"
+  # 3. The installation. The console takes everything back when it fails or is stopped before its last file.
+  local backup own old="$WORK/old" stopped='' over=''
   backup="$DATA/backups/$(date -u +%Y%m%dT%H%M%SZ)"; (umask 077; mkdir -p "$backup" "$DATA")
   for own in "$CLAUDE_HOME/settings.json" "$CODEX/config.toml"; do [ ! -f "$own" ] || cp -p "$own" "$backup/"; done
+  [ ! -d "$ROOT/.claude/commands" ] || cp -Rp "$ROOT/.claude/commands" "$backup/"
   trap '' HUP TERM                                                       # a closed window does not cut it off; Ctrl-C takes it back
   ! cut_off || clear_home
   mkdir -p "$old"; [ ! -d "$ROOT" ] || cp -Rp "$ROOT/." "$old/"
-  local stopped=''; trap 'stopped=1' INT                                   # then the folder below goes back, too
-  if ! account_folder "$ROOT" || ! approval "$ROOT" "$got" "$commit" "$at" || [ -n "$stopped" ] ||
-    ! "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then
+  trap 'stopped=1' INT                                                    # then the folder below goes back, too
+  if account_folder "$ROOT" && approval "$ROOT" "$got" "$commit" "$at" && [ -z "$stopped" ]; then
+    if "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then over=1
+    else
+      trap '' INT                                                         # stopped after its last file: there is nothing to take back
+      ! finished "$commit" "$old" || { over=1; say "install: the console had written its last file, so nothing is taken back" >&2 || true; }
+    fi
+  fi
+  if [ -z "$over" ]; then
     trap '' INT; trap - EXIT                                             # a second Ctrl-C does not cut the way back off,
     rm -rf "$ROOT" && { [ ! -f "$old/.mir/capability-lock.json" ] || mv "$old" "$ROOT"; } ||   # and the only copy stays until it is back
       die "not installed, and $ROOT could not be put back. What stood there before is in $old ; put that folder in its place, then run this again"
@@ -208,12 +271,13 @@ PLAN
   mkdir -p "$CLAUDE_HOME/commands" "${LINK%/*}"
   for own in "$ROOT"/.claude/commands/*.md; do
     named="$CLAUDE_HOME/commands/${own##*/}"
-    if [ ! -e "$named" ] || cmp -s "$named" "$old/.claude/commands/${own##*/}"; then cp "$own" "$named"
-    elif ! cmp -s "$named" "$own"; then say "kept: $named is not from Mir Yoke" || true; fi         # the window can be closed
+    if [ ! -e "$named" ] || ours "${own##*/}"; then                            # whole or not at all: a full disk leaves no part
+      cp "$own" "$named.mir-new" && mv -f "$named.mir-new" "$named" || { rm -f "$named.mir-new"; exit 1; }
+    else say "kept: $named is not from Mir Yoke" || true; fi               # the window can be closed
   done
   if [ ! -e "$LINK" ] && [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" = "$CONSOLE" ]; then ln -sf "$CONSOLE" "$LINK"
   else say "kept: $LINK is another program; the console is $CONSOLE" || true; fi
-  trap 'rm -rf "$WORK"' EXIT; trap - INT
+  trap - EXIT; rm -rf "$WORK" || true                                    # Ctrl-C stays off: what is done is no failure
   say "" "Installed: Mir Yoke $TAG. Now open a new session in each client, look at the hooks that it shows, and trust them there."
   case ":$PATH:" in *":${LINK%/*}:"*) ;; *) say "Add ${LINK%/*} to your PATH, so that \`mir\` is found." ;; esac
   say "Your own global settings: bash $0 profile <folder>. A project: mir init guide <folder>"
@@ -238,7 +302,7 @@ Take Mir Yoke ($commit) away from the account $(id -un):
   the five plugins and their marketplace, from both clients
   the unchanged commands in $CLAUDE_HOME/commands, $LINK and $POINTER
   $CAP and $ROOT
-What stays: copies of your settings files in $DATA/backups, and each project with its files. Its Mir hooks no longer run.
+What stays: copies of your settings files and of earlier commands in $DATA/backups, and each project with its files. Its Mir hooks no longer run.
 PLAN
   [ ! -f "$HOME/.local/state/mir/account-profile/receipt.json" ] || say "The settings of a profile stay, too. To take them back, do that first: mir init account restore"
   agree "$commit"
@@ -253,7 +317,7 @@ PLAN
     ! listed "$client" || die "$client still lists a plugin of mir-yoke; remove it there and run this again"
   done
   for name in "$ROOT"/.claude/commands/*.md; do
-    ! cmp -s "$name" "$CLAUDE_HOME/commands/${name##*/}" || rm "$CLAUDE_HOME/commands/${name##*/}"
+    ! ours "${name##*/}" || rm "$CLAUDE_HOME/commands/${name##*/}"
   done
   [ "$(readlink "$LINK")" != "$CONSOLE" ] || rm "$LINK"
   [ ! -f "$POINTER" ] || [ "$(cat "$POINTER")" != "$CAP" ] || rm "$POINTER"

@@ -218,7 +218,15 @@ fn the_guard_knows_what_a_command_does() {
     )
     .unwrap();
     let mut rows = Vec::new();
+    // Linux tells letter cases apart: there this is a file that nobody has, and the guard lets it go.
+    let (other_case, nothing) = ("Remove-Item .MIR/Memory.DB", Vec::new());
+    assert!(table.commands.iter().any(|row| row.1 == other_case));
     for (kind, text, lost) in &table.commands {
+        let lost = if cfg!(target_os = "linux") && text == other_case {
+            &nothing
+        } else {
+            lost
+        };
         let (tool, only) = kind
             .split_once(' ')
             .map_or((kind.as_str(), kind == "Bash"), |(tool, _)| (tool, true));

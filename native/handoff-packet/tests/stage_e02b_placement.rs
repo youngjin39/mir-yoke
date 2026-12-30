@@ -1,6 +1,8 @@
 #![cfg(unix)]
 #[path = "../src/digest.rs"]
 mod digest;
+#[path = "support/umask.rs"]
+mod umask;
 use handoff_packet::mir_core::capabilities::native::{
     self, ArtifactHost, PlacementMutation, PlacementOptions,
 };

@@ -74,7 +74,8 @@ save()
 print("{}")
 """  # noqa: E501
 
-pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the script is for macOS")
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the script is for macOS and Linux")
+DIGEST = "shasum" if sys.platform == "darwin" else "sha256sum"
 
 
 def publish(folder: Path, version: str, *, command: str = "") -> Path:
@@ -98,13 +99,58 @@ def publish(folder: Path, version: str, *, command: str = "") -> Path:
         place = {"plugin": "mir-lifecycle-hooks", "install_path": f"bin/{name}"}
         pins[name] = place | {"targets": {TARGET: pin}}
     lock = json.loads((source / ".mir/capability-lock.json").read_text())
-    (source / ".mir/capability-lock.json").write_text(json.dumps(lock | {"native_artifacts": pins}))
+    own = {"source": lock["source"] | {"commit": "a" * 40}, "native_artifacts": pins}
+    (source / ".mir/capability-lock.json").write_text(json.dumps(lock | own))
     git = ["git", "-C", source, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     for words in (["init", "-q"], ["add", "-Af"], ["commit", "-qm", version]):
         subprocess.run([*git, *words], check=True)
-    build = ["bash", source / "scripts/build-release-archive.sh", "HEAD", native, out, TARGET]
+    build = ["bash", source / "scripts/build-release-archive.sh", "HEAD", native, out]
     subprocess.run(build, check=True, capture_output=True)
     return out
+
+
+def test_the_reader_of_json_gives_values_keys_and_rows(tmp_path):
+    """`field` of the script, in awk: neither system has a common tool for JSON."""
+    text = (ROOT / "scripts/install-account.sh").read_text()
+    reader = text[text.index("JSON='") : text.index("\nFROM=")]
+    file = tmp_path / "file.json"
+    path = "/h\u00e9 \"q\"/\u20ac\U0001f600"
+    rows = {path: [1, {"k": 2}], "back\\slash": None, "last": {"late": 1}}
+    data = {
+        "consumers": rows, "rows": ["one", "a, {b}: c", {"none": 1}], "flag": True, "nothing": None,
+        "text": "two\nlines", "empty": {}, "commit": "abc", "after": {"commit": "other"},
+    }
+    wanted = {
+        "consumers": list(rows), "rows": ["one", "a, {b}: c"], "flag": ["true"], "nothing": [],
+        "text": ["two", "lines"], "empty": [], "commit": ["abc"], "late": [], "absent": [],
+    }
+    for form in ({"indent": 2}, {"indent": 2, "ensure_ascii": False}, {}):
+        file.write_text(json.dumps(data, **form), encoding="utf-8")
+        for key, lines in wanted.items():
+            script = f'{reader}\nfield "$1" "$2"'
+            done = subprocess.run(
+                ["/bin/bash", "-euc", script, "-", file, key], capture_output=True, check=True,
+            )  # fmt: skip
+            assert done.stdout.decode().split("\n") == [*(lines or [""] * (key == "nothing")), ""]
+            assert done.stderr == b""
+
+
+def test_a_client_of_windows_is_refused_in_wsl():
+    """WSL has the programs of Windows on its PATH; nothing here has a folder below /mnt/c."""
+    text = (ROOT / "scripts/install-account.sh").read_text()
+    look = text[text.index("clients() {") : text.index("\nlisted() {")]
+    for place, system, code in (
+        ("/mnt/c/tools/bin", "Ubuntu", 1), ("/mnt/data/bin", "Ubuntu", 0), ("/mnt/c/bin", "", 0),
+    ):  # fmt: skip
+        script = f"""FROM=folder; die() {{ echo "$*"; exit 1; }}
+command() {{ [ "$1" = -v ] && echo "{place}/$2"; }}; xcode-select() {{ :; }}
+{look}
+clients"""
+        done = subprocess.run(
+            ["/bin/bash", "-euc", script], capture_output=True, text=True,
+            env={"PATH": "/usr/bin:/bin", "WSL_DISTRO_NAME": system},
+        )  # fmt: skip
+        assert (done.returncode, "one of Windows" in done.stdout) == (code, code == 1), done
 
 
 @pytest.fixture(scope="module")
@@ -250,7 +296,7 @@ PATH=/usr/bin:/bin exec {name} "$@"
     [
         (None, "", True),
         ("rm", "mir-yoke/account", True),
-        ("shasum", "plan.txt", False),
+        (DIGEST, "plan.txt", False),
     ],
 )
 def test_an_installation_that_is_stopped_leaves_the_earlier_approval(
@@ -281,12 +327,43 @@ def test_an_installation_that_is_stopped_leaves_the_earlier_approval(
     assert approval(person) == before
 
 
+@pytest.mark.parametrize("first", [False, True])
+def test_a_stop_after_the_last_file_of_the_console_does_not_go_back(person, release, first):
+    newer = publish(release.parent, "v9.2.0")
+    if not first:
+        assert person.install(release).returncode == 0
+    lock = person.home / ".local/share/mir-yoke/account/.mir/capability-lock.json"
+    before = lock.read_bytes() if lock.exists() else b""
+    value = person.run(newer, "v9.2.0", "--from", newer).stdout.split()[-1]
+    running = subprocess.Popen(
+        person.command(newer, "v9.2.0", "--from", newer, "--agreed", value),
+        env=person.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, start_new_session=True, text=True,
+    )  # fmt: skip
+    while running.poll() is None:
+        if lock.exists() and lock.read_bytes() != before:
+            os.killpg(running.pid, signal.SIGINT)
+            break
+    told = running.communicate(timeout=60)[0]
+    assert running.returncode == 0, told
+    assert "Installed: Mir Yoke v9.2.0" in told and "install: not installed" not in told
+    assert "had written its last file" in told
+    assert approval(person)[0]["release"] == "v9.2.0"
+    assert (person.home / ".local/bin/mir").is_symlink()
+    done = person.install(newer)
+    assert done.returncode == 0, done.stderr
+
+
 def fails(person: Person, names: tuple, when: str) -> list[Path]:
-    """Puts programs before those of the system. Words like `when` make them fail."""
+    """Puts programs before those of the system. Words like `when` make them fail. `cp` empties the
+    file first, as it does on a full disk."""
     programs = [person.home.parent / "tools" / name for name in names]
     for program in programs:
         program.write_text(f"""#!/bin/bash
-case "$*" in {when}) echo "{program.name}: No space left on device" >&2; exit 1 ;; esac
+case "$*" in {when})
+  [ {program.name} != cp ] || : > "${{!#}}"
+  echo "{program.name}: No space left on device" >&2; exit 1 ;;
+esac
 PATH=/usr/bin:/bin exec {program.name} "$@"
 """)
         program.chmod(0o755)
@@ -310,7 +387,7 @@ def test_a_way_back_that_fails_keeps_the_only_copy_and_says_where(person, releas
 
 
 def test_what_is_left_after_the_console_is_finished_or_said(person, release):
-    newer = publish(release.parent, "v9.2.0")
+    newer = publish(release.parent, "v9.3.0", command="\nOne more line.\n")
     # Ctrl-C in the last steps: they take a moment and are done to the end.
     strikes(person, "cp", "/.claude/commands/")
     words = ["--from", release]
@@ -325,18 +402,34 @@ def test_what_is_left_after_the_console_is_finished_or_said(person, release):
     names = sorted(path.name for path in commands.iterdir())
     assert len(names) == 5
     # A failure there: the new release is in force, and the same command finishes the rest.
-    shutil.rmtree(commands)
-    (program,) = fails(person, ("cp",), "*/.claude/commands/*")
+    changed, old = commands / "review-code.md", (commands / "review-code.md").read_text()
+    (commands / names[-1]).unlink()
+    (program,) = fails(person, ("cp",), "*/.claude/commands/review-code.md*")
     ended = person.install(newer)
     assert ended.returncode == 1
-    assert "Mir Yoke v9.2.0 is in force in both clients" in ended.stderr
+    assert "Mir Yoke v9.3.0 is in force in both clients" in ended.stderr
     assert "Run this again" in ended.stderr
-    assert not any(commands.iterdir())
+    assert changed.read_text() == old
+    assert sorted(path.name for path in commands.iterdir()) == names[:-1]
     program.unlink()
     ended = person.install(newer)
     assert ended.returncode == 0, ended.stderr
-    assert "is in force in both clients" not in ended.stderr
+    assert "is in force in both clients" not in ended.stderr and "kept: " not in ended.stdout
     assert sorted(path.name for path in commands.iterdir()) == names
+    assert changed.read_text() == old + "\nOne more line.\n"
+
+
+def test_a_stop_after_the_last_step_is_no_failure(person, release):
+    words = ["--from", release]
+    value = person.run(release, *words).stdout.split()[-1]
+    strikes(person, "rm", "/mir-yoke.")  # the folder for the work goes last
+    ended = subprocess.run(
+        person.command(release, *words, "--agreed", value), env=person.environment,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, start_new_session=True,
+    )  # fmt: skip
+    assert (person.home / "struck").exists()
+    assert ended.returncode == 0 and "Installed: Mir Yoke v9.0.0" in ended.stdout, ended.stderr
+    assert not list(Path(person.environment["TMPDIR"]).glob("mir-yoke.*"))
 
 
 def damage(folder: Path) -> None:

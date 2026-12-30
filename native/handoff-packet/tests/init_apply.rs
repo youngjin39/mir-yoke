@@ -1,5 +1,8 @@
 #[path = "../src/digest.rs"]
 mod digest;
+#[cfg(unix)]
+#[path = "support/umask.rs"]
+mod umask;
 
 use handoff_packet::init_plan::{
     Conversion, ConversionOperation, apply_conversion, plan_conversion, plan_conversion_for_host,
@@ -80,6 +83,8 @@ fn stock() -> (TempDir, PathBuf) {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
     copy_tree(&crate_root.join("../../templates/common-harness"), &target);
     copy_tree(&crate_root.join("tests/fixtures/kit-stock"), &target);
+    #[cfg(unix)]
+    umask::settle(&target);
     write(&target, ".git/keep", "synthetic work tree\n");
     write(&target, KIT, FORM3);
     write(&target, ".githooks/pre-commit", "#!/bin/sh\nexit 0\n");

@@ -2,6 +2,8 @@
 mod entries;
 #[path = "../src/generate_derivatives/staging.rs"]
 mod staging;
+#[path = "support/umask.rs"]
+mod umask;
 
 use entries::{mode, symlink};
 use handoff_packet::project_path::canonical;
@@ -26,7 +28,10 @@ enum Entry {
 fn tree(root: &Path) -> BTreeMap<PathBuf, Entry> {
     fn walk(root: &Path, path: &Path, entries: &mut BTreeMap<PathBuf, Entry>) {
         let metadata = fs::symlink_metadata(path).unwrap();
-        let mode = mode(&metadata);
+        let mut mode = mode(&metadata);
+        if root.starts_with(FIXTURES) {
+            mode = umask::of_checkout(mode);
+        }
         let entry = if metadata.is_symlink() {
             Entry::Link(mode, fs::read_link(path).unwrap())
         } else if metadata.is_dir() {
@@ -160,6 +165,7 @@ fn copy_nested_fixture(fixture: &Path, scratch: &Path) {
     for side in ["project", "expected"] {
         let copy = scratch.join(side);
         entries::copy(&fixture.join(side), &copy);
+        umask::settle(&copy);
         for (path, target) in &links[side] {
             symlink(target, copy.join(path)).unwrap();
         }

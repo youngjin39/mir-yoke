@@ -2,8 +2,8 @@
 // Unsafe platform boundaries are isolated in account_home (Unix account lookup),
 // adoption_fs (descriptor-relative mutations), executor_process_unix (owned-child
 // termination), executor_hooks_windows (Windows Job Object assignment),
-// guard_record_identity (the macOS device identifier call), and private_access (the
-// Windows access list of a folder).
+// guard_record_identity (the macOS device identifier call), own_group (whether a Linux
+// folder has an access list), and private_access (the Windows access list of a folder).
 #![deny(unsafe_code)]
 #![cfg_attr(
     not(test),
@@ -17,6 +17,9 @@ mod account_home;
 #[cfg(unix)]
 #[allow(unsafe_code)]
 pub mod executor_process_unix;
+#[cfg(all(test, unix))]
+#[path = "../tests/support/umask.rs"]
+mod recorded_umask;
 #[cfg(test)]
 #[path = "../tests/support/windows_oracle.rs"]
 mod windows_oracle;
@@ -164,6 +167,8 @@ pub mod handoff_hook;
 pub mod local_bridge;
 #[forbid(unsafe_code)]
 pub mod ontology_console;
+#[cfg(unix)]
+mod own_group;
 #[forbid(unsafe_code)]
 mod patterns;
 #[forbid(unsafe_code)]

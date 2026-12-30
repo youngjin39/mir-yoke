@@ -94,4 +94,5 @@ record exactly what was adapted, omitted, and tested.
 
 Treat WSL as a Linux host. Clone Mir Yoke inside the WSL file system, use the homes of Claude Code and
 Codex in WSL, and set a `MIR_CAPABILITY_HOME` of its own. Its cache, trust decisions and receipts stay
-apart from Windows. A failure there says nothing about macOS.
+apart from Windows. A failure there says nothing about macOS. What the installation does there and what it
+refuses stands [with the one command](new-machine-setup.md#in-wsl).

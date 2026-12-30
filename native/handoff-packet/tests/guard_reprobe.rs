@@ -26,11 +26,19 @@ const LOCK_WAIT: Duration = Duration::from_secs(2);
 /// A sleeping worker's launch budget: the marker must appear within the
 /// budget less its reserve.
 const TIMEOUT_BUDGET: Duration = Duration::from_millis(1_000);
-const REMEDIES: [&str; 3] = [
-    "rerun mir fleet guard-check",
-    "repair the guard launcher and rerun this recheck",
-    "rerun this recheck",
-];
+/// What a user can do, with nothing but Mir Yoke.
+fn remedy_for(outcome: &str, cause: &str) -> &'static str {
+    match (outcome, cause) {
+        ("passed", _) => "none; the next session starts without the notice",
+        ("nothing_to_recheck", _) => "none",
+        ("failed", _) => "repair the guard launcher and rerun this recheck",
+        ("unresolved", _) | ("unrecorded", "busy" | "changed") => "rerun this recheck",
+        ("unrecorded", "record_unreadable" | "not_recorded") => {
+            "move the record folder pre-tool-guard away; the guard makes a new one"
+        }
+        _ => panic!("{outcome} {cause}"),
+    }
+}
 
 struct State {
     _temp: tempfile::TempDir,
@@ -134,7 +142,7 @@ fn refuse() -> io::Result<Child> {
 }
 
 /// The `outcome:` and `cause:` words of exactly three lines whose remedy is
-/// one of the fixed sentences.
+/// the sentence for them.
 fn said(out: &str) -> (&str, &str) {
     let lines: Vec<&str> = out.split_terminator('\n').collect();
     let [outcome, cause, remedy] = lines.as_slice() else {
@@ -142,11 +150,10 @@ fn said(out: &str) -> (&str, &str) {
     };
     assert!(out.ends_with('\n'), "{out:?}");
     let remedy = remedy.strip_prefix("remedy: ").unwrap();
-    assert!(REMEDIES.contains(&remedy), "{out:?}");
-    (
-        outcome.strip_prefix("outcome: ").unwrap(),
-        cause.strip_prefix("cause: ").unwrap(),
-    )
+    let outcome = outcome.strip_prefix("outcome: ").unwrap();
+    let cause = cause.strip_prefix("cause: ").unwrap();
+    assert_eq!(remedy, remedy_for(outcome, cause), "{out:?}");
+    (outcome, cause)
 }
 
 fn token(value: &str) -> Token {

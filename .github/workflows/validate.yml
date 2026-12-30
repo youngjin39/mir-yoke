@@ -15,10 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         # Windows runs the same steps at the end of windows_native, the only Windows lane.
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm]
         include:
           - {os: macos-latest, cohort: macOS, lane: blocking}
           - {os: ubuntu-latest, cohort: Linux, lane: advisory}
+          - {os: ubuntu-24.04-arm, cohort: Linux arm64, lane: advisory}
     env:
       PYTHONUTF8: '1'
       CARGO_TARGET_DIR: ${{ github.workspace }}/native/handoff-packet/target
@@ -213,6 +214,8 @@ jobs:
           tests/test_migrations.py
           tests/test_loop_cli.py
           tests/test_capability_cli.py
+          tests/test_capability_console.py
+          tests/test_install_account.py
           tests/test_capability_native_artifacts.py
           tests/test_capability_state_checks.py
           tests/test_capability_mcp.py
