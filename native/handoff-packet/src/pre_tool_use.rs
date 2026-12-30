@@ -1,7 +1,7 @@
 //! Native input-stage policy. Unknown payload fields are tolerated, as in jq.
 #![forbid(unsafe_code)]
 use handoff_packet::{
-    hook_shell::{Reading, System},
+    hook_shell::{Reading, System, Unread},
     invocation_log,
     plugin_declaration::PluginDeclaration,
     plugin_pre_tool_entry::{
@@ -848,10 +848,17 @@ fn policy(
             return Err(block(PAYLOAD, "Empty Bash command payload"));
         }
         let read = reading.text(&tool, &command).unwrap_or_default();
-        if read.too_deep {
+        if let Some(why) = read.unread {
             return Err(block(
                 SCREENING,
-                "A text stands so deep in other texts that the guard did not read it. Start its commands without the shells around them.",
+                match why {
+                    Unread::Deep => {
+                        "A text stands so deep in other texts that the guard did not read it. Start its commands without the shells around them."
+                    }
+                    Unread::Long => {
+                        "With its variables, and with the texts that it hands to other shells and programs, this command is too long for the guard, which did not read it to its end. Write the long text into a file with the Write tool, or make several commands of it."
+                    }
+                },
             ));
         }
         let command = &*read.bash;
@@ -1798,10 +1805,20 @@ mod windows_tests {
             }
         }
         // What the guard did not read does not pass.
-        for tool in ["Bash", "PowerShell"] {
-            let command = "pwsh -c ".repeat(9) + "git status";
+        let long = "x".repeat(60_000);
+        let unread = [
+            (
+                "Bash",
+                format!("cat <<'E'{}\n{long}\nE", " | cat".repeat(30)),
+            ),
+            (
+                "PowerShell",
+                format!("$a = '{long}'; echo {}", "$a ".repeat(100)),
+            ),
+        ];
+        for (tool, command) in unread {
             if !refuses(tool, false, &command) {
-                wrong.push(format!("too deep, {tool}"));
+                wrong.push(format!("too long, {tool}"));
             }
         }
         assert!(

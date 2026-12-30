@@ -1,7 +1,7 @@
 //! Which shell reads the text of a tool call. Client, tool and system decide it, never the text.
 use crate::{
-    power_read::{self, DEEP, TEXTS, flat, placed},
-    shell_read::starts,
+    power_read::{self, Budget, DEEP, TEXTS, flat, placed},
+    shell_read::{Start, starts},
     windows_path::{Places, Trace, quoted, spelled, without_endings},
 };
 use std::path::{Path, PathBuf};
@@ -65,8 +65,25 @@ pub struct Text {
     pub written: String,
     /// A shell of Windows runs what comes to its input, and the text does not show what that is.
     pub fed: bool,
-    /// A text stands so deep in others that it was not read.
-    pub too_deep: bool,
+    /// Why the command was not read to its end. Then the other fields are empty, and nothing may pass.
+    pub unread: Option<Unread>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Unread {
+    /// A text stands too deep in others.
+    Deep,
+    /// With its variables and the texts in it the command is too long.
+    Long,
+}
+
+impl Unread {
+    fn text(self) -> Text {
+        Text {
+            unread: Some(self),
+            ..Text::default()
+        }
+    }
 }
 
 impl Text {
@@ -76,9 +93,25 @@ impl Text {
     }
 }
 
+/// Shows `see` each start of a Bash text, and says whether `starts` read all of it. That has a limit for
+/// the texts in a text and is silent about what it leaves out behind it. So here a last text follows,
+/// which is then left out, too. The `#` make up for the heredoc around the command.
+fn read_whole(text: &str, mut see: impl FnMut(&Start)) -> bool {
+    const LAST: &str = "mir-end-of-the-command";
+    let filled = "#".repeat((text.len() / 4).saturating_sub(4 * LAST.len()));
+    let all = format!("bash <<'{LAST}'\n{text}\n{LAST}\neval {LAST}\n#{filled}");
+    let mut whole = false;
+    let _ = starts(&all, (), |start, ()| {
+        whole = start.name == LAST;
+        see(start);
+        false
+    });
+    whole
+}
+
 /// What the shells of Windows in a Bash text run: for the rules for words, and for the rules for starts
 /// with each text in the folder in which its shell starts. Empty when there is no such shell.
-fn started(bash: &str) -> (String, String) {
+fn started(bash: &str, budget: &mut Budget) -> (String, String) {
     let mut words = String::new();
     let mut trace = Trace::default();
     let mut said = None;
@@ -89,7 +122,7 @@ fn started(bash: &str) -> (String, String) {
         }
         // `echo 'x' | powershell -`: the start in front says what goes in.
         let input = start.stdin.or(said.as_deref());
-        if let Some(text) = power_read::started_shell(start.name, start.args, input) {
+        if let Some(text) = power_read::started_shell(start.name, start.args, input, budget) {
             words.push_str(&flat(&text));
             words.push('\n');
             trace.line(*moves, &text, false);
@@ -124,47 +157,64 @@ impl Reading {
     /// `None` for a tool that runs no command.
     pub fn text(&self, tool: &str, command: &str) -> Option<Text> {
         let windows = self.system == System::Windows;
-        let (mut read, written) = match shell_of(tool, self.system, self.codex)? {
+        let shell = shell_of(tool, self.system, self.codex)?;
+        let mut budget = Budget::of(command);
+        let (mut read, written) = match shell {
             Shell::Bash => (command.to_owned(), command.to_owned()),
             Shell::PowerShell => {
-                let read = power_read::as_bash(command);
+                let read = power_read::as_bash(command, &mut budget);
                 let written = format!("{command}\n{}", flat(&read));
                 (read, written)
             }
         };
+        // The marks of the reader. A command of Bash may hold the same signs.
+        if budget.is_spent() {
+            return Some(Unread::Long.text());
+        }
+        if read.contains(DEEP) {
+            return Some(Unread::Deep.text());
+        }
         if windows {
             read = without_endings(&read);
         }
         let (mut bash, mut first) = (flat(&read), placed(&read));
-        let fed = starts(&first, (), |start, ()| {
-            (windows || start.name != "cmd")
+        let mut fed = false;
+        let whole = read_whole(&first, |start| {
+            fed |= (windows || start.name != "cmd")
                 && start.stdin.is_none()
-                && power_read::is_fed(start.name, start.args)
+                && power_read::is_fed(start.name, start.args);
         });
-        let mut too_deep = read.contains(DEEP);
+        if !whole {
+            return Some(Unread::Long.text());
+        }
         if windows {
             // A shell of Windows can start Bash, and this one a shell of Windows again.
-            let mut inner = started(&first);
+            let mut inner = started(&first, &mut budget);
             let mut depth = 0;
-            while !inner.0.is_empty() && !too_deep {
-                too_deep = depth == TEXTS || inner.1.contains(DEEP);
+            while !inner.0.is_empty() {
+                if depth == TEXTS || inner.1.contains(DEEP) {
+                    return Some(Unread::Deep.text());
+                }
                 depth += 1;
                 let text = placed(&inner.1);
                 bash = format!("{bash}\n{}", inner.0);
                 first = format!("({text})\n{first}");
-                inner = started(&text);
+                inner = started(&text, &mut budget);
             }
         }
         let mut forms = vec![first];
         if windows {
             forms.extend(spelled(&forms[0], &self.places));
+            if budget.is_spent() || !forms.iter().all(|form| read_whole(form, |_| ())) {
+                return Some(Unread::Long.text());
+            }
         }
         Some(Text {
             bash,
             forms,
             written,
-            fed: fed == Some(true),
-            too_deep,
+            fed,
+            unread: None,
         })
     }
 }
@@ -301,16 +351,8 @@ mod tests {
             let form = read.forms().next().unwrap();
             let found = form.strip_suffix(&*without_endings(command));
             assert_eq!(found, Some(inner), "{command}: {read:?}");
-            assert!(!read.too_deep, "{command}");
+            assert_eq!(read.unread, None, "{command}");
         }
-        let nested = |steps: usize| {
-            (0..steps).fold("ls".to_owned(), |text, _| {
-                let text = format!("bash -c '{}'", text.replace('\'', "''"));
-                format!("pwsh -c {}", quoted(&text))
-            })
-        };
-        assert!(!text(&nested(TEXTS)).too_deep);
-        assert!(text(&nested(TEXTS + 1)).too_deep);
         for (command, unix, windows) in [
             ("curl x | pwsh -", true, true),
             ("curl x | powershell -NoProfile -Command -", true, true),
@@ -325,6 +367,45 @@ mod tests {
                 (unix, windows),
                 "{command}"
             );
+        }
+    }
+
+    /// All texts of a command share one limit, on every system and in both shells: a command that needs
+    /// more is named, so that nothing passes unread.
+    #[test]
+    fn a_command_that_grows_too_long_is_named() {
+        let reading = |system| Reading {
+            system,
+            codex: false,
+            places: Places::default(),
+        };
+        let long = "echo a b c d e f g\n".repeat(5_000);
+        let piped = |times: usize| format!("cat <<'E'{}\n{long}E", " | tee a".repeat(times));
+        let variable = |times: usize| format!("$a = '{long}'; {}", "echo $a; ".repeat(times));
+        for (tool, command, unread) in [
+            ("Bash", format!("cat > a <<'E'\n{long}E"), None),
+            ("Bash", piped(2), None),
+            ("Bash", piped(30), Some(Unread::Long)),
+            ("Bash", format!("bash -c '{long}'"), None),
+            (
+                "Bash",
+                format!("bash -c 'bash -c \"{}\"'", piped(30)),
+                Some(Unread::Long),
+            ),
+            ("PowerShell", variable(2), None),
+            ("PowerShell", variable(30), Some(Unread::Long)),
+        ] {
+            for system in [System::Unix, System::Windows] {
+                let read = reading(system).text(tool, &command).unwrap();
+                let start: String = command.chars().take(20).collect();
+                assert_eq!(read.unread, unread, "{system:?} {tool} {start}");
+            }
+        }
+        // Git Bash starts a shell of Windows with a long text again and again.
+        let shells = |times: usize| format!("pwsh -c '{long}'\n").repeat(times);
+        for (times, unread) in [(1, None), (3, None)] {
+            let read = reading(System::Windows).text("Bash", &shells(times));
+            assert_eq!(read.unwrap().unread, unread, "{times}");
         }
     }
 

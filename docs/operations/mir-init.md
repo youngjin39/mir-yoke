@@ -438,6 +438,11 @@ file. A program that crashes gives its status to Codex; the Bash of Git makes 12
 On every system `session-start` says so when `guard-launcher` does not start. On Windows no record of a failed
 guard exists yet: a call that the guard could not check says it itself.
 
+A guard that gives no answer stops nobody. The call goes on when the guard does not start, does not answer within
+7.5 seconds, crashes, is ended by the system for want of memory, or is of another release. On macOS and Linux it goes on
+without a word, and a private record of the account counts it; on Windows the call says it. A command that the guard can
+name as too long or too deep is no such case: it is refused.
+
 ### The commands on Windows
 
 The rules of the guard are those for Bash. Client and tool decide how a command is read, never its text:
@@ -460,11 +465,17 @@ A download that goes into the input of `powershell`, `pwsh` or `cmd` is refused 
 and `pwsh` this holds on every system. As an argument of a script file, or as `$input` of a `-Command`, it passes.
 
 A forced removal of what a filter left is judged by the filter. One that only says what stays, such as `-Exclude docs`
-or `? { $_.Name -ne 'docs' }`, counts as the removal of the whole folder. One that says what goes, such as
-`-Filter *.tmp`, passes, unless a name that it lets through can be `.git`, `.env`, `.mir`, `secrets` or another of the
-names that are always kept.
+or `? { $_.Name -ne 'docs' }`, counts as the removal of the whole folder, and so does one by something that can
+hold for every file: `"$PWD\*"`, or any property but the name, the folder, the size and the dates, such as
+`PSIsContainer` or `Mode`. One that says what goes, such as `-Filter *.tmp`, passes, unless a name that it lets through can be `.git`, `.env`, `.mir`, `secrets` or another of the names that are
+always kept. The condition of an `if` and a case of `switch` hold in their block for the thing of the loop;
+behind `if ($_.Name -eq 'docs') { continue }` and in `else` the contrary holds. `del` of `cmd` takes files only, so
+`del /s /q *.pyc` is judged as such a filter; its `/q` counts as force.
 
-The guard reads slips, not intent. A block counts as run, whatever its condition says. As in Bash, a write over a file
+A command may be long, but not without end: with the values of its variables and the texts in it, it may have 1 MiB, of
+which the reader makes at most four times the command and 256 KiB itself. A command beyond that is refused and says why.
+
+The guard reads slips, not intent. A block counts as run, whatever else its condition says. As in Bash, a write over a file
 passes, and so does a plain removal without `-Recurse` or `-Force`, except of the memory database. A text that the
 reader cannot follow is judged by its words, and one that stands too deep in other texts is refused. It does not see:
 
@@ -474,15 +485,21 @@ reader cannot follow is judged by its words, and one that stands too deep in oth
 - a removal by another way than a cmdlet of that kind and `[IO.File]::Delete`: `% Delete`, `& (Get-Command ri)`, the
   objects of `New-Object`;
 - what a filter lets go that chose by size, age or number (`Select-Object -First 9`), by a value that the text does not
-  show, or by two tests with `-or` of which one only says what stays;
+  show, or by the folder, also when all files share it (`$_.Directory.Name -eq 'project'`);
+- the removal of a file after a `cd` to a kept folder other than `.mir`, as on macOS: `cd secrets`, then `del /q *.txt`;
 - a text that a pipe of PowerShell brings to `bash`, and the content of a file that goes to any shell;
 - `pushd` of Git Bash, and there the words behind `$(cygpath ...)`;
 - a forced removal of a plain name after a `cd` to a folder outside the project, and the way back of `cd -`, as on macOS;
-- rare spellings of `cmd`, such as a redirection in front of its command or `=` in place of a space, and a text of
-  PowerShell that begins with a byte order mark;
-- `rebase`, `reset` and `filter-branch` of a Git with a quoted full name, as on macOS;
-- a text that takes longer than the time limit, such as one that repeats a long variable a thousand times. On Windows
-  the call then says that it was not checked.
+- rare spellings of `cmd`: a redirection in front of its command, `=` in place of a space, an `if` with spaces around its
+  signs (`if a == a rd /s /q .git`), a title or a folder behind `start` (`start /d . cmd /c ...`), options behind the
+  name (`rd .git/s/q`), and `cmd` by a variable (`& $env:ComSpec /c ...`, `$COMSPEC` in Git Bash);
+- the folder of `Start-Job -WorkingDirectory .mir { ... }`, and that `% -Parallel { cd docs }` ends its `cd`;
+- the words in a variable for a program (`$a = '-C . push --force origin main'; Start-Process git $a`), a folder by
+  `${env:ProgramFiles(x86)}`, `$env:OneDriveCommercial` or `GetFolderPath('Desktop')`, `codex.ps1` in Git Bash, and
+  what a pipe of Git Bash brings to `cmd` through another program or `echo -e` (`echo 'rd /s /q .git' | tee a | cmd`);
+- a download into a shell in brackets, in quotes or behind `winpty`: `curl ... | (pwsh -)`, as with `bash`;
+- a text of PowerShell that begins with a byte order mark;
+- `rebase`, `reset` and `filter-branch` of a Git with a quoted full name, as on macOS.
 
 A path counts under every name that Windows has for it: `C:\a`, `C:/a`, `/c/a`, `\\?\C:\a`, a short name such
 as `PROGRA~1`, another letter case, a dot at its end, `~`, `$HOME`, `%USERPROFILE%`, `$env:USERPROFILE` and

@@ -68,7 +68,7 @@ fn restricted(command: &str, list: &str) -> bool {
 
 /// Whether the command merges, under every name that it gives `gh`. `Err` when it cannot be read.
 fn merges(read: &Text) -> Result<bool, ()> {
-    if read.too_deep {
+    if read.unread.is_some() {
         return Err(());
     }
     let hit = pre_merge_classify::pr_merge_hit;

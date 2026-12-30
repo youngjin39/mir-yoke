@@ -223,7 +223,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   file: `C:\a`, `/c/a`, a short name, another letter case, `%USERPROFILE%`. A call that it could not check says so.
   It reads every spelling of the switches of `cmd` (`/s/q`, `//s //q`), ends the `cd` of a shell in a shell or of a job
   with it, reads a heredoc, a here-string or a text that goes into `powershell`, `pwsh` or `cmd`, and counts a removal
-  whose filter only says what stays as one of the whole folder. A text that stands too deep in others is refused.
+  whose filter only says what stays, or what holds for every file, as one of the whole folder. A condition holds in its
+  block and no longer. A text that stands too deep in others is refused.
   Tried on a Windows machine of GitHub, not in a session of a client. See
   [the commands on Windows](docs/operations/mir-init.md#the-commands-on-windows).
 - The bootstrap gate runs on Windows: a project that is not set up is stopped there as on a Mac, and a converted
@@ -236,6 +237,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
+- A command that is too long to be read is refused on every system: above 1 MiB with its variables and the texts in it, or
+  when it hands more than four times its length to shells and pipes. Before, the guard used up its time or its memory, and
+  the command passed unchecked.
 - `curl ... | pwsh -` is refused on macOS and Linux, too, like `curl ... | bash`. Only a `pwsh` or `powershell` that takes
   its commands from the pipe counts: with a script file or a `-Command` of its own it passes as before.
 - On Windows commands of `mir memory` lock the database, as on the other systems: a writer waits for a reader and the
