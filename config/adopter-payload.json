@@ -11057,7 +11057,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_launcher.rs",
-      "sha256": "1a0a3b660901c56891aafac83ed5225d16f61ced851c73ea3277fa8b42bff239"
+      "sha256": "feb21dff3a1db512f87425d6e0ffcdde067245d546e495ed4e68cdefcd2131ad"
     },
     {
       "classification": "template-maintainer-tool",

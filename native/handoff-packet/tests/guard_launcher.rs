@@ -28,6 +28,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Output, Stdio},
+    sync::{Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
 };
@@ -98,15 +99,23 @@ fn protocol() -> Protocol {
     .unwrap()
 }
 
+/// One scenario at a time. The writer syncs its file before the row is visible, and a sync
+/// waits for what the whole disk has to write: the programs that the scenarios beside it copy
+/// at the same time used up its allowance on Linux.
+static ALONE: Mutex<()> = Mutex::new(());
+
+/// A test must not hold two of these: the second waits for the first.
 struct Scratch {
     _temp: tempfile::TempDir,
     project: PathBuf,
     bin: PathBuf,
     state: PathBuf,
+    _alone: MutexGuard<'static, ()>,
 }
 
 impl Scratch {
     fn new() -> Self {
+        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
         let project = root.join("project");
@@ -126,11 +135,21 @@ impl Scratch {
             .status()
             .unwrap();
         assert!(warmed.success());
+        // The bytes of a new copy are on the disk before a run is measured, as those of an
+        // installed launcher are.
+        #[cfg(target_os = "linux")]
+        for program in ["guard-launcher", "fixture-runner"] {
+            fs::File::open(bin.join(program))
+                .unwrap()
+                .sync_all()
+                .unwrap();
+        }
         Self {
             _temp: temp,
             project,
             bin,
             state,
+            _alone: alone,
         }
     }
 
@@ -252,7 +271,8 @@ fn recorded_case(id: &str) -> Case {
 // the launcher then ends the writer and no row lands, which is its contract.
 // The allowance itself is never widened here: the scenario runs again in a
 // fresh scratch, each run asserts its own verdict and time bounds, and the
-// row must land in one of `ROW_ATTEMPTS` runs.
+// row must land in one of `ROW_ATTEMPTS` runs. A run without a row that was over before the
+// allowance is no load: the writer ended by itself, and that is a failure at once.
 const ROW_ATTEMPTS: usize = 3;
 
 fn recorded(case: &Case, scenario: impl Fn() -> Scratch) -> Scratch {
@@ -262,12 +282,18 @@ fn recorded(case: &Case, scenario: impl Fn() -> Scratch) -> Scratch {
             scratch.assert_row(case);
             return scratch;
         }
+        let took = scratch.duration();
+        assert!(
+            took >= guard_launcher::WRITER_ALLOWANCE - Duration::from_millis(10),
+            "{}: no row, and the writer ended by itself after at most {took:?}",
+            case.id
+        );
         // Written past the test harness capture: a passing run also shows how often a host
         // used up the allowance.
         let _ = io::Write::write_all(
             &mut io::stderr(),
             format!(
-                "{}: run {attempt} of {ROW_ATTEMPTS}: the writer's allowance ended before the row\n",
+                "{}: run {attempt} of {ROW_ATTEMPTS}: the writer's allowance ended before the row ({took:?})\n",
                 case.id
             )
             .as_bytes(),
@@ -681,9 +707,7 @@ fn guard_launcher_fixtures_are_consumed() {
             group => panic!("unknown fixture group: {group}"),
         }
     }
-    failures(&fixture);
-    timeouts(&fixture);
-    verdicts(&fixture);
+    // The other groups have a test of their own.
     locked(&fixture);
 }
 
