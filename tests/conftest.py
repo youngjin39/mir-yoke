@@ -14,8 +14,8 @@ for _module in Path(__file__).parent.glob("support_*.py"):
     pytest.register_assert_rewrite(_module.stem, f"tests.{_module.stem}")
 
 
-# A test that loads a script of a package leaves no bytecode in the package. A later test, which copies or checks
-# the package, would find a folder there that the package does not have.
+# A test that loads a script of a package leaves no bytecode in the package. A later test,
+# which copies or checks the package, would find a folder there that the package does not have.
 sys.dont_write_bytecode = True
 
 # No test reads the local source that this account may have (ADR-80 rule 2).

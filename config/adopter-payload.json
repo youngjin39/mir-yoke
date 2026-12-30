@@ -13901,7 +13901,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/conftest.py",
-      "sha256": "8dc8b6e02a5bce95218fc7fbb4cd8dc4d9c63149e14f6e33c0288758cb109e8c"
+      "sha256": "c9dc3b6a09f233e1d3a2cdd8884f2b34b1dea98b3e32bb40be44ed704e71b6bc"
     },
     {
       "classification": "template-maintainer-tool",
