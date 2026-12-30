@@ -284,8 +284,8 @@ and a script of the project's own stop both:
   CR LF, with which Bash cannot run it. Both are replaced. On macOS and Linux the earlier wrapper does the same
   as the present one, so it counts as present there and no plan names it.
 - `write .gitattributes`: the line `scripts/mir.sh text eol=lf` is added at the end when no rule of the project
-  says which line ends this path gets. A rule that says something else than LF, such as `eol=crlf` or the older
-  `crlf`, stays, and the plan prints `note: wrapper-line-ends .gitattributes`. The reader knows `.gitattributes`
+  says which line ends this path gets. A rule that says something else than LF, such as `eol=crlf`,
+  stays, and the plan prints `note: wrapper-line-ends .gitattributes`. The reader knows `.gitattributes`
   and `scripts/.gitattributes`, and it starts no Git.
 
 Neither step has to do with the jobs of the account: a project without them is `converted` for its receipt.
