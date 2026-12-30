@@ -2,10 +2,13 @@
 mod digest;
 
 use handoff_packet::init_plan::{
-    Conversion, InitPlan, plan_conversion, plan_conversion_for_host, plan_for_host, plan_with,
+    Conversion, InitPlan, PlanOptions, plan_conversion, plan_conversion_for_host, plan_for_host,
+    plan_with, plan_with_options,
 };
+use handoff_packet::supply;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::env::consts::EXE_SUFFIX;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -99,6 +102,32 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Entry, u32)> {
     entries
 }
 
+fn executable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Puts the console of the account into a capability home.
+fn add_console(home: &Path) {
+    let console = format!("active/plugins/mir-lifecycle-hooks/bin/mir{EXE_SUFFIX}");
+    write(home, &console, "#!/bin/sh\nexit 0\n");
+    executable(&home.join(console));
+}
+
+/// Plans as the program does on this system.
+fn plan_of_program(target: &Path, options: PlanOptions) -> InitPlan {
+    let options = PlanOptions {
+        wrapper_for_windows: cfg!(windows),
+        ..options
+    };
+    plan_with_options(target, None, &options)
+}
+
 fn inspect(tree: &TempDir, target: &Path) -> (Value, String) {
     let before = snapshot(tree.path());
     let library = plan_for_host(target, None, &[], true);
@@ -110,18 +139,13 @@ fn inspect(tree: &TempDir, target: &Path) -> (Value, String) {
         "library plan changed the tree"
     );
     let capabilities = tempfile::tempdir().unwrap();
-    let home = capabilities.path().canonicalize().unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-
-        let console = "active/plugins/mir-lifecycle-hooks/bin/mir";
-        write(&home, console, "#!/bin/sh\nexit 0\n");
-        fs::set_permissions(home.join(console), fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    #[cfg(not(unix))]
-    let library = plan_for_host(target, None, &[], false);
-    let mut library = library;
+    let home = supply::plain(capabilities.path().canonicalize().unwrap());
+    add_console(&home);
+    let options = PlanOptions {
+        console_available: true,
+        ..PlanOptions::default()
+    };
+    let mut library = plan_of_program(target, options);
     library.enrich_knowledge(target);
     let json_text = serde_json::to_string(&library).unwrap();
     for (flag, expected) in [
@@ -739,60 +763,68 @@ fn partial() -> (TempDir, PathBuf, Vec<u8>) {
     (tree, target, legacy)
 }
 
-// Plans through the library and, on Unix, through the binary with a disposable home and
-// recording provider stand-ins that must stay unused.
+// Compares the plan of the program with the library, with a disposable home and recording
+// provider stand-ins that must stay unused.
+fn assert_program_plans(tree: &TempDir, target: &Path, options: PlanOptions) {
+    let before = snapshot(tree.path());
+    let scratch = tempfile::tempdir().unwrap();
+    let home = supply::plain(scratch.path().canonicalize().unwrap());
+    let marker = home.join("provider-ran");
+    if options.console_available {
+        add_console(&home);
+    }
+    let script = format!("#!/bin/sh\ntouch '{}'\nexit 97\n", marker.display());
+    for name in ["bin/codex", "bin/claude"] {
+        write(&home, name, &script);
+        executable(&home.join(name));
+    }
+    let path = std::env::join_paths(std::iter::once(home.join("bin")).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))
+    .unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mir-init"));
+    command
+        .env("MIR_CAPABILITY_HOME", &home)
+        .env("HOME", &home)
+        .env("PATH", path)
+        .arg("plan")
+        .arg(target)
+        .arg("--json");
+    if options.keep_wrapper {
+        command.arg("--keep-wrapper");
+    }
+    for job in options.except {
+        command.args(["--except", job]);
+    }
+    let output = command.output().unwrap();
+    assert_eq!(
+        snapshot(tree.path()),
+        before,
+        "binary plan changed the tree"
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let binary: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut expected = plan_of_program(target, options);
+    expected.enrich_knowledge(target);
+    assert_eq!(binary, serde_json::to_value(expected).unwrap());
+    assert!(!marker.exists(), "a provider stand-in ran");
+}
+
+// Plans through the library and through the program.
 fn plan_except(tree: &TempDir, target: &Path, except: &[&str]) -> Value {
     let before = snapshot(tree.path());
-    let plan = plan_for_host(target, None, except, true);
-    let library = serde_json::to_value(&plan).unwrap();
+    let library = serde_json::to_value(plan_for_host(target, None, except, true)).unwrap();
     assert_eq!(
         snapshot(tree.path()),
         before,
         "library plan changed the tree"
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-
-        let scratch = tempfile::tempdir().unwrap();
-        let home = scratch.path().canonicalize().unwrap();
-        let marker = home.join("provider-ran");
-        let console = "active/plugins/mir-lifecycle-hooks/bin/mir";
-        write(&home, console, "#!/bin/sh\nexit 0\n");
-        let script = format!("#!/bin/sh\ntouch '{}'\nexit 97\n", marker.display());
-        write(&home, "bin/codex", &script);
-        write(&home, "bin/claude", &script);
-        for path in [console, "bin/codex", "bin/claude"] {
-            fs::set_permissions(home.join(path), fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let path = std::env::join_paths(std::iter::once(home.join("bin")).chain(
-            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
-        ))
-        .unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_mir-init"));
-        command
-            .env("MIR_CAPABILITY_HOME", &home)
-            .env("HOME", &home)
-            .env("PATH", path)
-            .arg("plan")
-            .arg(target)
-            .arg("--json");
-        for job in except {
-            command.args(["--except", job]);
-        }
-        let output = command.output().unwrap();
-        assert_eq!(
-            snapshot(tree.path()),
-            before,
-            "binary plan changed the tree"
-        );
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-        let binary: Value = serde_json::from_slice(&output.stdout).unwrap();
-        let mut expected = plan;
-        expected.enrich_knowledge(target);
-        assert_eq!(binary, serde_json::to_value(expected).unwrap());
-        assert!(!marker.exists(), "a provider stand-in ran");
-    }
+    let options = PlanOptions {
+        except,
+        console_available: true,
+        ..PlanOptions::default()
+    };
+    assert_program_plans(tree, target, options);
     library
 }
 
@@ -1257,59 +1289,21 @@ fn keep_plan(target: &Path, except: &[&str]) -> InitPlan {
     plan_with(target, None, except, None, false, b"", true)
 }
 
-// Plans with the wrapper kept through the library and, on Unix, through the binary with a
-// disposable home that holds no console and recording provider stand-ins that must stay unused.
+// Plans through the library and through the program, in a home that holds no console.
 fn plan_keep(tree: &TempDir, target: &Path, except: &[&str]) -> Value {
     let before = snapshot(tree.path());
-    let plan = keep_plan(target, except);
-    let library = serde_json::to_value(&plan).unwrap();
+    let library = serde_json::to_value(keep_plan(target, except)).unwrap();
     assert_eq!(
         snapshot(tree.path()),
         before,
         "library plan changed the tree"
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-
-        let scratch = tempfile::tempdir().unwrap();
-        let home = scratch.path().canonicalize().unwrap();
-        let marker = home.join("provider-ran");
-        let script = format!("#!/bin/sh\ntouch '{}'\nexit 97\n", marker.display());
-        write(&home, "bin/codex", &script);
-        write(&home, "bin/claude", &script);
-        for path in ["bin/codex", "bin/claude"] {
-            fs::set_permissions(home.join(path), fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let path = std::env::join_paths(std::iter::once(home.join("bin")).chain(
-            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
-        ))
-        .unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_mir-init"));
-        command
-            .env("MIR_CAPABILITY_HOME", &home)
-            .env("HOME", &home)
-            .env("PATH", path)
-            .arg("plan")
-            .arg(target)
-            .arg("--json")
-            .arg("--keep-wrapper");
-        for job in except {
-            command.args(["--except", job]);
-        }
-        let output = command.output().unwrap();
-        assert_eq!(
-            snapshot(tree.path()),
-            before,
-            "binary plan changed the tree"
-        );
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-        let binary: Value = serde_json::from_slice(&output.stdout).unwrap();
-        let mut expected = plan;
-        expected.enrich_knowledge(target);
-        assert_eq!(binary, serde_json::to_value(expected).unwrap());
-        assert!(!marker.exists(), "a provider stand-in ran");
-    }
+    let options = PlanOptions {
+        except,
+        keep_wrapper: true,
+        ..PlanOptions::default()
+    };
+    assert_program_plans(tree, target, options);
     library
 }
 

@@ -72,12 +72,13 @@ fn copy_tree(source: &Path, target: &Path) {
 fn stock() -> (TempDir, PathBuf) {
     let tree = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let target = tree.path().join("target");
+    let console = "capabilities/active/plugins/mir-lifecycle-hooks/bin/mir";
+    let console = format!("{console}{}", std::env::consts::EXE_SUFFIX);
+    write(tree.path(), &console, "#!/bin/sh\nexit 0\n");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
 
-        let console = "capabilities/active/plugins/mir-lifecycle-hooks/bin/mir";
-        write(tree.path(), console, "#!/bin/sh\nexit 0\n");
         fs::set_permissions(tree.path().join(console), fs::Permissions::from_mode(0o755)).unwrap();
     }
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -197,7 +198,10 @@ fn run(tree: &TempDir, args: &[impl AsRef<OsStr>]) -> Output {
 fn run_with_home(tree: &TempDir, args: &[impl AsRef<OsStr>], home: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mir-init"))
         .current_dir(tree.path())
-        .env("MIR_CAPABILITY_HOME", home)
+        .env(
+            "MIR_CAPABILITY_HOME",
+            handoff_packet::supply::plain(home.to_owned()),
+        )
         .args(args)
         .output()
         .unwrap()

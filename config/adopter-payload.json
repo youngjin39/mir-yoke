@@ -11165,13 +11165,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_apply.rs",
-      "sha256": "bbafc6621f585f91922148ad777f8b7912529cd974b99bcc956a9a70f670387f"
+      "sha256": "926cb63d2b6248bdbb405fef90480eea28fa929b5a15af926aeb8bbd8c2c8fd2"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_convert.rs",
-      "sha256": "1ffa00fbbe70b7b93e758c0afccedbeb7c0f516eb3c50830c2078e24e50b416b"
+      "sha256": "2c633d33e8039ff0a45e9604556575fd158d1c2a131c6ccbaa483c61af19b7f2"
     },
     {
       "classification": "template-maintainer-tool",
