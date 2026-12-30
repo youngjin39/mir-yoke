@@ -1,10 +1,14 @@
 //! Which shell reads the text of a tool call. Client, tool and system decide it, never the text.
 use crate::{
-    power_read::{self, Budget, DEEP, TEXTS, flat, placed},
-    shell_read::{Stop, starts},
+    power_read::{self, Budget, DEEP, LONGEST, TEXTS, flat, placed},
+    shell_read::{Start, Stop, starts},
     windows_path::{Places, Trace, quoted, spelled, without_endings},
 };
 use std::path::{Path, PathBuf};
+
+/// How many words the rules may look at in one text, those behind each start counted: `! ! ls` has three.
+/// No ordinary command comes near. 600 KB of `!` took more than the 7.5 seconds of the guard, and passed.
+const WORDS: usize = 8 * LONGEST;
 
 /// The `commandWindows` texts of the plugin set it to `codex`. Only Codex starts these texts.
 const CLIENT: &str = "MIR_HOOK_CLIENT";
@@ -107,6 +111,20 @@ fn started(bash: &str, budget: &mut Budget) -> Result<(String, String), Stop> {
     Ok((words, trace.text()))
 }
 
+/// Shows every start of the text, and tells when the rules cannot read all of it.
+fn whole(text: &str, mut see: impl FnMut(&Start)) -> Result<(), Stop> {
+    let mut words = 0;
+    let over = starts(text, (), |start, ()| {
+        words += start.args.len();
+        see(start);
+        words > WORDS
+    })?;
+    if over == Some(true) {
+        return Err(Stop::Long);
+    }
+    Ok(())
+}
+
 impl Reading {
     pub fn here() -> Self {
         Self {
@@ -153,11 +171,10 @@ impl Reading {
         }
         let (mut bash, mut first) = (flat(&read), placed(&read));
         let mut fed = false;
-        starts(&first, (), |start, ()| {
+        whole(&first, |start| {
             fed |= (windows || start.name != "cmd")
                 && start.stdin.is_none()
                 && power_read::is_fed(start.name, start.args);
-            false
         })?;
         if windows {
             // A shell of Windows can start Bash, and this one a shell of Windows again.
@@ -176,9 +193,10 @@ impl Reading {
         }
         let mut forms = vec![first];
         if windows {
-            forms.extend(spelled(&forms[0], &self.places)?);
+            whole(&forms[0], |_| ())?;
+            forms.extend(spelled(&forms[0], &self.places, &mut budget)?);
             for form in &forms[1..] {
-                starts(form, (), |_, ()| false)?;
+                whole(form, |_| ())?;
             }
             if budget.is_spent() {
                 return Err(Stop::Long);
@@ -389,6 +407,54 @@ mod tests {
         for (times, unread) in [(1, None), (3, None)] {
             let read = reading(System::Windows).text("Bash", &shells(times));
             assert_eq!(read.unwrap().unread, unread, "{times}");
+        }
+    }
+
+    /// `!`, `{`, `then` and `env` start another program. However many stand in front of each other, what
+    /// the rules read stays as long as the command, and what stands behind them is still found.
+    #[test]
+    fn many_words_in_front_of_a_program_make_no_long_text() {
+        let places = Places {
+            home: "C:/People/me".into(),
+            temp: "C:/People/me/AppData/Local/Temp".into(),
+            project: "C:/work/p".into(),
+        };
+        let windows = Reading {
+            system: System::Windows,
+            codex: false,
+            places,
+        };
+        let flood = format!("{}ls\n", "! ".repeat(100)).repeat(500);
+        let behind = format!("{}rm -rf .mir{}", "{ ".repeat(3_000), "; }".repeat(3_000));
+        let env = format!("{}rm -rf .mir", "env -S a A=1 ".repeat(500));
+        for (command, found) in [(flood, false), (behind, true), (env, true)] {
+            let read = windows.text("Bash", &command).unwrap();
+            let start: String = command.chars().take(20).collect();
+            assert_eq!(read.unread, None, "{start}");
+            for form in read.forms() {
+                let most = command.len() * 4;
+                assert!(form.len() < most, "{start}: {} bytes", form.len());
+                assert_eq!(runs(form, Search::Removal), Ok(Some(found)), "{start}");
+            }
+        }
+        // More of them take more time than there is, on every system, and short names of long paths
+        // more memory on Windows.
+        let unix = Reading {
+            system: System::Unix,
+            codex: false,
+            places: Places::default(),
+        };
+        let words = format!("{}ls", "! ".repeat(300_000));
+        let paths = format!("echo {}", "~ ".repeat(200_000));
+        for (reading, command, unread) in [
+            (&unix, &words, Some(Stop::Long)),
+            (&windows, &words, Some(Stop::Long)),
+            (&unix, &paths, None),
+            (&windows, &paths, Some(Stop::Long)),
+        ] {
+            let read = reading.text("Bash", command).unwrap();
+            let start: String = command.chars().take(8).collect();
+            assert_eq!(read.unread, unread, "{:?} {start}", reading.system);
         }
     }
 

@@ -3,7 +3,10 @@
 //! drops a dot or a space behind a name. A short name (`PROGRA~1`) and a link are known only to the
 //! file system: `canonical` asks it.
 pub use crate::project_path::canonical;
-use crate::shell_read::{SHELLS, Stop, starts};
+use crate::{
+    power_read::Budget,
+    shell_read::{SHELLS, Stop, starts},
+};
 use std::{
     env,
     fmt::Display,
@@ -289,16 +292,25 @@ impl Trace {
 /// `C:/a`, which the file system knows; the second one as `/c/a`, so that a rule for an absolute
 /// path holds, and the folder `Temp` as `tmp`, which such a rule lets go. There `rm` has a path of
 /// the project as the project names it: `rm -rf C:/work/p/build` is `rm -rf build`. The names
-/// behind `rm` are in small letters, as the rules have them.
-pub fn spelled(command: &str, places: &Places) -> Result<[String; 2], Stop> {
+/// behind `rm` are in small letters, as the rules have them. What a path is longer than its word is paid.
+pub fn spelled(command: &str, places: &Places, budget: &mut Budget) -> Result<[String; 2], Stop> {
     let mut texts = [Trace::default(), Trace::default()];
     starts(command, 0, |start, moves| {
         let code = SHELLS.contains(&start.name) || start.name == "eval";
         let name = program(start.name);
         let before = *moves;
+        // What `!`, `then` or `env` starts has a line of its own. In the line of each such word, too, the
+        // text would grow with the square of their number. The words behind a shell start nothing.
+        let own = if code {
+            None
+        } else {
+            start.args.get(..start.own)
+        };
+        let mut grown = 0;
         for (rooted, text) in texts.iter_mut().enumerate() {
             let mut line = quoted(&name);
-            for word in start.args {
+            for word in own.unwrap_or(start.args) {
+                let written = quoted(word).len();
                 // A redirection into `nul` writes nothing, but `rm nul` means a file of this name.
                 let file = name == "rm" && word.eq_ignore_ascii_case("nul");
                 let word = if code || file {
@@ -316,13 +328,18 @@ pub fn spelled(command: &str, places: &Places) -> Result<[String; 2], Stop> {
                     true => plain(&word).to_lowercase(),
                     false => word,
                 };
+                let word = quoted(&word);
+                grown += word.len().saturating_sub(written);
                 line.push(' ');
-                line.push_str(&quoted(&word));
+                line.push_str(&word);
             }
             *moves = text.line(before, &line, name == "cd");
         }
-        false
+        !budget.pay(grown)
     })?;
+    if budget.is_spent() {
+        return Err(Stop::Long);
+    }
     Ok(texts.map(Trace::text))
 }
 
@@ -548,7 +565,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                spelled(command, &places()).unwrap(),
+                spelled(command, &places(), &mut Budget::of(command)).unwrap(),
                 [placed.to_owned(), rooted.to_owned()],
                 "{command}"
             );

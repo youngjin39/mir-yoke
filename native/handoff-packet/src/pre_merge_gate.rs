@@ -217,6 +217,34 @@ mod tests {
         }
     }
 
+    /// What the reader did not read to its end can hold a merge.
+    #[test]
+    fn a_command_that_was_not_read_to_its_end_is_no_answer() {
+        let long = "x".repeat(60_000);
+        let deep = |shells: usize| {
+            let (open, close) = ("echo \"$(".repeat(shells), ")\"".repeat(shells));
+            format!("{open}ls{close}")
+        };
+        let piped = |times: usize| format!("cat <<'E'{}\n{long}\nE", " | cat".repeat(times));
+        for (command, merges) in [
+            (deep(13), Ok(false)),
+            (deep(14), Err(())),
+            (piped(2), Ok(false)),
+            (piped(30), Err(())),
+        ] {
+            for system in [System::Unix, System::Windows] {
+                let reading = Reading {
+                    system,
+                    codex: false,
+                    places: Places::default(),
+                };
+                let read = reading.text("Bash", &command).unwrap();
+                let start: String = command.chars().take(12).collect();
+                assert_eq!(super::merges(&read), merges, "{system:?} {start}");
+            }
+        }
+    }
+
     #[test]
     fn subject_drops_nul_characters_and_trailing_lfs_only() {
         assert_eq!(super::subject("a\0b\nc\r\n\n\0\n"), "ab\nc\r");

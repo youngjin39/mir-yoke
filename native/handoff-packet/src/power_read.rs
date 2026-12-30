@@ -35,6 +35,9 @@ pub const STATE: [&str; 8] = [
 /// The other names that a filter must not let go.
 const KEPT: [&str; 1] = ["secrets"];
 
+/// The database of the memory in `.mir`. It alone is not enough: its last facts can be in the second file.
+pub const MEMORY: [&str; 3] = ["memory.db", "memory.db-wal", "memory.db-shm"];
+
 /// The longest command with all that the reader makes out of it: 1 MiB, and 64 KiB for the rest of a command
 /// with a word of that size. No system starts a program with more than 1 MiB: macOS takes that much with the
 /// environment, Linux 128 KiB in one word, Windows 32,767 signs.
@@ -57,7 +60,7 @@ impl Budget {
     pub fn is_spent(&self) -> bool {
         self.0.is_none()
     }
-    fn pay(&mut self, bytes: usize) -> bool {
+    pub fn pay(&mut self, bytes: usize) -> bool {
         self.0 = self.0.and_then(|left| left.checked_sub(bytes));
         self.0.is_some()
     }
@@ -351,6 +354,14 @@ fn path(word: &str) -> String {
     } else {
         rest.into()
     }
+}
+
+/// The file of the memory that a search for this plain name finds in the subfolders.
+fn in_store(word: &str) -> Option<String> {
+    let word = path(word);
+    let (folder, name) = word.split_at(word.rfind('/').map_or(0, |end| end + 1));
+    let name = MEMORY.iter().find(|v| v.eq_ignore_ascii_case(name))?;
+    Some(format!("{folder}.mir/{name}"))
 }
 
 /// A word such as `Env:X` or `HKCU:\x` names no file.
@@ -1567,7 +1578,8 @@ impl<'a> Reader<'a> {
         let names = files.chosen.iter().flatten().map(|name| {
             let state = STATE.iter().chain(&KEPT).filter(|v| *v != name);
             let state: Vec<_> = state.filter(|v| can_hit(name, v)).collect();
-            (name, state, files.deep && can_hit(name, "memory.db"))
+            let memory = MEMORY.iter().any(|v| can_hit(name, v));
+            (name, state, files.deep && memory)
         });
         let names: Vec<_> = names.collect();
         let mut all = Vec::new();
@@ -1682,14 +1694,20 @@ impl<'a> Reader<'a> {
                 }
                 let folders: Vec<_> = folders.iter().map(|word| path(word)).collect();
                 let text = line("ls", &folders);
+                let deep = bound.has("recurse");
+                let found = |folder: &String| in_store(folder).filter(|_| deep);
                 let inner = |folder: &String| match &**folder {
                     "." => "*".into(),
                     folder if folder.contains(['*', '?']) => folder.into(),
                     folder => format!("{}/*", folder.trim_end_matches('/')),
                 };
                 let files = Value {
-                    words: folders.iter().map(inner).collect(),
-                    deep: bound.has("recurse"),
+                    words: folders
+                        .iter()
+                        .map(inner)
+                        .chain(folders.iter().filter_map(found))
+                        .collect(),
+                    deep,
                     ..Value::default()
                 };
                 (text, bound.filtered(files))
@@ -2023,7 +2041,16 @@ impl<'a> Reader<'a> {
                     word.contains(['*', '?'])
                         && !last(word).trim_matches(['*', '?', '.']).is_empty()
                 };
-                let (patterns, words): (Vec<_>, _) = files.words.into_iter().partition(named);
+                let (patterns, words): (Vec<_>, Vec<_>) = files.words.into_iter().partition(named);
+                if deep {
+                    // Without `-f`, which refuses `.mir` in any folder: `cd docs && del /s /q memory.db`.
+                    let words = words.iter().filter_map(|word| in_store(word)).collect();
+                    let found = Value {
+                        words,
+                        ..Value::default()
+                    };
+                    self.remove(false, false, found);
+                }
                 let plain = Value {
                     words,
                     ..Value::default()

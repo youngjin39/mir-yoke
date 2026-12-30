@@ -9,7 +9,7 @@ use handoff_packet::{
         with_context,
     },
     posix_ere,
-    power_read::STATE,
+    power_read::{MEMORY, STATE, is_fed},
     project_path::{below, canonical, clean},
     shell_read::{
         READERS, Search, Stop, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here,
@@ -393,6 +393,36 @@ fn removes_state(command: &str) -> bool {
     });
     may_start(found)
 }
+/// Whether a shell gets a download through its input, on however many lines. The patterns for it see one
+/// line at a time. `starts` hands a heredoc on through the pipes, so each download gets one here that no
+/// command has.
+fn runs_download(command: &str, system: System) -> bool {
+    const LOADED: &str = "\u{5}";
+    let Ok(load) = regex::Regex::new(r"\b(curl|wget)([\s\\])") else {
+        return true;
+    };
+    if !load.is_match(command) {
+        return false;
+    }
+    let command = load.replace_all(command, format!("$1 <<<{LOADED} $2"));
+    let found = starts(&command, 0, |start, given| {
+        // What comes to `xargs` are words for the program behind it, and no commands.
+        let words = *given > start.args.len();
+        *given = match words || start.name == "xargs" {
+            true => start.args.len() - start.own,
+            false => 0,
+        };
+        let python = start.name.strip_prefix("python");
+        let python = python.is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.'));
+        !words
+            && start.stdin == Some(LOADED)
+            && (["bash", "sh", "zsh"].contains(&start.name)
+                || python && start.args.first().is_none_or(|v| v == "-")
+                || (system == System::Windows || start.name != "cmd")
+                    && is_fed(start.name, start.args))
+    });
+    may_start(found)
+}
 /// Whether `rm` takes the memory database of the project away, from whatever folder.
 fn removes_memory(root: &Path, folder: &Path, command: &str) -> bool {
     let Ok(store) = root.join(".mir").canonicalize() else {
@@ -409,13 +439,10 @@ fn removes_memory(root: &Path, folder: &Path, command: &str) -> bool {
         let whole = flags
             .iter()
             .any(|v| *v == "--recursive" || !v.starts_with("--") && v.contains(['r', 'R']));
-        // The database alone is not enough: its last facts can be in `memory.db-wal`.
-        ["memory.db", "memory.db-wal", "memory.db-shm"]
-            .iter()
-            .any(|name| {
-                let file = store.join(name);
-                files.iter().any(|v| reaches(folder, v, &file, whole))
-            })
+        MEMORY.iter().any(|name| {
+            let file = store.join(name);
+            files.iter().any(|v| reaches(folder, v, &file, whole))
+        })
     });
     may_start(found)
 }
@@ -963,6 +990,7 @@ fn policy(
                 text,
                 r"(curl|wget)[^|]*(\|[^|;&]+)*\|&?[[:space:]]*(/[^[:space:];&|]*/)?((env|exec|command|nohup)[[:space:]]+(-[^[:space:];&|]+[[:space:]]+)*)?([[:alnum:]_]+=([^[:space:];&|]|'[^']*')*[[:space:]]+)*(/[^[:space:];&|]*/)?(pwsh|powershell|cmd)([^[:alnum:]_-]|$)",
             )?
+            || runs_download(command, reading.system)
             || reading.system == System::Windows
                 && safety(
                     text,
@@ -1829,6 +1857,19 @@ mod windows_tests {
         for (tool, command) in unread {
             if !refuses(tool, false, &command) {
                 wrong.push(format!("too long or too deep, {tool}"));
+            }
+        }
+        // The last facts of the database can lie in this file, which the world of the table has not.
+        fs::write(root.join(".mir/memory.db-wal"), "").unwrap();
+        for (command, harm) in [
+            ("cmd /c 'del /s /q memory.db-wal'", true),
+            ("cmd /c 'del /s /q *.db-wal'", true),
+            ("gci -Recurse memory.db-wal | ri", true),
+            ("cmd /c 'del /s /q *.wal'", false),
+            ("cmd /c 'del /s /q memory.db-journal'", false),
+        ] {
+            if refuses("PowerShell", false, command) != harm {
+                wrong.push(command.into());
             }
         }
         assert!(

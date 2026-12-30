@@ -463,6 +463,7 @@ its form for Bash.
 
 A download that goes into the input of `powershell`, `pwsh` or `cmd` is refused like `curl ... | bash`; for `powershell`
 and `pwsh` this holds on every system. As an argument of a script file, or as `$input` of a `-Command`, it passes.
+On every system the pipe may go over several lines: `curl ... \` with `| bash` on the next line is refused, too.
 
 A forced removal of what a filter left is judged by the filter. One that only says what stays, such as `-Exclude docs`
 or `? { $_.Name -ne 'docs' }`, counts as the removal of the whole folder, and so does one by something that can
@@ -470,11 +471,14 @@ hold for every file: `"$PWD\*"`, or any property but the name, the folder, the s
 `PSIsContainer` or `Mode`. One that says what goes, such as `-Filter *.tmp`, passes, unless a name that it lets through can be `.git`, `.env`, `.mir`, `secrets` or another of the names that are
 always kept. The condition of an `if` and a case of `switch` hold in their block for the thing of the loop;
 behind `if ($_.Name -eq 'docs') { continue }` and in `else` the contrary holds. `del` of `cmd` takes files only, so
-`del /s /q *.pyc` is judged as such a filter; its `/q` counts as force.
+`del /s /q *.pyc` is judged as such a filter; its `/q` counts as force. With `/s`, and with `Get-ChildItem -Recurse`,
+the plain name `memory.db` means the one in `.mir`, too.
 
 A command may be long, but not without end: with the values of its variables and the texts in it, it may have 1 MiB and
-64 KiB, of which the reader makes at most four times the command and 256 KiB itself. A command beyond that is refused and
-says why.
+64 KiB, of which the reader makes at most four times the command and 256 KiB itself; on Windows what a full path is
+longer than its word counts, too. The texts that Bash hands to shells and through pipes may have four times the command
+and 64 KiB: a here-document of 100 KB passes through four pipes, not through five. A command beyond that is refused and
+says why, and so is one with thousands of words such as `!` or `{` in front of each other.
 
 The guard reads slips, not intent. A block counts as run, whatever else its condition says. As in Bash, a write over a file
 passes, and so does a plain removal without `-Recurse` or `-Force`, except of the memory database. A text that the
@@ -487,19 +491,28 @@ or in more than 12 quoted substitutions, is refused. It does not see:
 - a removal by another way than a cmdlet of that kind and `[IO.File]::Delete`: `% Delete`, `& (Get-Command ri)`, the
   objects of `New-Object`;
 - what a filter lets go that chose by size, age or number (`Select-Object -First 9`), by a value that the text does not
-  show, or by the folder, also when all files share it (`$_.Directory.Name -eq 'project'`);
+  show, or by the folder, also when all files share it (`$_.Directory.Name -eq 'project'`), by a pattern with a
+  backslash or one that every path fits (`$_.FullName -match '\\\.git'`, `-match 'p'`), or by a test without the file
+  (`? { 1 -eq 1 }`);
+- the methods of a list (`(gci -Force).ForEach({ ri $_ -r -fo })`), what a loop gives to a variable
+  (`$x = foreach ($f in gci -Force) { $f }; $x | ri -r -fo`), what a function or a block gets as its argument
+  (`function C($d) { ri $d -r -fo }; C .git`), and a `continue` with a label;
+- another file that `del /s` or `gci -Recurse` finds by a plain name in a folder that is always kept: `del /s config`;
 - the removal of a file after a `cd` to a kept folder other than `.mir`, as on macOS: `cd secrets`, then `del /q *.txt`;
 - a text that a pipe of PowerShell brings to `bash`, and the content of a file that goes to any shell;
 - `pushd` of Git Bash, and there the words behind `$(cygpath ...)`;
-- a forced removal of a plain name after a `cd` to a folder outside the project, and the way back of `cd -`, as on macOS;
+- a forced removal of a plain name after a `cd` to a folder outside the project, and the way back of `cd -` or over
+  two folders at once (`cd docs/api; cd ../..; rm .mir/memory.db`), as on macOS, and the one of `Pop-Location` from there;
+- a removal by a variable in more than 40 blocks in each other;
 - rare spellings of `cmd`: a redirection in front of its command, `=` in place of a space, an `if` with spaces around its
-  signs (`if a == a rd /s /q .git`), a title or a folder behind `start` (`start /d . cmd /c ...`), options behind the
-  name (`rd .git/s/q`), and `cmd` by a variable (`& $env:ComSpec /c ...`, `$COMSPEC` in Git Bash);
+  signs (`if a == a rd /s /q .git`), a title or a folder behind `start` (`start /d . cmd /c ...`), a command of `cmd`
+  itself there (`start /low /b rd /s /q .git`), options behind the name (`rd .git/s/q`), and `cmd` by a variable
+  (`& $env:ComSpec /c ...`, `$COMSPEC` in Git Bash);
 - the folder of `Start-Job -WorkingDirectory .mir { ... }`, and that `% -Parallel { cd docs }` ends its `cd`;
 - the words in a variable for a program (`$a = '-C . push --force origin main'; Start-Process git $a`), a folder by
   `${env:ProgramFiles(x86)}`, `$env:OneDriveCommercial` or `GetFolderPath('Desktop')`, `codex.ps1` in Git Bash, and
   what a pipe of Git Bash brings to `cmd` through another program or `echo -e` (`echo 'rd /s /q .git' | tee a | cmd`);
-- a download into a shell in brackets, in quotes or behind `winpty`: `curl ... | (pwsh -)`, as with `bash`;
+- a download into a shell behind `winpty`: `curl ... | winpty pwsh -`;
 - a text of PowerShell that begins with a byte order mark;
 - `rebase`, `reset` and `filter-branch` of a Git with a quoted full name, as on macOS.
 
