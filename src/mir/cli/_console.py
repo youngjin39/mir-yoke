@@ -63,10 +63,14 @@ def _check(data: bytes, target: str, pin: dict) -> None:
     if hashlib.sha256(data).hexdigest() != pin["sha256"]:
         raise ValueError("SHA-256 mismatch")
     runs = False
+    arm = target.startswith("aarch64-")
     if target.endswith("-apple-darwin") and len(data) >= 16:
         magic, processor, _, kind = struct.unpack_from("<4I", data)
-        wanted = 0x0100000C if target.startswith("aarch64-") else 0x01000007
-        runs = (magic, processor, kind) == (0xFEEDFACF, wanted, 2)
+        runs = (magic, processor, kind) == (0xFEEDFACF, 0x0100000C if arm else 0x01000007, 2)
+    elif target.endswith("-linux-gnu") and len(data) >= 20:
+        # 64 bits, little-endian; a program is of the kind "shared", as it can lie at any address.
+        kind, processor = struct.unpack_from("<2H", data, 16)
+        runs = (data[:6], kind, processor) == (b"\x7fELF\x02\x01", 3, 183 if arm else 62)
     if not runs:
         raise ValueError(f"not a program for {target}")
 
@@ -108,7 +112,11 @@ def _fetch(pin: dict) -> bytes:
 
 def _kept(pin: dict) -> Path:
     """Beside the default capability home, one folder for each digest."""
-    return Path.home() / "Library/Caches/mir/console" / pin["sha256"] / "mir"
+    if sys.platform == "darwin":
+        caches = Path.home() / "Library/Caches"
+    else:
+        caches = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return caches / "mir/console" / pin["sha256"] / "mir"
 
 
 def _program() -> Path | None:

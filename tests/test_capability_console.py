@@ -28,9 +28,12 @@ RUN = (
     "import sys; from pathlib import Path; from mir.cli import _console;"
     "from mir.cli.__main__ import main;"
 )
-TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin")
+TARGETS = (
+    "aarch64-apple-darwin", "x86_64-apple-darwin",
+    "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu",
+)
 
-pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="a console is pinned for macOS")
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="no console is built for Windows")
 
 
 def pin(data: bytes, **changes) -> dict:
@@ -45,9 +48,12 @@ def pins(path: Path, entry, *, target=None, installer=True) -> Path:
     return path
 
 
-def header(target: str, kind=2) -> bytes:
-    processor = 0x0100000C if target.startswith("aarch64") else 0x01000007
-    return struct.pack("<4I", 0xFEEDFACF, processor, 0, kind)
+def header(target: str, program=True) -> bytes:
+    arm = target.startswith("aarch64")
+    if "linux" in target:
+        kind, processor = 3 if program else 1, 183 if arm else 62
+        return struct.pack("<4s12B2H", b"\x7fELF", 2, 1, 1, *[0] * 9, kind, processor)
+    return struct.pack("<4I", 0xFEEDFACF, 0x0100000C if arm else 0x01000007, 0, 2 if program else 1)
 
 
 @pytest.fixture
@@ -138,12 +144,12 @@ def test_the_bytes_are_the_pinned_program_of_this_computer(target):
         with pytest.raises(ValueError, match=reason):
             _console._check(data, target, wrong)
     others = [header(other) for other in TARGETS if other != target]
-    for other in (*others, header(target, 1), header(target)[:15], b"#!/bin/sh\nexit 0\n" * 2):
+    for other in (*others, header(target, False), header(target)[:15], b"#!/bin/sh\nexit 0\n" * 2):
         with pytest.raises(ValueError, match=f"not a program for {target}"):
             _console._check(other, target, pin(other))
     # A pin for a system that nobody tried yet is not a way around the check.
-    with pytest.raises(ValueError, match="not a program for x86_64-unknown-linux-gnu"):
-        _console._check(data, "x86_64-unknown-linux-gnu", pin(data))
+    with pytest.raises(ValueError, match="not a program for x86_64-pc-windows-msvc"):
+        _console._check(data, "x86_64-pc-windows-msvc", pin(data))
 
 
 def test_the_pinned_console_runs_from_the_local_copy_and_is_kept(tmp_path, home, monkeypatch):

@@ -26,10 +26,8 @@ from urllib.parse import urlsplit
 from mir.core.capabilities.native import host_target, validate_artifacts
 
 MAC_TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin")
-TARGETS = (
-    *MAC_TARGETS, "x86_64-unknown-linux-gnu",
-    "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc",
-)
+CONSOLE_TARGETS = (*MAC_TARGETS, "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu")
+TARGETS = (*CONSOLE_TARGETS, "x86_64-pc-windows-msvc")
 BINARIES = {
     "handoff-packet": "mir-lifecycle-hooks",
     "runtime-continuity": "mir-lifecycle-hooks",
@@ -122,7 +120,7 @@ def pin_release(
         raise ValueError("release was not built from the given source commit")
     targets = (host_target(),) if built else MAC_TARGETS if mac_only else TARGETS
     names_by_target = {
-        target: (*BINARIES, "mir") if cli_pin and target in MAC_TARGETS else tuple(BINARIES)
+        target: (*BINARIES, "mir") if cli_pin and target in CONSOLE_TARGETS else tuple(BINARIES)
         for target in targets
     }
     expected = {filename(name, target) for target in targets for name in names_by_target[target]}
@@ -184,10 +182,11 @@ def pin_release(
         for name, record in records.items():
             record["targets"] = {**existing.get(name, {}).get("targets", {}), **record["targets"]}
     if console_targets:
+        kept = existing.get("mir", {}).get("targets", {}) if mac_only or built else {}
         records["mir"] = {
             "plugin": "mir-lifecycle-hooks",
             "install_path": "bin/mir",
-            "targets": console_targets,
+            "targets": {**kept, **console_targets},
         }
     merged = {**existing, **records}
     validate_artifacts(merged, lock["plugins"], portable=True)

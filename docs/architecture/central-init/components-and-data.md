@@ -558,7 +558,7 @@ present, `null` included), `budget_ms`; at most 64 KiB; the launcher sends at mo
 
 Release assets per target, from `tools/native_release.py` `BINARIES`: `handoff-packet`, `runtime-continuity`,
 `bootstrap-gate`, `runtime-verify`, `executor-query`, `delegation-gate`, `project-hooks`, `mir-init`, `guard-launcher`
-(plugin `mir-lifecycle-hooks`) and `mir-mcp` (plugin `mir-mcp`); `mir` only for the two macOS targets with `--cli-pin`.
+(plugin `mir-lifecycle-hooks`) and `mir-mcp` (plugin `mir-mcp`); `mir` only with `--cli-pin`, for the macOS and Linux targets.
 Targets: two macOS, two Linux, one Windows. Asset name `<name>-<target>` (`.exe` on Windows), install path `bin/<name>`.
 Not release assets: `run-python`, `run-python-launcher`, `runtime-manifest`, `adoption-install`, `user-runtime-install`.
 [built] `tools/native_release.py` `BINARIES`, `TARGETS`, `fn filename`
