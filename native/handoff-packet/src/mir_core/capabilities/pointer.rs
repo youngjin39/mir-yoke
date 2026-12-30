@@ -2,9 +2,11 @@
 //! not know the capability home. A throwaway home never writes the one of the account.
 #![forbid(unsafe_code)]
 use super::files::{object, random, text};
+use crate::account_console::{MAX_HOME_BYTES, below, valid_home};
 use crate::adoption_fs::{StagedFile, mkdir, parent};
 use crate::private_access::is_own;
 use crate::python_json::Value;
+use crate::supply::plain;
 use std::{
     fs,
     io::{self, Read, Write},
@@ -13,13 +15,11 @@ use std::{
 
 const FOLDERS: [&str; 3] = [".local", ".local/state", ".local/state/mir"];
 const NAME: &str = "capability-home";
-/// The longest path that the shell wrapper reads.
-const LONGEST: usize = 2047;
 
 /// What happened to the file, for the result of an apply. A fault is no reason to undo one.
 pub fn publish(user: &Path, home: &Path) -> Value {
     let account = crate::account_profile::cli::account_home();
-    let account = account.and_then(|home| home.canonicalize().ok());
+    let account = account.and_then(|home| home.canonicalize().ok().map(plain));
     let outcome = match account {
         None => Err("account-home-unavailable"),
         Some(account) if account != user => Err("different-user-home"),
@@ -32,22 +32,14 @@ pub fn publish(user: &Path, home: &Path) -> Value {
     }
 }
 fn console(home: &Path) -> bool {
-    let path = home.join("active/plugins/mir-lifecycle-hooks/bin/mir");
+    let path = below(home);
     fs::symlink_metadata(&path).is_ok_and(|info| info.is_file())
-        && path.canonicalize().is_ok_and(|real| real == path)
+        && path.canonicalize().is_ok_and(|real| plain(real) == path)
         && crate::adoption_fs::is_executable(&path)
 }
 fn write(account: &Path, home: &Path) -> Result<&'static str, &'static str> {
-    let bytes = home.as_os_str().as_encoded_bytes();
-    let plain = |part: &[u8]| !matches!(part, b"" | b"." | b"..");
-    let parts = bytes.strip_prefix(b"/");
-    if bytes.len() > LONGEST
-        || bytes.iter().any(u8::is_ascii_control)
-        || !parts.is_some_and(|parts| parts.split(|b| *b == b'/').all(plain))
-    {
-        return Err("invalid-capability-home");
-    }
-    let body = [bytes, b"\n"].concat();
+    let home = valid_home(home.as_os_str()).ok_or("invalid-capability-home")?;
+    let body = [home.as_os_str().as_encoded_bytes(), b"\n"].concat();
     let replace = || -> io::Result<&'static str> {
         for folder in FOLDERS {
             match mkdir(account, &account.join(folder), 0o700) {
@@ -72,7 +64,8 @@ fn write(account: &Path, home: &Path) -> Result<&'static str, &'static str> {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
                 let mut found = Vec::new();
-                file.take(LONGEST as u64 + 2).read_to_end(&mut found)?;
+                file.take(MAX_HOME_BYTES as u64 + 2)
+                    .read_to_end(&mut found)?;
                 if found == body {
                     return Ok("unchanged");
                 }
@@ -179,7 +172,7 @@ mod tests {
     #[test]
     fn a_home_that_the_shell_cannot_read_is_not_published() {
         let account = Account::new();
-        let long = "x".repeat(LONGEST);
+        let long = "x".repeat(MAX_HOME_BYTES);
         for home in [
             "/a\nb",
             "/a\u{7f}",

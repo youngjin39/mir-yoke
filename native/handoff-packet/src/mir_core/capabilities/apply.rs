@@ -5,9 +5,9 @@
 //! registry, ledger and the lock of the project. The lock ends the work. A fault or an interrupt
 //! before it takes everything back; after it only the cleanup is left, and that is finished.
 #![forbid(unsafe_code)]
-use super::disk::{Before, Disk, INTERRUPT};
+use super::disk::{Before, Disk, INTERRUPT, STALE, stale};
 use super::enrollment::{self, State};
-use super::files::{hex, object, random, read_json, refused, rows, same, set, text};
+use super::files::{hex, object, read_json, refused, rows, same, set, text};
 use super::native::{self, Downloads, PlacementOptions};
 use super::older::{self, form};
 use super::peers::{Peers, detach};
@@ -26,7 +26,6 @@ use std::{
 };
 
 pub const INCOMPLETE: &str = "local rollback was incomplete";
-const STALE: &str = ".active.stale-";
 const KINDS: &str = "config/repo-kinds";
 const SOURCES: &str = "config/capability-sources.json";
 
@@ -262,7 +261,8 @@ impl<'a> Apply<'a> {
         let pin = &records[mcp::NAME]["targets"][target.as_str()];
         let source = read_json(&self.plan.checkout.join(git::RECORD));
         let source = source.ok().flatten().unwrap_or(Value::Null);
-        let program = root.join("bin").join(mcp::NAME);
+        let name = format!("{}{}", mcp::NAME, env::consts::EXE_SUFFIX);
+        let program = root.join("bin").join(name);
         let url = pin["url"].as_str().unwrap_or_default();
         if !released(url, &source["source"]["commit"]) || !program.is_file() {
             return Ok(false);
@@ -399,7 +399,7 @@ impl<'a> Apply<'a> {
             ("schema_version", Value::from(&json!(1))),
             ("consumers", bindings),
         ]);
-        disk.document(&at.home.join("consumer-bindings.json"), &ledger)?;
+        disk.ledger(&at.home.join("consumer-bindings.json"), &ledger)?;
         if identity(&at.project) != project {
             return Err(refused("project root identity changed"));
         }
@@ -571,9 +571,12 @@ fn sweep(at: &Reader, disk: &mut Disk<impl Host>) -> Result<(), Error> {
 }
 /// Removes the provider of before. When it cannot go, the next apply tries again.
 fn clean(backup: &Path, home: &Path, disk: &mut Disk<impl Host>) -> Option<&'static str> {
-    disk.remove(backup).err()?;
-    let moved =
-        random(8).and_then(|name| disk.rename(backup, &home.join(format!("{STALE}{name}"))));
+    match disk.clear(backup, home) {
+        Ok(true) => return None,
+        Ok(false) => return Some("deferred"),
+        Err(_) => (),
+    }
+    let moved = stale(home).and_then(|aside| disk.rename(backup, &aside));
     let Err(error) = moved else {
         return Some("deferred");
     };

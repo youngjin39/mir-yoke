@@ -39,7 +39,6 @@ impl Host for ProductionHost {
             None => eprintln!("{warning}"),
         }
     }
-    #[cfg(unix)]
     fn capability_main(&mut self, argv: &[String]) -> Result<super::CapabilityOutput, Error> {
         use crate::mir_cli::capability_manager::Console;
         // The warnings of an activation are part of its reason. Those of a finalize show at once.
@@ -55,7 +54,6 @@ impl Host for ProductionHost {
         output.stdout = crate::python_json::Text::from(told).concat(&output.stdout);
         if !activates && !output.stderr.is_empty() {
             use std::io::Write;
-            use std::os::fd::AsFd;
             let stream_error = |e| {
                 let mut error = os_error(Path::new(""), e);
                 error.message = error
@@ -67,10 +65,12 @@ impl Host for ProductionHost {
             };
             let bytes = crate::executor_text::encode_console(&output.stderr.py_str(), true)
                 .map_err(|e| Error::new("UnicodeEncodeError", e))?;
-            let descriptor = std::io::stderr()
-                .as_fd()
-                .try_clone_to_owned()
-                .map_err(stream_error)?;
+            let errors = std::io::stderr();
+            #[cfg(unix)]
+            let stream = std::os::fd::AsFd::as_fd(&errors);
+            #[cfg(windows)]
+            let stream = std::os::windows::io::AsHandle::as_handle(&errors);
+            let descriptor = stream.try_clone_to_owned().map_err(stream_error)?;
             std::fs::File::from(descriptor)
                 .write_all(&bytes)
                 .map_err(stream_error)?;
@@ -124,6 +124,9 @@ impl Host for ProductionHost {
         }
         #[cfg(windows)]
         {
+            if name == "bash" {
+                return Some(crate::hook_shell::bash()).filter(|bash| executable(bash));
+            }
             let value = |name| std::env::var(name).unwrap_or_default();
             let found = |path: &str| executable(Path::new(path));
             let path = value("PATH");
@@ -232,19 +235,8 @@ impl Host for ProductionHost {
         }
     }
     fn device(&mut self, path: &Path) -> Result<u64, Error> {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            Ok(fs::metadata(path).map_err(|e| os_error(path, e))?.dev())
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            Err(Error::new(
-                "NotImplementedError",
-                "bootstrap device observation requires Unix",
-            ))
-        }
+        let found = crate::mir_core::capabilities::system::reached(path);
+        Ok(found.map_err(|e| os_error(path, e))?.0)
     }
     fn platform_release(&mut self) -> Result<String, Error> {
         #[cfg(unix)]
@@ -260,12 +252,15 @@ impl Host for ProductionHost {
                 )
             })
         }
-        #[cfg(not(unix))]
+        // `Microsoft Windows [Version 10.0.26100.1]`, in the words of the language.
+        #[cfg(windows)]
         {
-            Err(Error::new(
-                "NotImplementedError",
-                "bootstrap platform release requires Unix",
-            ))
+            let told = windows_tool("cmd.exe", &["/d", "/c", "ver"])?;
+            let number = |c: char| c.is_ascii_digit() || c == '.';
+            let mut words = told.split(|c| !number(c));
+            let found = words.find(|word| word.matches('.').count() >= 2);
+            let missing = || Error::new("OSError", format!("no version in the answer: {told}"));
+            found.map(str::to_owned).ok_or_else(missing)
         }
     }
     fn python_runtime(&mut self) -> Result<(String, bool), Error> {
@@ -341,15 +336,24 @@ impl Host for ProductionHost {
                 )
             })
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
         {
-            let _ = pid;
-            Err(Error::new(
-                "NotImplementedError",
-                "bootstrap process liveness requires Unix",
-            ))
+            let filter = format!("PID eq {pid}");
+            let words = ["/nh", "/fo", "csv", "/fi", &filter];
+            let told = windows_tool("tasklist.exe", &words)?;
+            Ok(told.contains(&format!("\"{pid}\"")))
         }
     }
+}
+
+/// What a program of the system prints.
+#[cfg(windows)]
+fn windows_tool(name: &str, words: &[&str]) -> Result<String, Error> {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let program = Path::new(&root).join("System32").join(name);
+    let output = Command::new(&program).args(words).output();
+    let output = output.map_err(|error| os_error(&program, error))?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn execute(request: &CommandRequest, clean: bool) -> Result<CommandOutput, Error> {

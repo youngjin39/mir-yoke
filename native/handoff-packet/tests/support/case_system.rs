@@ -18,6 +18,9 @@ mod system {
         process::ExitStatusExt,
     };
 
+    /// The end by an interrupt.
+    pub const INTERRUPTED: i32 = -2;
+
     pub fn case(case: &Value) -> Value {
         case.clone()
     }
@@ -73,6 +76,30 @@ mod system {
     pub fn left_out(_: &str, _: &Value) -> Option<&'static str> {
         None
     }
+    pub fn shell(words: &str) -> Command {
+        let mut shell = Command::new("/bin/sh");
+        shell.args(["-ec", words]);
+        shell
+    }
+    /// Sent by the thread that makes a change, so its handler has run when this returns. A signal
+    /// from another process can reach it one change later.
+    pub fn end_itself(signal: &str) {
+        let signal = match signal {
+            "INT" => libc::SIGINT,
+            "KILL" => libc::SIGKILL,
+            other => panic!("a case names an unknown stop: {other}"),
+        };
+        // SAFETY: `raise` takes a number and touches no memory of this program.
+        assert_eq!(unsafe { libc::raise(signal) }, 0);
+    }
+    /// Makes a written script a program; a mode has done that already.
+    pub fn start(_: &Path) {}
+    pub fn added(_: &str) -> bool {
+        false
+    }
+    pub fn lines(text: String) -> String {
+        text
+    }
     /// The record was made with this umask; the program follows the signal of its child.
     pub fn program(program: &Path) -> Command {
         let mut command = Command::new("/bin/sh");
@@ -86,11 +113,23 @@ mod system {
 mod system {
     use super::*;
     use regex::{Captures, Regex};
-    use std::os::windows::fs::{symlink_dir, symlink_file};
+    use std::os::windows::{
+        fs::{symlink_dir, symlink_file},
+        process::CommandExt,
+    };
+    use windows_sys::Win32::{
+        Foundation::STATUS_CONTROL_C_EXIT,
+        System::Console::{CTRL_C_EVENT, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler},
+    };
 
+    pub const INTERRUPTED: i32 = STATUS_CONTROL_C_EXIT;
+    /// Such a program and what it starts have a console of their own, which nobody sees.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const PRIVATE: &str = "consumer-bindings.json";
 
-    /// Every file and folder of a case has the usual mode. The ledger keeps its own one.
+    /// The home of the account is the one of the case here, and no case has a console there.
+    /// Every file and folder of a case has the usual mode. The ledger keeps its own one. A program
+    /// that is ended from outside has the code that `taskkill` gives it.
     pub fn case(case: &Value) -> Value {
         fn walk(name: &str, value: &Value) -> Value {
             match value {
@@ -99,12 +138,17 @@ mod system {
                     for (key, value) in &mut fields {
                         *value = match value.as_str() {
                             Some(mode) if key == "mode" => usual(name, mode).into(),
+                            None if key == "exit" && *value == -9 => 1.into(),
+                            None if key == "exit" && *value == -2 => INTERRUPTED.into(),
                             _ => walk(key, value),
                         };
                     }
                     Value::Object(fields)
                 }
                 Value::Array(items) => items.iter().map(|item| walk("", item)).collect(),
+                Value::String(text) if text == "different-user-home" => {
+                    "console-unavailable".into()
+                }
                 Value::String(text) => match text.splitn(3, ' ').collect::<Vec<_>>()[..] {
                     ["dir", mode] if is_mode(mode) => "dir 755".into(),
                     ["file", mode, source] if is_mode(mode) => {
@@ -142,10 +186,12 @@ mod system {
             );
         }
     }
-    /// The access list as a tool of Windows shows it: one line for each entry.
+    /// The access list as a tool of Windows shows it: one line for each entry, with an `(I)` when it
+    /// comes from the folder above. The provider is no private folder.
     pub fn mode(path: &Path) -> String {
         if path.is_dir() {
-            return "755".into();
+            let own = path.ends_with("cap/active") && !icacls(path, &[]).contains("(I)");
+            return if own { "700" } else { "755" }.into();
         }
         if !path.ends_with(PRIVATE) {
             return "644".into();
@@ -229,8 +275,13 @@ mod system {
             }
         }
     }
+    /// The one who starts this test may have switched Ctrl-C off, and a program gets that along.
     pub fn program(program: &Path) -> Command {
-        Command::new(program)
+        // SAFETY: without a handler the call only sets a mark of this process.
+        unsafe { SetConsoleCtrlHandler(None, 0) };
+        let mut command = Command::new(program);
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
     }
     /// The path without the start that marks a resolved one.
     pub fn whole(path: &Path) -> PathBuf {
@@ -250,7 +301,7 @@ mod system {
         let packages = ["cap/active/plugins/", "/plugins/cache/mir-yoke/"];
         packages.iter().any(|part| relative.contains(part)) && relative.contains("/bin/")
     }
-    /// Git is a program; the runtimes come as a script of `npm`, which starts one.
+    /// Git is a program; the runtimes come as the two scripts of `npm`, which start one.
     pub fn install(program: &Path, folder: &Path, name: &str) {
         let held = if name == "git" {
             folder.into()
@@ -262,6 +313,8 @@ mod system {
         if name != "git" {
             let script = format!("@\"%~dp0node\\{name}.exe\" %*\r\n");
             fs::write(folder.join(format!("{name}.cmd")), script).unwrap();
+            let script = format!("#!/bin/sh\nexec \"${{0%/*}}/node/{name}.exe\" \"$@\"\n");
+            fs::write(folder.join(name), script).unwrap();
         }
     }
     pub fn git() -> PathBuf {
@@ -270,12 +323,20 @@ mod system {
         found.find(|git| git.is_file()).unwrap()
     }
     pub fn environment(root: &Path, path: &str) -> Vec<(String, String)> {
-        let system = ["SystemRoot", "SystemDrive", "ComSpec", "USERNAME"];
+        let system = [
+            "SystemRoot",
+            "SystemDrive",
+            "ComSpec",
+            "USERNAME",
+            "ProgramFiles",
+        ];
         let held = system.map(|name| (name.to_owned(), std::env::var(name).unwrap()));
         let mut held = Vec::from(held);
         let below = |name: &str| root.join(name).to_str().unwrap().to_owned();
         held.extend(["TMP", "TEMP"].map(|name| (name.to_owned(), below("tmp"))));
         held.push(("USERPROFILE".into(), below("user")));
+        // `ln -s` in Git Bash makes a link, and no copy.
+        held.push(("MSYS".into(), "winsymlinks:nativestrict".into()));
         let own = path
             .split(':')
             .filter(|folder| folder.starts_with("<root>"));
@@ -288,10 +349,57 @@ mod system {
         status.code().unwrap()
     }
     pub fn left_out(_: &str, case: &Value) -> Option<&'static str> {
-        case["edit"]
-            .to_string()
-            .contains("#!/")
-            .then_some("a script of the shell is no program here")
+        let edits = case["edit"].as_object().into_iter().flatten();
+        let scripts = edits.filter(|row| row.1.to_string().contains("#!/"));
+        for (path, script) in scripts {
+            if path == "other/git" {
+                return Some("Windows starts no script in the place of `git.exe`");
+            }
+            if !path.starts_with("other/") {
+                return Some("a script is no program of a package");
+            }
+            if script.to_string().contains("\"'/") {
+                return Some("the script puts a path into a text without escapes");
+            }
+        }
+        None
+    }
+    fn bash() -> PathBuf {
+        handoff_packet::hook_shell::bash()
+    }
+    pub fn shell(words: &str) -> Command {
+        let mut shell = Command::new(bash());
+        shell.args(["-ec", words]);
+        shell.env("MSYS", "winsymlinks:nativestrict");
+        shell
+    }
+    /// The end from outside, which leaves no time for anything, or a Ctrl-C, which a thread of the
+    /// system brings a moment later.
+    pub fn end_itself(signal: &str) {
+        if signal == "INT" {
+            // SAFETY: two numbers; the event goes to the console of this program alone.
+            assert_ne!(unsafe { GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) }, 0);
+            return std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        assert_eq!(signal, "KILL");
+        let own = std::process::id().to_string();
+        let end = Command::new("taskkill").args(["/f", "/pid", &own]).output();
+        panic!("still here: {end:?}");
+    }
+    /// A script of a case is started by a file beside it, as `npm` makes one.
+    pub fn start(path: &Path) {
+        let script = fs::read(path).unwrap().starts_with(b"#!/bin/sh");
+        if script && path.parent().unwrap().ends_with("other") {
+            let start = format!("@\"{}\" \"%~dpn0\" %*\r\n", bash().display());
+            fs::write(path.with_extension("cmd"), start).unwrap();
+        }
+    }
+    pub fn added(relative: &str) -> bool {
+        relative.starts_with("other/") && relative.ends_with(".cmd")
+    }
+    /// A document has the line ends of the system.
+    pub fn lines(text: String) -> String {
+        text.replace("\r\n", "\n")
     }
 }
 pub use system::*;

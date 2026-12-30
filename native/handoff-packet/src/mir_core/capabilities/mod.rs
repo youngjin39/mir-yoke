@@ -18,6 +18,6 @@ mod pointer;
 pub mod reader;
 mod runtime;
 pub mod status;
-mod system;
+pub(crate) mod system;
 mod undo;
 mod windows_rules;

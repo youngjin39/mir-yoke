@@ -19,7 +19,20 @@ fn main() {
     if name == "git" {
         git(&words);
     }
+    if name == "tool" || name == "mir" {
+        // The program of a package runs until somebody is done; a start to try it ends at once.
+        let until = words.first().filter(|word| *word != "--mir-warmup");
+        let runs = || until.is_some_and(|end| !Path::new(end).exists());
+        for _ in (0..600).take_while(|_| runs()) {
+            sleep(Duration::from_millis(100));
+        }
+        exit(0);
+    }
     if name == "python" {
+        if words.first().is_some_and(|word| word == "-I") {
+            print!("\0[\"3.14.0\", true]\0");
+            exit(0);
+        }
         eprintln!("Python started");
         exit(97);
     }
@@ -73,8 +86,24 @@ fn end_caller(how: &str) -> ! {
         unsafe { kill(std::os::unix::process::parent_id().cast_signed(), signal) };
         exit(0)
     }
-    #[cfg(not(unix))]
-    panic!("no signal {how} on this system")
+    // Every program of the console gets the Ctrl-C, as from the keyboard. This one goes on.
+    #[cfg(windows)]
+    {
+        type Handler = extern "system" fn(u32) -> i32;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetConsoleCtrlHandler(handler: Option<Handler>, add: i32) -> i32;
+            fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+        }
+        assert_eq!(how, "INT");
+        // SAFETY: both calls take numbers and touch no memory of this program.
+        unsafe {
+            SetConsoleCtrlHandler(None, 1);
+            assert_ne!(GenerateConsoleCtrlEvent(0, 0), 0);
+        }
+        sleep(Duration::from_millis(300));
+        exit(0)
+    }
 }
 
 struct Client {
@@ -131,7 +160,9 @@ impl Client {
         }
         let mut text = String::new();
         if let Some(market) = &self.market {
-            let market = quoted(market);
+            // On Windows the real one writes the form of a resolved path.
+            let start = if cfg!(windows) { r"\\?\" } else { "" };
+            let market = quoted(&format!("{start}{market}"));
             text = format!(
                 "[marketplaces.mir-yoke]\nsource_type = \"local\"\nsource = \"{market}\"\n"
             );

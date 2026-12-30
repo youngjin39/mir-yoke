@@ -92,7 +92,7 @@ impl Undo {
                 let backup = self.backup.display();
                 return Err(refused(format!("{backup} is not the provider of before")));
             }
-            disk.remove(&at.active)?;
+            disk.clear(&at.active, &at.home)?;
         }
         if aside {
             disk.rename(&self.backup, &at.active)?;

@@ -4,13 +4,13 @@
 //! and its output, program calls and file changes. The rules of the record are in `record.py`.
 //! A red case is a fault of the program or of this runner, never a reason to change the record.
 //!
-//! On Windows the cases run that only read; what a case needs there is in `support/case_system.rs`.
-#![cfg_attr(windows, allow(dead_code, unused_imports))]
+//! What a case needs on Windows, and which ones do not run there, is in `support/case_system.rs`.
 #[path = "support/case_system.rs"]
 mod case_system;
 #[allow(dead_code)]
 #[path = "../src/digest.rs"]
 mod digest;
+#[cfg(unix)]
 #[path = "support/executable.rs"]
 mod executable;
 #[cfg(unix)]
@@ -35,11 +35,19 @@ use std::{
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
+use case_system::INTERRUPTED;
+
 type Tree = BTreeMap<String, Value>;
 
 /// The revision that no record has; see `Remote`. A file is called after the first revision that has
 /// it, so this name stands behind the recorded ones.
 const GUARDED: &str = "with-guard";
+/// The same for a revision whose program is the stand-in itself, so that it can run.
+#[cfg(windows)]
+const PROGRAM: &str = "with-program";
+/// And one in which it is the console of the account.
+#[cfg(windows)]
+const CONSOLE: &str = "with-console";
 
 /// Cases in which the console differs from the record, each with the outcome that it has instead.
 /// - An undo that is not complete names each step that failed.
@@ -132,7 +140,6 @@ fn previews() {
     }
 }
 /// So is every apply.
-#[cfg(unix)]
 #[test]
 fn applies() {
     for family in ["sync", "update"] {
@@ -142,21 +149,22 @@ fn applies() {
     }
 }
 /// And every command on an enrollment of 0.8.0 or older, up to the move to the forms of today.
-#[cfg(unix)]
 #[test]
 fn older_enrollments() {
     compare("older", &recorded("older"), &Console::with_python(LOUD));
 }
 /// Peers that are gone, names that lead elsewhere, a server that starts by itself. Only a script of
-/// the project that is written in Python needs an interpreter.
-#[cfg(unix)]
+/// the project that is written in Python needs an interpreter, which Windows has not here.
 #[test]
 fn applies_on_what_is_seldom_there() {
     let (python, cases): (Vec<_>, Vec<_>) = recorded("applies")
         .into_iter()
         .partition(|case| case["name"].as_str().unwrap().contains("python-generator"));
     compare("applies", &cases, &Console::with_python(LOUD));
+    #[cfg(unix)]
     compare("applies", &python, &Console::new());
+    #[cfg(windows)]
+    assert_eq!(python.len(), 2);
 }
 /// A published program comes with `curl`, which reads no settings and follows nothing but HTTPS.
 #[cfg(unix)]
@@ -247,7 +255,6 @@ fn the_receipt_names_the_release_of_a_guard_failure() {
     assert!(facts.expected_package.is_some());
 }
 /// The first writers: the whole of `attest` and `finalize`.
-#[cfg(unix)]
 #[test]
 fn attest_and_finalize() {
     for family in ["attest", "finalize", "writers"] {
@@ -332,7 +339,6 @@ fn marked() -> &'static str {
 }
 /// A home with a generation marker is only read. A write refuses before it asks a program or makes
 /// its guard, whatever the marker says.
-#[cfg(unix)]
 #[test]
 fn a_marked_home_is_only_read() {
     let console = Console::with_python(LOUD);
@@ -396,21 +402,21 @@ fn a_marked_home_is_only_read() {
 }
 /// While one program writes, the other one hears so. The stand-in of Claude, which the first one
 /// asks under its guard, starts the second one.
-#[cfg(unix)]
 #[test]
 fn one_writer_at_a_time() {
-    let (native, python) = (Console::new(), Console::python());
     let path = |console: &Console| {
-        console
-            .folder
-            .path()
-            .join("mir")
-            .to_str()
-            .unwrap()
-            .to_owned()
+        let console = console.folder.path().join("mir");
+        console.to_str().unwrap().replace('\\', "/")
     };
     let finalize = "finalize --apply --after-restart --json";
-    for (first, second) in [(&native, &python), (&python, &native), (&native, &native)] {
+    let native = Console::with_python(LOUD);
+    #[cfg(unix)]
+    let python = Console::python();
+    #[cfg(unix)]
+    let pairs = [(&native, &python), (&python, &native), (&native, &native)];
+    #[cfg(windows)]
+    let pairs = [(&native, &native)];
+    for (first, second) in pairs {
         for (remote, work, more) in [
             ("A", finalize, finalize),
             ("A", finalize, "sync --apply --json"),
@@ -437,7 +443,6 @@ fn one_writer_at_a_time() {
     }
 }
 /// The home leaves its place while a runtime answers: the writer does not follow.
-#[cfg(unix)]
 #[test]
 fn a_home_that_moves_is_not_written() {
     for (change, message) in [
@@ -485,11 +490,10 @@ fn a_disk_that_refuses() {
 }
 /// The bootstrap activates and finalizes with the same commands. What they warn of and refuse is in
 /// its result.
-#[cfg(unix)]
 #[test]
 fn bootstrap() {
     let mut native = Console::with_python(LOUD);
-    native.program = native.folder.path().join("bootstrap");
+    native.program = BOOTSTRAP;
     let (older, cases): (Vec<_>, Vec<_>) = recorded("bootstrap")
         .into_iter()
         .partition(|case| case["name"] == "an-older-form");
@@ -556,7 +560,6 @@ fn bootstrapped(console: &Console, more: Value) -> Value {
 /// An interpreter that tells its version, which the receipt names, and nothing else.
 const VERSION: &str = "[ \"$1\" != -I ] || { printf '\\000[\"3.14.0\", true]\\000'; exit 0; }\n";
 /// The whole command, up to its receipt.
-#[cfg(unix)]
 #[test]
 fn a_bootstrap_activates_without_python() {
     let console = Console::with_python(&format!("{VERSION}{LOUD}"));
@@ -574,7 +577,6 @@ fn a_bootstrap_activates_without_python() {
     assert_eq!(outcome["changes"][lock], first["changes"][lock]);
 }
 /// An interrupt during that: the undo is done and the guard is gone before the bootstrap ends.
-#[cfg(unix)]
 #[test]
 fn an_interrupted_bootstrap_takes_the_activation_back() {
     let console = Console::with_python(&format!("{VERSION}{LOUD}"));
@@ -583,7 +585,7 @@ fn an_interrupted_bootstrap_takes_the_activation_back() {
         &console,
         json!({"faults": [format!("once|{install}|INT|")]}),
     );
-    assert_eq!(outcome["exit"], -2, "{outcome}");
+    assert_eq!(outcome["exit"], INTERRUPTED, "{outcome}");
     assert_eq!(
         (&outcome["stdout"], &outcome["stderr"]),
         (&json!(""), &json!(""))
@@ -655,13 +657,13 @@ extern "C" fn leave_interrupts_to_the_case() {
 static BEFORE_MAIN: extern "C" fn() = leave_interrupts_to_the_case;
 
 /// Not a test of its own: the program of a case of the bootstrap, as `bootstrap.py` for Python.
-#[cfg(unix)]
 #[test]
 fn bootstraps_where_a_case_says() {
     use handoff_packet::mir_cli::bootstrap as b;
     let Ok(words) = std::env::var("MIR_CASE_BOOTSTRAP") else {
         return;
     };
+    #[cfg(unix)]
     interrupts(libc::SIG_UNBLOCK);
     let words: Vec<_> = words.split(' ').skip(1).collect();
     let root = std::env::current_dir().unwrap();
@@ -681,10 +683,10 @@ fn bootstraps_where_a_case_says() {
     std::process::exit(0);
 }
 /// Not a test of its own: the program of a case with `stops`.
-#[cfg(unix)]
 #[test]
 fn stops_where_a_case_says() {
     if let Ok(words) = std::env::var("MIR_CASE_WORDS") {
+        #[cfg(unix)]
         interrupts(libc::SIG_UNBLOCK);
         stop::run(&words);
     }
@@ -692,13 +694,12 @@ fn stops_where_a_case_says() {
 /// An interrupt between the two files of `finalize`: the lock is active, the receipt is as before,
 /// the guard is gone and the program ends by the signal. The records `after-a-stop-between-the-
 /// files` hold what the next command says of that.
-#[cfg(unix)]
 #[test]
 fn a_stop_between_the_two_files() {
     let case = json!({"name": "", "remote": "A", "state": "attested", "edit": {},
         "argv": ["finalize", "--apply", "--after-restart"], "stops": ["3:INT"]});
     let outcome = Console::with_python(LOUD).run(&case);
-    assert_eq!(outcome["exit"], -2, "{outcome}");
+    assert_eq!(outcome["exit"], INTERRUPTED, "{outcome}");
     let changes = outcome["changes"].as_object().unwrap();
     assert_eq!(
         changes.keys().collect::<Vec<_>>(),
@@ -709,19 +710,16 @@ fn a_stop_between_the_two_files() {
 }
 /// An apply that stops before any of its changes. The Python program made the same changes in the
 /// same order; what it left, and what the next commands say of it, is in the records.
-#[cfg(unix)]
 #[test]
 fn stops() {
-    let native = Console::with_python(LOUD);
-    compare("stops", &recorded("stops"), &native);
+    compare("stops", &recorded("stops"), &Console::with_python(LOUD));
     // The Python program goes on from where the native one stopped, too.
-    let mut python = Console::python();
-    python.stopping.clone_from(&native.stopping);
+    #[cfg(unix)]
     for family in ["stops", "older"] {
         let mut killed = recorded(family);
         killed.retain(|case| case["then"].is_array() && case.get("stops").is_some());
         assert!(killed.len() > 10, "{family}");
-        compare(family, &killed, &python);
+        compare(family, &killed, &Console::python());
     }
 }
 /// An update to a source with one command less, or another case of it, stopped on the way.
@@ -743,7 +741,6 @@ fn full(path: &str) -> String {
 }
 /// Bytes, modes and links are as before, and a file that the apply does not manage is not touched.
 /// The Python program gave its own mode to each file and made a file out of a foreign link.
-#[cfg(unix)]
 #[test]
 fn an_undo_gives_back_what_was_there() {
     let state = &remote().states["active"];
@@ -773,7 +770,8 @@ fn an_undo_gives_back_what_was_there() {
     );
     let told = "ERROR: capability apply failed and local rollback was complete: ";
     let told = format!("{told}{}\n", full("project/.mir/capability-lock.json"));
-    for (stop, exit, told) in [(LOCK, 1, &*told), ("12:INT", -2, "")] {
+    let ends = [(LOCK, 1, &*told), ("12:INT", INTERRUPTED, "")];
+    for (stop, exit, told) in ends {
         let outcome = stopped(json!({"stops": [stop], "edit": edit}));
         assert_eq!(outcome["changes"], json!({}), "{stop}");
         assert_eq!(outcome["exit"], exit, "{stop}");
@@ -781,7 +779,6 @@ fn an_undo_gives_back_what_was_there() {
     }
 }
 /// A second fault, inside the undo: each other step is done, and the failed ones are named.
-#[cfg(unix)]
 #[test]
 fn an_undo_that_fails_goes_on() {
     let whole = stopped(json!({}));
@@ -862,7 +859,6 @@ fn an_undo_that_fails_goes_on() {
 }
 /// The running sessions of the account read the provider: a wrong backup does not cost them the new
 /// one. What follows the provider waits; the files of the project go back.
-#[cfg(unix)]
 #[test]
 fn a_backup_that_is_not_the_provider_of_before() {
     let backup = "cap/.active.previous";
@@ -890,7 +886,6 @@ fn a_backup_that_is_not_the_provider_of_before() {
 }
 /// The documents of before name the bytes of before, so the file that did not go back is a changed
 /// target of the next command.
-#[cfg(unix)]
 #[test]
 fn a_file_that_does_not_go_back_is_a_changed_target() {
     let agent = "project/.claude/agents/fixture-main.md";
@@ -916,7 +911,6 @@ fn a_file_that_does_not_go_back_is_a_changed_target() {
     assert_eq!(outcome["stderr"], format!("{told}{agent}\n"));
 }
 /// The lock is written, so the apply is done. An interrupt waits for the end of the cleanup.
-#[cfg(unix)]
 #[test]
 fn a_stop_during_the_cleanup() {
     let whole = stopped(json!({}));
@@ -926,7 +920,7 @@ fn a_stop_during_the_cleanup() {
         let outcome = stopped(json!({"stops": stops, "then": again}));
         assert_eq!(
             (&outcome["exit"], &outcome["stderr"]),
-            (&json!(-2), &json!("")),
+            (&json!(INTERRUPTED), &json!("")),
             "{number}"
         );
         assert_eq!(outcome["changes"], whole["changes"], "{number}");
@@ -1008,17 +1002,20 @@ fn a_stop_during_the_cleanup() {
             "{stops:?}"
         );
     }
-    // An old provider that the disk really keeps, and an interrupt on top.
+    // An old provider that the disk really keeps, and an interrupt on top. Windows has no mode for
+    // it; see `a_provider_that_cannot_leave_stays_whole`.
+    if cfg!(windows) {
+        return;
+    }
     let folder = "cap/active/plugins/mir-core/skills";
     let outcome = stopped(json!({"stops": ["13:INT", "14:fault"], "edit": {folder: "dir 555"}}));
     assert_eq!(
         (&outcome["exit"], &outcome["stderr"]),
-        (&json!(-2), &json!(blocked))
+        (&json!(INTERRUPTED), &json!(blocked))
     );
 }
 /// Somebody else works in the same folders. A retired file that is not the known one any more is
 /// not removed, and a folder that took the place of another one stays as it is.
-#[cfg(unix)]
 #[test]
 fn somebody_else_changes_something_meanwhile() {
     let retired = ".claude/commands/review.md";
@@ -1051,6 +1048,10 @@ fn somebody_else_changes_something_meanwhile() {
             Some("cap"),
         ),
     ] {
+        // Windows moves no folder in which a program works.
+        if cfg!(windows) && replaced == Some("project") {
+            continue;
+        }
         let outcome = stopped(json!({"stops": [stop], "env": {"MIR_CASE_ELSE": words}}));
         assert_eq!(outcome["exit"], 1, "{stop}");
         assert_eq!(outcome["stderr"], told, "{stop}");
@@ -1067,7 +1068,6 @@ fn somebody_else_changes_something_meanwhile() {
 }
 /// A runtime that waits for the network does not keep the status waiting. The record cannot hold
 /// it: the Python program had no limit.
-#[cfg(unix)]
 #[test]
 fn status_of_a_runtime_that_does_not_answer() {
     let case = json!({"name": "", "remote": "A", "state": "active", "argv": ["status", "--json"],
@@ -1110,6 +1110,111 @@ fn status_of_the_usual_home() {
         "edit": edit, "env": {"MIR_CAPABILITY_HOME": null}});
     let outcome = Console::with_python(LOUD).run(&case);
     assert_eq!(outcome["stdout"]["json"]["reason"], "busy", "{outcome}");
+}
+/// The home of the account names the console, for the programs that know no capability home.
+#[cfg(windows)]
+#[test]
+fn the_account_is_told_where_its_console_is() {
+    let acknowledged = "project/config/capability-acknowledgements.local.json";
+    let outcome = Console::with_python(LOUD).run(&json!({"name": "", "remote": CONSOLE,
+        "state": "clean", "argv": ["sync", "--apply", "--json"],
+        "env": {"MIR_CAPABILITY_NATIVE_ARTIFACTS": "1"},
+        "edit": {
+            acknowledged: {"mode": "644", "json": {"active_package_digest_acknowledgements":
+                {"mir-lifecycle-hooks": "<digest:hooks>"}}},
+            "project/config/capability-sources.json":
+                "file 644 hooks:config/capability-sources.json"}}));
+    let pointer = &outcome["stdout"]["json"]["account_pointer"];
+    assert_eq!(*pointer, json!({"status": "published"}), "{outcome:#}");
+    let written = &outcome["changes"]["user/.local/state/mir/capability-home"];
+    assert_eq!(written["text"], "<root>/cap\n");
+}
+/// Starts the program of the provider and leaves it running until there is a `tmp/done`.
+#[cfg(windows)]
+const RUNS: &str = "mkdir -p tmp; end=$PWD/tmp/done; tool=$PWD/cap/active/plugins/mir-core/bin/\
+    tool.exe; cd /; \"$tool\" \"$end\" </dev/null >/dev/null 2>&1 & sleep 2";
+/// A running program keeps its file on Windows. Its provider leaves its place all the same, and what
+/// is left of it goes with a later apply.
+#[cfg(windows)]
+#[test]
+fn a_running_program_does_not_stop_an_apply() {
+    let ends = "ls -d cap/.active.stale-*; touch tmp/done; sleep 2";
+    let console = Console::with_python(LOUD);
+    let native = json!({"MIR_CAPABILITY_NATIVE_ARTIFACTS": "1"});
+    let update = json!(["update", "--apply"]);
+    let whole = json!({"exit": 0, "stderr": ""});
+    let stale = |path: &String| path.contains(".active.stale-");
+    // It runs from the provider of before.
+    let head = &remote().commits["A"];
+    let newer = format!("echo {head} > source.git/refs/heads/main");
+    let outcome = console.run(&json!({"name": "", "remote": PROGRAM, "state": "clean",
+        "argv": ["sync", "--apply"], "edit": {}, "env": native,
+        "then": [RUNS, newer, update, ends, update]}));
+    assert_eq!(outcome["stderr"], "", "{outcome:#}");
+    assert_eq!(outcome["afterwards"][0], whole, "{outcome:#}");
+    assert_eq!(outcome["afterwards"][1], whole, "{outcome:#}");
+    let left = &outcome["afterwards"][2]["changes"];
+    assert_eq!(left["cap/active.json"]["json"]["commit"], json!(head));
+    assert!(!left.as_object().unwrap().keys().any(stale), "{left:#}");
+    // It runs from the new provider, and the apply is taken back.
+    let outcome = console.run(&json!({"name": "", "remote": PROGRAM, "state": "active",
+        "argv": update, "edit": {}, "stops": ["11:else", LOCK], "then": [ends, update],
+        "env": {"MIR_CAPABILITY_NATIVE_ARTIFACTS": "1", "MIR_CASE_ELSE": RUNS}}));
+    let told = "ERROR: capability apply failed and local rollback was complete: ";
+    let told = format!("{told}{}\n", full("project/.mir/capability-lock.json"));
+    assert_eq!(outcome["stderr"], told, "{outcome:#}");
+    let changes = outcome["changes"].as_object().unwrap();
+    assert!(changes.keys().all(stale), "{outcome:#}");
+    assert_eq!(outcome["afterwards"][0], whole, "{outcome:#}");
+    let left = &outcome["afterwards"][1]["changes"];
+    assert!(!left.as_object().unwrap().keys().any(stale), "{left:#}");
+}
+/// Windows moves no folder in which a program works. Then the state before stays in force, or the
+/// new provider stays whole, and the one of before is complete beside it.
+#[cfg(windows)]
+#[test]
+fn a_provider_that_cannot_leave_stays_whole() {
+    let works = "cd cap/active/plugins; sleep 25 </dev/null >/dev/null 2>&1 & sleep 1";
+    let begun = "ERROR: capability apply failed and local rollback was";
+    let outcome = stopped(json!({"stops": ["2:else"], "env": {"MIR_CASE_ELSE": works}}));
+    let told = outcome["stderr"].as_str().unwrap();
+    assert!(told.starts_with(&format!("{begun} complete: ")), "{told}");
+    assert!(told.contains("<root>/cap/active"), "{told}");
+    assert_eq!(outcome["changes"], json!({}));
+
+    let below = |outcome: &Value, folder: &str| {
+        let changes = outcome["changes"].as_object().unwrap().clone().into_iter();
+        let changes =
+            changes.filter_map(|row| Some((row.0.strip_prefix(folder)?.to_owned(), row.1)));
+        changes.collect::<Tree>()
+    };
+    let whole = stopped(json!({}));
+    let outcome = stopped(json!({"stops": ["11:else", LOCK], "env": {"MIR_CASE_ELSE": works}}));
+    let told = outcome["stderr"].as_str().unwrap();
+    assert!(told.starts_with(&format!("{begun} incomplete: ")), "{told}");
+    assert_eq!(told.matches("\n- ").count(), 1, "{told}");
+    assert_eq!(below(&outcome, "cap/active/"), below(&whole, "cap/active/"));
+    let mut before = remote().states["active"].clone();
+    before.retain(|path, _| path.starts_with("cap/active/"));
+    let kept = below(&outcome, "cap/.active.previous/");
+    assert_eq!(kept.len(), before.len(), "{outcome:#}");
+}
+/// Windows has one folder for every way to write its name, and so has the registry one row for it.
+#[cfg(windows)]
+#[test]
+fn a_project_has_one_row_in_every_spelling() {
+    let changes = |cwd: &str| {
+        let case = json!({"name": "", "remote": "B", "state": "active", "edit": {}, "cwd": cwd,
+            "argv": ["update", "--apply"]});
+        let outcome = Console::with_python(LOUD).run(&case);
+        assert_eq!(outcome["stderr"], "", "{cwd}");
+        assert_eq!(outcome["exit"], 0, "{cwd}");
+        outcome["changes"].clone()
+    };
+    let usual = changes("project");
+    let rows = usual["cap/consumers.json"]["json"]["consumers"].as_object();
+    assert_eq!(rows.unwrap().len(), 1, "{usual:#}");
+    assert_eq!(changes("PROJECT"), usual);
 }
 /// Below `/dev/null` a Git for Windows looks on the disk, where every account may make the folder. A
 /// hook from there runs with the word that this program gave before, and not with the one of today.
@@ -1403,6 +1508,19 @@ impl Remote {
             assert!(output.status.success(), "git {args:?}: {output:?}");
             String::from_utf8(output.stdout).unwrap()
         };
+        let client = home.path().join("client");
+        let client = client.with_extension(std::env::consts::EXE_EXTENSION);
+        let compiled = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+            .env("RUSTUP_AUTO_INSTALL", "0")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args([
+                "--edition=2024",
+                "tests/fixtures/capability_clients.rs",
+                "-o",
+            ])
+            .arg(&client)
+            .status();
+        assert!(compiled.unwrap().success());
         let bare = home.path().join("bare");
         run(
             home.path(),
@@ -1422,8 +1540,27 @@ impl Remote {
             .replace("bin/tool", "bin/project-hooks")
             .replace("mir-core", "mir-lifecycle-hooks");
         guarded[lock] = json!(pins);
-        let guarded = (&GUARDED.to_owned(), &guarded);
-        for (name, changes) in revisions.iter().chain([guarded]) {
+        let added = [
+            (GUARDED.to_owned(), guarded),
+            #[cfg(windows)]
+            (
+                PROGRAM.to_owned(),
+                with_program(&revisions["native"], &client),
+            ),
+            #[cfg(windows)]
+            (CONSOLE.to_owned(), {
+                let mut console = revisions["hooks"].clone();
+                let native = with_program(&revisions["native"], &client);
+                let pins = native[lock].as_str().unwrap();
+                let pins = pins
+                    .replace("\"tool\"", "\"mir\"")
+                    .replace("bin/tool", "bin/mir");
+                console[lock] = json!(pins.replace("mir-core", "mir-lifecycle-hooks"));
+                console
+            }),
+        ];
+        let added = added.iter().map(|(name, changes)| (name, changes));
+        for (name, changes) in revisions.iter().chain(added) {
             let tree = home.path().join(name);
             let mut files = base.clone();
             files.extend(changes.as_object().unwrap().clone());
@@ -1506,19 +1643,6 @@ impl Remote {
                 states.insert(name.clone(), tree);
             }
         }
-        let client = home.path().join("client");
-        let client = client.with_extension(std::env::consts::EXE_EXTENSION);
-        let compiled = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
-            .env("RUSTUP_AUTO_INSTALL", "0")
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .args([
-                "--edition=2024",
-                "tests/fixtures/capability_clients.rs",
-                "-o",
-            ])
-            .arg(&client)
-            .status();
-        assert!(compiled.unwrap().success());
         Self {
             home,
             git,
@@ -1538,6 +1662,18 @@ impl Remote {
     }
 }
 
+/// The revision with a native program, which is this one now.
+#[cfg(windows)]
+fn with_program(native: &Value, program: &Path) -> Value {
+    let (mut native, bytes) = (native.clone(), fs::read(program).unwrap());
+    let lock = &mut native[".mir/capability-lock.json"];
+    let mut pins: Value = serde_json::from_str(lock.as_str().unwrap()).unwrap();
+    let pin = &mut pins["native_artifacts"]["tool"]["targets"]["<target>"];
+    pin["sha256"] = json!(sha256(&bytes));
+    pin["size"] = json!(bytes.len());
+    *lock = json!(dumped(&pins));
+    native
+}
 fn object(value: &Value) -> Tree {
     value.as_object().unwrap().clone().into_iter().collect()
 }
@@ -1676,12 +1812,12 @@ fn read(root: &Path, cleaner: &Cleaner) -> Tree {
     for path in walk(root) {
         let relative = &case_system::name(path.strip_prefix(root).unwrap());
         let first = relative.split('/').next().unwrap();
-        if UNRECORDED.contains(&first) || relative == MARKER {
+        if UNRECORDED.contains(&first) || relative == MARKER || case_system::added(relative) {
             continue;
         }
         let entry = if path.is_symlink() {
-            let link = fs::read_link(&path).unwrap();
-            json!(format!("link {}", cleaner.clean(link.to_str().unwrap())))
+            let link = case_system::name(&fs::read_link(&path).unwrap());
+            json!(format!("link {}", cleaner.clean(&link)))
         } else if path.is_dir() {
             json!(format!("dir {}", case_system::mode(&path)))
         } else {
@@ -1710,7 +1846,7 @@ fn content(relative: &str, mode: &str, bytes: Vec<u8>, cleaner: &Cleaner) -> Val
         let name = name.or(names.iter().min()).unwrap();
         return json!(format!("file {mode} {name}"));
     }
-    let text = cleaner.clean(&text);
+    let text = cleaner.clean(&case_system::lines(text));
     match serde_json::from_str::<Value>(&text) {
         Ok(value) if dumped(&value) == text => json!({"mode": mode, "json": value}),
         _ => json!({"mode": mode, "text": text}),
@@ -1758,6 +1894,7 @@ fn write(root: &Path, tree: &Tree) {
         };
         fs::write(&path, text).unwrap();
         case_system::set_mode(&path, mode);
+        case_system::start(&path);
     }
     // Windows has to know what a link leads to.
     for (to, path) in links {
@@ -1831,9 +1968,31 @@ fn printed(text: &str) -> Value {
 /// The console with the interpreter that it starts for the parts that are not native yet.
 struct Console {
     folder: tempfile::TempDir,
-    program: PathBuf,
-    /// The native program that stops where a case says; see `stops_where_a_case_says`.
-    stopping: PathBuf,
+    program: Program,
+}
+#[derive(Clone)]
+enum Program {
+    File(PathBuf),
+    /// A test of this binary, which finds its words in a variable.
+    Child(&'static str, &'static str),
+}
+const STOPPING: Program = Program::Child("MIR_CASE_WORDS", "stops_where_a_case_says");
+const BOOTSTRAP: Program = Program::Child("MIR_CASE_BOOTSTRAP", "bootstraps_where_a_case_says");
+impl Program {
+    fn command(&self, words: &[String]) -> Command {
+        let (variable, child) = match self {
+            Self::File(path) => {
+                let mut command = case_system::program(path);
+                command.args(words).env_clear();
+                return command;
+            }
+            Self::Child(variable, child) => (variable, child),
+        };
+        let mut command = case_system::program(&std::env::current_exe().unwrap());
+        command.args(["--exact", child, "--quiet", "--nocapture"]);
+        command.env_clear().env(variable, words.join(" "));
+        command
+    }
 }
 impl Console {
     #[cfg(unix)]
@@ -1869,11 +2028,8 @@ impl Console {
         fs::copy(env!("CARGO_BIN_EXE_mir"), &program).unwrap();
         // It says that it was started, as `LOUD` does.
         fs::copy(&remote().client, python).unwrap();
-        Self {
-            folder,
-            stopping: program.clone(),
-            program,
-        }
+        let program = Program::File(program);
+        Self { folder, program }
     }
     #[cfg(unix)]
     fn with_python(script: &str) -> Self {
@@ -1886,29 +2042,8 @@ impl Console {
     }
     #[cfg(unix)]
     fn in_folder(folder: tempfile::TempDir) -> Self {
-        let (program, stopping) = (folder.path().join("mir"), folder.path().join("stopping"));
-        let test = std::env::current_exe().unwrap();
-        let test = test.display();
-        for (name, variable, child) in [
-            ("stopping", "MIR_CASE_WORDS", "stops_where_a_case_says"),
-            (
-                "bootstrap",
-                "MIR_CASE_BOOTSTRAP",
-                "bootstraps_where_a_case_says",
-            ),
-        ] {
-            let script = format!(
-                "#!/bin/sh\n{variable}=\"$*\" exec '{test}' --exact {child} --quiet --nocapture\n"
-            );
-            let path = folder.path().join(name);
-            executable::write(&path, script).unwrap();
-            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        Self {
-            folder,
-            program,
-            stopping,
-        }
+        let program = Program::File(folder.path().join("mir"));
+        Self { folder, program }
     }
 
     fn run(&self, case: &Value) -> Value {
@@ -1928,6 +2063,10 @@ impl Console {
             case_system::install(&remote.client, &root.join("bin"), name);
         }
         case_system::copy(&remote.home.path().join("bare"), &root.join("source.git"));
+        #[cfg(windows)]
+        if case["remote"] == PROGRAM || case["remote"] == CONSOLE {
+            fs::copy(&remote.client, root.join("native/tool")).unwrap();
+        }
         let main = &remote.commits[text("remote").unwrap()];
         fs::write(root.join("source.git/refs/heads/main"), format!("{main}\n")).unwrap();
         fs::write(root.join("calls.log"), "").unwrap();
@@ -1945,11 +2084,12 @@ impl Console {
 
         let cwd = root.join(text("cwd").unwrap_or("project"));
         let console = &self.program;
-        let run = |program: &Path, argv: &Value, stops: Option<&Value>| {
-            let mut command = case_system::program(program);
-            command.arg(text("command").unwrap_or("capability"));
-            command.args(strings(argv).map(|word| remote.expand(word, root)));
-            command.current_dir(&cwd).env_clear();
+        let run = |program: &Program, argv: &Value, stops: Option<&Value>| {
+            let words = strings(argv).map(|word| remote.expand(word, root));
+            let first = text("command").unwrap_or("capability").to_owned();
+            let words: Vec<_> = std::iter::once(first).chain(words).collect();
+            let mut command = program.command(&words);
+            command.current_dir(&cwd);
             for (name, value) in environment(root, &case["env"]) {
                 command.env(name, value);
             }
@@ -1960,7 +2100,7 @@ impl Console {
             command.output().unwrap()
         };
         let output = match case.get("stops") {
-            Some(stops) => run(&self.stopping, &case["argv"], Some(stops)),
+            Some(stops) => run(&STOPPING, &case["argv"], Some(stops)),
             None => run(console, &case["argv"], None),
         };
         let (out, err) = (
@@ -2002,8 +2142,7 @@ impl Console {
         let mut afterwards = Vec::new();
         for step in case["then"].as_array().into_iter().flatten() {
             if let Some(hands) = step.as_str() {
-                let hands = Command::new("/bin/sh")
-                    .args(["-ec", &format!("umask 022; {hands}")])
+                let hands = case_system::shell(&format!("umask 022; {hands}"))
                     .current_dir(root)
                     .status();
                 assert!(hands.unwrap().success(), "{}", case["name"]);
@@ -2085,7 +2224,6 @@ fn environment(root: &Path, extra: &Value) -> BTreeMap<String, String> {
 
 /// The native console in this process, with a host that notes each change among the program calls,
 /// as `stops.py` does for the Python program, and stops where the case says.
-#[cfg(unix)]
 mod stop {
     use handoff_packet::mir_cli::{
         bootstrap::{CommandOutput, CommandRequest, Error, Host, ProductionHost},
@@ -2191,21 +2329,11 @@ mod stop {
                 // Somebody else works at that moment.
                 Some("else") => {
                     let words = std::env::var("MIR_CASE_ELSE").unwrap();
-                    let mut other = std::process::Command::new("/bin/sh");
-                    let other = other.args(["-ec", &words]).current_dir(&self.root);
+                    let mut other = crate::case_system::shell(&words);
+                    let other = other.current_dir(&self.root);
                     assert!(other.status().unwrap().success());
                 }
-                // Sent by the thread that makes the change, so its handler has run when this
-                // returns. A signal from another process can reach it one change later.
-                Some(signal) => {
-                    let signal = match signal {
-                        "INT" => libc::SIGINT,
-                        "KILL" => libc::SIGKILL,
-                        other => panic!("a case names an unknown stop: {other}"),
-                    };
-                    // SAFETY: `raise` takes a number and touches no memory of this program.
-                    assert_eq!(unsafe { libc::raise(signal) }, 0);
-                }
+                Some(signal) => crate::case_system::end_itself(signal),
             }
             Ok(())
         }

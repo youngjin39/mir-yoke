@@ -43,6 +43,9 @@ pub mod central_receipt;
 pub mod closing_check;
 #[forbid(unsafe_code)]
 pub mod codex_binary;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod console_interrupt;
 pub mod delegation_policy;
 #[forbid(unsafe_code)]
 mod digest;

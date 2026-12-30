@@ -204,7 +204,8 @@ fn run(mut args: impl Iterator<Item = OsString>) -> io::Result<ExitCode> {
     let options = PlanOptions {
         except: &except,
         kind,
-        console_available: account_console::resolve().is_some(),
+        // The shell wrapper of a Kit finds no console on Windows yet, so no project gets it there.
+        console_available: cfg!(not(windows)) && account_console::resolve().is_some(),
         extra_index: &extra_index,
         keep_wrapper,
         switch_plugins,

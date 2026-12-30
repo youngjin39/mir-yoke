@@ -1,10 +1,11 @@
 //! The changes that a writer makes to a disk, one at a time. Each one is told to the host before it
 //! happens, so a test can stop the program between any two of them.
 #![forbid(unsafe_code)]
-use super::files::{private_folder, refused};
+use super::files::{new_folder, random, refused};
 use super::reader::found;
 use super::runtime;
-use super::system::{Access, Interrupt, access, fill};
+use super::system::{Access, Interrupt, PRIVATE, access, fill, remove};
+use crate::adoption_fs;
 use crate::executor_brief_profile::python_os_error_message as told;
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::Value;
@@ -16,6 +17,11 @@ use std::{
 };
 
 pub const INTERRUPT: &str = "KeyboardInterrupt";
+/// How the name of a provider begins that has to go and cannot yet. The next apply removes it.
+pub const STALE: &str = ".active.stale-";
+pub fn stale(home: &Path) -> Result<PathBuf, Error> {
+    Ok(home.join(format!("{STALE}{}", random(8)?)))
+}
 
 pub struct Disk<'a, H> {
     pub host: &'a mut H,
@@ -61,13 +67,13 @@ impl<H: Host> Disk<'_, H> {
     /// A folder with a name of its own; it stays when nobody removes it.
     pub fn temporary(&mut self, parent: &Path, prefix: &str) -> Result<PathBuf, Error> {
         self.change("make", &parent.join(format!("{prefix}00000000")), None)?;
-        let folder = private_folder(prefix, parent);
+        let folder = new_folder(prefix, parent);
         let folder = folder.map_err(|e| refused(told(&e, parent)))?;
         Ok(folder.keep())
     }
     pub fn rename(&mut self, from: &Path, to: &Path) -> Result<(), Error> {
         self.change("move", from, Some(to))?;
-        fs::rename(from, to).map_err(|error| {
+        adoption_fs::rename(from, to).map_err(|error| {
             let to = crate::executor_execute::repr(&to.to_string_lossy());
             refused(format!("{} -> {to}", told(&error, from)))
         })
@@ -80,12 +86,20 @@ impl<H: Host> Disk<'_, H> {
             info => info.map_err(failed)?,
         };
         self.change("remove", path, None)?;
-        let removed = if info.is_dir() {
-            fs::remove_dir_all(path)
-        } else {
-            fs::remove_file(path)
-        };
-        removed.map_err(failed)
+        remove(path, &info).map_err(failed)
+    }
+    /// Removes a provider from its place in the home, and says whether nothing of it is left.
+    /// Windows keeps the file of a running program, and a removal that stops there has taken others
+    /// already. So the folder gets another name there first: no half of it can pass for the whole
+    /// one, and a folder that cannot leave is whole.
+    pub fn clear(&mut self, provider: &Path, home: &Path) -> Result<bool, Error> {
+        if cfg!(not(windows)) || !provider.exists() {
+            return self.remove(provider).map(|()| true);
+        }
+        self.change("remove", provider, None)?;
+        let aside = stale(home)?;
+        adoption_fs::rename(provider, &aside).map_err(|e| refused(told(&e, provider)))?;
+        Ok(fs::remove_dir_all(aside).is_ok())
     }
     /// Replaces a file at once.
     pub fn write(&mut self, path: &Path, body: &[u8], access: Access) -> Result<(), Error> {
@@ -101,14 +115,22 @@ impl<H: Host> Disk<'_, H> {
                 .tempfile_in(parent)?;
             fill(file.path(), file.as_file(), body, access)?;
             file.as_file().sync_all()?;
-            file.persist(path).map_err(|error| error.error)
+            adoption_fs::replace(file.into_temp_path(), path)
         };
-        write().map(drop).map_err(|e| refused(told(&e, path)))
+        write().map_err(|e| refused(told(&e, path)))
     }
     pub fn document(&mut self, path: &Path, document: &Value) -> Result<(), Error> {
         self.change("write", path, None)?;
         let written = self.host.atomic_write_json(path, document);
         written.map_err(|error| refused(error.message))
+    }
+    /// The document that only the account may open.
+    pub fn ledger(&mut self, path: &Path, document: &Value) -> Result<(), Error> {
+        if cfg!(windows) {
+            let body = document.json_sorted(true) + "\n";
+            return self.write(path, body.as_bytes(), PRIVATE);
+        }
+        self.document(path, document)
     }
     /// The script of the project that derives its files.
     pub fn script(&mut self, path: &Path) -> Result<(), Error> {

@@ -541,6 +541,7 @@ pub(crate) fn python_os_error_message(error: &std::io::Error, path: &Path) -> St
     let errno = match (cfg!(windows), error.kind()) {
         (true, std::io::ErrorKind::NotFound) => Some((2, "No such file or directory")),
         (true, std::io::ErrorKind::PermissionDenied) => Some((13, "Permission denied")),
+        (true, std::io::ErrorKind::AlreadyExists) => Some((17, "File exists")),
         _ => error
             .raw_os_error()
             .map(|number| (number, message.as_str())),

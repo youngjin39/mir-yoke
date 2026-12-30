@@ -150,10 +150,26 @@ mod access {
 }
 pub use access::{Access, NEW, PRIVATE, access, fill};
 
+/// Removes what stands at the path itself, with everything below it. A link to a folder counts as a
+/// folder on Windows.
+pub fn remove(path: &Path, info: &fs::Metadata) -> io::Result<()> {
+    #[cfg(windows)]
+    if std::os::windows::fs::FileTypeExt::is_symlink_dir(&info.file_type()) {
+        return fs::remove_dir(path);
+    }
+    if info.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
 /// Ctrl-C while files change hands: it is noted, and acts when they are in order again.
 pub struct Interrupt(#[cfg(unix)] libc::sighandler_t);
 impl Interrupt {
     pub fn hold() -> Self {
+        #[cfg(windows)]
+        crate::console_interrupt::hold();
         Self(
             #[cfg(unix)]
             crate::executor_process_unix::hold_interrupt(),
@@ -166,7 +182,7 @@ impl Interrupt {
         }
         #[cfg(windows)]
         {
-            false
+            crate::console_interrupt::came()
         }
     }
     /// One that came acts now, unless the program has more to tell than that.
@@ -174,7 +190,7 @@ impl Interrupt {
         #[cfg(unix)]
         crate::executor_process_unix::release_interrupt(self.0, act);
         #[cfg(windows)]
-        let _ = act;
+        crate::console_interrupt::release(act);
     }
 }
 

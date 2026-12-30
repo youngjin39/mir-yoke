@@ -68,13 +68,18 @@ pub fn hex(value: &Value, length: usize) -> bool {
         .is_some_and(|text| text.len() == length && text.bytes().all(digit))
 }
 
-/// A new folder that only the account can read; it leaves with its value.
-pub fn private_folder(prefix: &str, parent: &Path) -> io::Result<tempfile::TempDir> {
+/// A new folder that leaves with its value. On Windows it has the rights of its parent, and what is
+/// made in it takes them along to another place.
+pub fn new_folder(prefix: &str, parent: &Path) -> io::Result<tempfile::TempDir> {
     let mut folder = tempfile::Builder::new();
     folder.prefix(prefix).rand_bytes(8);
     #[cfg(unix)]
     folder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-    let folder = folder.tempdir_in(parent)?;
+    folder.tempdir_in(parent)
+}
+/// The same, and only the account can read it.
+pub fn private_folder(prefix: &str, parent: &Path) -> io::Result<tempfile::TempDir> {
+    let folder = new_folder(prefix, parent)?;
     // Nothing is in it yet.
     #[cfg(windows)]
     crate::private_access::close_folder(folder.path())?;

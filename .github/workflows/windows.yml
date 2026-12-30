@@ -74,8 +74,9 @@ jobs:
       - name: Files, rights and locks
         if: ${{ !cancelled() }}
         run: cargo test --locked --no-fail-fast $FILES
-      - name: The recorded cases of the account installer that only read
+      - name: The recorded cases of the account installer
         if: ${{ !cancelled() }}
+        timeout-minutes: 30
         run: cargo test --locked --test capability_port -- --nocapture
       - name: What Windows does where the capability manager depends on it
         if: ${{ !cancelled() }}

@@ -40,9 +40,6 @@ impl Manager for Console<'_> {
         let first = args.first().and_then(Value::as_str);
         let server = kwargs.get("mcp").and_then(Value::as_bool);
         let apply = kwargs.get("apply").is_some_and(|apply| *apply == true);
-        if apply && cfg!(windows) {
-            return Err(refused("`--apply` does not run on Windows yet"));
-        }
         let answer = match method {
             "status" => status::read(&request, first, host),
             "check" | "sync" | "update" if !apply => {

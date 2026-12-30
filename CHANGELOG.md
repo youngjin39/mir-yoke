@@ -249,9 +249,16 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `docs/` or `tasks/`. A document below `docs/_archive/` is never ingested there either.
 - On Windows a link in the place of the file of `api_key_settings_path` is refused, as on the other systems. The key was read
   through it. `mir context sync` on a linked `memory.db` keeps the files of SQLite beside the real database.
-- On Windows `mir capability` answers again: `status`, `check` and every other command without `--apply`. What would
-  write, a command with `--apply`, is refused there with one line. The state lies where the Python program had it, in
-  `%LOCALAPPDATA%\Mir\capabilities`, and what that program wrote is read. Not tried on a computer of a user.
+- `mir capability` works on Windows, with `--apply` too, and so does the same step of `mir bootstrap`. The state lies where
+  the Python program had it, in `%LOCALAPPDATA%\Mir\capabilities`, and what that program wrote is read. The script that
+  derives the files of an older project runs with the Bash of Git for Windows, never with the one of WSL. Checked with the
+  recorded cases of macOS and stand-ins for the two clients; not tried with the real ones or on a computer of a user.
+- On Windows a program that runs from the package folder of the account does not stop an update. The folder of before gets
+  another name first, and what is left of it goes with a later apply. A folder that cannot move, because somebody works in
+  it, stays as it was, and the command says so.
+- On Windows a Ctrl-C during `--apply` waits until the files are in order, as on macOS and Linux.
+- On Windows an apply records where the `mir` of the account is, and the memory sync after an edit finds it there. `mir init`
+  still gives no project the shell wrapper of the account console there: that script does not know Windows yet.
 - On Windows a Git that Mir starts looks for hooks in no folder of the disk. `core.hooksPath=/dev/null` means the folder
   `\dev\null` of the drive there, which another account may make, and a hook from it would run.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;
