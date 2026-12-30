@@ -1,0 +1,17 @@
+{
+  "schema": "mir.present-copies@1",
+  "files": {
+    "scripts/mir.sh": [
+      {
+        "sha256": "a94b5dc0020f62255fe744a4e5b4c557e534cb3cc6162037d5421bd6e41713a8",
+        "systems": ["linux", "macos", "windows"],
+        "reason": "This is the text that mir init writes."
+      },
+      {
+        "sha256": "fd37531492f99f540b3ddb95067fa4141358ebcbca1d5ed3082d6506ac0113aa",
+        "systems": ["linux", "macos"],
+        "reason": "It does the same there; it only lacks the part that finds the console on Windows."
+      }
+    ]
+  }
+}

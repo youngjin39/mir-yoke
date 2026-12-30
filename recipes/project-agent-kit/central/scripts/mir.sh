@@ -17,6 +17,11 @@ account_home() {
             entry=$(command -p getent passwd "$uid") || return 1
             field=6
             ;;
+        MINGW* | MSYS*)
+            # Git Bash. Windows itself names the folder: HOME and USERPROFILE can be another one.
+            command -p cygpath -u -F 40
+            return
+            ;;
         *) return 1 ;;
     esac
     printf '%s\n' "$entry" | command -p cut -s -d : -f "$field"
@@ -29,6 +34,13 @@ valid_home() (
     clean=$(printf '%s' "$1" | command -p tr -d '[:cntrl:]') || return 1
     [ "$clean" = "$1" ]
 )
+
+# Git Bash names C:\a as /c/a. Only the full path of a drive counts, as for the console itself.
+drive_path() {
+    case $1 in [A-Za-z]:\\?*) ;; *) return 1 ;; esac
+    case ${1#??}\\ in *[/:*?\"\<\>\|]* | *\\\\* | *\\.\\* | *\\..\\*) return 1 ;; esac
+    command -p cygpath -u "$1"
+}
 
 real_directory() {
     case $1 in /*) ;; *) return 1 ;; esac
@@ -58,10 +70,17 @@ resolve_console() {
         printf '%s\n' "$capability_home" | command -p cmp -s "$record" - || return 1
     fi
     valid_home "$capability_home" || return 1
+    program=mir
+    case $(command -p uname -s) in
+        MINGW* | MSYS*)
+            capability_home=$(drive_path "$capability_home") || return 1
+            program=mir.exe
+            ;;
+    esac
     case $capability_home in /*) ;; *) return 1 ;; esac
     bin=$capability_home/active/plugins/mir-lifecycle-hooks/bin
     real_directory "$bin" || return 1
-    console=$bin/mir
+    console=$bin/$program
     [ -f "$console" ] && [ -x "$console" ] && [ ! -L "$console" ]
 }
 

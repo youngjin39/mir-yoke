@@ -23,6 +23,7 @@ from support_agent_kit import (
     _seal_central_fixture,
 )
 
+from scripts import verify_project_agent_kit_evidence
 from scripts.observe_project_agent_kit import _product_file_count, collect, prepare
 from scripts.verify_project_agent_kit_evidence import (
     PROMPT_PATH,
@@ -435,6 +436,27 @@ def test_account_checkout_accepts_revision_free_record_and_provenance(tmp_path: 
     contract = _verify_target_checkout(target, _checkout_payload(target))
     assert contract["provider"]["console_delivery"] == "account"
     assert "revision" not in contract["provider"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "present"),
+    (("darwin", True), ("linux", True), ("win32", False)),
+)
+def test_the_earlier_account_wrapper_counts_where_the_release_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str, present: bool
+) -> None:
+    fixtures = ROOT / "native/handoff-packet/tests/fixtures/kit-record"
+    earlier = (fixtures / "account-wrapper-1.sh").read_bytes()
+    monkeypatch.setattr(verify_project_agent_kit_evidence.sys, "platform", platform)
+    is_present = verify_project_agent_kit_evidence._is_present_wrapper
+    assert is_present(earlier, ROOT) is present
+    assert not is_present(earlier + b"\n", ROOT)
+    # A source without the index knows its own text only.
+    asset = tmp_path / verify_project_agent_kit_evidence.ACCOUNT_WRAPPER_ASSET
+    asset.parent.mkdir(parents=True)
+    asset.write_bytes(b"own text\n")
+    assert is_present(b"own text\n", tmp_path)
+    assert not is_present(earlier, tmp_path)
 
 
 @pytest.mark.parametrize(

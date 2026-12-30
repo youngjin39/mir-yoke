@@ -24,6 +24,7 @@ RENDERED_PROMPT_PATH = Path(
 )
 LIFECYCLE_DECLARATION = "harness/project-hooks.json"
 ACCOUNT_WRAPPER_ASSET = Path("recipes/project-agent-kit/central/scripts/mir.sh")
+PRESENT_COPIES_ASSET = Path("native/handoff-packet/data/present-copies.json")
 CENTRAL_DECLARATION_ASSET = Path("recipes/project-agent-kit/central") / LIFECYCLE_DECLARATION
 RECIPE_PATHS = (
     Path("recipes/project-agent-kit/README.md"),
@@ -472,6 +473,19 @@ def _frontmatter(text: str, label: str) -> tuple[dict[str, str], str]:
     return header, body
 
 
+def _is_present_wrapper(wrapper: bytes, source_root: Path) -> bool:
+    """Whether the source counts this account wrapper as present on the system of the check."""
+    if wrapper == (source_root / ACCOUNT_WRAPPER_ASSET).read_bytes():
+        return True
+    index = source_root / PRESENT_COPIES_ASSET
+    if not index.is_file():
+        return False  # A source from before the index knows one text only.
+    system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
+    digest = hashlib.sha256(wrapper).hexdigest()
+    copies = json.loads(index.read_bytes())["files"]["scripts/mir.sh"]
+    return any(copy["sha256"] == digest and system in copy["systems"] for copy in copies)
+
+
 def _verify_common_harness(
     target: Path,
     contract: dict[str, Any],
@@ -555,7 +569,7 @@ def _verify_common_harness(
 
     wrapper_path = target / paths["mir_wrapper"]
     if contract["schema_version"] == 5:
-        if wrapper_path.read_bytes() != (source_root / ACCOUNT_WRAPPER_ASSET).read_bytes():
+        if not _is_present_wrapper(wrapper_path.read_bytes(), source_root):
             raise ValueError("Mir wrapper must match the account console wrapper")
     else:
         wrapper = wrapper_path.read_text(encoding="utf-8")
