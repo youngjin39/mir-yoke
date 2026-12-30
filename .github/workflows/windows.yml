@@ -55,7 +55,7 @@ jobs:
       - name: Format and lint
         run: |
           cargo fmt --check
-          cargo clippy --locked --lib --bins --test plugin_hook_commands --test guard_windows --test windows_truth $FILES -- -D warnings
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Build
         if: ${{ !cancelled() }}
         run: cargo test --locked --no-run --lib --test plugin_hook_commands --test guard_windows --test windows_truth $FILES

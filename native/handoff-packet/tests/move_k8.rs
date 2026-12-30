@@ -11,7 +11,7 @@ use handoff_packet::{
 };
 use rusqlite::{Connection, types::Value as Cell};
 use serde_json::{Value, json};
-use std::{fs, os::unix::fs::PermissionsExt as _, path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/move/k8.json")).unwrap()
@@ -153,7 +153,9 @@ fn step(p: &mut Project, f: &Value, step: &Value, at: &str) {
                             .as_bytes(),
                     )
                 }),
+                #[cfg(unix)]
                 "unreadable" => {
+                    use std::os::unix::fs::PermissionsExt;
                     let file = value.as_str().unwrap();
                     p.write(file, b"");
                     let closed = fs::Permissions::from_mode(0o0);
@@ -210,6 +212,10 @@ fn step(p: &mut Project, f: &Value, step: &Value, at: &str) {
 fn replay(name: &str) {
     let f = fixture();
     let case = &f["cases"][name];
+    // Windows has no mode that closes a file to its owner.
+    if cfg!(windows) && case.to_string().contains("\"unreadable\"") {
+        return;
+    }
     let mut p = Project::new(&f, case);
     for (i, s) in case["steps"].as_array().unwrap().iter().enumerate() {
         step(&mut p, &f, s, &format!("{name} step {i}"));
