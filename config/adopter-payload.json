@@ -173,7 +173,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/windows.yml",
-      "sha256": "098a06506040c40e243379256ede7e60b0f813dea2bbb04e5c65bbbed7d7cecd"
+      "sha256": "4aa625a3824469c3609c061d41829dca247129082ba550f5b619d484fcc7eaee"
     },
     {
       "classification": "reference",
@@ -12384,6 +12384,18 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/warmup.rs",
       "sha256": "7839e1c19145424ff59d0852b7cd03dc81a499be8ca47ed3a0bd118a29c5bfaf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/windows_facts.rs",
+      "sha256": "ab0a609af83f61969afcf7b41e07fbac6d10b5f4beaf2bb52fb23e3d2141150a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/windows_facts/stand_in.rs",
+      "sha256": "8b142e881620fe4d0a8c1d5c9a5a4cfced298df86d0415cd345b9f36a465ac94"
     },
     {
       "classification": "template-maintainer-tool",

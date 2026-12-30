@@ -74,6 +74,9 @@ jobs:
       - name: Files, rights and locks
         if: ${{ !cancelled() }}
         run: cargo test --locked --no-fail-fast $FILES
+      - name: What Windows does where the capability manager depends on it
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --test windows_facts -- --nocapture --test-threads 1
       - name: The Git of the MCP server
         if: ${{ !cancelled() }}
         working-directory: native/mir-mcp
