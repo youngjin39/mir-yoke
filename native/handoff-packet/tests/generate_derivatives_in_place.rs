@@ -1,15 +1,19 @@
-#![cfg(unix)]
+#[path = "support/entries.rs"]
+mod entries;
 
+use entries::{mode, symlink};
+use handoff_packet::project_path::canonical;
+#[cfg(unix)]
+use std::os::unix::{
+    ffi::OsStringExt,
+    fs::{MetadataExt, PermissionsExt},
+};
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
     fs,
-    os::unix::{
-        ffi::OsStringExt,
-        fs::{FileTypeExt, MetadataExt, PermissionsExt, symlink},
-    },
     path::{Path, PathBuf},
     process::{Command, Output},
+    time::SystemTime,
 };
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/derivatives");
@@ -25,11 +29,29 @@ enum Entry {
     Fifo(u32),
 }
 
+/// Which file it is, and when somebody changed it. Without an inode the time of its making stands
+/// for the file.
 #[derive(Debug, PartialEq, Eq)]
 struct Identity {
-    inode: u64,
-    modified: (i64, i64),
+    file: (u64, SystemTime),
+    modified: SystemTime,
     changed: (i64, i64),
+}
+
+fn identity(info: &fs::Metadata) -> Identity {
+    #[cfg(unix)]
+    let (file, changed) = (
+        (info.ino(), SystemTime::UNIX_EPOCH),
+        (info.ctime(), info.ctime_nsec()),
+    );
+    #[cfg(windows)]
+    let (file, changed) = ((0, info.created().unwrap()), (0, 0));
+    let modified = info.modified().unwrap();
+    Identity {
+        file,
+        modified,
+        changed,
+    }
 }
 
 fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Entry, Identity)> {
@@ -37,7 +59,7 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Entry, Identity)> {
     let mut pending = vec![root.to_path_buf()];
     while let Some(path) = pending.pop() {
         let metadata = fs::symlink_metadata(&path).unwrap();
-        let mode = metadata.mode() & 0o7777;
+        let mode = mode(&metadata);
         let entry = if metadata.is_symlink() {
             Entry::Link(mode, fs::read_link(&path).unwrap())
         } else if metadata.is_dir() {
@@ -47,17 +69,13 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Entry, Identity)> {
                     .map(|child| child.unwrap().path()),
             );
             Entry::Directory(mode)
-        } else if metadata.file_type().is_fifo() {
+        } else if !metadata.is_file() {
             Entry::Fifo(mode)
         } else {
             Entry::File(mode, fs::read(&path).unwrap())
         };
-        let identity = Identity {
-            inode: metadata.ino(),
-            modified: (metadata.mtime(), metadata.mtime_nsec()),
-            changed: (metadata.ctime(), metadata.ctime_nsec()),
-        };
-        entries.insert(path.strip_prefix(root).unwrap().into(), (entry, identity));
+        let name = path.strip_prefix(root).unwrap().into();
+        entries.insert(name, (entry, identity(&metadata)));
     }
     entries
 }
@@ -81,7 +99,7 @@ fn assert_tree(actual: BTreeMap<PathBuf, Entry>, expected: BTreeMap<PathBuf, Ent
 }
 
 fn scratch() -> tempfile::TempDir {
-    tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap()
+    tempfile::tempdir_in(canonical(&std::env::temp_dir()).unwrap()).unwrap()
 }
 
 fn fixture_copy(scratch: &Path, name: &str) -> PathBuf {
@@ -92,15 +110,7 @@ fn fixture_copy(scratch: &Path, name: &str) -> PathBuf {
         &["project"]
     };
     for side in sides {
-        assert!(
-            Command::new("cp")
-                .arg("-pR")
-                .arg(fixture.join(side))
-                .arg(scratch.join(side))
-                .status()
-                .unwrap()
-                .success()
-        );
+        entries::copy(&fixture.join(side), &scratch.join(side));
     }
     if name == "nested" {
         let links: BTreeMap<String, BTreeMap<PathBuf, PathBuf>> =
@@ -167,7 +177,7 @@ fn frozen(name: &str) -> BTreeMap<PathBuf, Entry> {
         for dir in dirs.split(", ") {
             expected
                 .entry(dir.into())
-                .or_insert(Entry::Directory(0o755));
+                .or_insert(Entry::Directory(entries::bits(0o755)));
         }
     }
     expected
@@ -244,7 +254,7 @@ fn in_place_second_run_rewrites_nothing() {
     fs::write(project.join(".codex/hooks/lib/obsolete.sh"), "old").unwrap();
     success(invoke(&project, &[]), KEPT);
     let after = snapshot(&project);
-    assert_eq!(after[path].1.inode, before[path].1.inode);
+    assert_eq!(after[path].1.file, before[path].1.file);
     assert_eq!(after[path].1.modified, before[path].1.modified);
 }
 
@@ -333,7 +343,10 @@ fn in_place_removes_mirror_links_without_following() {
 #[test]
 fn in_place_refuses_wrong_types_before_writing() {
     for path in ["AGENTS.md", ".claude", ".codex", ".codex-sync", ".agents"] {
-        for fifo in [false, true] {
+        for fifo in [false, true]
+            .into_iter()
+            .take(if cfg!(unix) { 2 } else { 1 })
+        {
             let scratch = scratch();
             let project = fixture_copy(scratch.path(), "in-place-stale");
             let destination = project.join(path);
@@ -364,6 +377,7 @@ fn in_place_refuses_wrong_types_before_writing() {
     }
 }
 
+#[cfg(unix)]
 fn assert_no_temporary(root: &Path) {
     for path in tree(root).keys() {
         assert!(
@@ -377,6 +391,7 @@ fn assert_no_temporary(root: &Path) {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn in_place_failure_leaves_no_temporary() {
     let scratch = scratch();
@@ -543,12 +558,14 @@ fn refuses_leftover_temporary_entry() {
         fs::write(project.join(&entry), b"old stage").unwrap();
         let before = snapshot(&project);
         for args in [&[][..], &["--check"][..]] {
-            refusal(invoke(&project, args), 3, entry.to_str().unwrap(), KEPT);
+            let entry = entry.to_str().unwrap().replace('\\', "/");
+            refusal(invoke(&project, args), 3, &entry, KEPT);
         }
         assert_eq!(snapshot(&project), before);
     }
 }
 
+#[cfg(unix)]
 fn invoke_with_umask(project: &Path, mask: &str, args: &[&str]) -> Output {
     let child = invocation(project);
     Command::new("/bin/sh")
@@ -566,6 +583,7 @@ fn invoke_with_umask(project: &Path, mask: &str, args: &[&str]) -> Output {
         .unwrap()
 }
 
+#[cfg(unix)]
 #[test]
 fn in_place_and_check_converge_under_both_umasks() {
     for mask in ["022", "077"] {
@@ -584,6 +602,7 @@ fn in_place_and_check_converge_under_both_umasks() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn existing_text_permissions_survive_replacement() {
     let scratch = scratch();
@@ -601,6 +620,7 @@ fn existing_text_permissions_survive_replacement() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn check_ignores_generated_text_and_directory_modes() {
     let scratch = scratch();
@@ -617,6 +637,7 @@ fn check_ignores_generated_text_and_directory_modes() {
     success(invoke(&project, &["--check"]), KEPT);
 }
 
+#[cfg(unix)]
 #[test]
 fn check_reports_library_member_mode_drift() {
     let scratch = scratch();
@@ -633,6 +654,7 @@ fn check_reports_library_member_mode_drift() {
     assert_eq!(result.stdout, b"changed .codex/hooks/lib/current.sh\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn check_escapes_and_sorts_printed_paths() {
     let scratch = scratch();
@@ -642,7 +664,7 @@ fn check_escapes_and_sorts_printed_paths() {
     for name in ["a-A", "a%B", "a\nB", "a\\nB", "a\x7fB", "a\u{e9}"] {
         fs::write(library.join(name), b"obsolete").unwrap();
     }
-    let invalid = library.join(OsString::from_vec(b"a\xffB".to_vec()));
+    let invalid = library.join(std::ffi::OsString::from_vec(b"a\xffB".to_vec()));
     let supports_invalid = match fs::write(invalid, b"obsolete") {
         Ok(()) => true,
         Err(error)

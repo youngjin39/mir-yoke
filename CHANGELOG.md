@@ -215,6 +215,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The bootstrap gate runs on Windows: a project that is not set up is stopped there as on a Mac, and a converted
   one gets its receipt at the first call. A closed gate lets `git status` and the like of PowerShell pass, too.
 - The hooks for a command also run for the tool `PowerShell` of Claude Code, on every system, and the guard reads its text.
+- `mir generate-derivatives` writes in place on Windows and has `--check` and `--composition --check --output-root` there.
+  A link that it makes there leads to its target; before, Windows could not follow it. An account that may make no link gets
+  told so before anything is written. See [the generator](docs/operations/mir-init.md#native-composition-mode).
 - The start of a session says when the guard does not start, also on Windows and Linux.
 
 ### Changed

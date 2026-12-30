@@ -90,7 +90,7 @@ pub(crate) fn close_file(file: std::fs::File) -> std::io::Result<()> {
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub(crate) use windows::single_link;
+pub(crate) use windows::{open_entry, single_link};
 #[cfg(all(test, windows))]
 mod windows_entry_tests;
 #[cfg(all(test, windows))]
@@ -117,9 +117,9 @@ pub(crate) struct Parent {
 }
 
 /// Volume and complete object ID; Windows IDs must never be truncated to inode size.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Identity {
-    volume: u64,
+    pub(crate) volume: u64,
     id: [u8; 16],
 }
 #[cfg(unix)]
@@ -128,12 +128,15 @@ fn unix_identity(volume: u64, inode: u64) -> Identity {
     id[..8].copy_from_slice(&inode.to_le_bytes());
     Identity { volume, id }
 }
+#[cfg(unix)]
+pub(crate) fn metadata_identity(metadata: &std::fs::Metadata) -> Identity {
+    use std::os::unix::fs::MetadataExt;
+    unix_identity(metadata.dev(), metadata.ino())
+}
 pub(crate) fn file_identity(file: &File) -> io::Result<Identity> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = file.metadata()?;
-        Ok(unix_identity(metadata.dev(), metadata.ino()))
+        Ok(metadata_identity(&file.metadata()?))
     }
     #[cfg(windows)]
     windows::file_identity(file)

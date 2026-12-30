@@ -190,6 +190,15 @@ fn information<T: Default>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS) -> io:
     Ok(result)
 }
 
+/// Opens a file, folder or link itself, only to ask about it.
+pub(crate) fn open_entry(path: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+}
+
 pub(crate) fn single_link(file: &File) -> io::Result<bool> {
     let info: FILE_STANDARD_INFO = information(file, FileStandardInfo)?;
     Ok(info.NumberOfLinks == 1)

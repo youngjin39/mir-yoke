@@ -2,26 +2,30 @@ use super::staging;
 use std::{
     fs::{self, Permissions},
     io::{self, Write},
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 use tempfile::{NamedTempFile, TempDir};
 
 pub(super) const PREFIX: &str = ".mir-derivatives-";
 
+/// Names and, where the system has them, permissions of a temporary entry.
+fn builder(mode: u32) -> tempfile::Builder<'static, 'static> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(PREFIX);
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(mode));
+    #[cfg(windows)]
+    let _ = mode;
+    builder
+}
+
 pub(super) fn stage_file(
     parent: &Path,
     bytes: &[u8],
     mode: Option<Permissions>,
 ) -> io::Result<NamedTempFile> {
-    let mut file = tempfile::Builder::new()
-        .prefix(PREFIX)
-        .permissions(Permissions::from_mode(if mode.is_some() {
-            0o600
-        } else {
-            0o666
-        }))
-        .tempfile_in(parent)?;
+    let private = if mode.is_some() { 0o600 } else { 0o666 };
+    let mut file = builder(private).tempfile_in(parent)?;
     file.write_all(bytes)?;
     if let Some(mode) = mode {
         file.as_file().set_permissions(mode)?;
@@ -41,14 +45,10 @@ pub(super) struct TreeStage {
 
 impl TreeStage {
     pub(super) fn new(parent: &Path) -> io::Result<Self> {
-        tempfile::Builder::new()
-            .prefix(PREFIX)
-            .permissions(Permissions::from_mode(0o700))
-            .tempdir_in(parent)
-            .map(|temp| Self {
-                temp,
-                clean_on_drop: true,
-            })
+        builder(0o700).tempdir_in(parent).map(|temp| Self {
+            temp,
+            clean_on_drop: true,
+        })
     }
 
     pub(super) fn tree(&self) -> PathBuf {
@@ -149,8 +149,12 @@ impl Transaction {
                     if info.is_dir() {
                         staging::make_removable(&entry.destination);
                         fs::remove_dir_all(&entry.destination)?;
-                    } else {
-                        fs::remove_file(&entry.destination)?;
+                    } else if let Err(error) = fs::remove_file(&entry.destination) {
+                        // For Windows a link to a folder is a folder.
+                        if !cfg!(windows) || !info.is_symlink() {
+                            return Err(error);
+                        }
+                        fs::remove_dir(&entry.destination)?;
                     }
                 }
                 if entry.current {

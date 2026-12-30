@@ -1,13 +1,14 @@
-#![cfg(unix)]
-
+#[path = "support/entries.rs"]
+mod entries;
 #[path = "../src/generate_derivatives/staging.rs"]
 mod staging;
 
+use entries::{mode, symlink};
+use handoff_packet::project_path::canonical;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     fs,
-    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -25,7 +26,7 @@ enum Entry {
 fn tree(root: &Path) -> BTreeMap<PathBuf, Entry> {
     fn walk(root: &Path, path: &Path, entries: &mut BTreeMap<PathBuf, Entry>) {
         let metadata = fs::symlink_metadata(path).unwrap();
-        let mode = metadata.permissions().mode() & 0o7777;
+        let mode = mode(&metadata);
         let entry = if metadata.is_symlink() {
             Entry::Link(mode, fs::read_link(path).unwrap())
         } else if metadata.is_dir() {
@@ -45,7 +46,7 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, Entry> {
 }
 
 fn scratch() -> tempfile::TempDir {
-    tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap()
+    tempfile::tempdir_in(canonical(&std::env::temp_dir()).unwrap()).unwrap()
 }
 
 fn invocation(project: &Path, output: &Path) -> Command {
@@ -157,15 +158,7 @@ fn copy_nested_fixture(fixture: &Path, scratch: &Path) {
     fs::create_dir(scratch).unwrap();
     for side in ["project", "expected"] {
         let copy = scratch.join(side);
-        assert!(
-            Command::new("cp")
-                .arg("-pR")
-                .arg(fixture.join(side))
-                .arg(&copy)
-                .status()
-                .unwrap()
-                .success()
-        );
+        entries::copy(&fixture.join(side), &copy);
         for (path, target) in &links[side] {
             symlink(target, copy.join(path)).unwrap();
         }
@@ -222,7 +215,9 @@ fn frozen_trees_match_and_repeat() {
             .find_map(|line| line.strip_prefix("Empty output directories (mode 0755): "))
         {
             for dir in dirs.split(", ") {
-                frozen.entry(dir.into()).or_insert(Entry::Directory(0o755));
+                frozen
+                    .entry(dir.into())
+                    .or_insert(Entry::Directory(entries::bits(0o755)));
             }
         }
         assert_tree(tree(&first), frozen, OsStr::new(name));
@@ -406,13 +401,12 @@ fn absolute_catalog_path_within_project_preserves_source_name() {
     .unwrap();
     let output = scratch.path().join("output");
     success(invoke(&project, &output));
+    // A record has `/` on every system.
+    let source = agent.to_str().unwrap().replace('\\', "/");
     assert!(
         fs::read_to_string(output.join(".codex/agents/example.toml"))
             .unwrap()
-            .starts_with(&format!(
-                "# GENERATED FILE: edit {} and rerun ",
-                agent.display()
-            ))
+            .starts_with(&format!("# GENERATED FILE: edit {source} and rerun "))
     );
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(output.join(".codex-sync/manifest.json")).unwrap())
@@ -423,7 +417,7 @@ fn absolute_catalog_path_within_project_preserves_source_name() {
             .unwrap()
             .iter()
             .any(|mapping| {
-                mapping["source"] == agent.to_str().unwrap()
+                mapping["source"] == source
                     && mapping["targets"] == serde_json::json!([".codex/agents/example.toml"])
             })
     );
@@ -548,6 +542,7 @@ fn mcp_command_float_tie_is_refused() {
     assert_error_fixture("float-tie");
 }
 
+#[cfg(unix)]
 fn project_for_publication(scratch: &Path) -> PathBuf {
     let project = scratch.join("project");
     fs::create_dir(&project).unwrap();
@@ -555,6 +550,7 @@ fn project_for_publication(scratch: &Path) -> PathBuf {
     project
 }
 
+#[cfg(unix)]
 fn publication_permission_error(result: Output, path: &Path) {
     refusal(
         result,
@@ -563,6 +559,7 @@ fn publication_permission_error(result: Output, path: &Path) {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn unwritable_output_parent_preserves_existing_root() {
     let scratch = scratch();
@@ -570,6 +567,7 @@ fn unwritable_output_parent_preserves_existing_root() {
     let parent = scratch.path().join("blocked");
     let existing = parent.join("existing");
     fs::create_dir_all(&existing).unwrap();
+    use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&existing, fs::Permissions::from_mode(0o750)).unwrap();
     fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).unwrap();
     let probe = parent.join("probe");
@@ -585,6 +583,7 @@ fn unwritable_output_parent_preserves_existing_root() {
     fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn staging_failure_removes_created_parents() {
     let scratch = scratch();
@@ -658,6 +657,8 @@ fn staging_rejects_aliases_on_case_insensitive_volumes() {
             PathBuf::from("library/link"),
             Link {
                 target: "example".into(),
+                #[cfg(windows)]
+                directory: false,
             },
         ),
     ]);

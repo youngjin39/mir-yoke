@@ -1,15 +1,13 @@
 use super::staging::{self, Entry};
-use crate::adoption_fs;
+use crate::{adoption_fs, project_path::canonical};
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     fmt::Display,
     fs::{self, Metadata, Permissions},
     io::{self, Read},
     path::{Component, Path, PathBuf},
 };
-
-#[cfg(unix)]
-use std::{cell::RefCell, os::unix::fs::MetadataExt};
 
 const MAX_INPUT: u64 = 1024 * 1024;
 
@@ -18,8 +16,17 @@ pub(super) struct Failure {
     pub(super) message: String,
 }
 
+/// A path of the project has `/` in every message.
+fn shown(path: &Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) && path.is_relative() {
+        return text.replace('\\', "/");
+    }
+    text
+}
+
 pub(super) fn failure(code: i32, path: &Path, detail: impl Display) -> Failure {
-    let line = format!("ERROR: {}: {detail}", path.display()).replace(['\n', '\r'], " ");
+    let line = format!("ERROR: {}: {detail}", shown(path)).replace(['\n', '\r'], " ");
     Failure {
         code,
         message: line + "\n",
@@ -60,11 +67,10 @@ pub(super) fn inside(path: &Path, project: &Path) -> Result<bool, Failure> {
     let path = std::path::absolute(path).map_err(|e| failure(3, path, e))?;
     // Resolve the longest existing prefix for containment only. The separate
     // safe path check still refuses every link outside the project.
-    let Some((prefix, canonical)) = path.ancestors().find_map(|prefix| {
-        fs::canonicalize(prefix)
-            .ok()
-            .map(|canonical| (prefix, canonical))
-    }) else {
+    let Some((prefix, canonical)) = path
+        .ancestors()
+        .find_map(|prefix| canonical(prefix).ok().map(|canonical| (prefix, canonical)))
+    else {
         return Ok(false);
     };
     let suffix = path
@@ -96,7 +102,7 @@ pub(super) fn absolute(path: &Path) -> Result<PathBuf, Failure> {
             Component::Normal(name) => {
                 resolved.push(name);
                 if reject_link(&resolved, metadata(&resolved, 3)?)?.is_some() {
-                    resolved = fs::canonicalize(&resolved).map_err(|e| failure(3, &resolved, e))?;
+                    resolved = canonical(&resolved).map_err(|e| failure(3, &resolved, e))?;
                 }
             }
             part => resolved.push(part.as_os_str()),
@@ -154,22 +160,16 @@ pub(super) fn catalog_path(input: &str) -> Option<PathBuf> {
     Some(normalized)
 }
 
-#[cfg(unix)]
-pub(super) type InputFiles = RefCell<BTreeMap<(u64, u64), PathBuf>>;
+pub(super) type InputFiles = RefCell<BTreeMap<adoption_fs::Identity, PathBuf>>;
 
 pub(super) struct Inputs<'a> {
     pub(super) root: &'a Path,
-    #[cfg(unix)]
     pub(super) files: Option<&'a InputFiles>,
 }
 
 impl<'a> Inputs<'a> {
     pub(super) fn new(root: &'a Path) -> Self {
-        Self {
-            root,
-            #[cfg(unix)]
-            files: None,
-        }
+        Self { root, files: None }
     }
 
     fn lookup(&self, input: &Path) -> Result<(PathBuf, Option<Metadata>), Failure> {
@@ -241,11 +241,11 @@ impl<'a> Inputs<'a> {
         if !actual.is_file() {
             return Err(failure(3, relative, "input file changed type"));
         }
-        #[cfg(unix)]
         if let Some(files) = self.files {
+            let identity = adoption_fs::file_identity(&file);
             files
                 .borrow_mut()
-                .entry((actual.dev(), actual.ino()))
+                .entry(identity.map_err(|e| failure(1, relative, e))?)
                 .or_insert_with(|| relative.to_path_buf());
         }
         let mut data = Vec::new();
@@ -400,7 +400,6 @@ impl Tree {
     ) -> Result<(), Failure> {
         let map = |error| publication_error(output, error);
         staging::stage(self.0, tree).map_err(map)?;
-        #[cfg(unix)]
         super::role_ownership::stage_record(tree)?;
         // The invoking user is the trust boundary. A concurrent process of that
         // user can already write both trees and can change paths before the rename.

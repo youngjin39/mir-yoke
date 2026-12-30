@@ -1160,8 +1160,13 @@ record. The record is a maintainer tool with adopter disposition `remove`.
 The `native_handoff` validation job checks candidate self-generation and live
 Python/native parity on POSIX. `supported_contracts` builds its own candidate
 `mir` before sync verification and retains the project-hook build. Windows
-continues running the portable legacy tests; native in-place generation and
-check mode are POSIX-only.
+continues running the portable legacy tests.
+
+The native generator writes in place and checks on Windows, too. It writes files with `/` in
+every record and no permission bits: a role record has the mode `0644` for each file there. A link
+needs the Developer Mode of Windows or an administrator; without it the command ends with status 3
+before it writes, and the skill delivery `file-copy` needs no link. A checkout in which Git wrote
+links as text files counts as changed.
 
 `mir generate-derivatives --project-root ./synthetic --composition` reads the
 project-owned `config/mir-derivatives.json` (`mir.derivatives@1`, renderer contract

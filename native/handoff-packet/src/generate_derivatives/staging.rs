@@ -37,6 +37,33 @@ pub(super) fn write_file(path: &Path, bytes: &[u8], mode: Option<Permissions>) -
     Ok(())
 }
 
+#[cfg(unix)]
+pub(super) fn link(target: &Path, path: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, path)
+}
+
+/// Windows follows only a relative target with `\`, and an ordinary account may make no link.
+#[cfg(windows)]
+pub(super) fn link(target: &Path, directory: bool, path: &Path) -> io::Result<()> {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    use windows_sys::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD;
+    let target: PathBuf = target.components().collect();
+    let made = if directory {
+        symlink_dir(target, path)
+    } else {
+        symlink_file(target, path)
+    };
+    made.map_err(|error| {
+        if error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD as i32) {
+            io::Error::other(
+                "Windows lets this account make no link: turn on the Developer Mode of Windows, or choose the delivery `file-copy` for skills",
+            )
+        } else {
+            error
+        }
+    })
+}
+
 pub(super) fn stage(entries: BTreeMap<PathBuf, Entry>, root: &Path) -> io::Result<()> {
     stage_with(entries, root, write_file)
 }
@@ -82,16 +109,9 @@ pub(super) fn stage_with(
             }
             Entry::File(bytes, mode) => write(&path, &bytes, mode)?,
             #[cfg(unix)]
-            Entry::Link { target } => std::os::unix::fs::symlink(target, path)?,
+            Entry::Link { target } => link(&target, &path)?,
             #[cfg(windows)]
-            Entry::Link { target, directory } => {
-                use std::os::windows::fs::{symlink_dir, symlink_file};
-                if directory {
-                    symlink_dir(target, path)?;
-                } else {
-                    symlink_file(target, path)?;
-                }
-            }
+            Entry::Link { target, directory } => link(&target, directory, &path)?,
         }
     }
     for (path, mode) in modes.into_iter().rev() {
