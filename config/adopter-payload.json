@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "de0b082b0fa7af538c361a4a671eeee8ae225eeb6f2945ab150e62bfbc0761fb"
+      "sha256": "5314591f0d965761fdde83d2d9e153bb8788a49e983eabb498312fb4a7fd689a"
     },
     {
       "classification": "reference",
@@ -5351,7 +5351,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/run_python.rs",
-      "sha256": "7d22e430862905f539e4a0c225793775f12cce7a28a3c672a2d8713308a7052e"
+      "sha256": "a83a86fa517074b769d4c28175dd60496580b2584db2e97973588e9369c4a66d"
     },
     {
       "classification": "template-maintainer-tool",

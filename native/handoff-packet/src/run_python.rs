@@ -87,6 +87,10 @@ if root_console:
     del sys.argv[1]
 if sys.path and not sys.flags.safe_path:
     sys.path[0] = console_directory
+# As every program here: Git Bash keeps the CR of a line in $(mir run-python ...).
+for stream in (sys.stdout, sys.stderr):
+    if stream is not None:
+        stream.reconfigure(newline='\n')
 try:
     result = main()
 except SystemExit:

@@ -454,6 +454,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   counts as present. `native/handoff-packet/data/present-copies.json` says which texts count, and where.
 - `mir bootstrap` and `mir executor execute` write the files of a project with LF on Windows, too: the Profile, `CLAUDE.md`,
   the agent catalog, the plan, `tasks/tdd.json`. They wrote CR LF there, so the digest of the same file differed.
+- `mir run-python` ends its lines with LF on Windows, as the other programs do, and so does the script that it runs.
 - On Windows `mir init`, the handoff pins and the messages about the handoff write a path of a project with `/`, as on every
   other system, and never with `\\?\` in front. `mir init` names the caller of a kept helper by the path that Git knows.
   `mir bootstrap` does the same in its messages about an invalid JSON or TOML file.
