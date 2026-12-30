@@ -25,6 +25,21 @@ def test_host_target(system, machine, expected):
     assert api().host_target(system, machine) == expected
 
 
+@pytest.mark.parametrize("answer", ["glibc 2.34", None, "", OSError(22, "x"), ValueError("x")])
+def test_a_linux_without_glibc_has_no_target(monkeypatch, answer):
+    def confstr(name):
+        assert name == "CS_GNU_LIBC_VERSION"
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(api().platform, "system", lambda: "Linux")
+    monkeypatch.setattr(api().platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(api().os, "confstr", confstr, raising=False)
+    found = "aarch64-unknown-linux-gnu" if answer == "glibc 2.34" else None
+    assert api().host_target() == found
+
+
 @pytest.mark.parametrize("name", ["handoff-packet", "project-hooks"])
 @pytest.mark.parametrize("uri", [False, True])
 @pytest.mark.parametrize("target", ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"])

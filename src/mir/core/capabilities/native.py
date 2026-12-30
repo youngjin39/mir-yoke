@@ -21,7 +21,17 @@ import httpx
 _LOCAL_SOURCE = Path(".local/state/mir/local-source.json")
 
 
+def _has_glibc() -> bool:
+    """Whether this Linux has the C library of our programs; Alpine has musl, which starts none."""
+    try:
+        return (os.confstr("CS_GNU_LIBC_VERSION") or "").startswith("glibc")
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
 def host_target(system: str | None = None, machine: str | None = None) -> str | None:
+    if system is None and platform.system() == "Linux" and not _has_glibc():
+        return None
     system = system or platform.system()
     machine = (machine or platform.machine()).lower()
     arch = {"arm64": "aarch64", "aarch64": "aarch64", "amd64": "x86_64", "x86_64": "x86_64"}.get(

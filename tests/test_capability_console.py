@@ -18,6 +18,7 @@ import pytest
 from e02a_binary import build_binary
 
 from mir.cli import _console, capability
+from mir.core.capabilities import native
 from mir.core.capabilities.manager import _tree_digest
 from mir.core.capabilities.native import host_target
 
@@ -100,6 +101,20 @@ def test_a_computer_without_a_pin_keeps_the_installer_in_python(
     assert _console.main(["status", "--json"]) == 7
     assert seen == [["status", "--json"]]
     assert not list(home.iterdir())
+
+
+def test_a_linux_with_musl_keeps_the_installer_in_python(tmp_path, home, monkeypatch):
+    path = pins(tmp_path / "pins.json", pin(b"x"), target="x86_64-unknown-linux-gnu")
+    monkeypatch.setattr(_console, "_PINS", (path,))
+    monkeypatch.setattr(native.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(native.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(native, "_has_glibc", lambda: False)
+    monkeypatch.setattr(capability, "main", lambda argv: 7)
+    assert _console.main(["status"]) == 7
+    monkeypatch.setattr(native, "_has_glibc", lambda: True)
+    monkeypatch.setattr(_console, "_fetch", lambda pin: b"x")
+    with pytest.raises(SystemExit):  # With glibc the pin counts.
+        _console.main(["status"])
 
 
 @pytest.mark.parametrize("changes", [

@@ -40,8 +40,12 @@ section 6; the other sections hold as they are.
   with musl such as Alpine, gets `the programs of <release> do not start on this system`, and nothing is written.
 - Ubuntu puts `~/.local/bin` on the PATH at the next login, when that folder exists.
 - Ubuntu gives new folders to the group of the account, too. The memory store takes such a folder only when the local
-  account files show that nobody else is in that group and the folder has no access list. Any other folder that a group
-  can write is refused, as on a Mac.
+  account files show that nobody else is in that group and the folder has no access list. In any other folder that
+  others can write, `mir memory` works as on a Mac: it reads and writes, but without its lock, so two writers do not see
+  each other. Only `mir migrate up --existing-only --lock-root` refuses it.
+- With a Git before 2.45, as Ubuntu 22.04 and 24.04 have it, one command cannot run in a project that is not set up yet:
+  the bootstrap gate lets `git worktree add` pass only with `--no-lazy-fetch`, which such a Git does not know. A project that
+  still registers `.claude/hooks/_lib/bootstrap-gate.sh` needs Git 2.45 for that whole gate.
 - A file that you write by hand gets mode 0664 there. `mir` refuses such a `~/.local/state/mir/local-source.json`: give it
   mode 0644 with `chmod g-w`.
 
@@ -52,7 +56,7 @@ It is a Linux with homes of its own: install Git, both clients and Mir Yoke insi
 - WSL puts the programs of Windows on the PATH. The script refuses a `claude` or `codex` below `/mnt/<drive>`, because
   that client keeps its plugins in the home on Windows.
 - Keep projects in the Linux file system. Below `/mnt/<drive>` every file can look open to everybody, and the memory store
-  refuses such a folder.
+  works there without its lock: two commands that write at the same time do not see each other.
 - Without systemd there can be no `/etc/machine-id`. Then a failure of the guard leaves no record.
 
 This part follows from the code. Nobody has tried it in WSL.

@@ -439,8 +439,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - On Linux for arm64 the server `mir-mcp` refused every project with `E_PATH`, and the check of links let one through: both had
   the open flags of x86-64.
 - The bootstrap gate and the check for the source repository work with a Git before 2.45, as Ubuntu 22.04 and 24.04 have it.
-- The memory store takes a folder of an account whose group is its own, as the umask of Ubuntu makes it. It still refuses one
-  that anybody else can write.
+  Two things still need Git 2.45: the one `git worktree add` that the gate lets pass, and the older gate in
+  `.claude/hooks/_lib/bootstrap-gate.sh`.
+- The memory store locks a database in a folder of an account whose group is its own, as the umask of Ubuntu makes it. In a
+  folder that anybody else can write it works without the lock, as before; only `mir migrate up --existing-only --lock-root`
+  refuses one.
 - The write guard lets a topic branch be rebased on `main` or `origin/main`. It refused each command in which `main` follows the
   words `git rebase`; one with an option before `rebase`, such as `git -C <folder> rebase main`, passed and still passes, on
   every branch. Now a rebase also passes when the whole command is plain (`git fetch origin && git rebase origin/main`,

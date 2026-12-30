@@ -78,7 +78,7 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the script is f
 DIGEST = "shasum" if sys.platform == "darwin" else "sha256sum"
 
 
-def publish(folder: Path, version: str, *, command: str = "") -> Path:
+def publish(folder: Path, version: str, *, command: str = "", console: bytes = b"") -> Path:
     """A release folder of the files that a version tag publishes."""
     source, native, out = folder / "source", folder / NATIVE, folder / version
     shutil.rmtree(source, ignore_errors=True)
@@ -92,7 +92,7 @@ def publish(folder: Path, version: str, *, command: str = "") -> Path:
     native.mkdir(exist_ok=True)
     pins = {}
     for name in ("mir", "mir-init"):
-        data = build_binary(name).read_bytes()
+        data = console if console and name == "mir" else build_binary(name).read_bytes()
         (native / f"{name}-{TARGET}").write_bytes(data)
         url = f"https://github.com/youngjin39/mir-yoke/releases/download/{NATIVE}/{name}-{TARGET}"
         pin = {"url": url, "sha256": sha256(data).hexdigest(), "size": len(data)}
@@ -118,11 +118,13 @@ def test_the_reader_of_json_gives_values_keys_and_rows(tmp_path):
     rows = {path: [1, {"k": 2}], "back\\slash": None, "last": {"late": 1}}
     data = {
         "consumers": rows, "rows": ["one", "a, {b}: c", {"none": 1}], "flag": True, "nothing": None,
-        "text": "two\nlines", "empty": {}, "commit": "abc", "after": {"commit": "other"},
+        "text": "two\nlines", "signs": "a\rb\bc\fd\te/", "empty": {}, "commit": "abc",
+        "after": {"commit": "other"},
     }
     wanted = {
         "consumers": list(rows), "rows": ["one", "a, {b}: c"], "flag": ["true"], "nothing": [],
-        "text": ["two", "lines"], "empty": [], "commit": ["abc"], "late": [], "absent": [],
+        "text": ["two", "lines"], "signs": ["a\rb\bc\fd\te/"], "empty": [], "commit": ["abc"],
+        "late": [], "absent": [],
     }
     for form in ({"indent": 2}, {"indent": 2, "ensure_ascii": False}, {}):
         file.write_text(json.dumps(data, **form), encoding="utf-8")
@@ -180,9 +182,10 @@ class Person:
         return ["/bin/bash", release / "install.sh", *words, "--trial"]
 
     def run(self, release: Path, *words) -> subprocess.CompletedProcess[str]:
+        """With the umask of Ubuntu, which leaves a new file open to the group."""
         return subprocess.run(
             self.command(release, *words), env=self.environment, stdin=subprocess.DEVNULL,
-            capture_output=True, text=True,
+            capture_output=True, text=True, umask=0o002,
         )  # fmt: skip
 
     def install(self, release: Path) -> subprocess.CompletedProcess[str]:
@@ -225,6 +228,7 @@ def test_a_plan_writes_nothing_a_yes_installs_and_back_leaves_the_home_as_it_was
     assert commands <= set(installed)
     copies = list(person.home.glob(".local/share/mir-yoke/backups/*/settings.json"))
     assert [path.read_text() for path in copies] == ['{"model": "mine"}\n']
+    assert [path.parent.stat().st_mode & 0o777 for path in copies] == [0o700]  # keys can be in them
 
     again = person.install(release)
     assert again.returncode == 0, again.stderr
@@ -430,6 +434,109 @@ def test_a_stop_after_the_last_step_is_no_failure(person, release):
     assert (person.home / "struck").exists()
     assert ended.returncode == 0 and "Installed: Mir Yoke v9.0.0" in ended.stdout, ended.stderr
     assert not list(Path(person.environment["TMPDIR"]).glob("mir-yoke.*"))
+
+
+def test_a_command_that_is_a_link_stays_one(person, release):
+    newer = publish(release.parent, "v9.3.0", command="\nOne more line.\n")
+    assert person.install(release).returncode == 0
+    commands, dotfiles = person.home / ".claude/commands", person.home / "dotfiles"
+    names = sorted(path.name for path in commands.iterdir())
+    (dotfiles / "folder").mkdir(parents=True)
+    changed = commands / "review-code.md"
+    text = changed.read_text()
+    changed.rename(dotfiles / "mine.md")
+    (dotfiles / "mine.md").chmod(0o640)
+    (dotfiles / "step.md").symlink_to("mine.md")
+    changed.symlink_to("../../dotfiles/step.md")
+    for name, goal in ((names[0], "gone.md"), (names[1], "folder")):
+        (commands / name).unlink()
+        (commands / name).symlink_to(dotfiles / goal)
+    own = commands / f"{changed.name}.mir-new"
+    own.write_text("mine\n")
+
+    done = person.install(newer)
+    assert done.returncode == 0, done.stderr
+    assert os.readlink(changed) == "../../dotfiles/step.md"
+    assert os.readlink(dotfiles / "step.md") == "mine.md"
+    assert changed.read_text() == text + "\nOne more line.\n"
+    assert (dotfiles / "mine.md").stat().st_mode & 0o777 == 0o640
+    for name in names[:2]:
+        assert f"kept: {commands / name} is a link that leads to no file" in done.stdout
+    assert done.stdout.count("kept: ") == 2
+    assert sorted(path.name for path in dotfiles.iterdir()) == ["folder", "mine.md", "step.md"]
+    assert not any((dotfiles / "folder").iterdir())
+    assert own.read_text() == "mine\n" and len(list(commands.iterdir())) == 6
+
+
+def without(person: Person, name: str) -> None:
+    """The programs of the system but this one."""
+    tools = person.home.parent / "tools"
+    folders = [Path("/bin"), Path("/usr/bin")]
+    programs = {path.name: path for folder in folders for path in folder.iterdir()}
+    for program in programs.keys() - {name}:
+        if not (tools / program).exists():
+            (tools / program).symlink_to(programs[program])
+    person.environment["PATH"] = str(tools)
+
+
+def test_without_cmp_nothing_is_written(person, release):
+    assert person.install(release).returncode == 0
+    without(person, "cmp")
+    before = person.files()
+    for words in (("--from", release), ("back",)):
+        done = person.run(release, *words)
+        assert done.returncode == 1 and "missing on this computer: cmp" in done.stderr, done
+    assert person.files() == before
+
+
+def test_a_comparison_that_fails_is_no_answer(person, release):
+    """Neither `kept`, nor `finished`: the console was stopped, and nobody knows how far it came."""
+    newer = publish(release.parent, "v9.3.0", command="\nOne more line.\n")
+    assert person.install(release).returncode == 0
+    account = person.home / ".local/share/mir-yoke/account"
+    (program,) = fails(person, ("cmp",), "*")
+    program.write_text(program.read_text().replace("exit 1", "exit 2"))
+    done = person.install(newer)
+    assert done.returncode == 1 and "cannot be compared" in done.stderr, done
+    assert "Run this again: that finishes it" in done.stderr
+    assert "kept: " not in done.stdout and "Installed" not in done.stdout
+    here = person.files()
+    asked = person.run(newer, "back")
+    gone = person.run(newer, "back", "--agreed", asked.stdout.split()[-1])
+    assert gone.returncode == 1 and "cannot be compared" in gone.stderr, gone
+    assert person.files() == here
+    program.unlink()
+    assert person.install(newer).returncode == 0
+
+    text = (ROOT / "scripts/install-account.sh").read_text()
+    look = text[text.index("finished() {") : text.index("\ninstall_release() {")]
+    old = person.home.parent / "old"
+    shutil.copytree(account, old)
+    script = f"""die() {{ echo "$*" >&2; exit 1; }}; field() {{ echo now; }}
+CAP=x ROOT='{account}'; trap 'echo cleared' EXIT
+{look}
+if finished now '{old}'; then echo yes; else echo no; fi"""
+
+    def ask() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["/bin/bash", "-euc", script], capture_output=True, text=True,
+                              env=person.environment)  # fmt: skip
+
+    assert ask().stdout == "no\ncleared\n"
+    (old / ".mir/capability-lock.json").write_text("{}")
+    assert ask().stdout == "yes\ncleared\n"
+    program.write_text("#!/bin/sh\nexit 2\n")
+    program.chmod(0o755)
+    told = ask()
+    assert (told.returncode, told.stdout) == (1, "") and str(old) in told.stderr
+
+
+def test_programs_that_do_not_start_are_refused(person, release):
+    broken = publish(release.parent, "v9.4.0", console=b"#!/nowhere/ld-musl\n")
+    before = person.files()
+    done = person.run(broken, "--from", broken)
+    assert done.returncode == 1
+    assert "the programs of v9.4.0 do not start on this system; nothing was written" in done.stderr
+    assert person.files() == before
 
 
 def damage(folder: Path) -> None:

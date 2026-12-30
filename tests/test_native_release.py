@@ -528,7 +528,42 @@ def test_workflow_publication_is_opt_in_and_collects_all_binaries():
     assert [row['os'] for row in other_rows[:2]] == ['ubuntu-22.04', 'ubuntu-22.04-arm']
     glibc = next(step for step in workflow['jobs']['build']['steps']
                  if step.get('name') == 'lowest glibc')
-    assert glibc['if'] == "contains(matrix.target, '-linux-gnu')" and '= 2.34' in glibc['run']
+    assert glibc['if'] == "contains(matrix.target, '-linux-gnu')"
+    assert glibc['run'].split() == [
+        'bash', '../../scripts/check-lowest-glibc.sh', '2.34', str(len([*NAMES, 'mir'])),
+        '../../dist-native/*-${{', 'matrix.target', '}}',
+    ]
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='the step runs on Linux')
+@pytest.mark.parametrize(('programs', 'told'), [
+    ({'a': '2.17 2.34', 'b': '2.4'}, None),
+    ({'a': '2.34', 'b': '2.17 2.39 2.5'}, 'needs glibc 2.39'),
+    ({'a': '', 'b': '2.39'}, 'a names no glibc'),
+    ({'a': '2.17', 'b': 'PRIVATE'}, 'b names no glibc'),
+    ({'a': '2.17'}, '1 programs, not 2'),
+    ({}, 'there is no'),
+    ({'a': '2.17', 'b': 'unread'}, 'objdump does not read'),
+])
+def test_the_lowest_glibc_is_measured_or_the_build_ends(tmp_path, programs, told):
+    tool = tmp_path / 'tools/objdump'
+    tool.parent.mkdir()
+    tool.write_text("""#!/bin/sh
+grep -q unread "$2" && exit 1
+for version in $(cat "$2"); do echo "0000 DF *UND* 0000 (GLIBC_$version) read"; done
+""")
+    tool.chmod(0o755)
+    folder = tmp_path / 'dist'
+    folder.mkdir()
+    for name, versions in programs.items():
+        (folder / name).write_text(versions)
+    # With no program the shell hands on the pattern itself.
+    names = [folder / name for name in programs] or [folder / '*', folder / '*']
+    done = subprocess.run(
+        ['bash', ROOT / 'scripts/check-lowest-glibc.sh', '2.34', '2', *names],
+        env={'PATH': f'{tool.parent}:/usr/bin:/bin'}, capture_output=True, text=True, check=False)
+    assert done.returncode == (told is not None), done
+    assert (told or '') in done.stderr
 
 
 @pytest.fixture

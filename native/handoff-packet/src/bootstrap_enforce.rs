@@ -1,14 +1,10 @@
 //! Protocol 1 port of the pinned incomplete-bootstrap shell policy.
 //! External payload/manifest objects tolerate unknown fields, as jq does.
-use crate::bootstrap_state::{central_context, linked, logical_directory, read_json, regular};
+use crate::bootstrap_state::{central_context, git, linked, logical_directory, read_json, regular};
 use crate::project_path::{NOTHING, below};
 use regex::Regex;
 use serde_json::Value;
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, path::Path, process::Stdio};
 
 fn matches(pattern: &str, text: &str) -> bool {
     Regex::new(pattern).is_ok_and(|re| re.is_match(text))
@@ -143,11 +139,7 @@ fn shell_patch_allowed(command: &str, root: &Path) -> bool {
 }
 
 fn git_output(root: &Path, args: &[&str], safe: bool) -> Option<std::process::Output> {
-    let mut command = Command::new("git");
-    // As a variable: Git before 2.45 refuses the option `--no-lazy-fetch`.
-    command
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .arg("--no-replace-objects");
+    let mut command = git();
     if safe {
         command.args([
             "-c",
@@ -497,4 +489,44 @@ fn first_raw(input: &Value, fields: &[&str]) -> String {
         .map(|field| &input[*field])
         .find(|v| !v.is_null() && **v != false)
         .map_or_else(String::new, |v| raw(v, ""))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// In a clone without its files Git fetches each one that somebody asks for.
+    #[test]
+    fn the_gate_fetches_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let (source, clone) = (folder.path().join("source"), folder.path().join("clone"));
+        let git = |place: &Path, words: &[&str]| {
+            let mut command = std::process::Command::new("git");
+            let name = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+            let done = command.arg("-C").arg(place).args(name).args(words);
+            let done = done.env("GIT_NO_LAZY_FETCH", "0").output().unwrap();
+            assert!(done.status.success(), "{words:?}: {done:?}");
+            String::from_utf8(done.stdout).unwrap().trim().to_owned()
+        };
+        fs::create_dir(&source).unwrap();
+        git(&source, &["init", "-q"]);
+        git(&source, &["config", "uploadpack.allowFilter", "true"]);
+        fs::write(source.join("file"), "text").unwrap();
+        git(&source, &["add", "file"]);
+        git(&source, &["commit", "-qm", "one"]);
+        let file = git(&source, &["rev-parse", "HEAD:file"]);
+        let address = source.to_str().unwrap().replace('\\', "/");
+        let address = format!("file:///{}", address.trim_start_matches('/'));
+        let words = ["clone", "-q", "--no-checkout", "--filter=blob:none"];
+        let to = clone.to_str().unwrap();
+        git(folder.path(), &[&words[..], &[&address, to]].concat());
+
+        let ask = ["cat-file", "-e", &file];
+        for safe in [true, false] {
+            assert!(!git_output(&clone, &ask, safe).unwrap().status.success());
+        }
+        git(&clone, &ask); // Git alone gets it from the source.
+        assert!(git_output(&clone, &ask, true).unwrap().status.success());
+    }
 }
