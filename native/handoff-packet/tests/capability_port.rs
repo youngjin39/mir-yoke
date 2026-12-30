@@ -2285,6 +2285,7 @@ mod stop {
     use serde_json::{Map, Value};
     use std::io::Write;
     use std::path::{Path, PathBuf};
+    use std::process::Stdio;
 
     pub fn run(words: &str) -> ! {
         let stops = std::env::var("MIR_CASE_STOPS").unwrap();
@@ -2381,7 +2382,8 @@ mod stop {
                 Some("else") => {
                     let words = std::env::var("MIR_CASE_ELSE").unwrap();
                     let mut other = crate::case_system::shell(&words);
-                    let other = other.current_dir(&self.root);
+                    // What it says is no word of this program.
+                    let other = other.current_dir(&self.root).stderr(Stdio::null());
                     assert!(other.status().unwrap().success());
                 }
                 Some(signal) => crate::case_system::end_itself(signal),
