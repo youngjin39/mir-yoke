@@ -49,12 +49,11 @@ fn deep_json_platform_admission() {
                 stdin.write_all(input.as_bytes()).unwrap();
             }
             let result = child.wait_with_output().unwrap();
-            let eol = if cfg!(windows) { "\r\n" } else { "\n" };
             let stderr = expected["final_exception"].as_str().map_or_else(
                 || expected["stderr"].as_str().unwrap().to_owned(),
                 |error| format!("{error}\r\n"),
             );
-            let text = |value: &str| value.replace("\r\n", eol).into_bytes();
+            let text = |value: &str| value.replace("\r\n", "\n").into_bytes();
             assert_eq!(
                 (result.status.code(), result.stdout, result.stderr),
                 (

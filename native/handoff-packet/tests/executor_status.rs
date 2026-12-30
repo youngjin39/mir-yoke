@@ -125,7 +125,6 @@ fn status_blob_json_decode_errors_count_the_bom() {
     assert_eq!(
         output.stderr,
         "UnicodeDecodeError: 'utf-32-le' codec can't decode bytes in position 4-7: code point not in range(0x110000)\n"
-            .replace('\n', if cfg!(windows) { "\r\n" } else { "\n" })
             .as_bytes()
     );
     fs::remove_dir_all(root).unwrap();
@@ -158,9 +157,7 @@ fn status_legacy_hooks_require_the_facade_without_launching_children() {
         assert_eq!(
             output.stderr,
             // WT-TEXT pass 2 authorizes the native-only text-stream contract.
-            "[mir_executor] legacy status hooks require the Python facade\n"
-                .replace('\n', if cfg!(windows) { "\r\n" } else { "\n" })
-                .as_bytes(),
+            "[mir_executor] legacy status hooks require the Python facade\n".as_bytes(),
             "legacy stderr bytes, option={option:?}"
         );
     }
@@ -189,9 +186,7 @@ fn status_abbreviated_repeated_options_and_missing_parent_are_owned() {
     assert!(output.stdout.is_empty());
     assert_eq!(
         output.stderr,
-        "[mir_executor] job_id not found: 'last'\n"
-            .replace('\n', if cfg!(windows) { "\r\n" } else { "\n" })
-            .as_bytes()
+        "[mir_executor] job_id not found: 'last'\n".as_bytes()
     );
     // A question creates no registry.
     assert!(!root.join("jobs.db").exists());

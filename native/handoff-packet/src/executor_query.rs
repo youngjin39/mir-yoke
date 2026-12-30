@@ -15,8 +15,6 @@ mod executor_status;
 fn emit_policy(result: Option<(String, String, i32)>) -> i32 {
     match result {
         Some((out, err, code)) => {
-            #[cfg(windows)]
-            let (out, err) = (out.replace('\n', "\r\n"), err.replace('\n', "\r\n"));
             if io::stdout().lock().write_all(out.as_bytes()).is_err()
                 || io::stderr().lock().write_all(err.as_bytes()).is_err()
             {

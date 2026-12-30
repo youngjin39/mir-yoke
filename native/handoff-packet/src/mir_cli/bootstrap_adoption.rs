@@ -412,9 +412,7 @@ pub trait Host {
     }
     /// os.replace semantics on Unix and Windows, including overwriting an existing file.
     fn replace(&mut self, source: &Path, destination: &Path) -> io::Result<()> {
-        tempfile::TempPath::try_from_path(source)?
-            .persist(destination)
-            .map_err(|e| e.error)
+        crate::adoption_fs::replace(tempfile::TempPath::try_from_path(source)?, destination)
     }
     /// Optional observation seam; None runs the real P02/P03 validator.
     fn validation(

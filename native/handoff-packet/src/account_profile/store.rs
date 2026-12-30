@@ -3,11 +3,15 @@ use super::{
     Checked, Home, Homes, Plan, Refusal, receipt,
     target::{Found, check_home, look},
 };
-use crate::{digest::sha256, private_access::close_folder};
+use crate::{
+    adoption_fs::{place_new, replace},
+    digest::sha256,
+    private_access::close_folder,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
-    fs::{self, File},
+    fs,
     io::{self, Write},
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -232,12 +236,8 @@ fn put(path: &Path, bytes: &[u8], mode: Option<u32>, new: bool) -> io::Result<()
         crate::adoption_fs::set_mode(staged.as_file(), mode)?;
     }
     staged.as_file().sync_all()?;
-    let placed: Result<File, _> = if new {
-        staged.persist_noclobber(path)
-    } else {
-        staged.persist(path)
-    };
-    placed.map(|_| ()).map_err(|error| error.error)
+    let place = if new { place_new } else { replace };
+    place(staged.into_temp_path(), path)
 }
 
 fn write_manifest(folder: &Path, manifest: &Manifest) -> io::Result<()> {

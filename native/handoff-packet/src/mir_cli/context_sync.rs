@@ -12,6 +12,7 @@ use crate::{
             store::ledger,
         },
     },
+    windows_path::shown,
 };
 use std::path::{Path, PathBuf};
 mod chunks;
@@ -488,7 +489,7 @@ fn console_parent(
         )
         .map_err(|e| format!("OSError: {e}"))?;
         let missing = || {
-            let shown = crate::executor_text::os_text(db.as_os_str());
+            let shown = shown(crate::executor_text::os_text(db.as_os_str()));
             let line = format!("no memory.db at {shown} — run 'mir migrate up' first\n");
             (2, line, String::new())
         };

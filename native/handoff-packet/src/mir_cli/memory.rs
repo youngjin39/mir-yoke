@@ -2,6 +2,7 @@
 use super::argparse::{names, parent_help};
 use super::context_sync::python_path;
 use crate::mir_core::memory::{distill, fact_search, provenance, store, subject_search};
+use crate::{adoption_fs::replace, windows_path::shown};
 use std::{fmt, path::Path};
 mod arguments;
 mod doctor;
@@ -29,7 +30,7 @@ impl fmt::Display for DirectoryError {
         write!(
             f,
             "{message}: {}",
-            crate::executor_execute::repr(self.0.to_str().unwrap_or_default())
+            crate::executor_execute::repr(&shown(self.0.display()))
         )
     }
 }
@@ -157,20 +158,23 @@ fn publish(
     let Some(path) = output else {
         return Ok((0, format!("{START}\n{body}\n{END}\n").into_bytes(), vec![]));
     };
+    let mut crlf = false;
     let existing = if path.is_file() {
         // Path.read_text uses universal newlines.
-        std::fs::read_to_string(path)?
-            .replace("\r\n", "\n")
-            .replace('\r', "\n")
+        let text = std::fs::read_to_string(path)?;
+        // On Windows a file keeps its line ends.
+        crlf = cfg!(windows) && text.contains("\r\n");
+        text.replace("\r\n", "\n").replace('\r', "\n")
     } else {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
         String::new()
     };
-    let updated = inject_markers(&existing, body);
-    #[cfg(windows)]
-    let updated = updated.replace('\n', "\r\n");
+    let mut updated = inject_markers(&existing, body);
+    if crlf {
+        updated = updated.replace('\n', "\r\n");
+    }
     write(path, &updated).map_err(|error| -> Box<dyn std::error::Error> {
         if path.is_dir() {
             Box::new(DirectoryError(path.to_owned()))
@@ -180,7 +184,7 @@ fn publish(
     })?;
     Ok((
         0,
-        format!("render applied \u{2192} {}\n", path.display()).into_bytes(),
+        format!("render applied \u{2192} {}\n", shown(path.display())).into_bytes(),
         vec![],
     ))
 }
@@ -215,8 +219,7 @@ fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(mode) = mode {
         staged.as_file().set_permissions(mode)?;
     }
-    staged.persist(path)?;
-    Ok(())
+    replace(staged.into_temp_path(), path)
 }
 #[derive(Clone, Copy)]
 enum RenderAction {
@@ -402,18 +405,10 @@ fn render_main(
         };
         excluded.extend(own.iter().map(String::as_str));
     }
-    let shown = python_path(db);
-    let db = root.join(&shown);
+    let named = python_path(db);
+    let db = root.join(&named);
     if !db.is_file() {
-        return Ok((
-            2,
-            format!(
-                "no memory.db at {} \u{2014} run `mir migrate up` first\n",
-                shown.display()
-            )
-            .into_bytes(),
-            vec![],
-        ));
+        return Ok(missing(&named));
     }
     let output = output.filter(|_| apply).map(python_path);
     let resolved_output = output.as_ref().map(|p| root.join(p));
@@ -433,7 +428,7 @@ fn render_main(
         .and_then(|body| publish(&body, resolved_output.as_deref(), write))
         .map_err(Error)?;
     if let Some(label) = output {
-        result.1 = format!("render applied \u{2192} {}\n", label.display()).into_bytes();
+        result.1 = format!("render applied \u{2192} {}\n", shown(label.display())).into_bytes();
     }
     Ok(result)
 }
@@ -652,9 +647,9 @@ impl<'a> Caller<'a> {
     }
 }
 
-pub(super) fn missing(shown: &Path) -> Output {
-    let shown = shown.display();
-    let line = format!("no memory.db at {shown} \u{2014} run `mir migrate up` first\n");
+pub(super) fn missing(db: &Path) -> Output {
+    let db = shown(db.display());
+    let line = format!("no memory.db at {db} \u{2014} run `mir migrate up` first\n");
     (2, line.into_bytes(), vec![])
 }
 
@@ -910,13 +905,8 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
         Err(output) => return Ok(output),
     };
     let path = python_path(db.map_or(explicit_db, Path::new));
-    let db = path.display();
     if !path.is_file() {
-        return Ok((
-            2,
-            format!("no memory.db at {db} \u{2014} run `mir migrate up` first\n").into_bytes(),
-            vec![],
-        ));
+        return Ok(missing(&path));
     }
     let Some(limit) = limit else {
         return Ok((

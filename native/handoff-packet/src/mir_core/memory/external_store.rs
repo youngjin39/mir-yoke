@@ -7,7 +7,7 @@ use super::{
     distill::_parse_frontmatter,
     family::TEMPLATE,
 };
-use crate::{captures, digest::sha256, executor_development_packet::render};
+use crate::{captures, digest::sha256, executor_development_packet::render, windows_path::shown};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -1017,7 +1017,7 @@ impl<'a> ExternalStore<'a> {
             message: if e.kind() == std::io::ErrorKind::NotFound {
                 format!(
                     "[Errno 2] No such file or directory: {}",
-                    crate::executor_execute::repr(&display_path)
+                    crate::executor_execute::repr(&shown(&display_path))
                 )
             } else {
                 e.to_string()

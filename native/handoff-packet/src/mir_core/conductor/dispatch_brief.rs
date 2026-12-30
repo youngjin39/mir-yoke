@@ -377,7 +377,7 @@ pub fn atomic_write(
         fs::set_permissions(&temporary, before.permissions())?;
     }
     before_replace(&temporary, path)?;
-    temporary.persist(path).map_err(|e| Error::from(e.error))?;
+    crate::adoption_fs::replace(temporary, path)?;
     Ok(())
 }
 pub fn persist_dispatch_brief(

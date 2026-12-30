@@ -1,7 +1,7 @@
 //! A synthetic project in one state of its database, and the console's readers on it.
 use handoff_packet::{
     mir_core::memory::store::{self, MemoryLock, MemoryMode},
-    windows_path::canonical,
+    windows_path::{canonical, shown},
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -111,7 +111,18 @@ impl Case {
 
     pub fn mir(&self, args: &Value) -> Command {
         let args = args.as_array().unwrap().iter();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_mir"));
+        let mut command = self.program(env!("CARGO_BIN_EXE_mir"));
+        command.args(args.map(|a| a.as_str().unwrap()));
+        command
+    }
+
+    /// A program in the project, with an environment that holds nothing of this account.
+    pub fn program(&self, path: &str) -> Command {
+        // No program of Windows starts without the first one, and none finds Git without the
+        // second; the other systems look in `/usr/bin` by themselves.
+        let system = ["SystemRoot", "PATH"].into_iter().filter(|_| cfg!(windows));
+        let system = system.filter_map(|name| Some((name, std::env::var_os(name)?)));
+        let mut command = Command::new(path);
         command
             .env_clear()
             .env("HOME", self.dir.path())
@@ -119,10 +130,8 @@ impl Case {
             .env("USERPROFILE", self.dir.path())
             .env("TEMP", &self.locks)
             .env("TMP", &self.locks)
-            // No program of Windows starts without it.
-            .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
+            .envs(system)
             .current_dir(self.project())
-            .args(args.map(|a| a.as_str().unwrap()))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         command
@@ -130,11 +139,11 @@ impl Case {
 
     /// Exit code, standard output and standard error.
     pub fn outcome(&self, out: Output) -> Value {
-        let project = self.project().to_str().unwrap();
+        let project = shown(self.project().display());
         let [stdout, stderr] = [out.stdout, out.stderr].map(|text| {
             String::from_utf8(text)
                 .unwrap()
-                .replace(project, "@PROJECT@")
+                .replace(&project, "@PROJECT@")
         });
         json!([out.status.code(), stdout, stderr])
     }

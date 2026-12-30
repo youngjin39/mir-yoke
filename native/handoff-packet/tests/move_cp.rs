@@ -10,12 +10,13 @@ mod fact_vectors;
 mod memory_readers;
 
 use fact_vectors::{Service, answer, axis, open};
+use handoff_packet::{user_runtime_install::sha256_bytes, windows_path::shown};
 use memory_readers::Case;
 use serde_json::{Value, json};
 use std::{
     fs,
     io::Write as _,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -132,17 +133,17 @@ impl Project {
         text.replace("@URL@", &self.service.url)
             .replace("@OTHER@", &self.other.url)
             .replace("@PORT@", port)
-            .replace("@BASE@", self.base())
+            .replace("@BASE@", &self.base())
     }
 
-    fn base(&self) -> &str {
-        self.case.project().parent().unwrap().to_str().unwrap()
+    fn base(&self) -> String {
+        shown(self.case.project().parent().unwrap().display())
     }
 
     fn outcome(&self, out: std::process::Output) -> Value {
         let text = self.case.outcome(out).to_string();
         let text = text.replace(&self.service.url, "@URL@");
-        serde_json::from_str(&text.replace(self.base(), "@BASE@")).unwrap()
+        serde_json::from_str(&text.replace(&self.base(), "@BASE@")).unwrap()
     }
 
     fn write(&self, files: &Value) {
@@ -167,28 +168,20 @@ impl Project {
     /// The edit hook of both programs, for an edit of this file.
     fn hook(&self, path: &str) -> Value {
         let mir = env!("CARGO_BIN_EXE_mir");
-        let sum = Command::new("shasum")
-            .args(["-a", "256", mir])
-            .output()
-            .unwrap();
-        let sum = String::from_utf8(sum.stdout).unwrap();
-        let receipt = json!({"cli": {"executable": mir, "sha256": &sum[..64]}});
+        let sum = sha256_bytes(&fs::read(mir).unwrap());
+        let receipt = json!({"cli": {"executable": mir, "sha256": sum}});
         let project = self.case.project();
         fs::write(
             project.join(".mir/bootstrap-receipt.json"),
             receipt.to_string(),
         )
         .unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_project-hooks"))
+        let mut child = self
+            .case
+            .program(env!("CARGO_BIN_EXE_project-hooks"))
             .arg("post-edit-memory-sync")
-            .env_clear()
-            .env("HOME", self.case.dir.path())
-            .env("TMPDIR", &self.case.locks)
             .env("CLAUDE_PROJECT_DIR", project)
-            .current_dir(project)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         let event = json!({"tool_input": {"file_path": path}}).to_string();
@@ -333,6 +326,10 @@ fn the_key_comes_from_a_file_only_under_its_rules() {
     let secret = data["secret"].as_str().unwrap();
     for (i, case) in data["cases"].as_array().unwrap().iter().enumerate() {
         let id = case["id"].as_str().unwrap();
+        // Windows: the path has no drive there, and nothing asks for the owner.
+        if cfg!(windows) && id == "a file of another account" {
+            continue;
+        }
         let mut settings = data["settings"].as_str().unwrap().to_owned();
         for (from, to) in case["settings"].as_object().into_iter().flatten() {
             assert!(settings.contains(from.as_str()), "{id}: {from}");
@@ -399,6 +396,8 @@ fn the_key_comes_from_a_file_only_under_its_rules() {
 fn the_setting_is_checked_with_the_others() {
     let p = Project::new();
     for (value, wanted) in p.data["key"]["values"].as_object().unwrap() {
+        // A full path of Windows begins with its drive.
+        let value = &value.replace("'/srv", if cfg!(windows) { "'C:/srv" } else { "'/srv" });
         p.configure(Some(&format!(
             "vector_mode='off'\n[memory.embedding]\napi_key_settings_path={value}\n"
         )));

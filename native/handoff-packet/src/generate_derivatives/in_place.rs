@@ -5,6 +5,7 @@ use super::{
     render,
     staging::{self, Entry},
 };
+use crate::adoption_fs::replace;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
@@ -542,12 +543,11 @@ impl Plan {
                 let publish_file = || -> io::Result<()> {
                     if target == project.join(&path) {
                         let stage = TreeStage::new(publish::parent(&target)?)?;
-                        file.persist(stage.tree()).map_err(|e| e.error)?;
+                        replace(file.into_temp_path(), &stage.tree())?;
                         journal.replace(stage, &target, current, true)
                     } else {
                         // This file is still private beneath a staged new directory.
-                        file.persist(&target).map_err(|e| e.error)?;
-                        Ok(())
+                        replace(file.into_temp_path(), &target)
                     }
                 };
                 publish_file().map_err(|e| failure(3, &path, e))?;
@@ -593,8 +593,7 @@ impl Plan {
                 let stage =
                     TreeStage::new(publish::parent(&target).map_err(|e| failure(3, &path, e))?)
                         .map_err(|e| failure(3, &path, e))?;
-                file.persist(stage.tree())
-                    .map_err(|e| failure(3, &path, e.error))?;
+                replace(file.into_temp_path(), &stage.tree()).map_err(|e| failure(3, &path, e))?;
                 journal
                     .replace(stage, &target, current, true)
                     .map_err(|e| failure(3, &path, e))?;

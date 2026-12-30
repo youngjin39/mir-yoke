@@ -129,19 +129,17 @@ fn publish(
     crate::adoption_fs::set_mode(staged.as_file(), 0o644)?;
     staged.as_file().sync_all()?;
     before_publish()?;
-    let published = match old {
-        None => staged.persist_noclobber(file),
-        Some(old) => {
-            if !account_document(file).is_ok_and(|now| now.as_ref() == Some(old)) {
-                return Ok(false);
-            }
-            staged.persist(file)
+    if let Some(old) = old {
+        if !account_document(file).is_ok_and(|now| now.as_ref() == Some(old)) {
+            return Ok(false);
         }
-    };
-    match published {
-        Ok(_) => Ok(true),
-        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-        Err(error) => Err(error.error),
+        crate::adoption_fs::replace(staged.into_temp_path(), file)?;
+        return Ok(true);
+    }
+    match crate::adoption_fs::place_new(staged.into_temp_path(), file) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error),
     }
 }
 

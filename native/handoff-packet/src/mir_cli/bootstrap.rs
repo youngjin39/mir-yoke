@@ -103,7 +103,7 @@ pub trait Host: Sized {
     /// os.replace, including Windows replacement of an existing destination.
     fn replace(&mut self, source: &Path, destination: &Path) -> Result<(), Error> {
         tempfile::TempPath::try_from_path(source)
-            .and_then(|p| p.persist(destination).map_err(|e| e.error))
+            .and_then(|staged| crate::adoption_fs::replace(staged, destination))
             .map_err(|e| {
                 let mut error = authored::io_error(source, e);
                 error.message.push_str(&format!(

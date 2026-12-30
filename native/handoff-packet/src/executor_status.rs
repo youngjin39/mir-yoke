@@ -929,19 +929,9 @@ pub fn cwd_failure(error: io::Error) -> i32 {
     )
 }
 fn encoding_error_line(error: &str) -> String {
-    let line = format!("{error}\n");
-    #[cfg(windows)]
-    let line = line.replace('\n', "\r\n");
-    line
+    format!("{error}\n")
 }
 fn emit_frames(out: Vec<String>, err: String, code: i32) -> i32 {
-    #[cfg(windows)]
-    let (out, err) = (
-        out.into_iter()
-            .map(|frame| frame.replace('\n', "\r\n"))
-            .collect::<Vec<_>>(),
-        err.replace('\n', "\r\n"),
-    );
     let encoded = out
         .iter()
         .enumerate()
@@ -1230,16 +1220,8 @@ fn run_inner(
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
     #[test]
-    fn encoding_failure_uses_crlf_on_windows() {
-        let line = encoding_error_line("UnicodeEncodeError: sample failure");
-        assert_eq!(line.as_bytes(), b"UnicodeEncodeError: sample failure\r\n");
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn encoding_failure_uses_lf_on_non_windows() {
+    fn encoding_failure_ends_with_lf_on_every_system() {
         let line = encoding_error_line("UnicodeEncodeError: sample failure");
         assert_eq!(line.as_bytes(), b"UnicodeEncodeError: sample failure\n");
     }

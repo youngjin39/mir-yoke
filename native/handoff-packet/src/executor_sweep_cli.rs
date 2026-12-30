@@ -470,8 +470,6 @@ fn sweep_utf8() -> Result<(), &'static str> {
 fn emit_result(result: Result<String, String>) -> i32 {
     match result {
         Ok(text) => {
-            #[cfg(windows)]
-            let text = text.replace('\n', "\r\n");
             if io::stdout().lock().write_all(text.as_bytes()).is_ok() {
                 0
             } else {
@@ -480,8 +478,6 @@ fn emit_result(result: Result<String, String>) -> i32 {
         }
         Err(error) => {
             let text = format!("[mir_executor] {error}\n");
-            #[cfg(windows)]
-            let text = text.replace('\n', "\r\n");
             let _ = io::stderr().lock().write_all(text.as_bytes());
             1
         }
