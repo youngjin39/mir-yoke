@@ -72,7 +72,7 @@ uv run --no-sync mir capability digest /absolute/reviewed-yoke/plugins/mir-lifec
 Write the full value into the file by hand. The same command with `plugins/mir-mcp` gives the other
 one. A changed byte ends an approval. A missing file approves nothing, and a malformed one stops the
 command. An approval in a `capability-sources.json` never counts, whoever wrote it, and no command
-of the console writes or renews the file. The [one command of a Mac](new-machine-setup.md#on-a-mac-one-command) writes it
+of the console writes or renews the file. The [one command](new-machine-setup.md#one-command) writes it
 into its own folder after the yes to a plan that shows both digests, with a record of that yes beside it.
 
 ### Install
@@ -137,7 +137,7 @@ with a common name.
 After a kill or a power failure the folder `.apply.lock` stays in the capability home. Every later command then
 says `busy` or `another capability apply is active`. When no installer runs, remove that folder. When
 `.active.previous` is there, too, look at both trees before you go on. The
-[one command of a Mac](new-machine-setup.md#on-a-mac-one-command) clears its own home by itself.
+[one command](new-machine-setup.md#one-command) clears its own home by itself.
 
 ### Evidence for `mir-mcp`
 

@@ -76,6 +76,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `SHA256SUMS`, shows the plan, waits for a yes and hands over to the capability manager. It needs no Python, uv or
   Rust. `install.sh profile <folder>` applies an account profile afterwards, and `install.sh back` takes the
   installation away. A version tag now publishes these files (`scripts/build-release-archive.sh`).
+- Linux has what a Mac has: a native `mir` for x86-64 and arm64, an archive of each release, and the same `install.sh` with
+  plan, yes, `back` and `profile`. The programs need glibc 2.34 or newer. In WSL a client of Windows on the PATH is refused.
+  Tried on Ubuntu 24.04 (arm64) with both real clients and no sign-in; x86-64 and WSL were not tried.
 - A failure of the guard is recorded again, and now on Linux, too. The record needed two fields of the receipt that no
   installer writes any more, so no installation left one. On macOS the records in `~/.local/state/mir/pre-tool-guard/` begin
   with this release, and with them the line `central guard not working` at the start of a session while a failure of the

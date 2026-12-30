@@ -23,7 +23,7 @@ Read what you need here over the web or from a copy outside the folder. Never cl
    plugin, and use its name in the commands below.
    Without either one, or when it knows no `guide`, this computer has no current Mir Yoke. Say so, let the
    user choose, and write nothing before the answer:
-   - *Install it for the account.* On a Mac [one command](#install-on-a-mac) shows its plan and then installs;
+   - *Install it for the account.* On a Mac or on Linux [one command](#install-on-a-mac-or-on-linux) shows its plan and then installs;
      elsewhere follow the [setup guide](docs/operations/new-machine-setup.md). Then start again here.
    - *Without an install.* Run `git init .` where there is no repository, and go to step 3. The project gets
      the texts of [`starter/`](starter/) and no hook, and nothing updates them later.
@@ -61,9 +61,10 @@ A project says what it takes in four files. Only the first one is needed:
 | `project-policy.json` | The [project's own values](docs/operations/mir-init.md#a-projects-own-values) where they differ from the shared ones. |
 | `project-tests.json` | The [checks](docs/operations/mir-init.md#declare-project-tests) that `mir test` may run. |
 
-## Install on a Mac
+## Install on a Mac or on Linux
 
-You need Git, Claude Code and Codex, signed in, and nothing else: no Python, no uv, no Rust.
+You need Git, Claude Code and Codex, signed in, and nothing else: no Python, no uv, no Rust. On Linux, WSL
+included, the system needs glibc 2.34 or newer, as Ubuntu 22.04 and Debian 12 have it.
 
 ```bash
 curl -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
@@ -81,11 +82,11 @@ bash install.sh back               # the way back
 ```
 
 A newer release has a script of its own that renews the installation.
-[More about it](docs/operations/new-machine-setup.md#on-a-mac-one-command).
+[More about it](docs/operations/new-machine-setup.md#one-command).
 
 ## Start
 
-1. **Install once per computer.** On a Mac use the command above. The
+1. **Install once per computer.** On a Mac and on Linux use the command above. The
    [setup guide](docs/operations/new-machine-setup.md) shows what
    is installed, what must be reviewed first and how to check the result in both CLIs. Nothing is
    written to a home folder before the owner of the computer agrees.
@@ -122,13 +123,13 @@ specification or a sub-agent. Nothing updates it later.
 | Part | Content |
 |---|---|
 | `mir-core`, `mir-code`, `mir-content` | Skills for both CLIs: design, verification and governance; code, tests and Rust; knowledge and writing. |
-| `mir-lifecycle-hooks` | The common session hooks, the nine jobs a project can take, the guard, the session start, the merge gate and the closing check after a large change, with the programs that run them, among them `mir-init` and on macOS the `mir` console. |
+| `mir-lifecycle-hooks` | The common session hooks, the nine jobs a project can take, the guard, the session start, the merge gate and the closing check after a large change, with the programs that run them, among them `mir-init` and, on macOS and Linux, the `mir` console. |
 | `mir-mcp` | Five read-only tools over stdio for the project map, handoff pins and declared relations. A repository kind switches it on for a project. |
 | Commands for Claude Code | Five short commands. Codex reaches the same work through the skills. |
 
 A project keeps its own roles. Yoke supplies none.
 
-On Linux, WSL and Windows the `mir` console is the Python package of this repository:
+On Windows the `mir` console is the Python package of this repository:
 
 ```bash
 uv tool install --force --link-mode copy \
@@ -141,8 +142,8 @@ operation.
 
 ## Systems
 
-macOS comes first: it is where releases are built, installed and proven. Linux and WSL are separate
-lanes with their own homes and evidence. Native Windows x64 has builds of the hooks, `mir-init` and
+macOS comes first: it is where releases are built, installed and proven. Linux has the same command and
+programs; it was tried on Ubuntu 24.04 (arm64), and nobody has tried it on x86-64 or in WSL. Each has its own homes and evidence. Native Windows x64 has builds of the hooks, `mir-init` and
 `mir-mcp`; a project in the central form is not proven there, and automated bootstrap is not
 supported there.
 The [Windows and WSL guide](docs/operations/windows-wsl-reference-adaptation.md) has the details.
