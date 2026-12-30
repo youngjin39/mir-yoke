@@ -1,6 +1,9 @@
 // Ceiling-bound checks of the merge gate at library level (rows g21, g34) and the shipped ceilings.
 #![cfg(unix)]
 
+#[path = "support/executable.rs"]
+mod executable;
+
 #[path = "../src/pre_merge_child.rs"]
 mod pre_merge_child;
 
@@ -120,7 +123,7 @@ fn git_stand_in(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
         dir.join("home").display(),
         dir.join("stand-ins").display()
     );
-    fs::write(&path, head + body).unwrap();
+    executable::write(&path, head + body).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     path
 }

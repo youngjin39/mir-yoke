@@ -17,6 +17,8 @@ const BIN: &str = "active/plugins/mir-lifecycle-hooks/bin";
 #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
 #[path = "account_executor/dispatch_activation.rs"]
 mod dispatch_activation;
+#[path = "support/executable.rs"]
+mod executable;
 #[path = "support/quiet_git.rs"]
 mod quiet_git;
 #[path = "support/shared_program.rs"]
@@ -185,7 +187,7 @@ impl Fixture {
         )
         .unwrap();
         let provider = self.root.join("provider");
-        fs::write(
+        executable::write(
             &provider,
             r#"#!/bin/sh
 test "$1" = app-server || exit 1
@@ -251,7 +253,7 @@ done
     fn install_recorder(&self) -> PathBuf {
         let query = self.home.join(BIN).join("executor-query");
         fs::remove_file(&query).unwrap(); // A link: the script gets a file of its own.
-        fs::write(&query, RECORDER).unwrap();
+        executable::write(&query, RECORDER).unwrap();
         fs::set_permissions(&query, fs::Permissions::from_mode(0o755)).unwrap();
         self.write_receipt(&self.receipt());
         query
@@ -1471,7 +1473,7 @@ fn account_executor_background_marker_refuses_unverified_image() {
     let seed = fs::read(&ledger).unwrap();
     let copy = fixture.root.join("query-copy");
     // A copy: the subject is another file with the bytes of the verified one.
-    fs::copy(fixture.home.join(BIN).join("executor-query"), &copy).unwrap();
+    executable::copy(fixture.home.join(BIN).join("executor-query"), &copy).unwrap();
     let mut query = fixture.command(copy);
     query.current_dir(&fixture.project);
     query.arg("--account-executor").arg(&fixture.home);

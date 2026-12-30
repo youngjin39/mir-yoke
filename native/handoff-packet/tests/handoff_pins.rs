@@ -2,6 +2,8 @@
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
+#[path = "support/executable.rs"]
+mod executable;
 #[path = "support/kettle.rs"]
 mod kettle;
 
@@ -239,7 +241,7 @@ fn a_git_or_a_map_that_hangs_does_not_hold_the_hook() {
                 "#!/bin/sh\necho $$ > '{}'\nexec /bin/sleep 60\n",
                 pid.display()
             );
-            fs::write(tools.join("git"), script).unwrap();
+            executable::write(tools.join("git"), script).unwrap();
             let mode = fs::Permissions::from_mode(0o755);
             fs::set_permissions(tools.join("git"), mode).unwrap();
         } else {

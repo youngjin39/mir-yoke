@@ -3,6 +3,8 @@
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
+#[path = "support/executable.rs"]
+mod executable;
 #[path = "support/shared_program.rs"]
 mod shared_program;
 
@@ -95,7 +97,8 @@ impl Project {
             "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n{then}\n",
             calls.display()
         );
-        put(&project.console(), &script);
+        fs::create_dir_all(project.console().parent().unwrap()).unwrap();
+        executable::write(project.console(), &script).unwrap();
         mode(&project.console(), 0o755);
         let receipt = json!({
             "schema_version": 1, "mode": "central_form", "status": "ready",

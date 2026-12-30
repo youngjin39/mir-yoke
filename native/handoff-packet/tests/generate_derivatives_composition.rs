@@ -210,6 +210,9 @@ use std::{
 mod digest;
 #[path = "support/entries.rs"]
 mod entries;
+#[cfg(unix)]
+#[path = "support/executable.rs"]
+mod executable;
 fn scratch() -> tempfile::TempDir {
     tempfile::tempdir_in(canonical(&std::env::temp_dir()).unwrap()).unwrap()
 }
@@ -918,12 +921,13 @@ fn a_generated_hook_command_starts_from_a_subfolder_of_a_path_with_a_space() {
 
         let folder = scratch();
         let project = folder.path().join("a project \u{e9}");
-        put(
-            &project,
-            ".claude/hooks/start.sh",
-            "#!/bin/sh\nprintf '%s|' \"$0\" \"${CLAUDE_PROJECT_DIR:-}\"\ncat\n",
-        );
         let script = project.join(".claude/hooks/start.sh");
+        fs::create_dir_all(script.parent().unwrap()).unwrap();
+        executable::write(
+            &script,
+            "#!/bin/sh\nprintf '%s|' \"$0\" \"${CLAUDE_PROJECT_DIR:-}\"\ncat\n",
+        )
+        .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         fs::create_dir_all(project.join("sub folder/deep")).unwrap();
         let git = ["-c", "init.templateDir=", "init", "-q"];

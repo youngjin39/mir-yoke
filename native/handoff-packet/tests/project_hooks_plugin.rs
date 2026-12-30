@@ -11,6 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+#[path = "support/executable.rs"]
+mod executable;
+
 const JOBS: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
 const DECLARATION: &str = "harness/project-hooks.json";
 const ALL_JOBS: &str = r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#;
@@ -1080,7 +1084,7 @@ fn plugin_stop_jobs_never_start_the_review_adapter() {
                 fs::write(root.join(POLICY), policy).unwrap();
             }
             let adapter = fixture.elsewhere.join("adapter");
-            fs::write(
+            executable::write(
                 &adapter,
                 "#!/bin/sh\n: > review-started\nprintf '%s\\n' started\n",
             )
@@ -1524,7 +1528,7 @@ fn ready_sync(root: &Path, external: &Path) {
     fs::write(root.join("harness_a.toml"), "").unwrap();
     fs::write(root.join(".mir/memory.db"), "synthetic readiness marker").unwrap();
     let cli = external.join("mir-stub");
-    fs::write(
+    executable::write(
         &cli,
         "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\" >> sync-calls.txt\nprintf 'child stdout\\n'\nprintf 'child stderr\\n' >&2\n",
     )

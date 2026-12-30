@@ -9,6 +9,9 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[path = "support/executable.rs"]
+mod executable;
+
 const PAYLOAD: &[u8] = b"[merge-gate] refused: the event is not a readable Bash tool event\n";
 const STAND_INS: [&str; 4] = ["codex", "claude", "git", "uv"];
 /// Per run: whether the `git` stand-in may run (step 7 queries the diff after a hit that passes).
@@ -881,7 +884,7 @@ fn g33_lines_written_before_a_nonzero_git_exit_still_count() {
         "#!/bin/sh\nprintf 'x.rs\\n'\n: > '{}'\nexit 1\n",
         s.marks.join("git").display()
     );
-    fs::write(s.bin.join("git"), script).unwrap();
+    executable::write(s.bin.join("git"), script).unwrap();
     let run = job(&s, "gh pr merge 1", &[], GIT_MAY_RUN);
     assert!(s.marks.join("git").exists(), "git stand-in did not run");
     assert_eq!(run.code, Some(0));

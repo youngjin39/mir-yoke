@@ -19,6 +19,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "support/executable.rs"]
+mod executable;
+
 const START: u64 = 1_700_000_000_000;
 const ZEROS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 const RELEASE: &str = "release-7f3a";
@@ -88,7 +91,7 @@ impl State {
             "#!/bin/sh\nmark() {{ printf '%s\\n' '{}'; }}\n{body}\n",
             marker()
         );
-        fs::write(&path, script).unwrap();
+        executable::write(&path, script).unwrap();
         chmod(&path, mode);
         path
     }

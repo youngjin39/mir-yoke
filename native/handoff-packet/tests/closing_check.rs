@@ -13,6 +13,8 @@ use std::{
 
 #[path = "support/account_home.rs"]
 mod account_home;
+#[path = "support/executable.rs"]
+mod executable;
 use account_home::AccountHome;
 
 const ALL: &str = r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#;
@@ -746,7 +748,7 @@ fn settings_of_the_repository_start_no_program() {
     let marker = repo.root.with_file_name("started");
     let program = repo.root.with_file_name("program");
     let text = format!("#!/bin/sh\necho x >> '{}'\ncat\n", marker.display());
-    fs::write(&program, text).unwrap();
+    executable::write(&program, text).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     write(&repo.root, ".gitattributes", "*.bin filter=own\n");
     write(&repo.root, "a.bin", "text");

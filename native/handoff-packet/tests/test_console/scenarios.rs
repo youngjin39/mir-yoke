@@ -149,7 +149,8 @@ fn every_check_of_a_draft_runs_without_an_edit() {
     // What the two scripts of the Kit do is not the subject. `build` fails.
     for script in ["verify.sh", "mir.sh"] {
         let path = root.join("scripts").join(script);
-        fs::write(&path, "#!/bin/sh\necho \"$1\" >>ran\n[ \"$1\" != build ]\n").unwrap();
+        crate::run::executable::write(&path, "#!/bin/sh\necho \"$1\" >>ran\n[ \"$1\" != build ]\n")
+            .unwrap();
         #[cfg(unix)]
         executable(&path);
     }

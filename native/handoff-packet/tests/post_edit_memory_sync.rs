@@ -1,5 +1,7 @@
 //! Python-frozen stdin, diagnostics, exit and delegated file-effect parity.
 #![cfg(unix)]
+#[path = "support/executable.rs"]
+mod executable;
 #[path = "support/shared_program.rs"]
 mod shared_program;
 use serde_json::Value;
@@ -49,7 +51,7 @@ fn frozen_python_memory_sync() {
         for (path, body) in case["files"].as_object().unwrap() {
             let path = base.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, body.as_str().unwrap().replace("@BASE@", base_text)).unwrap();
+            executable::write(path, body.as_str().unwrap().replace("@BASE@", base_text)).unwrap();
         }
         for path in case["executable"].as_array().unwrap() {
             fs::set_permissions(
@@ -135,7 +137,7 @@ fn large_payload_syncs_and_reports_bound() {
     fs::write(project.join(".mir/memory.db"), "synthetic").unwrap();
     let cli = temp.path().join("mir");
     let body = "#!/bin/sh\nprintf synced > effect.txt\n";
-    fs::write(&cli, body).unwrap();
+    executable::write(&cli, body).unwrap();
     fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
     let out = Command::new("shasum")
         .args(["-a", "256"])
@@ -188,7 +190,7 @@ fn large_payload_syncs_and_reports_bound() {
 
 // A recording program: it writes its name and arguments into the working directory.
 fn program(path: &Path, name: &str) -> String {
-    fs::write(
+    executable::write(
         path,
         format!("#!/bin/sh\nprintf '%s %s' {name} \"$*\" > effect.txt\n"),
     )

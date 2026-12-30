@@ -1,6 +1,9 @@
 //! Project consumer-entry brief controls using an offline synthetic provider.
 use std::{fs, path::PathBuf, process::Command};
 
+#[cfg(unix)]
+#[path = "support/executable.rs"]
+mod executable;
 #[path = "support/python.rs"]
 mod python;
 use python::python;
@@ -107,7 +110,7 @@ fn python_discovery_skips_empty_successful_alias() {
         let bin = root.join(case);
         fs::create_dir_all(&bin).unwrap();
         for (name, body) in [("python3", python3), ("python", python)] {
-            fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+            executable::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
             fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
         }
         let record = root.join(format!("{case}.selected"));

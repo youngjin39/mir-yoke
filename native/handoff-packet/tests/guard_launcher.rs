@@ -1,6 +1,8 @@
 //! Run each launcher fixture beside disposable links to the executables.
 #![cfg(unix)]
 
+#[path = "support/executable.rs"]
+mod executable;
 #[path = "support/guard_answer.rs"]
 mod guard_answer;
 #[path = "support/refusal_text.rs"]
@@ -161,7 +163,7 @@ impl Scratch {
             marker.trim_end_matches('\n')
         );
         let path = self.bin.join("project-hooks");
-        fs::write(&path, script).unwrap();
+        executable::write(&path, script).unwrap();
         if case.id != "non-executable" {
             fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
         }
@@ -882,7 +884,7 @@ fn guard_record_meets_held_lock() {
 fn install_writer(scratch: &Scratch, body: &str) {
     let path = scratch.bin.join("guard-launcher");
     fs::remove_file(&path).unwrap(); // A link: the script gets a file of its own.
-    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    executable::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
 

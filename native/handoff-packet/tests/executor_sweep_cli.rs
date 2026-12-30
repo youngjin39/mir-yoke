@@ -74,7 +74,7 @@ fn cli_rechecks_orphans_before_removal() {
         let bin = fixture.0.join("bin");
         fs::create_dir(&bin).unwrap();
         let shim = bin.join("git");
-        fs::write(&shim, r#"#!/bin/sh
+        executable::write(&shim, r#"#!/bin/sh
 case "$*" in
   *wt-clean*status*porcelain*)
     /usr/bin/git "$@"
@@ -141,6 +141,9 @@ exec /usr/bin/git "$@"
     }
 }
 
+#[cfg(unix)]
+#[path = "support/executable.rs"]
+mod executable;
 #[path = "support/python.rs"]
 mod python;
 use python::python;
@@ -668,7 +671,7 @@ sys.exit(out.returncode)
         assert!(initial.status.success(), "{initial:?}");
     }
     let shim = bin.join("git");
-    fs::write(
+    executable::write(
         &shim,
         format!(
             "#!/bin/sh\nexec '{}' '{}' \"$@\"\n",
@@ -846,7 +849,7 @@ fn walk_root_case(case: &str) {
     let bin = fixture.0.join("bin");
     fs::create_dir(&bin).unwrap();
     let git = bin.join("git");
-    fs::write(&git, r#"#!/bin/sh
+    executable::write(&git, r#"#!/bin/sh
 shift 2
 case "$*" in
  'worktree list --porcelain -z') printf 'worktree %s\000branch refs/heads/mir-dispatch/orphan\000\000' "$WALK_TREE" ;;
@@ -964,7 +967,7 @@ out=subprocess.run(['/usr/bin/git',*args],capture_output=True)
 sys.stdout.buffer.write(out.stdout); sys.stderr.buffer.write(out.stderr); sys.exit(out.returncode)
 "#).unwrap();
     let shim = bin.join("git");
-    fs::write(
+    executable::write(
         &shim,
         format!(
             "#!/bin/sh\nexec '{}' '{}' \"$@\"\n",
@@ -1238,7 +1241,7 @@ fn conservative_project(
         }
         // Some filesystems refuse such names, so the index output carries one.
         "non-utf8" => {
-            fs::write(
+            executable::write(
                 bin.join("git"),
                 "#!/bin/sh\nif test \"$1\" = -C && test \"$2\" = \"$TREE\" && test \"$3\" = ls-files; then\n  printf 'H raw-\\377\\000'\n  exit 0\nfi\nexec /usr/bin/git \"$@\"\n",
             )
