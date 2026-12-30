@@ -12227,7 +12227,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/executor_home.rs",
-      "sha256": "d9adc9903c0cc3979fc0b465ae2ef5755160104039a9a6c4b0d8ae387420f066"
+      "sha256": "508baee222b12fe3872ee75524e4add3568447683909e761e64c722c3a3c91f8"
     },
     {
       "classification": "template-maintainer-tool",

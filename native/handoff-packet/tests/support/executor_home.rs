@@ -45,6 +45,9 @@ impl Home {
         };
         fs::create_dir(&home.root).unwrap();
         home.git(&["init", "--quiet"]);
+        // Git for Windows is installed with `true`: the merge of a run is a checkout, and Git writes CR LF
+        // then, as its owner asked. These tests are about what the run changed.
+        home.git(&["config", "core.autocrlf", "false"]);
         let sources = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../docs/_archive/before-mir-central/tools/mir_executor");
         for source in fs::read_dir(sources).unwrap() {
