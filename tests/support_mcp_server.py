@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from mir_mcp_interpreters import INTERPRETERS
+from support_quiet_git import quiet
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "plugins/mir-mcp/mir_mcp.py"
@@ -133,6 +134,7 @@ def setup_git(root, *args):
 @pytest.fixture
 def repo(tmp_path):
     setup_git(tmp_path, "init", "-q")
+    quiet(tmp_path)
     (tmp_path / "source.txt").write_bytes(b"source\n")
     setup_git(tmp_path, "add", "--", "source.txt")
     setup_git(tmp_path, "commit", "-qm", "initial")

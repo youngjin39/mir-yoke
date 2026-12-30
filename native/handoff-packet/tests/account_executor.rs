@@ -17,6 +17,8 @@ const BIN: &str = "active/plugins/mir-lifecycle-hooks/bin";
 #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
 #[path = "account_executor/dispatch_activation.rs"]
 mod dispatch_activation;
+#[path = "support/quiet_git.rs"]
+mod quiet_git;
 #[path = "support/shared_program.rs"]
 mod shared_program;
 const SUPPLY: &str = "mir: account executor unavailable; sync Mir capabilities for this account\n";
@@ -150,6 +152,7 @@ impl Fixture {
             .output()
             .unwrap();
         assert!(git.status.success(), "{git:?}");
+        quiet_git::quiet(&project.join(".git"));
         let registry = JobRegistry::open(&project.join("tasks/jobs.db")).unwrap();
         registry.connection().execute(
             "INSERT INTO jobs (job_id,change_id,category,repo_root,codex_args,timeout_seconds,status,exit_code,stdout,stderr,started_at,completed_at) VALUES ('sample-job','sample-change','unit',?,'[]',1,'completed',0,?,'sample-stderr','2026-01-01','2026-01-02')",

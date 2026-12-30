@@ -1,3 +1,5 @@
+#[path = "quiet_git.rs"]
+mod quiet_git;
 use std::{
     fs,
     path::Path,
@@ -36,6 +38,7 @@ pub fn stale_index_check(
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     };
     git(&["init", "-q"]);
+    quiet_git::quiet(&root.join(".git"));
     git(&["config", "core.hooksPath", "/dev/null"]);
     git(&["config", "core.fsmonitor", "false"]);
     git(&["config", "core.preloadIndex", "false"]);

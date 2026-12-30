@@ -1,6 +1,8 @@
 //! The invented project of `fixtures/ontology/console.json`, committed with a fixed name and time.
 // Each integration test includes only the helpers it needs.
 #![allow(dead_code)]
+#[path = "quiet_git.rs"]
+mod quiet_git;
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
 
@@ -57,10 +59,11 @@ pub fn commit(root: &Path) {
         &["commit", "-qm", "kettle"],
     ] {
         let mut git = program("git", root);
-        // Else Git tidies up in the background after a commit, and a test sees its lock come and go.
-        git.args(["-c", "maintenance.auto=false"]).args(argv);
-        git.envs(who.concat());
+        git.args(argv).envs(who.concat());
         assert!(git.status().unwrap().success(), "{argv:?}");
+        if argv[0] == "init" {
+            quiet_git::quiet(&root.join(".git"));
+        }
     }
 }
 

@@ -5639,7 +5639,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/account_executor.rs",
-      "sha256": "df6ef37131b156fc9fd33181fe70831b8176548e28b1c41fae3a8b023c96846e"
+      "sha256": "2b4765ec0f531a18b430ab2e34fceddc49aca3ae90d0dc970f5329f243aa5f6e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12287,7 +12287,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/kettle.rs",
-      "sha256": "6604ca369498cffc52298dcc58fb4275d1cbecef2c3e52966203739fe454d8ff"
+      "sha256": "7a7fa16f9f6bf6fa777225cb75836002f63c633d9d444fa8c8378d2f9a977104"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12328,8 +12328,14 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/support/quiet_git.rs",
+      "sha256": "04a3750cdc965d29b0b89cdebeaebb9065144c23d2003b5ff6ce3bdf8352a569"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/support/readonly_diff.rs",
-      "sha256": "30e5b5d6faf40ae2ab4979e90ea18aced486a5785314c0cce98bf4d2ffab00ba"
+      "sha256": "01d49744346e2ac5b4771f6bbf016eb7cea9e1c5941d3c970aa02e6d4fb429ae"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14645,7 +14651,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_mcp_server.py",
-      "sha256": "063af9767780f72e31e29fea8d643906af1123483cdef1ee28074def6be9773a"
+      "sha256": "0e8f026514c6e5821c6d35fdbbf25e7dfc1f84d072d2970436fe47816b8e765e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/support_quiet_git.py",
+      "sha256": "c6685ef36206e95db9bc18fb3d50c347989a17a1e4a64384d0df3e3bd6a1c225"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15269,7 +15281,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_ontology_skill.py",
-      "sha256": "61407d40243bed05b314c4a1c4db54ba85c7af2b1e72736d270a64404eba3f2f"
+      "sha256": "7685a5685a16cf78aa05434f8839447b429aca6355da28ee18fefcd1971db8df"
     },
     {
       "classification": "template-maintainer-tool",

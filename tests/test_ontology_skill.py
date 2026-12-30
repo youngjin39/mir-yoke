@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from support_quiet_git import quiet
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "plugins/mir-core/skills/ontology"
@@ -1488,6 +1489,7 @@ def handoff_repo(mapping_repo):
         ).stdout.strip()
 
     git("init", "-q")
+    quiet(repo)
     # Pins compare working bytes with Git blobs, independently of host autocrlf defaults.
     git("config", "core.autocrlf", "false")
     git("add", ".")
