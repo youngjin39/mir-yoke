@@ -120,8 +120,8 @@ def _windows_hook_command(name: str, event: str, words: str = "") -> str:
     if words == " plugin session-start":
         unavailable = (
             f'(if not "%MIR_NATIVE_HOOKS%"=="0" echo [mir] {base} does not start: in this session '
-            "the guard, the handoff and the project hooks are off. Tell the user; the plugin has to "
-            "be installed again.)& "
+            "the guard, the handoff and the project hooks are off. Tell the user; the plugin has "
+            "to be installed again.)& "
         )
     elif name == "handoff-packet" and event in {"PreToolUse", "Stop"}:
         unavailable = (

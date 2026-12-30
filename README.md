@@ -143,7 +143,7 @@ operation.
 
 macOS comes first: it is where releases are built, installed and proven. Linux and WSL are separate
 lanes with their own homes and evidence. Native Windows x64 has builds of the hooks, `mir-init` and
-`mir-mcp`; a project in the central form is not proven there, and automated bootstrap is not
+`mir-mcp`, and needs Git for Windows; a project in the central form is not proven there, and automated bootstrap is not
 supported there.
 The [Windows and WSL guide](docs/operations/windows-wsl-reference-adaptation.md) has the details.
 

@@ -296,19 +296,19 @@ mod tests {
 
     fn places() -> Places {
         Places {
-            home: "C:/Users/me".into(),
-            temp: "C:/Users/me/AppData/Local/Temp".into(),
+            home: "C:/People/me".into(),
+            temp: "C:/People/me/AppData/Local/Temp".into(),
         }
     }
 
     #[test]
     fn every_spelling_of_a_place_is_one_path() {
         for (word, path) in [
-            (r"C:\Users\me\a.md", Some("C:/Users/me/a.md")),
-            ("c:/Users/me/a.md", Some("C:/Users/me/a.md")),
-            ("/c/Users/me/a.md", Some("C:/Users/me/a.md")),
-            ("/cygdrive/c/Users/me/a.md", Some("C:/Users/me/a.md")),
-            (r"\\?\C:\Users\me\a.md", Some("C:/Users/me/a.md")),
+            (r"C:\People\me\a.md", Some("C:/People/me/a.md")),
+            ("c:/People/me/a.md", Some("C:/People/me/a.md")),
+            ("/c/People/me/a.md", Some("C:/People/me/a.md")),
+            ("/cygdrive/c/People/me/a.md", Some("C:/People/me/a.md")),
+            (r"\\?\C:\People\me\a.md", Some("C:/People/me/a.md")),
             (r"FileSystem::C:\a", Some("C:/a")),
             (r"Microsoft.PowerShell.Core\FileSystem::C:\a", Some("C:/a")),
             ("C:", Some("C:/")),
@@ -316,19 +316,19 @@ mod tests {
             ("/c", Some("C:/")),
             (r"\\server\share\a", Some("//server/share/a")),
             (r"\\?\UNC\server\share\a", Some("//server/share/a")),
-            ("~", Some("C:/Users/me")),
-            (r"~\a", Some("C:/Users/me/a")),
-            ("$HOME/a", Some("C:/Users/me/a")),
-            ("${HOME}/a", Some("C:/Users/me/a")),
-            (r"%USERPROFILE%\a", Some("C:/Users/me/a")),
-            (r"%UserProfile%\a", Some("C:/Users/me/a")),
-            (r"%HOMEDRIVE%%HOMEPATH%\a", Some("C:/Users/me/a")),
-            (r"$env:USERPROFILE\a", Some("C:/Users/me/a")),
-            (r"${env:USERPROFILE}\a", Some("C:/Users/me/a")),
-            ("$USERPROFILE/a", Some("C:/Users/me/a")),
-            (r"$env:LOCALAPPDATA\a", Some("C:/Users/me/AppData/Local/a")),
+            ("~", Some("C:/People/me")),
+            (r"~\a", Some("C:/People/me/a")),
+            ("$HOME/a", Some("C:/People/me/a")),
+            ("${HOME}/a", Some("C:/People/me/a")),
+            (r"%USERPROFILE%\a", Some("C:/People/me/a")),
+            (r"%UserProfile%\a", Some("C:/People/me/a")),
+            (r"%HOMEDRIVE%%HOMEPATH%\a", Some("C:/People/me/a")),
+            (r"$env:USERPROFILE\a", Some("C:/People/me/a")),
+            (r"${env:USERPROFILE}\a", Some("C:/People/me/a")),
+            ("$USERPROFILE/a", Some("C:/People/me/a")),
+            (r"$env:LOCALAPPDATA\a", Some("C:/People/me/AppData/Local/a")),
             (r"$env:SystemDrive\a", Some("C:/a")),
-            (r"$env:TEMP\a", Some("C:/Users/me/AppData/Local/Temp/a")),
+            (r"$env:TEMP\a", Some("C:/People/me/AppData/Local/Temp/a")),
             ("/usr/bin", Some("/usr/bin")),
             (r"docs\a.md", None),
             ("docs/a.md", None),
@@ -382,19 +382,19 @@ mod tests {
     fn a_command_is_spelled_for_the_rules() {
         for (command, placed, rooted) in [
             (
-                r"rm -rf 'C:\Users\me\x'",
-                "rm -rf c:/users/me/x\n",
-                "rm -rf /c/users/me/x\n",
+                r"rm -rf 'C:\People\me\x'",
+                "rm -rf c:/people/me/x\n",
+                "rm -rf /c/people/me/x\n",
             ),
             (
                 "rm -rf /d/x ~/y build",
-                "rm -rf d:/x c:/users/me/y build\n",
-                "rm -rf /d/x /c/users/me/y build\n",
+                "rm -rf d:/x c:/people/me/y build\n",
+                "rm -rf /d/x /c/people/me/y build\n",
             ),
             (
                 r#"rm -rf "$TEMP/x""#,
-                "rm -rf c:/users/me/appdata/local/temp/x\n",
-                "rm -rf /c/users/me/appdata/local/tmp/x\n",
+                "rm -rf c:/people/me/appdata/local/temp/x\n",
+                "rm -rf /c/people/me/appdata/local/tmp/x\n",
             ),
             (
                 r#"cd a && "C:\Program Files\Git\cmd\git.exe" -c core.hooksPath=NUL commit"#,

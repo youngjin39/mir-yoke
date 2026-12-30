@@ -58,7 +58,7 @@ fn power(text: &str, depth: usize) -> String {
 #[derive(Clone, Default)]
 struct Value {
     words: Vec<String>,
-    /// A filter chose, so not all that the words name.
+    /// A filter chose, so not all that a pattern in the words names.
     some: bool,
     /// It comes from the network.
     download: bool,
@@ -1030,7 +1030,7 @@ impl Reader {
         let words: Vec<_> = words.into_iter().map(|word| path(word)).collect();
         let (some, all): (Vec<_>, Vec<_>) = words
             .into_iter()
-            .partition(|word| files.some && !is_away(word));
+            .partition(|word| files.some && word.contains(['*', '?']) && !is_away(word));
         for word in some {
             self.say(format!("find {} -delete", bash(&word)));
         }

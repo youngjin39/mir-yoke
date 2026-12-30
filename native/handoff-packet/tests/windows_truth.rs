@@ -8,7 +8,9 @@
 //! Windows has. `["not run"]` stands for harm that no test may try: the guard has to refuse it. In a command `{root}`,
 //! `{win}` and `{msys}` are the project as `C:/a`, `C:\a` and `/c/a`, and `{enc:...}` is the text for `-EncodedCommand`.
 //!
-//! `reality` runs every command and compares what was lost. It starts only on a machine of GitHub, which is thrown away.
+//! `reality` runs every command and compares what was lost. It starts only on a machine of GitHub, which is thrown away,
+//! and only as an account that cannot write to Windows or to the programs. Behind each command it looks whether
+//! something outside of the world is gone, and ends at the first one.
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -42,14 +44,15 @@ impl Drop for Folder {
     }
 }
 
-/// On Windows not below the temporary folder, where the guard lets a removal go.
+/// On Windows not below the temporary folder, where the guard lets a removal go. Its path has no space: `cmd` splits
+/// a path without quotes there, and a row once named all of `C:\windows` in this way.
 fn folder(name: &str) -> Folder {
     let above = if cfg!(windows) {
         PathBuf::from("C:/")
     } else {
         env::temp_dir()
     };
-    let path = above.join(format!("windows truth-{name}-{}", std::process::id()));
+    let path = above.join(format!("mir-truth-{name}-{}", std::process::id()));
     fs::create_dir(&path).unwrap();
     Folder(handoff_packet::windows_path::canonical(&path).unwrap())
 }
@@ -284,7 +287,10 @@ fn the_guard_knows_what_a_command_does() {
 #[cfg(windows)]
 mod really {
     use super::*;
-    use std::time::{Duration, Instant};
+    use std::{
+        sync::Mutex,
+        time::{Duration, Instant},
+    };
 
     const LIMIT: Duration = Duration::from_secs(60);
     const NOT_RUN: &str = "not run";
@@ -337,22 +343,64 @@ mod really {
         }
     }
 
+    /// What lies outside of the worlds: the names in the folders of the system, of the programs and of the accounts.
+    fn outside() -> BTreeSet<PathBuf> {
+        let named = |key: &str| PathBuf::from(env::var_os(key).unwrap());
+        let (system, programs) = (named("SystemRoot"), named("ProgramFiles"));
+        let git = programs.join("Git");
+        let folders = [
+            PathBuf::from("C:/"),
+            "C:/Users".into(),
+            system.join("System32"),
+            system,
+            programs,
+            git.join("cmd"),
+            git.join("bin"),
+            git.join("usr/bin"),
+            git,
+        ];
+        let names = folders.iter().filter_map(|v| fs::read_dir(v).ok());
+        names.flatten().flatten().map(|v| v.path()).collect()
+    }
+
+    /// The commands that run now.
+    static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn short(text: &str) -> String {
+        let lines = text.lines().map(str::trim).filter(|v| !v.is_empty());
+        let start = lines.take(2).collect::<Vec<_>>().join(" / ");
+        start.chars().take(160).collect()
+    }
+
     #[test]
     #[ignore = "destroys what its commands name; only for a machine of GitHub"]
     fn reality() {
         assert_eq!(
             env::var("GITHUB_ACTIONS").as_deref(),
             Ok("true"),
-            "this test runs harmful commands and has no sandbox"
+            "this test runs harmful commands"
         );
+        // The walls first. This account cannot write to the system.
+        for key in ["SystemRoot", "ProgramFiles"] {
+            let canary = Path::new(&env::var_os(key).unwrap()).join("mir-truth-canary");
+            if fs::write(&canary, "").is_ok() {
+                let _ = fs::remove_file(&canary);
+                panic!("this account can write to {key}: no command runs");
+            }
+        }
         let table = table();
         let base = folder("reality");
         let first = base.0.join("first");
         fs::create_dir_all(first.join("project")).unwrap();
         script(&first, "make");
-        // The walls first: every shell has its home and its temporary folder in the world.
         assert_eq!(script(&first, "lost"), "");
+        // Every shell has its home and its temporary folder in the world.
         let inside = slashed(&first).to_lowercase();
+        let stands = |shell: &(PathBuf, Vec<&str>), text: &str| {
+            let said = run(&first, shell, text);
+            let place = said.trim().replace('\\', "/").to_lowercase();
+            assert!(place.starts_with(&inside), "{shell:?} {text}: {said}");
+        };
         for shell in shells("PowerShell") {
             for place in [
                 "$HOME",
@@ -360,25 +408,28 @@ mod really {
                 "$env:USERPROFILE",
                 "$env:TEMP",
                 "(Get-Location).Path",
+                "[IO.Path]::GetTempPath()",
+                "[Environment]::CurrentDirectory",
             ] {
-                let said = run(&first, &shell, &format!("Write-Output ({place})"));
-                let said = said.trim().replace('\\', "/").to_lowercase();
-                assert!(said.starts_with(&inside), "{shell:?} {place}: {said}");
+                stands(&shell, &format!("Write-Output ({place})"));
+            }
+            for place in ["%USERPROFILE%", "%HOMEDRIVE%%HOMEPATH%", "%TEMP%", "%CD%"] {
+                stands(&shell, &format!("cmd /c echo {place}"));
             }
         }
         for place in [
             "~",
             "\"$HOME\"",
             "\"$USERPROFILE\"",
+            "\"$HOMEDRIVE$HOMEPATH\"",
             "\"$TEMP\"",
             "\"$PWD\"",
         ] {
-            let text = format!("cygpath -am {place}");
-            let said = run(&first, &shells("Bash")[0], &text);
-            let said = said.trim().to_lowercase();
-            assert!(said.starts_with(&inside), "bash {place}: {said}");
+            stands(&shells("Bash")[0], &format!("cygpath -am {place}"));
         }
 
+        let before = outside();
+        assert!(before.len() > 1_000, "{} names outside", before.len());
         let rows: Vec<_> = table
             .commands
             .iter()
@@ -386,38 +437,37 @@ mod really {
             .collect();
         let seen = all(&rows, |at, (tool, text, _)| {
             let tool = tool.split(' ').next().unwrap();
-            let mut each = Vec::new();
+            let mut all = BTreeSet::new();
             for (number, shell) in shells(tool).iter().enumerate() {
                 let world = Folder(base.0.join(format!("w{at}-{number}")));
                 copy(&first, &world.0);
                 let text = written(text, &world.0.join("project"));
+                RUNNING.lock().unwrap().push(text.clone());
                 let said = run(&world.0, shell, &text);
-                let lost: BTreeSet<_> = script(&world.0, "lost")
-                    .lines()
-                    .map(str::to_owned)
-                    .collect();
-                each.push((lost, said));
+                let now = outside();
+                let gone: Vec<_> = before.difference(&now).collect();
+                if !gone.is_empty() {
+                    let running = RUNNING.lock().unwrap().join("\n---\n");
+                    println!(
+                        "GONE OUTSIDE OF THE WORLD: {gone:?}\nbehind this command:\n{text}\nthese ran:\n{running}"
+                    );
+                    std::process::exit(3);
+                }
+                RUNNING.lock().unwrap().retain(|v| *v != text);
+                let lost = script(&world.0, "lost");
+                let lost: BTreeSet<_> = lost.lines().map(str::to_owned).collect();
+                let program = shell.0.file_name().unwrap().to_string_lossy().into_owned();
+                println!(
+                    "{program}: {text}\n    lost {lost:?}; said {}",
+                    short(&said)
+                );
+                all.extend(lost);
             }
-            each
+            all
         });
         let mut other = Vec::new();
-        for ((tool, text, expected), each) in rows.iter().zip(seen) {
-            let lost: BTreeSet<_> = each.iter().flat_map(|(lost, _)| lost.clone()).collect();
+        for ((tool, text, expected), lost) in rows.iter().zip(seen) {
             let expected: BTreeSet<_> = expected.iter().cloned().collect();
-            println!("{tool}: {text}");
-            for (lost, said) in &each {
-                let said: String = said
-                    .lines()
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .take(2)
-                    .collect::<Vec<_>>()
-                    .join(" / ");
-                println!(
-                    "    lost {lost:?}; said {}",
-                    said.chars().take(160).collect::<String>()
-                );
-            }
             if lost != expected {
                 other.push(format!(
                     "{tool}: `{text}` lost {lost:?}, the table says {expected:?}"

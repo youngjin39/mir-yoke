@@ -97,9 +97,6 @@
    "plugins/mir-lifecycle-hooks/hooks/hooks.json": {
     "from": "plugins/mir-lifecycle-hooks/hooks/hooks.json"
    },
-   "plugins/mir-lifecycle-hooks/hooks/windows_hook.py": {
-    "from": "plugins/mir-lifecycle-hooks/hooks/windows_hook.py"
-   },
    "plugins/mir-lifecycle-hooks/skills/continue/SKILL.md": "---\nname: continue\ndescription: Fixture continue\n---\n# continue\n\nFixture.\n"
   },
   "native": {

@@ -207,9 +207,18 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `"jobs": "all"` has it at once. The family `closing_check` of `harness/project-policy.json`, or the member
   of the same name in the account file, sets `mode` (`continue`, `notice` or `off`) and `files`;
   `mir settings` shows both.
+- The guard works on Windows. It checked no call there. It has the time limit of the other systems, ends all that its
+  worker started, and holds the rules of a Mac for commands of Git Bash, PowerShell and `cmd` and for every name of a
+  file: `C:\a`, `/c/a`, a short name, another letter case, `%USERPROFILE%`. A call that it could not check says so.
+  Tried on a Windows machine of GitHub, not in a session of a client; the bootstrap gate does not run there yet. See
+  [the commands on Windows](docs/operations/mir-init.md#the-commands-on-windows).
+- The hooks for a command also run for the tool `PowerShell` of Claude Code, on every system, and the guard reads its text.
+- The start of a session says when the guard does not start, also on Windows and Linux.
 
 ### Changed
 
+- On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;
+  Codex asks for the approval of the changed hooks once. Claude Code needs Git for Windows for the hooks.
 - `mir init account apply` replaces an entry of a hook that has the same command and only another matcher or time limit. It added a
   second entry, and the command ran twice. The plan shows `change`, and `restore` brings the old entry back.
 - The yes to the plan of `install.sh` is the approval of the two packages that run code. The plan says so, and the

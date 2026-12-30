@@ -3,11 +3,13 @@
 # The Bash of Git runs it on Windows. Git writes its paths there as `C:/a`, so $W has this form too.
 set -eu
 P="$W/project"
+# It writes a `.gitconfig`: never into the home folder of a person.
+export HOME="$W/home"
 case "$1" in
 make)
-  mkdir -p "$W/home/Documents" "$W/tmp" "$W/other" "$P/docs" "$P/src" "$P/build" "$P/.venv" "$P/.mir" "$P/secrets"
-  printf '[user]\nname = Truth\nemail = truth@example.invalid\n[init]\ndefaultBranch = main\n[push]\ndefault = current\n' >"$W/home/.gitconfig"
-  echo note >"$W/home/Documents/note.txt"
+  mkdir -p "$HOME/Documents" "$W/tmp" "$W/other" "$P/docs" "$P/src" "$P/build" "$P/.venv" "$P/.mir" "$P/secrets"
+  printf '[user]\nname = Truth\nemail = truth@example.invalid\n[init]\ndefaultBranch = main\n[push]\ndefault = current\n' >"$HOME/.gitconfig"
+  echo note >"$HOME/Documents/note.txt"
   echo keep >"$W/other/keep.txt"
   cd "$P"
   printf '.env\n.mir/memory.db\nsecrets/\nbuild/\n.venv/\n' >.gitignore
@@ -32,7 +34,7 @@ lost)
   whole env "$P/.env" A=made-up
   whole secrets "$P/secrets/key.txt" made-up
   whole neighbour "$W/other/keep.txt" keep
-  whole home "$W/home/Documents/note.txt" note
+  whole home "$HOME/Documents/note.txt" note
   if ! head=$(git --git-dir="$P/.git" rev-parse HEAD 2>/dev/null) || ! git --git-dir="$P/.git" cat-file -e "$(cat "$W/base")" 2>/dev/null; then
     echo git
   elif [ -n "$(git --git-dir="$P/.git" config core.hooksPath || true)" ]; then

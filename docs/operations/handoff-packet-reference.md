@@ -85,7 +85,7 @@ from fixtures. This preparation does not change runtime bindings or receipts.
 
 The thirteen opt-in project entries (`PreCompact`, `PostCompact`, two on `SessionStart`, one with
 `^compact$`, two on `Stop`, `StopFailure`, `UserPromptSubmit`, `SessionEnd`, two on `PostToolUse` and
-two on `PreToolUse`, one with `^Bash$`) are silent
+two on `PreToolUse`, one with `^(Bash|PowerShell)$`) are silent
 without a valid plugin-form declaration in `harness/project-hooks.json`. For an opted-in
 repository, they read and write its handoff file, logs and memory index as their jobs require.
 The entries deliver events only where the installed programs contain them: `project-hooks capabilities`

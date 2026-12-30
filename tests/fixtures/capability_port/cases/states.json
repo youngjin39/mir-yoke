@@ -1810,7 +1810,6 @@
    "cap/active/plugins/mir-lifecycle-hooks/.codex-plugin/plugin.json": "file 644 hooks:plugins/mir-lifecycle-hooks/.codex-plugin/plugin.json",
    "cap/active/plugins/mir-lifecycle-hooks/hooks": "dir 755",
    "cap/active/plugins/mir-lifecycle-hooks/hooks/hooks.json": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/hooks.json",
-   "cap/active/plugins/mir-lifecycle-hooks/hooks/windows_hook.py": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/windows_hook.py",
    "cap/active/plugins/mir-lifecycle-hooks/skills": "dir 755",
    "cap/active/plugins/mir-lifecycle-hooks/skills/continue": "dir 755",
    "cap/active/plugins/mir-lifecycle-hooks/skills/continue/SKILL.md": "file 644 hooks:plugins/mir-lifecycle-hooks/skills/continue/SKILL.md",
@@ -1900,7 +1899,6 @@
    "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.codex-plugin/plugin.json": "file 644 hooks:plugins/mir-lifecycle-hooks/.codex-plugin/plugin.json",
    "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks/hooks.json": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/hooks.json",
-   "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks/windows_hook.py": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/windows_hook.py",
    "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue/SKILL.md": "file 644 hooks:plugins/mir-lifecycle-hooks/skills/continue/SKILL.md",
@@ -2026,7 +2024,6 @@
    "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.codex-plugin/plugin.json": "file 644 hooks:plugins/mir-lifecycle-hooks/.codex-plugin/plugin.json",
    "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks": "dir 755",
    "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks/hooks.json": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/hooks.json",
-   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks/windows_hook.py": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/windows_hook.py",
    "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills": "dir 755",
    "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue": "dir 755",
    "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue/SKILL.md": "file 644 hooks:plugins/mir-lifecycle-hooks/skills/continue/SKILL.md"

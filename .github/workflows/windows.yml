@@ -57,9 +57,41 @@ jobs:
       - name: The guard with its time limit and with every name of a file
         if: ${{ !cancelled() }}
         run: cargo test --locked --test guard_windows -- --nocapture
-      - name: What each command really does
-        if: ${{ !cancelled() }}
-        run: cargo test --locked --test windows_truth reality -- --ignored --nocapture
       - name: The guard asked about each command
         if: ${{ !cancelled() }}
         run: cargo test --locked --test windows_truth guard -- --nocapture
+
+  # A job of its own: its commands destroy what they name, in a throwaway folder and as an account without rights over the
+  # machine. The test ends when that account can write to Windows, or when something outside of its folder is gone.
+  what_commands_do:
+    name: what each command really does (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Build
+        working-directory: native/handoff-packet
+        run: cargo test --locked --no-run --test windows_truth
+      - name: Every command in a throwaway world
+        run: |
+          $test = Get-ChildItem native/handoff-packet/target/debug/deps/windows_truth-*.exe | Select-Object -First 1
+          New-Item -ItemType Directory C:\mir-truth | Out-Null
+          Copy-Item $test.FullName C:\mir-truth\truth.exe
+          Set-Content C:\mir-truth\run.cmd @'
+          set GITHUB_ACTIONS=true
+          C:\mir-truth\truth.exe reality --ignored --nocapture > C:\mir-truth\log.txt 2>&1
+          '@
+          $word = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid().ToString("N")) -AsPlainText -Force
+          New-LocalUser -Name truth -Password $word | Add-LocalGroupMember -Group Users
+          icacls C:\mir-truth /grant "truth:(OI)(CI)M" | Out-Null
+          $account = [pscredential]::new("truth", $word)
+          $run = Start-Process cmd -ArgumentList '/d /c C:\mir-truth\run.cmd' -Credential $account -LoadUserProfile -WorkingDirectory C:\mir-truth -PassThru
+          $done = $run.WaitForExit(30 * 60 * 1000)
+          if (Test-Path C:\mir-truth\log.txt) { Get-Content C:\mir-truth\log.txt -Encoding utf8 } else { "the account wrote no log" }
+          if (-not $done) { "no end after 30 minutes"; exit 1 }
+          "ended with $($run.ExitCode)"
+          if (-not (Select-String -Path C:\mir-truth\log.txt -Pattern "^test result: ok. 1 passed" -Quiet)) { exit 1 }
