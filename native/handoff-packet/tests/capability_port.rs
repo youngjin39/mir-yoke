@@ -13,6 +13,8 @@ mod digest;
 #[cfg(unix)]
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/quiet_git.rs"]
+mod quiet_git;
 #[cfg(unix)]
 #[path = "support/shared_program.rs"]
 mod shared_program;
@@ -1571,6 +1573,7 @@ impl Remote {
             home.path(),
             &["init", "-q", "--bare", bare.to_str().unwrap()],
         );
+        quiet_git::quiet(&bare);
         let target = target();
         let base = provider["revisions"]["A"].as_object().unwrap();
         let (mut commits, mut sources) = (BTreeMap::new(), BTreeMap::<String, Vec<String>>::new());
@@ -1659,6 +1662,9 @@ impl Remote {
             run(&bare, &["fetch", "-q", tree.to_str().unwrap(), &branch]);
             commits.insert(name.clone(), commit);
         }
+        // Each case copies this folder, so it has few files.
+        run(&bare, &["repack", "-q", "-a", "-d"]);
+        run(&bare, &["pack-refs", "--all"]);
         let platform = std::env::consts::OS;
         let mut tokens: Vec<_> = [
             (commits["hooks"].clone(), "<commit:hooks>"),
