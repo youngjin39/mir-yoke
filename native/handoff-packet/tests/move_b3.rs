@@ -149,10 +149,16 @@ fn a_change_during_the_read_is_read_once_more() {
                     let new = t.dir.path().join("new");
                     fs::copy(&t.db, &new).unwrap();
                     drop(commit(&new));
-                    fs::rename(new, &t.db).unwrap();
+                    let replaced = fs::rename(new, &t.db);
+                    assert_eq!(replaced.is_ok(), cfg!(unix), "{replaced:?}");
                 }
                 Ok([before, count(&c.conn)?])
             });
+            // Nobody replaces an open database on Windows, so there one run is enough.
+            if cfg!(windows) && change == "replace" {
+                assert_eq!((answer.unwrap(), runs.get()), ([5, 5], 1), "{locks}");
+                continue;
+            }
             // The second answer: it holds the first change and, in one transaction,
             // neither shows its own change nor asks for a third run.
             assert_eq!(answer.unwrap(), [6, 6], "{locks} {change}");
@@ -193,7 +199,18 @@ fn a_projection_replaces_one_name_and_never_the_database() {
         let actual = t.run(&argv);
         let mut after = t.files();
         if row["want"].is_array() {
-            assert_eq!(actual, row["want"], "{id}");
+            let want = match id {
+                "directory" if cfg!(windows) => json!([
+                    1,
+                    "",
+                    "PermissionError: [Errno 13] Permission denied: '@PROJECT@/out.md'\n"
+                ]),
+                "read-only" if cfg!(windows) => {
+                    json!([1, "", "RuntimeError: Access is denied. (os error 5)\n"])
+                }
+                _ => row["want"].clone(),
+            };
+            assert_eq!(actual, want, "{id}");
         } else {
             let applied = format!("render applied \u{2192} {path}\n");
             assert_eq!(actual, json!([0, applied, ""]), "{id}");

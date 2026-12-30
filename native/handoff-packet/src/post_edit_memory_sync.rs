@@ -97,14 +97,15 @@ fn absolute(path: &Path) -> io::Result<PathBuf> {
     }
     Ok(result)
 }
-// Account lookup exists only on Unix; elsewhere only HOME can answer.
+/// The home of an account by its name, or of this account.
 #[cfg(unix)]
 pub(crate) fn account_home(user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     crate::runtime_account_home(user)
 }
 #[cfg(not(unix))]
-pub(crate) fn account_home(_user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    None
+pub(crate) fn account_home(user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    // Windows finds only the own one without a request to the system.
+    std::env::home_dir().filter(|_| user.is_none())
 }
 fn expanded(path: &Path) -> io::Result<PathBuf> {
     let Some(text) = path.to_str() else {

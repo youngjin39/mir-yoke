@@ -50,7 +50,16 @@ fn a_projection_that_cannot_be_renamed_leaves_no_file() {
     let answer = t.run(&argv);
     let line = answer[2].as_str().unwrap();
     assert_eq!(answer[0], 1, "{answer}");
-    assert!(line.starts_with("RuntimeError: File name too long (os error "));
+    // Windows has its own words for such a name.
+    let reason = if cfg!(windows) {
+        ""
+    } else {
+        "File name too long (os error "
+    };
+    assert!(
+        line.starts_with(&format!("RuntimeError: {reason}")) && line.contains(" (os error "),
+        "{line}"
+    );
     assert!(
         line.ends_with(")\n") && !line.contains(".mir-render"),
         "{line}"

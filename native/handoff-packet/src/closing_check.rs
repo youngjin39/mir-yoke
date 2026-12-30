@@ -315,8 +315,7 @@ fn store(project: &Path, file: &Path, state: Option<&State>) -> io::Result<()> {
     fs::create_dir_all(&folder)?;
     let mut staged = tempfile::Builder::new().tempfile_in(&folder)?;
     staged.write_all(&bytes)?;
-    staged.persist(file).map_err(|error| error.error)?;
-    Ok(())
+    crate::adoption_fs::replace(staged.into_temp_path(), file)
 }
 
 /// Removes the states of sessions that nobody continued for some days.

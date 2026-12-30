@@ -55,6 +55,8 @@ fn world() -> World {
             "harness/project-hooks.json",
             r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#,
         ),
+        // With this row the guard writes the receipt of the project, so its gate is open.
+        (".gitignore", ".mir/\n"),
         (".mir/memory.db", "store"),
         (".git/config", ""),
         (".env", "A=made-up"),

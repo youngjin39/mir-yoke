@@ -33,10 +33,6 @@ pub(crate) fn emit(text: &str, error: bool) -> io::Result<()> {
     if OUTPUT_FAILED.load(Ordering::Relaxed) {
         return Err(io::Error::other("output failed"));
     }
-    #[cfg(windows)]
-    let text = text.replace('\n', "\r\n");
-    #[cfg(windows)]
-    let text = text.as_str();
     let started = if error {
         &STDERR_STARTED
     } else {

@@ -2,8 +2,6 @@
 use crate::{pretool, python_json, stop, supply};
 use std::io;
 const WARNING: &str = "Mir handoff WARNING: hook unavailable; allowing turn to continue. Check native payload, explicit transcript tail and repository runner; pins/check unavailable.";
-// Python text streams translate LF on Windows; compare raw pipe bytes unchanged.
-const EOL: &str = if cfg!(windows) { "\r\n" } else { "\n" };
 #[derive(Default)]
 pub struct Answer {
     pub status: i32,
@@ -13,8 +11,8 @@ pub struct Answer {
 fn warning() -> Answer {
     Answer {
         status: 0,
-        stdout: format!("{{\"systemMessage\": \"{WARNING}\"}}{EOL}"),
-        stderr: format!("{WARNING}{EOL}"),
+        stdout: format!("{{\"systemMessage\": \"{WARNING}\"}}\n"),
+        stderr: format!("{WARNING}\n"),
     }
 }
 pub fn answer(raw: &[u8], pins: supply::PinSource<'_>) -> io::Result<Answer> {
@@ -44,14 +42,14 @@ fn handle(parsed: Option<&serde_json::Value>, pins: supply::PinSource<'_>) -> io
             let mut fields = Vec::new();
             if let Some(message) = output.warning {
                 let message = format!("Mir handoff WARNING: {message}");
-                answer.stderr = format!("{message}{EOL}");
+                answer.stderr = format!("{message}\n");
                 fields.push(format!("\"systemMessage\": {}", ascii_json(&message)?));
             }
             if let Some(context) = output.context {
                 fields.push(format!("\"hookSpecificOutput\": {{\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": {}}}", ascii_json(&context)?));
             }
             if !fields.is_empty() {
-                answer.stdout = format!("{{{}}}{EOL}", fields.join(", "));
+                answer.stdout = format!("{{{}}}\n", fields.join(", "));
             }
         }
         return Ok(answer);
@@ -60,9 +58,9 @@ fn handle(parsed: Option<&serde_json::Value>, pins: supply::PinSource<'_>) -> io
         if let Ok(Some(reason)) = pretool(event) {
             answer.status = 2;
             answer.stdout = format!(
-                "{{\"hookSpecificOutput\": {{\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"{reason}\"}}}}{EOL}"
+                "{{\"hookSpecificOutput\": {{\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"{reason}\"}}}}\n"
             );
-            answer.stderr = format!("{reason}{EOL}");
+            answer.stderr = format!("{reason}\n");
         }
         return Ok(answer);
     }
@@ -74,11 +72,10 @@ fn handle(parsed: Option<&serde_json::Value>, pins: supply::PinSource<'_>) -> io
             return Ok(warning());
         };
         if let Some(message) = output.warning {
-            let message = message.replace('\n', EOL);
-            answer.stderr = format!("Mir handoff WARNING: {message}{EOL}");
+            answer.stderr = format!("Mir handoff WARNING: {message}\n");
         }
         if let Some(output) = output.output {
-            answer.stdout = format!("{output}{EOL}");
+            answer.stdout = format!("{output}\n");
         }
     }
     Ok(answer)

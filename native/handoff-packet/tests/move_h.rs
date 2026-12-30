@@ -302,10 +302,12 @@ fn an_object_has_at_most_65536_bytes() {
     let data = fixture();
     for size in data["sizes"].as_array().unwrap() {
         let mut t = case("");
-        let object = size[0]
-            .as_str()
-            .unwrap()
-            .repeat(size[1].as_u64().unwrap() as usize);
+        let count = size[1].as_u64().unwrap() as usize;
+        // A command line of Windows holds 32,767 units; the sizes of the long letter fit.
+        if cfg!(windows) && count > 32_000 {
+            continue;
+        }
+        let object = size[0].as_str().unwrap().repeat(count);
         let before = t.files();
         let answer = t.run(&replace(&object));
         if let Some(bytes) = size[2].as_u64() {
@@ -337,7 +339,8 @@ fn insert_is_strict_only_where_the_policy_asks() {
             object
         ])
     };
-    let loose = insert("Kiwi Fruit", "Uses", &"a".repeat(65_537));
+    // Few letters with many bytes, because a command line of Windows holds 32,767 of them.
+    let loose = insert("Kiwi Fruit", "Uses", &"\u{20ac}".repeat(21_846));
     let good = insert("kiwi", "use", "sun");
     let family = |body: &str| format!(r#"{{"schema_version":1,"memory_write":{body}}}"#);
     let refused = "memory insert refused: harness/project-policy.json (memory_write): ";
@@ -368,7 +371,7 @@ fn insert_is_strict_only_where_the_policy_asks() {
             Ok(true) => assert_eq!(first, json!([0, "fact id=8\n", ""]), "{policy:?}"),
             Ok(false) => {
                 let line =
-                    "mir memory insert: error: argument --object: 65537 bytes, more than 65536\n";
+                    "mir memory insert: error: argument --object: 65538 bytes, more than 65536\n";
                 assert_eq!(first[0], 2);
                 assert!(first[2].as_str().unwrap().ends_with(line), "{first}");
                 for bad in [insert("Kiwi", "use", "sun"), insert("kiwi", "uses", "sun")] {

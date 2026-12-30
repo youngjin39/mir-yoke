@@ -171,9 +171,18 @@ fn another_file_after_the_admission_is_refused() {
         let other = case(&json!({}));
         let foreign = Connection::open(&t.db).unwrap();
         foreign.execute_batch("BEGIN EXCLUSIVE").unwrap();
-        let child = t.mir(&data["writers"]["insert"]["argv"]).spawn().unwrap();
+        let writer = &data["writers"]["insert"];
+        let child = t.mir(&writer["argv"]).spawn().unwrap();
         until("no lease was taken", || t.lock(MemoryMode::Read).is_err());
         std::thread::sleep(Duration::from_millis(300));
+        // Nobody removes or replaces an open database on Windows, so the writer goes on.
+        if cfg!(windows) {
+            assert!(fs::remove_file(&t.db).is_err() && fs::rename(&other.db, &t.db).is_err());
+            foreign.execute_batch("ROLLBACK").unwrap();
+            let actual = t.outcome(child.wait_with_output().unwrap());
+            assert_eq!(actual, writer["answer"], "{change}");
+            continue;
+        }
         let first = t.dir.path().join("first.db");
         fs::hard_link(&t.db, &first).unwrap();
         fs::remove_file(&t.db).unwrap();
@@ -461,11 +470,16 @@ fn a_sync_ends_when_another_file_takes_the_place_of_its_database() {
     note(&t, "pear.md", "# Pear\n\npear note\n");
     service(&t, move |request| {
         if request == 2 {
-            fs::rename(&from, &to).unwrap();
+            assert_eq!(fs::rename(&from, &to).is_ok(), cfg!(unix));
         }
         true
     });
     let out = sync_with_service(&t, None);
+    // Nobody replaces an open database on Windows, so the sync goes on to its end.
+    if cfg!(windows) {
+        assert_eq!((&out[0], documents(&t.db)), (&json!(0), 2), "{out}");
+        return;
+    }
     assert_eq!(out, fixture()["refusals"]["untrusted"]["line"]);
     assert!(fs::read(&t.db).unwrap() == before, "the other file changed");
     // The first document was committed before, into the WAL of the first file. SQLite

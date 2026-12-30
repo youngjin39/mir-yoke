@@ -5,9 +5,21 @@
 pub use crate::project_path::canonical;
 use crate::shell_read::{SHELLS, starts};
 use std::{
-    env, fs, io,
+    env,
+    fmt::Display,
+    fs, io,
     path::{Component, Path, PathBuf},
 };
+
+/// A path in a message: on Windows with `/` only, which every shell and program there takes.
+pub fn shown(path: impl Display) -> String {
+    let path = path.to_string();
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path
+    }
+}
 
 /// The folders that a word can name by a variable, with `/` between the parts.
 #[derive(Clone, Debug, Default)]

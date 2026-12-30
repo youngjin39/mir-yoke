@@ -357,10 +357,9 @@ fn persist_receipt(
     path: &Path,
     render: impl FnOnce(&Path, &Path, io::Error) -> Error,
 ) -> Result<(), Error> {
-    temporary
-        .persist(path)
-        .map_err(|e| render(e.file.path(), path, e.error))?;
-    Ok(())
+    let staged = temporary.into_temp_path();
+    let from = staged.to_path_buf();
+    crate::adoption_fs::replace(staged, path).map_err(|error| render(&from, path, error))
 }
 
 pub(super) fn install_evaluator<H: Host + ?Sized>(

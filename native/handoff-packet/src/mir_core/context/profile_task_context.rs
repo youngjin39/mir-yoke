@@ -5,7 +5,7 @@ use std::{
     collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
 };
 use toml::Value as TomlValue;
 const FIELDS: [(&str, &str); 5] = [
@@ -203,8 +203,13 @@ pub fn reference_state(root: &Path, path: &str) -> Result<&'static str> {
         "container"
     })
 }
+/// "program not found" alone would not say which one.
+fn git(root: &Path, args: &[&str]) -> std::io::Result<Output> {
+    let output = Command::new("git").args(args).current_dir(root).output();
+    output.map_err(|error| std::io::Error::new(error.kind(), format!("git did not start: {error}")))
+}
 pub fn git_output(root: &Path, args: &[&str]) -> Result<(i32, String)> {
-    let p = Command::new("git").args(args).current_dir(root).output()?;
+    let p = git(root, args)?;
     // subprocess text=True decodes both streams and uses universal newlines.
     let stdout = String::from_utf8(p.stdout)?;
     let _stderr = String::from_utf8(p.stderr)?;
@@ -221,7 +226,7 @@ pub fn git_output(root: &Path, args: &[&str]) -> Result<(i32, String)> {
     Ok((code, text.trim().into()))
 }
 pub fn git_paths(root: &Path, args: &[&str]) -> Result<Vec<String>> {
-    let p = Command::new("git").args(args).current_dir(root).output()?;
+    let p = git(root, args)?;
     if !p.status.success() {
         return Ok(Vec::new());
     }

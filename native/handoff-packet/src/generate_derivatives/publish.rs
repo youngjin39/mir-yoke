@@ -1,4 +1,5 @@
 use super::staging;
+use crate::adoption_fs::rename;
 use std::{
     fs::{self, Permissions},
     io::{self, Write},
@@ -63,10 +64,10 @@ impl TreeStage {
     ) -> io::Result<()> {
         let old = self.temp.path().join("old");
         if current {
-            fs::rename(destination, &old)?;
+            rename(destination, &old)?;
         }
-        if replacement && let Err(error) = fs::rename(self.tree(), destination) {
-            if current && let Err(rollback) = fs::rename(&old, destination) {
+        if replacement && let Err(error) = rename(self.tree(), destination) {
+            if current && let Err(rollback) = rename(&old, destination) {
                 self.disable_cleanup();
                 return Err(io::Error::other(format!(
                     "{error}; restoring old tree failed ({rollback}); old tree kept at {}",
@@ -117,7 +118,7 @@ impl Transaction {
         replacement: bool,
     ) -> io::Result<()> {
         if current {
-            fs::rename(destination, stage.temp.path().join("old"))?;
+            rename(destination, stage.temp.path().join("old"))?;
         }
         // Journal the moved original before attempting its replacement.
         let index = self.entries.len();
@@ -129,7 +130,7 @@ impl Transaction {
         });
         let entry = &mut self.entries[index];
         if replacement {
-            fs::rename(entry.stage.tree(), destination)?;
+            rename(entry.stage.tree(), destination)?;
             entry.installed = true;
         }
         Ok(())
@@ -158,7 +159,7 @@ impl Transaction {
                     }
                 }
                 if entry.current {
-                    fs::rename(&old, &entry.destination)?;
+                    rename(&old, &entry.destination)?;
                 }
                 Ok(())
             };

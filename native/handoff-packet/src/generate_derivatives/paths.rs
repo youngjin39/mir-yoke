@@ -1,5 +1,8 @@
 use super::staging::{self, Entry};
-use crate::{adoption_fs, project_path::canonical};
+use crate::{
+    adoption_fs::{self, rename},
+    project_path::canonical,
+};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -416,7 +419,7 @@ impl Tree {
         #[cfg(windows)]
         if let Some(mode) = existing {
             fs::remove_dir(output).map_err(map)?;
-            return fs::rename(tree, output).map_err(|error| {
+            return rename(tree, output).map_err(|error| {
                 // Windows needs the destination absent. Restoring it is best effort.
                 if fs::create_dir(output).is_ok() {
                     let _ = fs::set_permissions(output, mode);
@@ -424,6 +427,6 @@ impl Tree {
                 map(error)
             });
         }
-        fs::rename(tree, output).map_err(map)
+        rename(tree, output).map_err(map)
     }
 }

@@ -1510,14 +1510,14 @@ mod skill_cases {
             ok(run(root.path(), &[]));
             assert_eq!(tree(root.path()), before);
             let path = root.path().join(member(shape));
-            fs::remove_file(&path).unwrap();
+            entries::unlink(&path).unwrap();
             assert_eq!(run(root.path(), &["--check"]).status.code(), Some(1));
             ok(run(root.path(), &[]));
             if shape == "file-copy" {
                 fs::write(&path, b"changed").unwrap();
             } else {
                 {
-                    fs::remove_file(&path).unwrap();
+                    entries::unlink(&path).unwrap();
                     entries::symlink("foreign", &path).unwrap();
                 }
             }
@@ -1600,7 +1600,7 @@ mod skill_cases {
                     } else {
                         old
                     };
-                    fs::remove_file(&old).unwrap();
+                    entries::unlink(&old).unwrap();
                     entries::symlink(
                         if shape == "file-link" {
                             "../../../.claude/skills/old/SKILL.md"

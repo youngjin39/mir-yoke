@@ -419,6 +419,52 @@ pub(crate) fn path_from_points(points: &[u32]) -> std::path::PathBuf {
       }
       OsString::from_wide(&wide).into() }
 }
+/// Repeats a rename for up to a second when Windows refuses it. A virus scanner or the search
+/// index holds a fresh file for a moment there, and nothing says who does. A refusal that has
+/// another reason comes a second later.
+fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    use std::time::{Duration, Instant};
+    // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION
+    let held = |error: &io::Error| cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32));
+    let started = Instant::now();
+    loop {
+        match act() {
+            Err(error) if held(&error) && started.elapsed() < Duration::from_secs(1) => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
+}
+
+pub(crate) fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    patiently(|| std::fs::rename(&from, &to))
+}
+
+/// Gives a staged file its place. On Windows `persist` refuses while a reader has the old file
+/// open, even one that allows it; the rename of the standard library does not.
+pub(crate) fn replace(staged: tempfile::TempPath, path: &Path) -> io::Result<()> {
+    if cfg!(not(windows)) {
+        return staged.persist(path).map_err(|error| error.error);
+    }
+    let staged = staged.keep().map_err(|error| error.error)?;
+    rename(&staged, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&staged);
+    })
+}
+
+/// Gives a staged file a place where nothing is yet.
+pub(crate) fn place_new(staged: tempfile::TempPath, path: &Path) -> io::Result<()> {
+    let mut staged = Some(staged);
+    patiently(|| {
+        let file = staged.take().ok_or(io::ErrorKind::NotFound)?;
+        file.persist_noclobber(path).map_err(|error| {
+            staged = Some(error.path);
+            error.error
+        })
+    })
+}
+
 pub(crate) fn is_executable(path: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -976,7 +1022,7 @@ impl Move {
             Ok(())
         }
         #[cfg(windows)]
-        windows::rename(&self.source, &self.destination)
+        patiently(|| windows::rename(&self.source, &self.destination))
     }
 }
 
@@ -1064,7 +1110,7 @@ impl StagedFile {
             movement.rename()?;
         }
         #[cfg(windows)]
-        windows::rename_file(&self.file, &destination)?;
+        patiently(|| windows::rename_file(&self.file, &destination))?;
         self.cleanup_disabled.set(true);
         Ok(destination)
     }
@@ -1309,4 +1355,46 @@ fn full_identity_keeps_all_id_bytes_and_the_volume() {
     let id = Identity { volume: 1, id: [0;16] };
     for bit in 0..128 { let mut other = id; other.id[bit/8]=1 << (bit%8); assert_ne!(id,other,"bit {bit}"); }
     assert_ne!(id, Identity { volume: 2, ..id });
+}
+
+#[cfg(test)]
+mod replace_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_rename_waits_for_a_program_that_holds_a_file_for_a_moment() {
+        for code in [5, 32] {
+            let mut left = 3;
+            let result = patiently(|| {
+                left -= 1;
+                let held = io::Error::from_raw_os_error(code);
+                if left > 0 { Err(held) } else { Ok(()) }
+            });
+            assert_eq!(
+                (result.is_ok(), left),
+                if cfg!(windows) { (true, 0) } else { (false, 2) }
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_is_replaced_while_somebody_reads_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a");
+        fs::write(&path, "old").unwrap();
+        let mut reader = fs::File::open(&path).unwrap();
+        let staged = tempfile::NamedTempFile::new_in(folder.path()).unwrap();
+        fs::write(&staged, "new").unwrap();
+        replace(staged.into_temp_path(), &path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(io::read_to_string(&mut reader).unwrap(), "old");
+        // A place that cannot be taken keeps its content, and nothing is left beside it.
+        let staged = tempfile::NamedTempFile::new_in(folder.path()).unwrap();
+        let taken = folder.path().join("taken");
+        fs::create_dir(&taken).unwrap();
+        fs::write(taken.join("b"), "").unwrap();
+        assert!(replace(staged.into_temp_path(), &taken).is_err());
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+    }
 }

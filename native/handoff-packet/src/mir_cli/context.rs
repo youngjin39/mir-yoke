@@ -1068,7 +1068,7 @@ fn main_inner(
             2,
             format!(
                 "no memory.db at {} — run 'mir migrate up' first\n",
-                crate::executor_text::os_text(db.as_os_str())
+                crate::windows_path::shown(crate::executor_text::os_text(db.as_os_str()))
             )
             .into_bytes(),
             Vec::new(),

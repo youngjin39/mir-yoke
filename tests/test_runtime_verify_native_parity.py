@@ -57,7 +57,10 @@ def pair(binary, root, manifest, metadata=None):
                  "sys.exit(main(['verify', *sys.argv[1:]]))", *argv]
     outputs = [subprocess.run(command, capture_output=True, timeout=15, env=env)
                for command in (reference, [str(binary), *argv])]
-    return [(p.stdout, p.stderr, p.returncode) for p in outputs]
+    reference, native = ((p.stdout, p.stderr, p.returncode) for p in outputs)
+    # Python ends the lines of a text stream on Windows with CR LF, the programs of Mir with LF.
+    stdout, stderr = (text.replace(b"\r\n", b"\n") for text in reference[:2])
+    return [(stdout, stderr, reference[2]), native]
 
 
 UNREADABLE = "runtime manifest is unreadable"
@@ -190,7 +193,7 @@ def test_runtime_verify_bytes(binary, tmp_path):
         root, manifest, metadata = arrange(tmp_path / row, row)
         reference, native = pair(binary, root, manifest, metadata)
         stdout, stderr, status = reference
-        said = stderr.decode().removeprefix("runtime manifest error: ").rstrip("\r\n") or None
+        said = stderr.decode().removeprefix("runtime manifest error: ").rstrip("\n") or None
         if native != reference or (stdout, said, status) != (b"", finding, 2 if finding else 0):
             wrong[row] = {"native": native, "reference": reference}
             if row.startswith("link"):

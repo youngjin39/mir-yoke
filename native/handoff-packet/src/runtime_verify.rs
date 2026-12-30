@@ -678,8 +678,7 @@ fn parse(args: Vec<OsString>) -> Result<BTreeMap<String, String>> {
 }
 
 fn manifest_error_line(message: &str) -> String {
-    let newline = if cfg!(windows) { "\r\n" } else { "\n" };
-    format!("runtime manifest error: {message}{newline}")
+    format!("runtime manifest error: {message}\n")
 }
 
 fn main() {
@@ -773,19 +772,8 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
     #[test]
-    fn manifest_error_uses_crlf_on_windows() {
-        let line = manifest_error_line("invalid UTF-8");
-        assert_eq!(
-            line.as_bytes(),
-            b"runtime manifest error: invalid UTF-8\r\n"
-        );
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn manifest_error_uses_lf_on_non_windows() {
+    fn manifest_error_ends_with_lf_on_every_system() {
         let line = manifest_error_line("invalid UTF-8");
         assert_eq!(line.as_bytes(), b"runtime manifest error: invalid UTF-8\n");
     }

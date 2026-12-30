@@ -152,7 +152,7 @@ pub(super) fn atomic_write_text(path: &Path, body: &str) -> Result<(), Error> {
 fn atomic_write(path: &Path, body: &str, sync: bool) -> Result<(), Error> {
     atomic_write_with(path, body, sync, |source, destination| {
         tempfile::TempPath::try_from_path(source)
-            .and_then(|p| p.persist(destination).map_err(|e| e.error))
+            .and_then(|staged| crate::adoption_fs::replace(staged, destination))
             .map_err(|e| io_error(destination, e))
     })
 }

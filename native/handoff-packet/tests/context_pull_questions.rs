@@ -10,11 +10,7 @@ use handoff_packet::mir_core::context::profile_task_context::build_profile_task_
 use memory_readers::Case;
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write as _,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Write as _, process::Stdio};
 
 const ARCHITECTURE: &str = "architecture docs/plan.md";
 
@@ -53,14 +49,11 @@ fn shown(answer: &str) -> Vec<String> {
 
 /// The prompt hook of the project.
 fn hook(case: &Case, prompt: &str) -> Value {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_project-hooks"))
+    let mut child = case
+        .program(env!("CARGO_BIN_EXE_project-hooks"))
         .arg("prompt-submit")
-        .env_clear()
         .env("CLAUDE_PROJECT_DIR", case.project())
-        .current_dir(case.project())
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let event = json!({ "prompt": prompt }).to_string();
