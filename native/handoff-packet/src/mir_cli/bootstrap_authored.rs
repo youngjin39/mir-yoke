@@ -171,8 +171,6 @@ pub(super) fn atomic_write_with(
         ))
         .tempfile_in(parent)
         .map_err(|e| io_error(parent, e))?;
-    #[cfg(windows)]
-    let body = body.replace('\n', "\r\n");
     temp.write_all(body.as_bytes())
         .map_err(|e| io_error(temp.path(), e))?;
     if sync {

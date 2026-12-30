@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "d5abc094bffbf6ce82c58552e02edfe3f4eba108c91a1f746ab9cb34226b7274"
+      "sha256": "302ab9cc82187080d6b64899d6f273f307e3ef26e58440660ac1a5514d06045a"
     },
     {
       "classification": "reference",
@@ -3869,7 +3869,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_execute.rs",
-      "sha256": "60c7afb4cf25d5b43d1ed6fafa2ba9e8f996695e130f8102f960cf7517578c2a"
+      "sha256": "35cd76ff9d98d3635a0a5b70371c28bc412db6bc4cb33f85f6263db841b5b4fe"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4415,7 +4415,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_authored.rs",
-      "sha256": "2545350a6620b147658628a66d3be93fc42cd70743204ce1ebfbff09cc2026c5"
+      "sha256": "9d1f063f873e73b987e75ac09832d7aabbcc0da46dd772fb1a47c74f2cbb8c3f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10205,7 +10205,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "6990411615030ecdfcd461133fb819733612ce49b1c621325fb73f808e03f91f"
+      "sha256": "e2c2da58dc7ab31b8c27d263319e1c9cdfd73d5c5df23eb5ff57e41f3a03f6b4"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11405,7 +11405,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_cli_b30_bootstrap_surfaces.rs",
-      "sha256": "343a7935a93f1b1d324b5fe434f7fe0c08f42837ee552b2d9db1052be1f4a38c"
+      "sha256": "37c23a1cefc86925de4f53f71d75f03473e9ec2a014228a1bb5d7dcb12012fa9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13391,7 +13391,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/cli/bootstrap.py",
-      "sha256": "b36fbcb713947663952931bfdc596cbdca2240d887576dcfd3d2dc7e5e53a511"
+      "sha256": "b2d6cdb56f8f90431496eae679aa5067cf38b27b8e14b5bde17e8063284349b9"
     },
     {
       "classification": "optional-consumer-tool",

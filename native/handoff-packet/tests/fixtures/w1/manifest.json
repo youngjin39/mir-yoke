@@ -68,7 +68,7 @@
     "native/handoff-packet/src/runtime_verify.rs": "5d4929ddadf21c1842980842089ad4f0cbd2f3b40206939bc4bce620883e34a6",
     "native/handoff-packet/src/executor_ledger_json.rs": "128ef1a186c6909ef7c2f75126cfec4d8444549ad2586d9ba2c73a80ff3b7ab8",
     "native/handoff-packet/src/executor_review.rs": "d50deb70cd7aad33ae74b4ca1f3f347639543bcdd81d52df544dbc8022c70141",
-    "native/handoff-packet/src/executor_execute.rs": "60c7afb4cf25d5b43d1ed6fafa2ba9e8f996695e130f8102f960cf7517578c2a",
+    "native/handoff-packet/src/executor_execute.rs": "35cd76ff9d98d3635a0a5b70371c28bc412db6bc4cb33f85f6263db841b5b4fe",
     "native/handoff-packet/src/executor_resume_cli.rs": "7274b8f0880b2a6224ac2f4dc44257c5251394e20505563b902c27333665b99d",
     "native/handoff-packet/src/main.rs": "12ae2e2a8b2fdc9b7fd26a8890c4ddd565b0f2e4b0673f6f39226fcc2885ef80",
     "native/handoff-packet/src/executor_brief_profile.rs": "15965a75b61c8f55e4950586b6317e0b44a128c5d5a32aba104d43897ef9ecbe",

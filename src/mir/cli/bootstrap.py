@@ -1724,7 +1724,7 @@ def _atomic_write_json(path: Path, payload: dict) -> None:
     descriptor, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         temp_path = Path(temp_name)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(payload, handle, indent=2, sort_keys=True)
             handle.write("\n")
             handle.flush()
@@ -1748,7 +1748,7 @@ def _atomic_write_text(path: Path, body: str) -> None:
     try:
         os.close(descriptor)
         temp_path = Path(temp_name)
-        temp_path.write_text(body, encoding="utf-8")
+        temp_path.write_text(body, encoding="utf-8", newline="\n")
         os.replace(temp_path, path)
     finally:
         temp_path = Path(temp_name)
