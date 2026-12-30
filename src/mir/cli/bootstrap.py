@@ -615,7 +615,7 @@ def _repo_profile_text(
     *,
     base_commit: str = "unverified",
 ) -> str:
-    root_value = json.dumps(str(root.resolve()), ensure_ascii=False)
+    root_value = json.dumps(root.resolve().as_posix(), ensure_ascii=False)
     purpose_value = json.dumps(purpose, ensure_ascii=False)
     stack_value = json.dumps(stack, ensure_ascii=False)
     code_paths = json.dumps(_PROFILE_CODE_PATHS[profile])
@@ -1561,7 +1561,7 @@ def _validate_json_file(path: Path) -> str | None:
     try:
         json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        return f"invalid JSON surface {path}: {exc}"
+        return f"invalid JSON surface {path.as_posix()}: {exc}"
     return None
 
 
@@ -1689,7 +1689,7 @@ def _validate_surfaces(root: Path, profile: str = "code_app") -> tuple[list[str]
         try:
             codex_payload = tomllib.loads(codex_config.read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError) as exc:
-            errors.append(f"invalid TOML surface {codex_config}: {exc}")
+            errors.append(f"invalid TOML surface {codex_config.as_posix()}: {exc}")
         else:
             has_legacy_sandbox = any(
                 field in codex_payload
@@ -1725,7 +1725,7 @@ def _atomic_write_json(path: Path, payload: dict) -> None:
     descriptor, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         temp_path = Path(temp_name)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(payload, handle, indent=2, sort_keys=True)
             handle.write("\n")
             handle.flush()
@@ -1749,7 +1749,7 @@ def _atomic_write_text(path: Path, body: str) -> None:
     try:
         os.close(descriptor)
         temp_path = Path(temp_name)
-        temp_path.write_text(body, encoding="utf-8")
+        temp_path.write_text(body, encoding="utf-8", newline="\n")
         os.replace(temp_path, path)
     finally:
         temp_path = Path(temp_name)

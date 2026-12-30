@@ -460,8 +460,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   Windows `mir init` renews an earlier copy and adds `scripts/mir.sh text eol=lf` to `.gitattributes` when no rule of
   the project says otherwise; `--renew` no longer refuses. On macOS and Linux nothing changes, and the earlier copy
   counts as present. `native/handoff-packet/data/present-copies.json` says which texts count, and where.
+- `mir bootstrap` and `mir executor execute` write the files of a project with LF on Windows, too: the Profile, `CLAUDE.md`,
+  the agent catalog, the plan, `tasks/tdd.json`. They wrote CR LF there, so the digest of the same file differed.
+- `mir run-python` ends its lines with LF on Windows, as the other programs do, and so does the script that it runs.
 - On Windows `mir init`, the handoff pins and the messages about the handoff write a path of a project with `/`, as on every
   other system, and never with `\\?\` in front. `mir init` names the caller of a kept helper by the path that Git knows.
+  `mir bootstrap` does the same in its messages about an invalid JSON or TOML file.
 - On Windows an edit of a document is indexed when the client gives the project with `\\?\` in front. It failed with
   "Incorrect function".
 - On Linux for arm64 the server `mir-mcp` refused every project with `E_PATH`, and the check of links let one through: both had

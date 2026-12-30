@@ -6,7 +6,11 @@ use handoff_packet::mir_cli::bootstrap::{
     reset_provider_contract_state, validate_surfaces_for_profile,
 };
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 #[path = "../src/digest.rs"]
 mod digest;
 
@@ -135,23 +139,11 @@ fn snapshot(root: &Path) -> Vec<(String, Vec<u8>, u32)> {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                out.push((
-                    path.strip_prefix(root)
-                        .unwrap()
-                        .to_str()
-                        .unwrap()
-                        .to_owned(),
-                    vec![],
-                    mode(&path),
-                ));
+                out.push((named(root, &path), vec![], mode(&path)));
                 walk(root, &path, out);
             } else {
                 out.push((
-                    path.strip_prefix(root)
-                        .unwrap()
-                        .to_str()
-                        .unwrap()
-                        .to_owned(),
+                    named(root, &path),
                     rooted(root, fs::read(&path).unwrap()),
                     mode(&path),
                 ));
@@ -163,10 +155,29 @@ fn snapshot(root: &Path) -> Vec<(String, Vec<u8>, u32)> {
     out.sort();
     out
 }
-/// A UTF-8 file that names its own project reads `<root>` there, as diagnostics do.
+/// The case files name each file of a project with `/`; only this listing has the names of Windows.
+fn named(root: &Path, path: &Path) -> String {
+    slashes(path.strip_prefix(root).unwrap())
+}
+fn slashes(path: &Path) -> String {
+    let path = path.to_str().unwrap();
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
+}
+/// The folder of one project. A person gives it without the long prefix of `canonicalize`.
+fn project(temp: &tempfile::TempDir) -> PathBuf {
+    let path = temp.path().canonicalize().unwrap();
+    let path = path.to_str().unwrap();
+    path.strip_prefix(r"\\?\").unwrap_or(path).into()
+}
+/// A UTF-8 file that names its own project reads `<root>` there, as diagnostics do. Both routes write
+/// a path with `/`: another form stays and is a mismatch.
 fn rooted(root: &Path, bytes: Vec<u8>) -> Vec<u8> {
     match String::from_utf8(bytes) {
-        Ok(text) => text.replace(root.to_str().unwrap(), "<root>").into_bytes(),
+        Ok(text) => text.replace(&slashes(root), "<root>").into_bytes(),
         Err(error) => error.into_bytes(),
     }
 }
@@ -522,13 +533,13 @@ impl Report {
         before: &Snapshot,
         result: Value,
     ) {
-        let root = root.to_str().unwrap();
-        let text = |value: &Value| json!(value.as_str().unwrap().replace(root, "<root>"));
+        let name = slashes(root);
+        let text = |value: &Value| json!(value.as_str().unwrap().replace(&name, "<root>"));
         let result = match &result {
             Value::Array(items) => Value::Array(items.iter().map(text).collect()),
             value => text(value),
         };
-        let after = snapshot(Path::new(root));
+        let after = snapshot(root);
         let changed = changes(before, &after);
         for (kind, declared, observed) in [
             ("visible result", declared.0, &result),
@@ -738,7 +749,7 @@ fn check_case(name: &str) {
         for route in routes(&case) {
             let route = route.as_str();
             let temp = tempfile::tempdir().unwrap();
-            let root = &temp.path().canonicalize().unwrap();
+            let root = &project(&temp);
             if action == "surface" {
                 check_surface(&case, root, route, &mut report);
                 continue;
@@ -1041,7 +1052,7 @@ fn check_admission_case(name: &str) {
     if case["action"] == "surface" {
         for route in routes(&case) {
             let temp = tempfile::tempdir().unwrap();
-            let root = &temp.path().canonicalize().unwrap();
+            let root = &project(&temp);
             put(
                 root,
                 "config/capability-sources.json",
@@ -1066,7 +1077,7 @@ fn check_admission_case(name: &str) {
         };
         for route in routes(&case) {
             let temp = tempfile::tempdir().unwrap();
-            let root = &temp.path().canonicalize().unwrap();
+            let root = &project(&temp);
             let folds = admission_root(&case, root);
             let mut declared = declared;
             if action == "two-roles-case-variant" || action == "two-roles-case-apart" {
@@ -1087,7 +1098,7 @@ fn check_admission_case(name: &str) {
     if let Some(errors) = case.get("expected_surface_result") {
         for route in routes(&case) {
             let temp = tempfile::tempdir().unwrap();
-            let root = &temp.path().canonicalize().unwrap();
+            let root = &project(&temp);
             admission_root(&case, root);
             let caps_path = root.join("config/capability-sources.json");
             let mut caps: Value = serde_json::from_slice(&fs::read(&caps_path).unwrap()).unwrap();

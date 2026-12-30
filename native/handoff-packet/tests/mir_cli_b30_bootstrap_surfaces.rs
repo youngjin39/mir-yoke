@@ -510,11 +510,6 @@ fn case(root: &Path, name: &str, host: &mut Fake<'_>) -> Result<Value, Error> {
             };
             let observed = observe(result.map(|_| Value::Null), root);
             let bytes = fs::read(&path).unwrap();
-            #[cfg(windows)]
-            let bytes = String::from_utf8(bytes)
-                .unwrap()
-                .replace("\r\n", "\n")
-                .into_bytes();
             let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
             let mut names: Vec<_> = fs::read_dir(path.parent().unwrap())
                 .unwrap()

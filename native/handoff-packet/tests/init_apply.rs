@@ -500,6 +500,19 @@ fn rejects_changed_rendered_kit_wrappers_without_writes() {
     ] {
         let (tree, target) = stock();
         write(&target, WRAPPER, wrapper);
+        // Git gives a clone on Windows CR LF, so there it is the same text and no change of the
+        // project. Bash cannot run it: the conversion writes the present wrapper with LF.
+        if case == "CRLF" && cfg!(windows) {
+            assert_eq!(kit_conversion(&target).state, "convertible", "{case}");
+            let output = apply(&tree);
+            assert_eq!(output.status.code(), Some(0), "{case}: {output:?}");
+            assert_eq!(fs::read(target.join(WRAPPER)).unwrap(), ACCOUNT_WRAPPER);
+            assert_eq!(
+                fs::read(target.join(".gitattributes")).unwrap(),
+                b"scripts/mir.sh text eol=lf\n"
+            );
+            continue;
+        }
         let before = snapshot(tree.path());
         let conversion = kit_conversion(&target);
         assert_eq!(conversion.state, "refused", "{case}");

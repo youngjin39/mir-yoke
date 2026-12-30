@@ -61,6 +61,8 @@ fn clean(v: Value, root: &Path) -> Value {
                 // Handoff stdout contains JSON inside a string; replace its escaped root first.
                 .replace(&root.to_str().unwrap().replace('\\', "\\\\"), "<tmp>")
                 .replace(root.to_str().unwrap(), "<tmp>")
+                // `repository_root` has `/` on every system.
+                .replace(&root.to_str().unwrap().replace('\\', "/"), "<tmp>")
                 .replace(&parent.replace('\\', "\\\\"), "<parent>")
                 .replace(parent, "<parent>");
             let chars = s.chars().collect::<Vec<_>>();

@@ -1584,8 +1584,6 @@ fn replace_ledger(
     parent: &Path,
     resolved_parent: &Path,
 ) -> Result<()> {
-    #[cfg(windows)]
-    let rendered = rendered.replace('\n', "\r\n");
     let resolved_file = resolved_parent.join(file.file_name().unwrap_or_default());
     let pinned = crate::adoption_fs::parent(resolved_parent, &resolved_file)
         .map_err(|e| crate::executor_text::io_error(e, parent, IoOperation::Win32))?;
@@ -2046,6 +2044,14 @@ mod tests {
             crate::account_home::get().unwrap(),
             PathBuf::from(expected.trim_end_matches('\n'))
         );
+    }
+
+    #[test]
+    fn the_ledger_of_a_project_is_the_same_on_every_system() {
+        let directory = tempfile::tempdir().unwrap();
+        let ledger = directory.path().join("tdd.json");
+        write_ledger(&ledger, "{\n}\n").unwrap();
+        assert_eq!(fs::read(&ledger).unwrap(), b"{\n}\n");
     }
 
     #[cfg(unix)]
