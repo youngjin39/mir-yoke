@@ -19,8 +19,9 @@ if sys.platform != "win32":
 
 import winreg
 
-import test_install_account as shared
-from test_install_account import BASH, ROOT, Person, person, publish, release  # noqa: F401
+from support_install_account import BASH, ROOT, Person, forget_the_trial, publish
+from support_install_account import person as person
+from support_install_account import release as release
 
 KEY = r"Software\mir-yoke-trial"
 FOLDER = r"C:\some folder\bin"
@@ -87,9 +88,9 @@ def entry():
         done = subprocess.run([BASH, "-us"], input=script.encode(), env=environment, check=False)
         return done.returncode
 
-    shared.forget_the_trial()
+    forget_the_trial()
     yield run
-    shared.forget_the_trial()
+    forget_the_trial()
 
 
 @pytest.mark.parametrize("before", [
@@ -126,9 +127,9 @@ def test_a_folder_that_no_entry_can_name_is_not_added(entry, folder):
 
 
 @pytest.mark.parametrize("home", ["home", "\ud55c \uae00 & (b)"])
-def test_the_installation_tells_what_becomes_visible(tmp_path, release, home):  # noqa: F811
-    shared.forget_the_trial()
-    person = Person(tmp_path, home)  # noqa: F811
+def test_the_installation_tells_what_becomes_visible(tmp_path, release, home):
+    forget_the_trial()
+    person = Person(tmp_path, home)
     before = (r"%USERPROFILE%\bin;C:\b;", EXPANDED)
     set_path(*before)
     other = person.tools / "mir.cmd"
@@ -147,10 +148,10 @@ def test_the_installation_tells_what_becomes_visible(tmp_path, release, home):  
     gone = person.run(release, "back", "--agreed", asked.stdout.split()[-1])
     assert gone.returncode == 0, gone.stderr
     assert path_value() == before
-    shared.forget_the_trial()
+    forget_the_trial()
 
 
-def test_a_running_program_stops_neither_an_update_nor_the_way_back(person, release):  # noqa: F811
+def test_a_running_program_stops_neither_an_update_nor_the_way_back(person, release):
     more = ("handoff-packet",)  # it waits for its input
     first = publish(release.parent, "v9.5.0", more=more)
     second = publish(release.parent, "v9.6.0", more=more)
@@ -185,7 +186,7 @@ def test_a_running_program_stops_neither_an_update_nor_the_way_back(person, rele
 
 
 @pytest.mark.parametrize("how", ["event", "key", "kill"])
-def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, how):  # noqa: F811
+def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, how):
     value = person.run(release, "v9.0.0", "--from", release).stdout.split()[-1]
     (person.home / "hold").write_text("mir-content")
     held, told = person.home / "held", person.home.parent / "told"
@@ -228,7 +229,7 @@ def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, how):  #
     assert not (share / "capabilities/.apply.lock").exists()
 
 
-def test_the_policy_for_scripts_does_not_matter(person, release):  # noqa: F811
+def test_the_policy_for_scripts_does_not_matter(person, release):
     """As a person starts it from Windows PowerShell."""
     words = " ".join(f"'{word}'" for word in person.command(release, "--from", release))
     done = subprocess.run(
@@ -240,7 +241,7 @@ def test_the_policy_for_scripts_does_not_matter(person, release):  # noqa: F811
     assert b"Nothing was written." in done.stdout
 
 
-def test_the_script_names_no_folder_with_a_slash_of_git_bash(person, release):  # noqa: F811
+def test_the_script_names_no_folder_with_a_slash_of_git_bash(person, release):
     """The record of the approval and the pointer are read by programs of Windows."""
     assert person.install(release).returncode == 0
     pointer = (person.home / ".local/state/mir/capability-home").read_text(encoding="utf-8")

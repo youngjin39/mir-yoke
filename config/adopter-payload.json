@@ -14626,6 +14626,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "tests/support_install_account.py",
+      "sha256": "e78f139b49b85b49b520a99194f7f8feaa7fb22f39dae3af9fede0fee42fce5c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "tests/support_mcp_native.py",
       "sha256": "a77d14cf6136b30612e09a57b59c453819740a6ed5b81d011149bc97bb30fee6"
     },
@@ -15035,13 +15041,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account.py",
-      "sha256": "6c9154cd79d18b56ad4f227bd47adc4bbc38113bd914590ebdc59c5bc38697bb"
+      "sha256": "38e808986216e111662d4b95873f084702b37213d0172fd3e4f9d2ddc69ede29"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_windows.py",
-      "sha256": "a2439388df4761cad81fb67d5fc0f9772b518dc30d57cfb850a2875553660ef6"
+      "sha256": "d2c5b7dd8a6657ee0c2e1cf4fef9ac301cab7f0c81458d33b183fac596bb2197"
     },
     {
       "classification": "template-maintainer-tool",
