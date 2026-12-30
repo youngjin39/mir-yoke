@@ -614,7 +614,7 @@ def _repo_profile_text(
     *,
     base_commit: str = "unverified",
 ) -> str:
-    root_value = json.dumps(str(root.resolve()), ensure_ascii=False)
+    root_value = json.dumps(root.resolve().as_posix(), ensure_ascii=False)
     purpose_value = json.dumps(purpose, ensure_ascii=False)
     stack_value = json.dumps(stack, ensure_ascii=False)
     code_paths = json.dumps(_PROFILE_CODE_PATHS[profile])
@@ -1560,7 +1560,7 @@ def _validate_json_file(path: Path) -> str | None:
     try:
         json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        return f"invalid JSON surface {path}: {exc}"
+        return f"invalid JSON surface {path.as_posix()}: {exc}"
     return None
 
 
@@ -1688,7 +1688,7 @@ def _validate_surfaces(root: Path, profile: str = "code_app") -> tuple[list[str]
         try:
             codex_payload = tomllib.loads(codex_config.read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError) as exc:
-            errors.append(f"invalid TOML surface {codex_config}: {exc}")
+            errors.append(f"invalid TOML surface {codex_config.as_posix()}: {exc}")
         else:
             has_legacy_sandbox = any(
                 field in codex_payload

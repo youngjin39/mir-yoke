@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "302ab9cc82187080d6b64899d6f273f307e3ef26e58440660ac1a5514d06045a"
+      "sha256": "de0b082b0fa7af538c361a4a671eeee8ae225eeb6f2945ab150e62bfbc0761fb"
     },
     {
       "classification": "reference",
@@ -4493,7 +4493,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_surfaces.rs",
-      "sha256": "b81e5e6d3bff51f747480d2faa39b2d858148fb331d28fadac8bf7d28e9ca646"
+      "sha256": "66dbdeca33f1f04f95da58d6fe4ae9146b3ccc174d744e7034a0e6c2efeff029"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12107,7 +12107,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/role_bootstrap.rs",
-      "sha256": "8cf39c288dbfebeb3796bb0f375163433a8558cc6324c747d30f09cdb3c7f4bf"
+      "sha256": "7a42703966cc9fe2ef20368eeef86b96cfacf8efef20d26b25835c028025546c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13391,7 +13391,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/cli/bootstrap.py",
-      "sha256": "b2d6cdb56f8f90431496eae679aa5067cf38b27b8e14b5bde17e8063284349b9"
+      "sha256": "cea49968867e68df58ff284152a2aa3196ca88377014f442b77df9fb4655285a"
     },
     {
       "classification": "optional-consumer-tool",

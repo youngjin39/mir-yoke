@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use super::authored::{attribute_error, json_text, read_error, read_text};
 use super::{Error, Host};
-use crate::mir_cli::bootstrap_adoption::phase2::load_yaml;
+use crate::mir_cli::bootstrap_adoption::{phase2::load_yaml, wire};
 use crate::{plugin_declaration::PluginDeclaration, plugin_pre_tool_entry::read_harness_object};
 use serde_json::{Map, Value, json};
 use std::{fs, path::Path};
@@ -280,10 +280,7 @@ pub fn validate_json_file(path: &Path) -> Result<Option<String>, Error> {
     match json_text(path) {
         Ok(_) => Ok(None),
         Err(e) if e.class == "UnicodeDecodeError" => Err(e),
-        Err(e) => Ok(Some(format!(
-            "invalid JSON surface {}: {e}",
-            path.display()
-        ))),
+        Err(e) => Ok(Some(format!("invalid JSON surface {}: {e}", wire(path)))),
     }
 }
 fn registry(root: &Path, directory: &str, extension: &str) -> bool {
@@ -410,7 +407,7 @@ pub fn validate_surfaces_for_profile(
         });
         match parsed {
             Err(e) if e.class == "UnicodeDecodeError" => return Err(e),
-            Err(e) => errors.push(format!("invalid TOML surface {}: {e}", config.display())),
+            Err(e) => errors.push(format!("invalid TOML surface {}: {e}", wire(&config))),
             Ok(doc) => {
                 if ["sandbox_mode", "sandbox_workspace_write"]
                     .iter()

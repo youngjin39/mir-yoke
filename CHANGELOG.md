@@ -456,6 +456,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   the agent catalog, the plan, `tasks/tdd.json`. They wrote CR LF there, so the digest of the same file differed.
 - On Windows `mir init`, the handoff pins and the messages about the handoff write a path of a project with `/`, as on every
   other system, and never with `\\?\` in front. `mir init` names the caller of a kept helper by the path that Git knows.
+  `mir bootstrap` does the same in its messages about an invalid JSON or TOML file.
 - On Windows an edit of a document is indexed when the client gives the project with `\\?\` in front. It failed with
   "Incorrect function".
 - On Linux for arm64 the server `mir-mcp` refused every project with `E_PATH`, and the check of links let one through: both had
