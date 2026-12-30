@@ -237,23 +237,72 @@ impl Drop for Running {
     }
 }
 
-fn binary() -> &'static str {
+/// The Git of an install and not its wrapper `cmd\git.exe`. The usual folder comes first, then the
+/// ones that the installer of Git wrote down. A folder on another computer is no answer.
+/// Git for Windows 2.56 moved the program from `mingw64` to `ucrt64`.
+#[cfg(any(windows, test))]
+fn windows_git(installed: impl Iterator<Item = String>, is_file: impl Fn(&str) -> bool) -> String {
+    const USUAL: &str = r"C:\Program Files\Git";
+    let program = |folder: &str, part: &str| format!(r"{folder}\{part}\bin\git.exe");
+    std::iter::once(USUAL.to_owned())
+        .chain(installed.map(|folder| folder.trim_end_matches('\\').to_owned()))
+        .filter(|folder| crate::guard::windows_root(folder).is_ok())
+        .flat_map(|folder| ["ucrt64", "mingw64"].map(|part| program(&folder, part)))
+        .find(|path| is_file(path))
+        .unwrap_or_else(|| program(USUAL, "ucrt64"))
+}
+
+/// The folders that the installer of Git for Windows wrote down for the computer and for this
+/// account. Neither PATH nor another variable of the caller names a program that runs here.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn installed() -> impl Iterator<Item = String> {
+    use std::{ffi::c_void, ptr::null_mut};
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegGetValueW(
+            key: *mut c_void,
+            below: *const u16,
+            value: *const u16,
+            flags: u32,
+            kind: *mut u32,
+            data: *mut c_void,
+            size: *mut u32,
+        ) -> i32;
+    }
+    const LOCAL_MACHINE: u32 = 0x8000_0002;
+    const CURRENT_USER: u32 = 0x8000_0001;
+    const ONLY_TEXT: u32 = 2;
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    [LOCAL_MACHINE, CURRENT_USER]
+        .into_iter()
+        .filter_map(move |key| {
+            let (below, value) = (wide(r"SOFTWARE\GitForWindows"), wide("InstallPath"));
+            let mut text = [0_u16; 1024];
+            let mut size = size_of_val(&text) as u32;
+            // SAFETY: a key that is always open, two names that end with zero, and a writable
+            // buffer with its size in bytes. The answer ends with zero.
+            let error = unsafe {
+                RegGetValueW(
+                    key as i32 as isize as *mut c_void,
+                    below.as_ptr(),
+                    value.as_ptr(),
+                    ONLY_TEXT,
+                    null_mut(),
+                    text.as_mut_ptr().cast(),
+                    &mut size,
+                )
+            };
+            let end = text.iter().position(|&unit| unit == 0)?;
+            (error == 0).then(|| String::from_utf16(&text[..end]).ok())?
+        })
+}
+
+fn binary() -> String {
     #[cfg(windows)]
-    {
-        const MODERN: &str = r"C:\Program Files\Git\ucrt64\bin\git.exe";
-        const LEGACY: &str = r"C:\Program Files\Git\mingw64\bin\git.exe";
-        if std::path::Path::new(MODERN).is_file() {
-            MODERN
-        } else if std::path::Path::new(LEGACY).is_file() {
-            LEGACY
-        } else {
-            MODERN
-        }
-    }
+    return windows_git(installed(), |path| std::path::Path::new(path).is_file());
     #[cfg(not(windows))]
-    {
-        "/usr/bin/git"
-    }
+    "/usr/bin/git".into()
 }
 
 pub fn run(io: &mut Guard, query: Query<'_>) -> Result<Option<Value>, &'static str> {
@@ -445,6 +494,34 @@ mod tests {
         })();
         std::fs::remove_dir_all(&root)?;
         result
+    }
+    #[test]
+    fn git_of_another_folder_is_found_and_none_of_another_computer() {
+        const USUAL: &str = r"C:\Program Files\Git\ucrt64\bin\git.exe";
+        let own = r"C:\Users\a b\AppData\Local\Programs\Git";
+        let older = format!(r"{own}\mingw64\bin\git.exe");
+        let find = |folder: &str, there: &[&str]| {
+            windows_git([folder.to_owned()].into_iter(), |path| {
+                there.contains(&path)
+            })
+        };
+        assert_eq!(find(own, &[&older]), older);
+        assert_eq!(find(&format!("{own}\\"), &[&older]), older);
+        assert_eq!(find(own, &[&older, USUAL]), USUAL);
+        for folder in [r"\\server\share\Git", r"Git", ""] {
+            let program = format!(r"{folder}\ucrt64\bin\git.exe");
+            assert_eq!(find(folder, &[&program]), USUAL, "{folder}");
+        }
+        assert_eq!(windows_git(std::iter::empty(), |_| false), USUAL);
+    }
+    /// The machines of GitHub have the Git of the installer.
+    #[cfg(windows)]
+    #[test]
+    fn the_installer_of_git_names_its_folder() {
+        let folders: Vec<_> = installed().collect();
+        let holds_git =
+            |folder: &String| std::path::Path::new(folder).join(r"cmd\git.exe").is_file();
+        assert!(folders.iter().any(holds_git), "{folders:?}");
     }
     #[test]
     fn config_dialect_refuses_external_reads() {

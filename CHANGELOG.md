@@ -241,6 +241,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - On Windows the programs of Mir end each line of their output with LF, as on the other systems. They wrote CR LF, and
   `$(mir ...)` in Git Bash kept the CR. A path in a message of `mir memory` and `mir context` has `/` there. `mir memory render --apply`
   keeps the line ends of the file and gives a new one LF.
+- On Windows `mir-mcp` finds Git for Windows in another folder, too, such as the one of a single account. It asks what the
+  installer of Git wrote down, never PATH. The Python server, which runs without a native file, knows the usual folder only.
 - On Windows a file is replaced also while a reader has it open, and a rename that is refused is tried again for up to
   a second. `~/` in `api_key_settings_path` means the home folder of the account there; before, it was refused.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;

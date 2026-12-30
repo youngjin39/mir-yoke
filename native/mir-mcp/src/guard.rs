@@ -490,7 +490,7 @@ pub fn cloud_reason(root: &Path) -> Result<Option<&'static str>> {
 }
 
 #[cfg(any(windows, test))]
-fn windows_root(text: &str) -> Result<()> {
+pub(crate) fn windows_root(text: &str) -> Result<()> {
     let raw = text.as_bytes();
     if raw.len() < 3
         || !raw[0].is_ascii_alphabetic()

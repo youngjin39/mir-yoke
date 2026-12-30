@@ -64,7 +64,9 @@ argv-only internal mode. The parent kills and reaps an expired worker, returns
 to a guard check. The worker cannot forward tools or recurse. Git shares the
 call deadline with a one-second response reserve. Its executable, argument forms,
 configuration overrides and environment are fixed; both pipes share a 65,536-byte
-capture budget. Metadata redirections and execution-capable config are refused.
+capture budget. On Windows the executable lies in `C:\Program Files\Git`, or in the
+folder that the installer of Git recorded in the registry for the computer or the
+account. No variable of the caller, PATH included, names it. Metadata redirections and execution-capable config are refused.
 
 Cursor bindings include tool, canonical root, arguments excluding cursor, ordered
 source stamps/digests, and bundled contract digest. Pages shrink to 15,360 bytes;

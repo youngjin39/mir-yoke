@@ -173,7 +173,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/windows.yml",
-      "sha256": "0c2b45e5215d19f3fe59da63fc2015b3a82d977a80ed410cf4f18b5548d38c28"
+      "sha256": "098a06506040c40e243379256ede7e60b0f813dea2bbb04e5c65bbbed7d7cecd"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "ba48e7a3d73c8a0a2343ff8c7b7c4d635be02a6a60f24014f334780101e0d907"
+      "sha256": "3ef197a6a93d5971d350a284067066f075dd1fd8ba7ce4267c158a5844dca823"
     },
     {
       "classification": "reference",
@@ -3425,7 +3425,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/windows-wsl-reference-adaptation.md",
-      "sha256": "b6570ec212327c1392c41d35cd671552ada2c2e1136d97865b1fd141636b63dd"
+      "sha256": "607f758102688860fb128ba1b512c7a11c617a43b3586b075c20f14f174a0a13"
     },
     {
       "classification": "reference",
@@ -12443,7 +12443,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/README.md",
-      "sha256": "ee1573c987b36fda6cab6805d5a2eb77471f123a69cacb54d7863d6d71fddaf7"
+      "sha256": "38c0fd0ca4fa1e733334c1bd256dbc143a9a705451bf027ab927808392c58304"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12479,13 +12479,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/src/git.rs",
-      "sha256": "95eab0e62e1ed5fc609963d512d88b1568eb4288f2d4bc440f2a4c06bc131fa2"
+      "sha256": "43f0b11cb961e19b0d276dc0ce23ec8766e082916d05be16cb9da24f0b583f8e"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/src/guard.rs",
-      "sha256": "5dc587d84e053d672150bc5c787818080b9bd434f0241bf9e9569b8b3ef240bc"
+      "sha256": "e186d510953e5b8541e3203ed719b01f52df3790cda40749afb466944b5bce73"
     },
     {
       "classification": "template-maintainer-tool",
