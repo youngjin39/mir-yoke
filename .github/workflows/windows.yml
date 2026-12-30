@@ -19,7 +19,11 @@ jobs:
     timeout-minutes: 60
     env:
       # The tests for what differs in the file system.
-      FILES: --test account_profile
+      FILES: >-
+        --test account_profile --test memory_lock_windows
+        --test move_b3 --test move_b4 --test move_b6 --test move_b7 --test move_cp --test move_dv --test move_e3
+        --test move_g1 --test move_g2 --test move_g6 --test move_h --test move_n --test memory_names
+        --test memory_provenance --test context_pull_questions --test embedding_secrets
     defaults:
       run:
         shell: bash
@@ -81,17 +85,19 @@ jobs:
         with: {persist-credentials: false}
       - name: Build
         working-directory: native/handoff-packet
-        run: cargo test --locked --no-run --test windows_truth --test account_profile
-      - name: Every command in a throwaway world, and private files
+        run: cargo test --locked --no-run --test windows_truth --test account_profile --test memory_lock_windows
+      - name: Every command in a throwaway world, private files and the lock
         run: |
           New-Item -ItemType Directory C:\mir-truth | Out-Null
-          foreach ($name in "windows_truth", "account_profile") {
+          foreach ($name in "windows_truth", "account_profile", "memory_lock_windows") {
             $test = Get-ChildItem "native/handoff-packet/target/debug/deps/$name-*.exe" | Select-Object -First 1
             Copy-Item $test.FullName "C:\mir-truth\$name.exe"
           }
           Set-Content C:\mir-truth\run.cmd @'
           set GITHUB_ACTIONS=true
           C:\mir-truth\account_profile.exe only_the_account_itself > C:\mir-truth\log.txt 2>&1
+          C:\mir-truth\memory_lock_windows.exe two_processes >> C:\mir-truth\log.txt 2>&1
+          C:\mir-truth\memory_lock_windows.exe commands_and_upgrades >> C:\mir-truth\log.txt 2>&1
           C:\mir-truth\windows_truth.exe reality --ignored --nocapture >> C:\mir-truth\log.txt 2>&1
           '@
           $word = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid().ToString("N")) -AsPlainText -Force
@@ -103,4 +109,4 @@ jobs:
           if (Test-Path C:\mir-truth\log.txt) { Get-Content C:\mir-truth\log.txt -Encoding utf8 } else { "the account wrote no log" }
           if (-not $done) { "no end after 30 minutes"; exit 1 }
           "ended with $($run.ExitCode)"
-          if (@(Select-String -Path C:\mir-truth\log.txt -Pattern "^test result: ok. 1 passed").Count -ne 2) { exit 1 }
+          if (@(Select-String -Path C:\mir-truth\log.txt -Pattern "^test result: ok. 1 passed").Count -ne 4) { exit 1 }

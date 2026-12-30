@@ -1,18 +1,16 @@
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/memory_readers.rs"]
 mod memory_readers;
 
 use handoff_packet::mir_core::memory::store::{self, Error, MemoryLock, MemoryMode};
-use memory_readers::{Case, mode, repository};
+use memory_readers::{Case, bits, mode, repository, symlink};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
     ffi::OsString,
     fs,
-    os::unix::fs::{MetadataExt as _, symlink},
     path::Path,
     sync::Barrier,
     time::{Duration, Instant},
@@ -86,6 +84,10 @@ fn first_readers_at_once_share_one_new_lock() {
 fn only_an_unusable_lock_directory_is_read_past() {
     for row in fixture()["locks"].as_array().unwrap() {
         let id = row["id"].as_str().unwrap();
+        // Windows has no modes, and there the rights of others are not asked.
+        if cfg!(windows) && (row["mode"].is_u64() || id.ends_with("open to others")) {
+            continue;
+        }
         let mut t = case(&json!({}));
         let base = t.dir.path().canonicalize().unwrap();
         let real = base.join("real");
@@ -199,9 +201,13 @@ fn a_projection_replaces_one_name_and_never_the_database() {
             assert!(!path.is_symlink(), "{id}");
             let written = fs::read_to_string(&path).unwrap();
             assert!(written.contains("- **fruit**: apple"), "{id}: {written}");
-            let new = project.join("harness_a.toml").metadata().unwrap().mode();
-            let bits = if id == "mode" { 0o100640 } else { new };
-            assert_eq!(path.metadata().unwrap().mode(), bits, "{id}");
+            let new = bits(&project.join("harness_a.toml"));
+            let wanted = if cfg!(unix) && id == "mode" {
+                0o100640
+            } else {
+                new
+            };
+            assert_eq!(bits(&path), wanted, "{id}");
             if path == out {
                 after.insert("out.md".into(), before[&OsString::from("out.md")].clone());
             }

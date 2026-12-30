@@ -1,6 +1,5 @@
 //! What a person or an agent gets from `mir memory` for the name of a subject and for a
 //! wrong argument, asked of the built console on a synthetic project.
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/memory_readers.rs"]

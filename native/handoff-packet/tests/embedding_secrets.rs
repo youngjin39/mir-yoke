@@ -1,6 +1,5 @@
 //! No message about the embedding service names its key, or a user, a password or a query of
 //! an address.
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/fact_vectors.rs"]

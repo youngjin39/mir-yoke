@@ -1,5 +1,8 @@
 //! A synthetic project in one state of its database, and the console's readers on it.
-use handoff_packet::mir_core::memory::store::{self, MemoryLock, MemoryMode};
+use handoff_packet::{
+    mir_core::memory::store::{self, MemoryLock, MemoryMode},
+    windows_path::canonical,
+};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
@@ -7,7 +10,6 @@ use std::{
     ffi::OsString,
     fs,
     io::Read as _,
-    os::unix::fs::{MetadataExt as _, PermissionsExt as _},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     time::Duration,
@@ -18,7 +20,7 @@ pub type Files = BTreeMap<OsString, (u64, u32, Vec<u8>)>;
 pub struct Case {
     pub dir: tempfile::TempDir,
     pub db: PathBuf,
-    /// TMPDIR of the console, which is its lock directory.
+    /// The temporary folder of the console, which is its lock directory.
     pub locks: PathBuf,
     data: Value,
     _live: Option<Connection>,
@@ -31,7 +33,7 @@ pub struct Case {
 impl Case {
     pub fn new(data: &Value, state: &Value, seed: fn(&Connection, &Path)) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().canonicalize().unwrap();
+        let base = canonical(dir.path()).unwrap();
         let (project, locks) = (base.join("project"), base.join("locks"));
         fs::create_dir_all(project.join(".mir")).unwrap();
         fs::create_dir(&locks).unwrap();
@@ -91,18 +93,18 @@ impl Case {
         for dir in [self.db.parent().unwrap(), self.project()].map(Path::to_owned) {
             for entry in fs::read_dir(dir).into_iter().flatten() {
                 let path = entry.unwrap().path();
-                if path.is_file() {
+                // Windows lets nobody read the locked bytes of this file.
+                let index = self.wal_index && path.ends_with("memory.db-shm");
+                if path.is_file() && !index {
                     let mut file = fs::File::open(&path).unwrap();
-                    let (stat, mut bytes) = (file.metadata().unwrap(), Vec::new());
+                    let state = store::snapshot_handle_state(&file).unwrap();
+                    let (rights, mut bytes) = (bits(&path), Vec::new());
                     file.read_to_end(&mut bytes).unwrap();
                     let name = path.file_name().unwrap().to_owned();
-                    files.insert(name, (stat.ino(), stat.mode(), bytes));
+                    files.insert(name, (state.inode(), rights, bytes));
                     self.held.push(file);
                 }
             }
-        }
-        if self.wal_index {
-            files.remove(&OsString::from("memory.db-shm"));
         }
         files
     }
@@ -114,6 +116,11 @@ impl Case {
             .env_clear()
             .env("HOME", self.dir.path())
             .env("TMPDIR", &self.locks)
+            .env("USERPROFILE", self.dir.path())
+            .env("TEMP", &self.locks)
+            .env("TMP", &self.locks)
+            // No program of Windows starts without it.
+            .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
             .current_dir(self.project())
             .args(args.map(|a| a.as_str().unwrap()))
             .stdout(Stdio::piped())
@@ -208,6 +215,34 @@ fn side(db: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
+/// Windows knows two kinds of links, and an account needs a right to make them.
+#[allow(dead_code)]
+pub fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    if target.as_ref().is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    }
+}
+
+/// On Windows a file is read-only or not.
 pub fn mode(path: &Path, bits: u32) {
-    fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
+    let mut rights = fs::metadata(path).unwrap().permissions();
+    #[cfg(unix)]
+    std::os::unix::fs::PermissionsExt::set_mode(&mut rights, bits);
+    #[cfg(windows)]
+    rights.set_readonly(bits & 0o200 == 0);
+    fs::set_permissions(path, rights).unwrap();
+}
+
+#[allow(dead_code)]
+pub fn bits(path: &Path) -> u32 {
+    let about = fs::metadata(path).unwrap();
+    #[cfg(unix)]
+    return std::os::unix::fs::MetadataExt::mode(&about);
+    #[cfg(windows)]
+    return u32::from(about.permissions().readonly());
 }

@@ -217,6 +217,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
+- On Windows commands of `mir memory` lock the database, as on the other systems: a writer waits for a reader and the
+  other way round, and `mir migrate up` is no longer refused for want of a lock. The lock is a file in the temporary folder of the
+  account. Whether other accounts may write to the folder of the database is not checked there.
 - On Windows the backups of `mir-init account` are closed to other accounts by their access list. They took the rights of
   the folder above before; a folder that an older version made keeps those.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;

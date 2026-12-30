@@ -508,6 +508,9 @@ pub struct SnapshotFileState {
     ctime_ns: i128,
 }
 impl SnapshotFileState {
+    pub fn inode(&self) -> u64 {
+        self.inode
+    }
     pub fn size(&self) -> u64 {
         self.size
     }
@@ -711,8 +714,12 @@ fn read_unchanged<T>(
 /// The lock directory of an ordinary command: the temp directory of its process, where
 /// the Hub engine puts the same lock. `std::env::temp_dir` has another rule on macOS.
 pub fn lock_root() -> PathBuf {
-    let root = std::env::var_os("TMPDIR").filter(|root| !root.is_empty());
-    let root = PathBuf::from(root.unwrap_or_else(|| "/tmp".into()));
+    let root = if cfg!(windows) {
+        std::env::temp_dir()
+    } else {
+        let root = std::env::var_os("TMPDIR").filter(|root| !root.is_empty());
+        PathBuf::from(root.unwrap_or_else(|| "/tmp".into()))
+    };
     root.canonicalize().unwrap_or(root)
 }
 

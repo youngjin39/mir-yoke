@@ -1,6 +1,5 @@
 //! Repairs of the memory commands: a pull that names no path, vectors that a sync takes
 //! away, the size of a request, and the key of the service from a file.
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/fact_vectors.rs"]
@@ -355,7 +354,7 @@ fn the_key_comes_from_a_file_only_under_its_rules() {
             Some("link") => {
                 let target = p.case.dir.path().join("target.json");
                 fs::write(&target, text).unwrap();
-                std::os::unix::fs::symlink(target, &file).unwrap();
+                memory_readers::symlink(target, &file).unwrap();
             }
             _ => fs::write(&file, text).unwrap(),
         }

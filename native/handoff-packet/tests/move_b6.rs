@@ -1,4 +1,3 @@
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/memory_readers.rs"]
@@ -6,14 +5,13 @@
 mod memory_readers;
 
 use handoff_packet::mir_core::memory::store::MemoryMode;
-use memory_readers::{Case, mode, repository};
+use memory_readers::{Case, mode, repository, symlink};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::{
     fs,
     io::{BufRead as _, BufReader, Read as _, Write as _},
     net::TcpListener,
-    os::unix::fs::symlink,
     path::Path,
     process::{Child, Command},
     sync::mpsc::channel,
@@ -73,6 +71,11 @@ fn ingest_cannot_pass_shared_reader() {
 fn every_state_is_written_or_left_alone() {
     let data = fixture();
     for state in data["states"].as_array().unwrap() {
+        // Windows has no modes.
+        let of_modes = ["0500", "0777", "group"].map(Some);
+        if cfg!(windows) && of_modes.contains(&state["setup"].as_str()) {
+            continue;
+        }
         let [id, want] = ["id", "want"].map(|key| state[key].as_str().unwrap());
         let mut t = case(state);
         let mir = t.db.parent().unwrap().to_owned();

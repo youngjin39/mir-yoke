@@ -589,9 +589,6 @@ impl Parent {
         self.open(false, false)
     }
 
-    // Current production callers are Unix-only; Windows exercises the primitive
-    // in entry tests until its callers migrate to the shared filesystem layer.
-    #[cfg(any(unix, test))]
     pub(crate) fn open_private(&self, append: bool) -> io::Result<File> {
         self.open(true, append)
     }
