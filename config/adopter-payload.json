@@ -12431,13 +12431,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/windows_facts.rs",
-      "sha256": "ab0a609af83f61969afcf7b41e07fbac6d10b5f4beaf2bb52fb23e3d2141150a"
+      "sha256": "fc1488ea8221f0116b71c508f98dbc42c4cd3a86df395b85023011789cd178b1"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/windows_facts/stand_in.rs",
-      "sha256": "8b142e881620fe4d0a8c1d5c9a5a4cfced298df86d0415cd345b9f36a465ac94"
+      "sha256": "69dd6139a1a77d88a27dc11ab19bb351b0c638b7eb79e3c7a382ce9fd54e55e7"
     },
     {
       "classification": "template-maintainer-tool",

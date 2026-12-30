@@ -308,7 +308,7 @@ fn ctrl_c_waits() {
     for how in ["plain", "held", "with-child", "sends-again", "ignored"] {
         let mut start = Command::new(stand_in());
         let output = start
-            .args(["console", how])
+            .args(["console", "sends", how])
             .arg(folder.path().join(how))
             .output()
             .unwrap();
@@ -316,5 +316,68 @@ fn ctrl_c_waits() {
             &format!("Ctrl-C, {how}"),
             String::from_utf8_lossy(&output.stdout),
         );
+    }
+}
+
+/// The steps of `install.sh` in which the console writes and in which the script goes back.
+const INSTALLER: &str = r#"set -euo pipefail
+program=$1 up=$2 back=$3 log=$4 by=$5
+strike() { [ "$by" = signal ] || return 0; (sleep 1; kill -INT 0) & }
+trap '' HUP TERM
+stopped=''
+trap 'stopped=1' INT
+strike
+if "$program" gets held "$up" > "$log.program"; then code=0; else code=$?; fi
+trap '' INT
+echo "the program ended with $code, the script saw ${stopped:-nothing}" >> "$log"
+strike
+: > "$back"
+sleep 2 || echo "a program of the way back ended with $?" >> "$log"
+cp "$log" "$log.copy"
+echo "the way back is done" >> "$log"
+exit 5
+"#;
+
+/// Does Git Bash wait for a program of Windows that holds the Ctrl-C, and does a second one leave the way
+/// back alone? A person starts it from PowerShell or in a window of Git Bash, which sends a signal.
+#[test]
+fn ctrl_c_in_git_bash() {
+    let bash = handoff_packet::hook_shell::bash();
+    fact("the bash", &bash);
+    for (from, by) in [
+        ("bash", "event"),
+        ("powershell", "event"),
+        ("bash", "key"),
+        ("powershell", "key"),
+        ("bash", "signal"),
+    ] {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| {
+            let path = folder.path().join(name);
+            path.to_str().unwrap().replace('\\', "/")
+        };
+        let [script, up, back, log] = ["install.sh", "up", "back", "log"].map(at);
+        fs::write(&script, INSTALLER).unwrap();
+        let program = stand_in().to_str().unwrap().replace('\\', "/");
+        let mut words = vec![bash.to_str().unwrap().to_owned(), script];
+        words.extend([program, up.clone(), back.clone(), log.clone(), by.into()]);
+        if from == "powershell" {
+            let call = format!("& '{}'; exit $LASTEXITCODE", words.join("' '"));
+            words = ["powershell.exe", "-NoProfile", "-Command", &call]
+                .map(str::to_owned)
+                .into();
+        }
+        let mut start = Command::new(stand_in());
+        start
+            .args(["console", "strikes", by, &up, &back])
+            .args(words);
+        let output = start.output().unwrap();
+        fact(
+            &format!("Ctrl-C as {by}, {from}: the caller"),
+            String::from_utf8_lossy(&output.stdout),
+        );
+        for (what, path) in [("script", log.clone()), ("program", log + ".program")] {
+            fact(&format!("the {what}"), fs::read_to_string(path));
+        }
     }
 }
