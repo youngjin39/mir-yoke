@@ -73,11 +73,17 @@ fn frozen_bootstrap_process_entry() {
                 .replace(root.to_str().unwrap(), "{ROOT}"),
             r["stdout"]
         );
+        // The refusal on Windows names the installation today, which the record does not know.
+        let told = r["stderr"].as_str().unwrap().replace(
+            "Run setup.sh",
+            "Install Mir Yoke for the account with install.sh and run 'mir init guide <folder>'. \
+            Or run setup.sh",
+        );
         assert_eq!(
             String::from_utf8(out.stderr)
                 .unwrap()
                 .replace(root.to_str().unwrap(), "{ROOT}"),
-            r["stderr"]
+            told
         );
         assert!(!root.join(".mir/memory.db").exists());
         assert!(!root.join(".mir/bootstrap-receipt.json").exists());

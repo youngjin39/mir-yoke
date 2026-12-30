@@ -121,7 +121,8 @@ _EXTERNAL_STORAGE_PATHS = {
 }
 _NATIVE_WINDOWS_GUIDANCE = (
     "Native Windows automated bootstrap is unsupported. "
-    "Run setup.sh inside WSL, or use agent-guided existing-repository/reference adaptation."
+    "Install Mir Yoke for the account with install.sh and run 'mir init guide <folder>'. "
+    "Or run setup.sh inside WSL, or use agent-guided existing-repository/reference adaptation."
 )
 _UNSUPPORTED_PLATFORM_GUIDANCE = (
     "Automated bootstrap supports macOS, Linux, and WSL. "

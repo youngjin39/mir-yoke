@@ -185,6 +185,9 @@ fn files(root: &Path, current: &Path, result: &mut BTreeMap<String, Value>) {
     }
 }
 
+const FORMER_WAY: &str = "Run setup.sh";
+const WAY: &str = "Install Mir Yoke for the account with install.sh and run 'mir init guide <folder>'. \
+    Or run setup.sh";
 #[test]
 fn replay_all_116_frozen_records() {
     let records: BTreeMap<String, Value> =
@@ -193,7 +196,12 @@ fn replay_all_116_frozen_records() {
     let mut failures = Vec::new();
     let mut replayed = 0;
     let mut authored = 0;
-    for (name, expected) in records {
+    for (name, mut expected) in records {
+        if name.starts_with("main.windows.") {
+            // The refusal of today names the installation, which the record does not know.
+            let told = &mut expected["value"]["stderr"];
+            *told = json!(told.as_str().unwrap().replace(FORMER_WAY, WAY));
+        }
         let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
         let root = temp.path().canonicalize().unwrap();
         let mut former = Former::default();

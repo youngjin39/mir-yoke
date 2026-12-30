@@ -52,7 +52,7 @@ PLATFORM_NAME="$(uname -s 2>/dev/null || printf 'unknown')"
 case "$PLATFORM_NAME" in
   Darwin|Linux) ;;
   MINGW*|MSYS*|CYGWIN*)
-    die "Native Windows automated bootstrap is unsupported. Run setup.sh inside WSL, or use agent-guided existing-repository/reference adaptation."
+    die "Native Windows automated bootstrap is unsupported. Install Mir Yoke for the account with install.sh and run 'mir init guide <folder>'. Or run setup.sh inside WSL, or use agent-guided existing-repository/reference adaptation."
     ;;
   *)
     die "Automated bootstrap supports macOS, Linux, and WSL; detected $PLATFORM_NAME."

@@ -267,6 +267,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   the commands that become visible. Git Bash waits for the console after a Ctrl-C, but can report 130 for one that finished; the
   script looks at what was installed instead. A release brings the archive of Windows once its lock pins the console there.
 - The Python package starts the console that it pins on Windows, too.
+- `mir bootstrap` still refuses on Windows, and its message names `install.sh` and `mir init guide <folder>` first.
 - On Windows an apply records where the `mir` of the account is, and the memory sync after an edit finds it there.
 - On Windows a Git that Mir starts looks for hooks in no folder of the disk. `core.hooksPath=/dev/null` means the folder
   `\dev\null` of the drive there, which another account may make. With a script in it a checkout ended with 1.

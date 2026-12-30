@@ -84,6 +84,7 @@ curl.exe -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/
   8,191 characters, or has an unusual kind, stays as it is, and the script shows the folder to add by hand.
 - An update and `back` work while a program of Mir Yoke runs. Its file goes with a later update, or the script tells you which folder to delete.
 - When you close the window while the script works, the installation is cut off. Run the same command again.
+- `mir bootstrap` refuses on Windows. Connect a project with `mir init` instead.
 - The programs are not signed. Windows can ask before it starts them, and a company can forbid them.
 
 ### What was tried

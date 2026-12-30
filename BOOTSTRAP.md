@@ -44,7 +44,7 @@ account delivery and writes nothing else.
 The console `mir` also holds the older bootstrap commands. They act only on a named target.
 
 - `mir bootstrap` builds a repository from a copy of this one, through `setup.sh` on macOS, Linux or
-  WSL. The central form does not need it.
+  WSL. The central form does not need it. On Windows the command refuses and names the installation.
 - `mir bootstrap-adoption` checks an existing repository against its own tracked manifest
   `config/bootstrap-adoption.json` and writes only the local receipt, with `--apply`.
 

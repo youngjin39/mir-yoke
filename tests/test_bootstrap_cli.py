@@ -202,6 +202,7 @@ def test_should_return_unsupported_when_native_windows_bootstrap_would_mutate(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "Native Windows automated bootstrap is unsupported" in captured.err
+    assert "with install.sh" in captured.err
     assert "setup.sh inside WSL" in captured.err
     assert "agent-guided existing-repository/reference adaptation" in captured.err
     assert {path.relative_to(tmp_path) for path in tmp_path.rglob("*")} == before

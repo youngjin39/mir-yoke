@@ -306,6 +306,12 @@ def test_every_case_has_a_frozen_record():
 def test_reference_matches_frozen_record(name, tmp_path):
     PLACES.clear()
     actual, expected = observe(CASES[name], tmp_path), RECORDS[name]
+    if name.startswith('main.windows.'):
+        # The refusal of today names the installation, which the record does not know.
+        way = ('Install Mir Yoke for the account with install.sh and run '
+               "'mir init guide <folder>'. Or run setup.sh")
+        told = expected['value']['stderr'].replace('Run setup.sh', way)
+        expected = expected | {'value': expected['value'] | {'stderr': told}}
     # Only an authored Profile is long enough to be frozen as a digest.
     files = expected['value']['files'] if 'value' in expected else {}
     profiles = int(isinstance(files.get('.mir/repo-profile.toml'), dict))

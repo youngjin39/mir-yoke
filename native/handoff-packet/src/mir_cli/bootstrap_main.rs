@@ -200,7 +200,8 @@ pub fn main(host: &mut impl Host, argv: &[String]) -> Result<MainOutput, Error> 
             "Windows" => {
                 return Ok(refused(concat!(
                     "Native Windows automated bootstrap is unsupported. ",
-                    "Run setup.sh inside WSL, or use agent-guided ",
+                    "Install Mir Yoke for the account with install.sh and run ",
+                    "'mir init guide <folder>'. Or run setup.sh inside WSL, or use agent-guided ",
                     "existing-repository/reference adaptation."
                 )));
             }

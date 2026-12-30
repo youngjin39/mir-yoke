@@ -100,6 +100,7 @@ def test_should_stop_before_mutation_when_setup_sh_runs_in_native_windows_bash(t
 
     assert completed.returncode == 1
     assert "Native Windows automated bootstrap is unsupported" in completed.stderr
+    assert "with install.sh" in completed.stderr
     assert "setup.sh inside WSL" in completed.stderr
     assert not storage.exists()
     assert not uv_marker.exists()
@@ -427,6 +428,7 @@ def test_should_return_guidance_when_powershell_wrapper_runs_on_native_windows()
     body = wrapper.read_text(encoding="utf-8")
 
     assert "Native Windows automated bootstrap is unsupported" in body
+    assert "with install.sh" in body
     assert "setup.sh inside WSL" in body
     assert "agent-guided existing-repository/reference adaptation" in body
     assert "uv " not in body.lower()
