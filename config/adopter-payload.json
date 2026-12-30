@@ -12437,13 +12437,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/windows_facts.rs",
-      "sha256": "fc1488ea8221f0116b71c508f98dbc42c4cd3a86df395b85023011789cd178b1"
+      "sha256": "10de2108ae923b89a64afd14c4959a852362bedbe4fbbefe1c7723ee75527a85"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/windows_facts/stand_in.rs",
-      "sha256": "69dd6139a1a77d88a27dc11ab19bb351b0c638b7eb79e3c7a382ce9fd54e55e7"
+      "sha256": "7bc1c58e52ce667fc554d7ff5db2539c1d7177d6e9a46af176bbfd3055aea756"
     },
     {
       "classification": "template-maintainer-tool",

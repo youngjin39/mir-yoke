@@ -7,7 +7,7 @@ use std::{
     process::{Command, exit},
     sync::atomic::{AtomicU32, Ordering},
     thread::sleep,
-    time::Duration,
+    time::{Duration, UNIX_EPOCH},
 };
 
 type Handler = extern "system" fn(u32) -> i32;
@@ -100,8 +100,15 @@ fn main() {
                 .unwrap();
             SetConsoleCtrlHandler(Some(count), 1);
             for file in &words[2..4] {
-                let is_there = (0..6).any(|_| until(|| Path::new(file).exists()));
+                let mut ended = || child.try_wait().unwrap().is_some();
+                (0..6).any(|_| until(|| Path::new(file).exists() || ended()));
+                let is_there = Path::new(file).exists();
                 sleep(Duration::from_millis(300));
+                if file == &words[2] && words[1] != "signal" {
+                    let now = UNIX_EPOCH.elapsed().unwrap().as_millis();
+                    fs::write(format!("{file}.new"), format!("{now}\n")).unwrap();
+                    fs::rename(format!("{file}.new"), format!("{file}.sent")).unwrap();
+                }
                 let sent = match words[1].as_str() {
                     "event" => GenerateConsoleCtrlEvent(0, 0),
                     "key" => {
@@ -134,6 +141,21 @@ fn main() {
                 "ended {ended} with {code:#x}, its caller saw {}",
                 SEEN.load(Ordering::SeqCst)
             );
+        },
+        // Holds the Ctrl-C and works for two seconds more, as the console does.
+        Some("installs") => unsafe {
+            SetConsoleCtrlHandler(Some(count), 1);
+            fs::write(&words[1], "up").unwrap();
+            let sent = format!("{}.sent", words[1]);
+            (0..6).any(|_| until(|| Path::new(&sent).exists()));
+            sleep(Duration::from_secs(if words[2] == "endless" {
+                20
+            } else {
+                2
+            }));
+            println!("it saw the Ctrl-C: {} times", SEEN.load(Ordering::SeqCst));
+            println!("the work is done");
+            exit(7);
         },
         Some("gets") => unsafe {
             let holds = words[1] != "plain";

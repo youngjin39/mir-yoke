@@ -319,17 +319,37 @@ fn ctrl_c_waits() {
     }
 }
 
-/// The steps of `install.sh` in which the console writes and in which the script goes back.
+/// The steps of `install.sh` in which the console writes and in which the script goes back, with three ways to wait for
+/// the console. Windows lets nobody write into the file of a running program, so that file tells whether it has ended.
 const INSTALLER: &str = r#"set -euo pipefail
-program=$1 up=$2 back=$3 log=$4 by=$5
-strike() { [ "$by" = signal ] || return 0; (sleep 1; kill -INT 0) & }
+program=$1 up=$2 back=$3 log=$4 by=$5 way=$6 end=$7
+now() { echo $((${EPOCHREALTIME/[.,]/} / 1000)); }
+strike() { [ "$by" = signal ] || return 0; (sleep 1; [ -e "$up.sent" ] || now > "$up.sent"; kill -INT 0) & }
+tell() {
+  local at done=no; at=$(($(now) - $(cat "$up.sent" || echo 0)))
+  ! grep -q 'the work is done' "$log.program" || done=yes
+  echo "$at ms after the Ctrl-C, the work is done: $done; $1" >> "$log"
+}
+runs() { ! { : >> "$program"; } 2>/dev/null; }
 trap '' HUP TERM
-stopped=''
-trap 'stopped=1' INT
+stopped='' code=0
+if [ "$way" = ignoring ]; then trap '' INT; else trap 'stopped=1' INT; fi
 strike
-if "$program" gets held "$up" > "$log.program"; then code=0; else code=$?; fi
+if [ "$way" = background ]; then
+  "$program" installs "$up" "$end" > "$log.program" & pid=$!
+  wait "$pid" || code=$?
+else
+  "$program" installs "$up" "$end" > "$log.program" || code=$?
+fi
 trap '' INT
-echo "the program ended with $code, the script saw ${stopped:-nothing}" >> "$log"
+tell "Bash goes on with $code, the script saw ${stopped:-nothing}"
+limit=$((SECONDS + 6))
+while runs; do
+  if [ "$SECONDS" -ge "$limit" ]; then tell "it still runs, and nothing is touched"; exit 6; fi
+  sleep 0.1 || true
+done
+[ "$way" != background ] || { code=0; wait "$pid" || code=$?; }
+tell "the program has ended, the code is $code"
 strike
 : > "$back"
 sleep 2 || echo "a program of the way back ended with $?" >> "$log"
@@ -338,31 +358,49 @@ echo "the way back is done" >> "$log"
 exit 5
 "#;
 
-/// Does Git Bash wait for a program of Windows that holds the Ctrl-C, and does a second one leave the way
-/// back alone? A person starts it from PowerShell or in a window of Git Bash, which sends a signal.
+/// When does Git Bash go on after a Ctrl-C, while a program of Windows holds it and still works? A person starts the
+/// script from PowerShell or in a window of Git Bash, which sends a signal. The program ends with 7.
 #[test]
 fn ctrl_c_in_git_bash() {
     let bash = handoff_packet::hook_shell::bash();
     fact("the bash", &bash);
-    for (from, by) in [
+    let strikes = [
+        ("bash", "none"),
         ("bash", "event"),
         ("powershell", "event"),
         ("bash", "key"),
         ("powershell", "key"),
         ("bash", "signal"),
-    ] {
+    ];
+    let ways = ["plain", "ignoring", "background"];
+    let whole = ways
+        .iter()
+        .flat_map(|way| strikes.map(|(from, by)| (*way, from, by, "ends")));
+    // Bash itself waits for the end in the second way.
+    let endless = ["plain", "background"]
+        .into_iter()
+        .flat_map(|way| ["event", "key", "signal"].map(|by| (way, "bash", by, "endless")));
+    for (way, from, by, end) in whole.chain(endless) {
         let folder = tempfile::tempdir().unwrap();
         let at = |name: &str| {
             let path = folder.path().join(name);
             path.to_str().unwrap().replace('\\', "/")
         };
-        let [script, up, back, log] = ["install.sh", "up", "back", "log"].map(at);
+        let [script, program, up, back, log] =
+            ["install.sh", "program.exe", "up", "back", "log"].map(at);
         fs::write(&script, INSTALLER).unwrap();
-        let program = stand_in().to_str().unwrap().replace('\\', "/");
-        let mut words = vec![bash.to_str().unwrap().to_owned(), script];
-        words.extend([program, up.clone(), back.clone(), log.clone(), by.into()]);
+        // A file of its own: others run from the stand-in.
+        fs::copy(stand_in(), &program).unwrap();
+        let mut words = vec![bash.to_str().unwrap().to_owned(), script, program];
+        words.extend([&up, &back, &log].map(String::clone));
+        words.extend([by, way, end].map(str::to_owned));
         if from == "powershell" {
-            let call = format!("& '{}'; exit $LASTEXITCODE", words.join("' '"));
+            // `finally` runs after a Ctrl-C, too: it sees what a person has in the variable then.
+            let call = format!(
+                "try {{ & '{}' }} finally {{ [IO.File]::WriteAllText('{log}.code', \"$LASTEXITCODE\") }}; \
+                exit $LASTEXITCODE",
+                words.join("' '")
+            );
             words = ["powershell.exe", "-NoProfile", "-Command", &call]
                 .map(str::to_owned)
                 .into();
@@ -372,12 +410,18 @@ fn ctrl_c_in_git_bash() {
             .args(["console", "strikes", by, &up, &back])
             .args(words);
         let output = start.output().unwrap();
+        println!();
         fact(
-            &format!("Ctrl-C as {by}, {from}: the caller"),
+            &format!("{way}, Ctrl-C as {by}, {from}, {end}: the caller"),
             String::from_utf8_lossy(&output.stdout),
         );
-        for (what, path) in [("script", log.clone()), ("program", log + ".program")] {
-            fact(&format!("the {what}"), fs::read_to_string(path));
+        let told = |end: &str| fs::read_to_string(format!("{log}{end}"));
+        for line in told("").unwrap_or_default().lines() {
+            fact("the script", line);
+        }
+        fact("the program", told(".program"));
+        if from == "powershell" {
+            fact("$LASTEXITCODE", told(".code"));
         }
     }
 }
