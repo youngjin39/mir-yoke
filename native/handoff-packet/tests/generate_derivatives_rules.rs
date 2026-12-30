@@ -1,8 +1,7 @@
-#![cfg(unix)]
-
 #[path = "../src/digest.rs"]
 mod digest;
 
+use handoff_packet::project_path::canonical;
 use serde_json::json;
 use std::{collections::BTreeMap, fs, path::Path, process::Command};
 
@@ -27,7 +26,7 @@ fn record(root: &Path, skills: bool) {
 }
 
 fn project(composition: bool) -> tempfile::TempDir {
-    let root = tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+    let root = tempfile::tempdir_in(canonical(&std::env::temp_dir()).unwrap()).unwrap();
     put(root.path(), "CLAUDE.md", "# Contract\nKeep scope.\n");
     put(
         root.path(),
@@ -195,7 +194,7 @@ fn full_body_keeps_every_role_section() {
 
 fn check_with_output_root_is_usage_refusal(c: bool) {
     let root = project(c);
-    let output = tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+    let output = tempfile::tempdir_in(canonical(&std::env::temp_dir()).unwrap()).unwrap();
     let before = tree(root.path());
     let result = run(
         root.path(),

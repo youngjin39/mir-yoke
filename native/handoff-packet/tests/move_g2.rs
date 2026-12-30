@@ -1,4 +1,3 @@
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/fact_vectors.rs"]

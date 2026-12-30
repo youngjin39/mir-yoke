@@ -1,14 +1,12 @@
 //! Native port of the portable Codex derivative generator.
 mod composition;
 mod documents;
+mod facts;
 mod hooks;
-#[cfg(unix)]
 mod in_place;
 mod paths;
-#[cfg(unix)]
 mod publish;
 mod reviewer;
-#[cfg(unix)]
 mod role_ownership;
 mod routing;
 mod settings_hooks;
@@ -19,7 +17,6 @@ use crate::python_json::{self, Value};
 use paths::{Failure, Inputs, Tree, failure};
 use std::ffi::OsString;
 use std::fmt::Write as _;
-#[cfg(unix)]
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -34,7 +31,6 @@ enum Mode<'a> {
     Output(&'a Path),
     InPlace,
     Check,
-    #[cfg_attr(windows, allow(dead_code))]
     CheckOutput(&'a Path),
 }
 
@@ -104,19 +100,12 @@ pub fn console(args: &[OsString]) -> (i32, String) {
         return (2, USAGE.into());
     };
     let result = match mode {
-        #[cfg(unix)]
         Mode::CheckOutput(output) => {
             in_place::check_output(project, output, profile, composition, skill_profile)
         }
-        #[cfg(windows)]
-        Mode::CheckOutput(_) => Err(Failure {
-            code: 2,
-            message: USAGE.into(),
-        }),
         Mode::Output(output) => {
             generate(project, output, profile, composition, skill_profile).map(|()| 0)
         }
-        #[cfg(unix)]
         Mode::InPlace | Mode::Check => in_place::run(
             project,
             matches!(mode, Mode::Check),
@@ -124,11 +113,6 @@ pub fn console(args: &[OsString]) -> (i32, String) {
             composition,
             skill_profile,
         ),
-        #[cfg(windows)]
-        Mode::InPlace | Mode::Check => Err(Failure {
-            code: 3,
-            message: "generate-derivatives: in-place mode is not available on Windows yet\n".into(),
-        }),
     };
     match result {
         Ok(code) => (code, String::new()),
@@ -160,18 +144,13 @@ fn generate(
     let composition = composition
         .then(|| composition::Composition::read(&inputs))
         .transpose()?;
-    let tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
-    #[cfg(unix)]
-    let tree = {
-        let mut tree = tree;
-        role_ownership::plan(
-            &output,
-            &mut tree.0,
-            &[],
-            composition.as_ref().is_some_and(|c| c.reviewer.is_some()),
-        )?;
-        tree
-    };
+    let mut tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
+    role_ownership::plan(
+        &output,
+        &mut tree.0,
+        &[],
+        composition.as_ref().is_some_and(|c| c.reviewer.is_some()),
+    )?;
     tree.publish(&output, existing)
 }
 
@@ -450,7 +429,6 @@ fn agent_sources(inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Failure> {
 /// The generated instructions of a folder whose own source is gone. Codex still reads them.
 /// They lie where the sources are looked for; a file without the marker of its own source was
 /// written by somebody else.
-#[cfg(unix)]
 fn orphaned_contracts(
     inputs: &Inputs<'_>,
     composition: Option<&composition::Composition>,
@@ -805,26 +783,5 @@ impl Manifest<'_> {
             },
             self.mappings.join(",\n")
         )
-    }
-}
-
-#[cfg(all(test, windows))]
-mod windows_tests {
-    use super::*;
-
-    #[test]
-    fn in_place_modes_refuse_before_project_lookup() {
-        let scratch = tempfile::tempdir().unwrap();
-        let missing = scratch.path().join("missing");
-        let base = vec!["--project-root".into(), missing.into_os_string()];
-        for args in [base.clone(), [base, vec!["--check".into()]].concat()] {
-            assert_eq!(
-                console(&args),
-                (
-                    3,
-                    "generate-derivatives: in-place mode is not available on Windows yet\n".into()
-                ),
-            );
-        }
     }
 }

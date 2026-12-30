@@ -1,4 +1,3 @@
-#![cfg(unix)]
 mod nested_and_config {
     use super::*;
     const HEADER: &str = "# GENERATED FILE: edit scripts/generate_codex_derivatives.sh or .mcp.json and rerun the generator\n\n";
@@ -29,12 +28,12 @@ mod nested_and_config {
         }
         fs::create_dir_all(root.path().join("not-file/CLAUDE.md")).unwrap();
         fs::create_dir(root.path().join("linked-file")).unwrap();
-        std::os::unix::fs::symlink(
+        entries::symlink(
             "../docs/CLAUDE.md",
             root.path().join("linked-file/CLAUDE.md"),
         )
         .unwrap();
-        std::os::unix::fs::symlink("docs", root.path().join("linked-dir")).unwrap();
+        entries::symlink("docs", root.path().join("linked-dir")).unwrap();
         put(root.path(), "CLAUDE.md", "# Root CLAUDE.md\n");
         let mut guides = expected.iter().map(|dir| {
             let source = format!("{dir}/CLAUDE.md");
@@ -199,6 +198,7 @@ mod nested_and_config {
         config_case(None);
     }
 }
+use handoff_packet::project_path::canonical;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -208,8 +208,10 @@ use std::{
 };
 #[path = "../src/digest.rs"]
 mod digest;
+#[path = "support/entries.rs"]
+mod entries;
 fn scratch() -> tempfile::TempDir {
-    tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap()
+    tempfile::tempdir_in(canonical(&std::env::temp_dir()).unwrap()).unwrap()
 }
 const FIX: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -572,11 +574,10 @@ fn bounded_utf8_regular_record_and_required_profile() {
         };
         refuse(root.path());
     }
-    #[cfg(unix)]
     {
         let root = fixture();
         fs::remove_file(root.path().join("config/mir-derivatives.json")).unwrap();
-        std::os::unix::fs::symlink(
+        entries::symlink(
             Path::new(FIX).join("record.json"),
             root.path().join("config/mir-derivatives.json"),
         )
@@ -845,6 +846,7 @@ fn hooks_settings_override_central_registrations() {
         .unwrap();
     assert_eq!(central["targets"], json!([".claude/settings.json"]));
 }
+#[cfg(unix)] // Python writes other line ends on Windows.
 #[test]
 fn hooks_python_execution_parity() {
     let root = settings_hooks();
@@ -1016,12 +1018,8 @@ fn hooks_settings_bounded_utf8_no_symlinks() {
             "utf8" => fs::write(path, [255]).unwrap(),
             "missing" => fs::remove_file(path).unwrap(),
             _ => {
-                #[cfg(unix)]
-                {
-                    fs::remove_file(&path).unwrap();
-                    std::os::unix::fs::symlink(Path::new(FIX).join("hooks-settings.json"), path)
-                        .unwrap();
-                }
+                fs::remove_file(&path).unwrap();
+                entries::symlink(Path::new(FIX).join("hooks-settings.json"), path).unwrap();
             }
         }
         refuse(root.path());
@@ -1289,16 +1287,13 @@ fn identity_existing_profile_never_falls_back() {
                 fs::create_dir(profile).unwrap();
             }
             _ => {
-                #[cfg(unix)]
-                {
-                    fs::remove_file(&profile).unwrap();
-                    put(
-                        root.path(),
-                        ".mir/profile-evidence.toml",
-                        "[repo]\nslug = \"synthetic\"\n",
-                    );
-                    std::os::unix::fs::symlink("profile-evidence.toml", profile).unwrap();
-                }
+                fs::remove_file(&profile).unwrap();
+                put(
+                    root.path(),
+                    ".mir/profile-evidence.toml",
+                    "[repo]\nslug = \"synthetic\"\n",
+                );
+                entries::symlink("profile-evidence.toml", profile).unwrap();
             }
         }
         refuse(root.path());
@@ -1327,15 +1322,12 @@ fn identity_family_evidence_is_bounded_regular_utf8_json() {
         match case {
             "missing" => (),
             "symlink" => {
-                #[cfg(unix)]
-                {
-                    put(
-                        root.path(),
-                        ".mir/family-evidence.json",
-                        r#"{"family_slug":"synthetic"}"#,
-                    );
-                    std::os::unix::fs::symlink("family-evidence.json", path).unwrap();
-                }
+                put(
+                    root.path(),
+                    ".mir/family-evidence.json",
+                    r#"{"family_slug":"synthetic"}"#,
+                );
+                entries::symlink("family-evidence.json", path).unwrap();
             }
             "directory" => fs::create_dir(path).unwrap(),
             "large" => fs::write(path, " ".repeat(1024 * 1024 + 1)).unwrap(),
@@ -1385,7 +1377,6 @@ fn duplicate_new_fields_and_mixed_forms_are_refused() {
 
 mod skill_cases {
     use super::*;
-    #[cfg(unix)]
     #[test]
     fn staged_links_prune_and_manifest_source_order() {
         for shape in ["file-link", "directory-link", "directory-link-staged"] {
@@ -1396,7 +1387,7 @@ mod skill_cases {
             put(root.path(), ".claude/skills/z/SKILL.md", "second\n");
             let stale = root.path().join(".codex-sync/staging/.agents/skills/old");
             fs::create_dir_all(stale.parent().unwrap()).unwrap();
-            std::os::unix::fs::symlink("../../../../.claude/skills/old", &stale).unwrap();
+            entries::symlink("../../../../.claude/skills/old", &stale).unwrap();
             ok(run(root.path(), &[]));
             assert!(fs::symlink_metadata(stale).is_err());
             let manifest: Value =
@@ -1490,7 +1481,6 @@ mod skill_cases {
                         b"Exact bytes.\r\n"
                     );
                 } else {
-                    #[cfg(unix)]
                     {
                         assert!(info.is_symlink());
                         assert_eq!(
@@ -1503,9 +1493,10 @@ mod skill_cases {
                         );
                     }
                 }
+                // A link leads to its source, which only the project has.
+                assert!(target != root.path() || target.join(member(shape)).exists());
                 let staged = target.join(".codex-sync/staging/.agents/skills/demo");
                 if shape == "directory-link-staged" {
-                    #[cfg(unix)]
                     assert_eq!(
                         fs::read_link(staged).unwrap(),
                         Path::new("../../../../.claude/skills/demo")
@@ -1525,10 +1516,9 @@ mod skill_cases {
             if shape == "file-copy" {
                 fs::write(&path, b"changed").unwrap();
             } else {
-                #[cfg(unix)]
                 {
                     fs::remove_file(&path).unwrap();
-                    std::os::unix::fs::symlink("foreign", &path).unwrap();
+                    entries::symlink("foreign", &path).unwrap();
                 }
             }
             assert!(!run(root.path(), &["--check"]).status.success());
@@ -1604,7 +1594,6 @@ mod skill_cases {
             )
             .unwrap();
             if shape != "file-copy" {
-                #[cfg(unix)]
                 {
                     let old = if shape == "file-link" {
                         old.join("SKILL.md")
@@ -1612,7 +1601,7 @@ mod skill_cases {
                         old
                     };
                     fs::remove_file(&old).unwrap();
-                    std::os::unix::fs::symlink(
+                    entries::symlink(
                         if shape == "file-link" {
                             "../../../.claude/skills/old/SKILL.md"
                         } else {
@@ -1649,24 +1638,21 @@ mod skill_cases {
                         put(root.path(), ".agents/skills/aaa/SKILL.md", "foreign")
                     }
                     _ => {
-                        #[cfg(unix)]
-                        {
-                            let path = if case == "staging" {
-                                ".codex-sync/staging/.agents/skills/aaa"
+                        let path = if case == "staging" {
+                            ".codex-sync/staging/.agents/skills/aaa"
+                        } else {
+                            ".agents/skills/aaa"
+                        };
+                        fs::create_dir_all(root.path().join(path).parent().unwrap()).unwrap();
+                        entries::symlink(
+                            if case == "other-shape" {
+                                "../../.claude/skills/aaa"
                             } else {
-                                ".agents/skills/aaa"
-                            };
-                            fs::create_dir_all(root.path().join(path).parent().unwrap()).unwrap();
-                            std::os::unix::fs::symlink(
-                                if case == "other-shape" {
-                                    "../../.claude/skills/aaa"
-                                } else {
-                                    "foreign"
-                                },
-                                root.path().join(path),
-                            )
-                            .unwrap();
-                        }
+                                "foreign"
+                            },
+                            root.path().join(path),
+                        )
+                        .unwrap();
                     }
                 }
                 let before = tree(root.path());
@@ -1694,17 +1680,14 @@ mod skill_cases {
                     "utf8" => fs::write(path, [255]).unwrap(),
                     "large" => fs::write(path, vec![b'a'; 1024 * 1024 + 1]).unwrap(),
                     _ => {
-                        #[cfg(unix)]
-                        {
-                            fs::remove_file(&path).unwrap();
-                            let link = if case == "file-link" {
-                                path
-                            } else {
-                                fs::remove_dir(path.parent().unwrap()).unwrap();
-                                path.parent().unwrap().to_path_buf()
-                            };
-                            std::os::unix::fs::symlink("missing", link).unwrap();
-                        }
+                        fs::remove_file(&path).unwrap();
+                        let link = if case == "file-link" {
+                            path
+                        } else {
+                            fs::remove_dir(path.parent().unwrap()).unwrap();
+                            path.parent().unwrap().to_path_buf()
+                        };
+                        entries::symlink("missing", link).unwrap();
                     }
                 }
                 refuse(root.path());
@@ -1737,6 +1720,7 @@ mod skill_cases {
 
 mod additional_hooks {
     use super::*;
+    #[cfg(unix)]
     const PYTHON: &str = r#"import json, re, sys
 from pathlib import Path
 mode = sys.argv[1]
@@ -2238,6 +2222,7 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
         assert!(!run(root.path(), &["--check"]).status.success());
         assert_eq!(tree(root.path()), before);
     }
+    #[cfg(unix)] // Python writes other line ends on Windows.
     fn python_case(mode: &str, source: &str) {
         let root = setup(mode);
         put(root.path(), ".claude/settings.json", source);
@@ -2262,6 +2247,7 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
             "Project hooks for five Codex events",
         );
     }
+    #[cfg(unix)]
     #[test]
     fn five_event_project_python() {
         python_case("five-event-project", SOURCE_0);
@@ -2275,6 +2261,7 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
             "Root-resolved project hooks for supported Codex events",
         );
     }
+    #[cfg(unix)]
     #[test]
     fn supported_root_path_python() {
         python_case("supported-root-path", SOURCE_1);
@@ -2288,6 +2275,7 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
             "Shared project hooks without StopFailure",
         );
     }
+    #[cfg(unix)]
     #[test]
     fn shared_events_python() {
         python_case("shared-events", SOURCE_2);
@@ -2301,6 +2289,7 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
             "Shared project hooks run from the repository root without StopFailure",
         );
     }
+    #[cfg(unix)]
     #[test]
     fn shared_events_root_exec_python() {
         python_case("shared-events-root-exec", SOURCE_3);
@@ -2467,11 +2456,11 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
                     "large" => fs::write(path, vec![b'x'; 1024 * 1024 + 1]).unwrap(),
                     "link" => {
                         fs::remove_file(&path).unwrap();
-                        std::os::unix::fs::symlink("settings.local.json", path).unwrap();
+                        entries::symlink("settings.local.json", path).unwrap();
                     }
                     _ => {
                         fs::remove_dir_all(path.parent().unwrap()).unwrap();
-                        std::os::unix::fs::symlink("missing", path.parent().unwrap()).unwrap();
+                        entries::symlink("missing", path.parent().unwrap()).unwrap();
                     }
                 }
                 refuse(root.path());
@@ -2482,7 +2471,7 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
 
 mod tracked_and_staged {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use entries::symlink;
 
     fn git(root: &Path, args: &[&str]) {
         ok(Command::new("git")
@@ -2894,11 +2883,11 @@ fn composition_project_hooks_first_generation_and_refusals() {
         match case {
             "file-link" => {
                 fs::rename(&path, root.path().join("saved.json")).unwrap();
-                std::os::unix::fs::symlink("../saved.json", &path).unwrap();
+                entries::symlink("../saved.json", &path).unwrap();
             }
             "directory-link" => {
                 fs::rename(root.path().join(".claude"), root.path().join("saved")).unwrap();
-                std::os::unix::fs::symlink("saved", root.path().join(".claude")).unwrap();
+                entries::symlink("saved", root.path().join(".claude")).unwrap();
             }
             "hard-link" => fs::hard_link(&path, root.path().join("saved.json")).unwrap(),
             "cross-path" => {
@@ -3128,7 +3117,7 @@ fn composition_prefix_refuses_unsafe_inputs_before_publication() {
             "control" => put(root.path(), path, "Invalid \u{1} text."),
             "symlink" => {
                 fs::remove_file(root.path().join(path)).unwrap();
-                std::os::unix::fs::symlink("../CLAUDE.md", root.path().join(path)).unwrap();
+                entries::symlink("../CLAUDE.md", root.path().join(path)).unwrap();
             }
             "hardlink" | "alias" => {
                 fs::remove_file(root.path().join(path)).unwrap();

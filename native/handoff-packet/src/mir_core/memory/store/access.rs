@@ -1,5 +1,10 @@
 //! Hub-compatible advisory locks, separate from SQLite's own file locks.
-use std::{io, path::Path, time::Duration};
+use std::{
+    fs::{File, TryLockError},
+    io,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MemoryMode {
@@ -46,27 +51,41 @@ pub(super) fn directory_is_unusable(error: &io::Error) -> bool {
         || error.get_ref().is_some_and(|inner| inner.is::<Unusable>())
 }
 
-#[cfg(not(unix))]
-pub struct MemoryLock(std::convert::Infallible);
+fn unusable(error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), Unusable(error))
+}
 
-#[cfg(not(unix))]
-impl MemoryLock {
-    pub fn open(_: &Path, _: &Path, _: MemoryMode) -> io::Result<Self> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-
-    pub fn acquire(self, _: Duration) -> io::Result<MemoryLease> {
-        match self.0 {}
-    }
-
-    fn database(&self) -> &Path {
-        match self.0 {}
-    }
-
-    fn verify(&self) -> io::Result<()> {
-        match self.0 {}
+/// Locks the file, shared for a read. A zero timeout makes one nonblocking attempt.
+fn wait_for(file: &File, mode: MemoryMode, timeout: Duration) -> io::Result<()> {
+    let deadline = Instant::now() + timeout.min(Duration::from_secs(5));
+    // A writer needs a moment without any reader, and such moments are short.
+    let pause = if matches!(mode, MemoryMode::Read) {
+        10
+    } else {
+        1
+    };
+    loop {
+        let result = match mode {
+            MemoryMode::Read => file.try_lock_shared(),
+            MemoryMode::Write | MemoryMode::Initialize => file.try_lock(),
+        };
+        match result {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::Error(e)) => return Err(e),
+            Err(TryLockError::WouldBlock) => {}
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        std::thread::sleep(remaining.min(Duration::from_millis(pause)));
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
     }
 }
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::MemoryLock;
 
 #[cfg(unix)]
 pub use unix::MemoryLock;
@@ -76,14 +95,13 @@ mod unix {
     use super::*;
     use std::{
         ffi::CString,
-        fs::{File, Metadata, TryLockError},
+        fs::Metadata,
         os::unix::{
             ffi::OsStrExt,
             fs::{MetadataExt, OpenOptionsExt},
             io::{AsRawFd, FromRawFd},
         },
         path::PathBuf,
-        time::Instant,
     };
 
     type Id = (u64, u64);
@@ -98,10 +116,6 @@ mod unix {
         } else {
             Err(io::ErrorKind::InvalidData.into())
         }
-    }
-
-    fn unusable(error: io::Error) -> io::Error {
-        io::Error::new(error.kind(), Unusable(error))
     }
 
     #[allow(unsafe_code)]
@@ -232,29 +246,7 @@ mod unix {
 
         /// A zero timeout makes one nonblocking attempt. Closing the lease releases flock.
         pub fn acquire(self, timeout: Duration) -> io::Result<MemoryLease> {
-            let deadline = Instant::now() + timeout.min(Duration::from_secs(5));
-            // A writer needs a moment without any reader, and such moments are short.
-            let pause = if matches!(self.mode, MemoryMode::Read) {
-                10
-            } else {
-                1
-            };
-            loop {
-                let result = match self.mode {
-                    MemoryMode::Read => self.file.try_lock_shared(),
-                    MemoryMode::Write | MemoryMode::Initialize => self.file.try_lock(),
-                };
-                match result {
-                    Ok(()) => break,
-                    Err(TryLockError::Error(e)) => return Err(e),
-                    Err(TryLockError::WouldBlock) => {}
-                }
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                std::thread::sleep(remaining.min(Duration::from_millis(pause)));
-                if Instant::now() >= deadline {
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
-            }
+            wait_for(&self.file, self.mode, timeout)?;
             self.verify()?;
             Ok(MemoryLease(self))
         }

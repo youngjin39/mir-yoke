@@ -1,6 +1,8 @@
-#![cfg(unix)]
 #[path = "../src/digest.rs"]
 mod digest;
+#[path = "support/entries.rs"]
+mod entries;
+use handoff_packet::project_path::canonical;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -9,7 +11,7 @@ use std::{
     process::{Command, Output},
 };
 fn scratch() -> tempfile::TempDir {
-    tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap()
+    tempfile::tempdir_in(canonical(&std::env::temp_dir()).unwrap()).unwrap()
 }
 const S: &str = ".claude/skills/demo-code-review/SKILL.md";
 const A: &str = ".claude/agents/demo-code-reviewer.md";
@@ -75,7 +77,11 @@ fn snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
                 walk(root, &p, out);
             } else if !p.is_symlink() {
                 out.insert(
-                    p.strip_prefix(root).unwrap().to_str().unwrap().into(),
+                    p.strip_prefix(root)
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .replace('\\', "/"),
                     fs::read(p).unwrap(),
                 );
             }
@@ -364,7 +370,7 @@ fn unsafe_inputs_and_destinations_write_nothing() {
             fs::remove_file(&target).unwrap();
         }
         fs::create_dir_all(target.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink("missing", target).unwrap();
+        entries::symlink("missing", target).unwrap();
         refused(root.path(), 3, "");
     }
     let root = fixture(true);
@@ -404,7 +410,7 @@ fn bounded_regular_utf8_sources() {
                 }
                 _ => {
                     fs::remove_file(&p).unwrap();
-                    std::os::unix::fs::symlink("missing", p).unwrap();
+                    entries::symlink("missing", p).unwrap();
                     3
                 }
             };

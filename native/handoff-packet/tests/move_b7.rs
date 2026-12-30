@@ -1,4 +1,3 @@
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/memory_readers.rs"]
@@ -6,16 +5,14 @@
 mod memory_readers;
 
 use handoff_packet::mir_core::memory::{external_store::*, store, vector_index};
-use memory_readers::Case;
+use memory_readers::{Case, symlink};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
     fs,
     io::{BufRead as _, BufReader, Read as _, Write as _},
     net::TcpListener,
-    os::unix::fs::symlink,
     path::Path,
-    process::Command,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -221,13 +218,15 @@ fn a_hit_outside_its_archive_is_stale() {
     }
 }
 
+/// Nobody can remove the working folder of a program on Windows.
+#[cfg(unix)]
 #[test]
 fn a_pull_with_full_paths_needs_no_working_directory() {
     let data = fixture();
     let t = Case::new(&data, &json!({}), seed);
     let gone = t.dir.path().join("gone");
     fs::create_dir(&gone).unwrap();
-    let out = Command::new("/bin/sh")
+    let out = std::process::Command::new("/bin/sh")
         .args([
             "-c",
             "rmdir ../gone && exec \"$0\" context pull apple --db \"$1\"",

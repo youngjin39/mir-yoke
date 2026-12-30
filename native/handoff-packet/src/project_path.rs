@@ -1,5 +1,8 @@
-//! The project path by its spelling. Nothing here follows a link or folds `..`.
-use std::path::{Path, PathBuf};
+//! The project path by its spelling. Only `canonical` follows a link or folds `..`.
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 /// One spelling for `/p`, `/p/`, `/p//`, `//p` and `/p/./`; every program cleans the path where
 /// it receives it. A Windows path stays as written.
@@ -13,10 +16,27 @@ pub fn clean(project: impl AsRef<Path>) -> PathBuf {
 }
 
 /// The rest of `path` when it lies below the clean `project`, with any number of slashes between
-/// the two. Everything lies below `/`.
+/// the two. Everything lies below `/`. Windows does not tell large letters from small ones.
 pub fn below<'a>(project: &str, path: &'a str) -> Option<&'a str> {
-    let rest = path.strip_prefix(project.strip_suffix('/').unwrap_or(project))?;
-    rest.starts_with('/').then(|| rest.trim_start_matches('/'))
+    let project = project.strip_suffix('/').unwrap_or(project);
+    let (start, rest) = path.split_at_checked(project.len())?;
+    let same = start == project || cfg!(windows) && start.eq_ignore_ascii_case(project);
+    (same && rest.starts_with('/')).then(|| rest.trim_start_matches('/'))
+}
+
+/// The path without links, short names and other letter cases. On Windows it has no `\\?\` in
+/// front, which neither `cmd` nor Git take for a working folder.
+pub fn canonical(path: &Path) -> io::Result<PathBuf> {
+    let path = fs::canonicalize(path)?;
+    let simple = path.to_str().and_then(without_prefix);
+    Ok(simple.map_or(path, PathBuf::from))
+}
+
+/// `C:\a` of `\\?\C:\a`. A path that is too long for the simple form, or a share, keeps its form,
+/// and so does every path of another system.
+fn without_prefix(path: &str) -> Option<String> {
+    let simple = path.strip_prefix(r"\\?\")?;
+    (simple.as_bytes().get(1) == Some(&b':') && simple.len() < 248).then(|| simple.to_owned())
 }
 
 #[cfg(test)]
@@ -57,5 +77,14 @@ mod tests {
         ] {
             assert_eq!(below(project, path), rest, "{project} {path}");
         }
+        let other = below("C:/Work/p", "c:/work/P/src/a.py");
+        assert_eq!(other, cfg!(windows).then_some("src/a.py"));
+    }
+
+    #[test]
+    fn a_path_of_windows_loses_only_the_prefix_that_programs_refuse() {
+        assert_eq!(without_prefix(r"\\?\C:\a").as_deref(), Some(r"C:\a"));
+        assert_eq!(without_prefix(r"\\?\UNC\a\b"), None);
+        assert_eq!(without_prefix(r"C:\a"), None);
     }
 }

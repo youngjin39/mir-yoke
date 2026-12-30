@@ -9,7 +9,7 @@ use handoff_packet::{
         with_context,
     },
     posix_ere,
-    project_path::{below, clean},
+    project_path::{below, canonical, clean},
     shell_read::{
         READERS, Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here,
         reaches, rebases_topic, runs, starts, without_carried, without_json_tool,
@@ -1209,7 +1209,7 @@ fn issue_central_receipt(root: &Path) {
                         value["mode"] == "central_form"
                             && !(value["schema_version"] == 1
                                 && value["status"] == "ready"
-                                && fs::canonicalize(root).is_ok_and(|real| {
+                                && canonical(root).is_ok_and(|real| {
                                     real.to_str() == value["project_root"].as_str()
                                 })
                                 && handoff_packet::bootstrap_state::central_facts_hold(
@@ -1251,8 +1251,7 @@ pub fn run_for_project(
         );
         return rules_with_news(root, default_cwd, &input, "policy ", &news, verify);
     }
-    // This gate does not know Windows yet and gives 64 for every folder; the rules hold without it.
-    if code != 0 && !(cfg!(windows) && code == 64) {
+    if code != 0 {
         let _ = io::stderr().write_all(message.as_bytes());
         if code != 2 {
             let refusal = block(BOOTSTRAP_GATE, "bootstrap gate enforcement failed");

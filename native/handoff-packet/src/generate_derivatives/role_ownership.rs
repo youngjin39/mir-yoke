@@ -1,5 +1,6 @@
 //! Per-file role admission. Projection receipts never grant deletion authority.
 use super::{
+    facts,
     paths::{Failure, failure},
     staging::Entry,
 };
@@ -7,7 +8,6 @@ use serde::{Deserialize, Deserializer};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 const MANIFEST: &str = ".codex-sync/manifest.json";
@@ -139,6 +139,10 @@ fn put<T: serde::Serialize>(
     Ok(())
 }
 
+fn shared(project: &Path, path: &Path, info: &fs::Metadata) -> Result<bool, Failure> {
+    facts::shared(&project.join(path), info).map_err(|e| failure(3, path, e))
+}
+
 fn reviewer_plan(project: &Path, tree: &mut BTreeMap<PathBuf, Entry>) -> Result<(), Failure> {
     let selected: BTreeSet<_> = tree
         .keys()
@@ -161,7 +165,7 @@ fn reviewer_plan(project: &Path, tree: &mut BTreeMap<PathBuf, Entry>) -> Result<
             Ok(info) if !info.is_file() || info.is_symlink() => {
                 return Err(failure(3, path, "symlink or non-regular destination"));
             }
-            Ok(info) if info.nlink() > 1 => {
+            Ok(info) if shared(project, path, &info)? => {
                 return Err(failure(3, path, "owned file has more than one hard link"));
             }
             Ok(_) => Some(fs::read(project.join(path)).map_err(|e| failure(3, path, e))?),
@@ -404,7 +408,9 @@ pub(super) fn plan(
             {
                 return Err(bad(&target, "expected regular role destination"));
             }
-            if live.as_ref().is_some_and(|m| m.nlink() > 1) {
+            if let Some(live) = &live
+                && shared(project, path, live)?
+            {
                 return Err(failure(3, path, "owned file has more than one hard link"));
             }
             let identity = bytes.as_ref() == Some(rendered);
@@ -436,7 +442,9 @@ pub(super) fn plan(
                             Grant {
                                 source: source.clone(),
                                 sha256: sha256.clone(),
-                                mode: live.as_ref().map_or(0o644, |m| m.mode() & 0o7777),
+                                mode: live
+                                    .as_ref()
+                                    .map_or(0o644, |m| facts::mode(&m.permissions())),
                                 cleanup: "source-absent".into(),
                             },
                         );
@@ -461,7 +469,7 @@ pub(super) fn plan(
             && old.get(&target) == Some(&g.source)
             && super::paths::metadata(&project.join(&g.source), 1)?.is_none()
             && h == &g.sha256
-            && m.mode() & 0o7777 == g.mode
+            && facts::mode(&m.permissions()) == g.mode
         {
             removals.push((path.into(), g.sha256.clone(), g.mode));
             record.entries.remove(&target);
@@ -541,7 +549,7 @@ pub(super) fn stage_record(tree: &Path) -> Result<(), Failure> {
     let mut modes = BTreeMap::new();
     for target in record.entries.keys() {
         let info = fs::symlink_metadata(tree.join(target)).map_err(|e| bad(target, e))?;
-        modes.insert(PathBuf::from(target), info.mode() & 0o7777);
+        modes.insert(PathBuf::from(target), facts::mode(&info.permissions()));
     }
     fs::write(tree.join(GRANTS), staged_modes(&bytes, &modes)?).map_err(|e| bad(GRANTS, e))
 }

@@ -1,6 +1,5 @@
 //! What a person or an agent gets from `mir context pull` for a Korean question, for a path
 //! without a match and for bad arguments, and that the prompt hook goes along with it.
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/memory_readers.rs"]

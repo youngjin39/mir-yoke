@@ -1,12 +1,14 @@
 //! The gate's central-form receipt: ready only while its recorded declaration and policy facts
 //! hold; the plugin commit, package and console are not compared.
-#![cfg(unix)]
-use handoff_packet::user_runtime_install::sha256_bytes;
+use handoff_packet::{project_path::canonical, user_runtime_install::sha256_bytes};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+#[cfg(windows)]
+use std::os::windows::fs::symlink_dir as symlink;
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
@@ -31,7 +33,7 @@ struct Fixture {
 // record any launch; the central form reads files only, so none may run.
 fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let base = fs::canonicalize(dir.path()).unwrap();
+    let base = canonical(dir.path()).unwrap();
     let project = base.join("project");
     for path in [
         project.join(".mir"),
@@ -44,7 +46,11 @@ fn fixture() -> Fixture {
     for name in ["codex", "claude", "git"] {
         let path = base.join("tools").join(name);
         fs::write(&path, "#!/bin/sh\nprintf ran > \"$0.ran\"\nexit 97\n").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
     fs::write(project.join("harness/project-hooks.json"), DECLARATION).unwrap();
     Fixture {
@@ -316,7 +322,7 @@ fn central_linked_mir_invalid() {
     let f = fixture();
     let real = f.base.join("state");
     fs::rename(f.project.join(".mir"), &real).unwrap();
-    std::os::unix::fs::symlink(&real, f.project.join(".mir")).unwrap();
+    symlink(&real, f.project.join(".mir")).unwrap();
     write_receipt(&f, &receipt(&f, &f.project));
     invalid_with_hint(&f);
 }
@@ -348,4 +354,54 @@ fn central_pending_blocks_with_mir_init_hint() {
             "bootstrap_gate: required (state=pending)\nnormal_mutation: blocked until .mir/bootstrap-receipt.json has status=ready\n{HINT}"
         )
     );
+}
+
+/// What the closed gate still allows, for both tools that run a command and for every spelling of a path.
+#[test]
+fn a_closed_gate_reads_powershell_and_the_paths_of_windows() {
+    let f = fixture();
+    let ask = |tool: &str, member: &str, text: &str| {
+        let event = json!({"tool_name": tool, "tool_input": {member: text}}).to_string();
+        gate(&f, &["enforce", "--protocol", "1"], event.as_bytes())
+            .status
+            .code()
+    };
+    let windows = if cfg!(windows) { 0 } else { 2 };
+    let project = f.project.to_str().unwrap();
+    for state in ["ready", "pending"] {
+        let mut receipt = receipt(&f, &f.base.join("elsewhere"));
+        receipt["status"] = json!(state);
+        write_receipt(&f, &receipt);
+        for (tool, command, code) in [
+            ("Bash", "git status --short", 0),
+            ("PowerShell", "git status --short", 0),
+            ("PowerShell", "ls docs", 0),
+            ("PowerShell", "cargo test", 2),
+            ("PowerShell", "git status; rm a", 2),
+            ("PowerShell", "ls (rm a)", 2),
+            ("PowerShell", "ls -Filter {rm a}", 2),
+            ("PowerShell", "ls $(rm a)", 2),
+            // Codex on Windows calls PowerShell `Bash`.
+            ("Bash", "ls '(a)'", 2 - windows),
+        ] {
+            assert_eq!(
+                ask(tool, "command", command),
+                Some(code),
+                "{state} {tool}: {command}"
+            );
+        }
+    }
+    for (path, code) in [
+        ("spec/a.md".to_owned(), 0),
+        (r"spec\a.md".into(), 0),
+        (format!("{project}/spec/a.md"), 0),
+        (format!("{}/spec/a.md", project.to_uppercase()), windows),
+        (r"config\bootstrap-adoption.json".into(), 0),
+        ("src/a.rs".into(), 2),
+        ("spec/../src/a.rs".into(), 2),
+        ("spec/.. /src/a.rs".into(), 2 - windows),
+        ("spec/a.md::$DATA".into(), 2 - windows),
+    ] {
+        assert_eq!(ask("Write", "file_path", &path), Some(code), "{path}");
+    }
 }

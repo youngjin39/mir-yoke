@@ -1,5 +1,5 @@
 use super::{
-    Profile, missing_contract,
+    Profile, facts, missing_contract,
     paths::{self, Failure, InputFiles, Inputs, failure},
     publish::{self, TreeStage},
     render,
@@ -10,7 +10,6 @@ use std::{
     fmt::Write as _,
     fs::{self, File, Metadata, Permissions},
     io::{self, Read, Seek, Write},
-    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -28,9 +27,8 @@ pub(super) fn run(
     skill_profile: Option<bool>,
 ) -> Result<i32, Failure> {
     let project = paths::absolute(project)?;
-    let device = paths::metadata(&project, 3)?
-        .ok_or_else(missing_contract)?
-        .dev();
+    let root = paths::metadata(&project, 3)?.ok_or_else(missing_contract)?;
+    let device = volume(&project, &project, &root)?;
     let files = InputFiles::default();
     let destinations = Destinations {
         project: &project,
@@ -133,7 +131,9 @@ pub(super) fn print_path(path: &Path) -> String {
     let mut display = String::new();
     for chunk in path.as_os_str().as_encoded_bytes().utf8_chunks() {
         for character in chunk.valid().chars() {
-            if character.is_ascii_control() || character == '%' {
+            if cfg!(windows) && character == '\\' {
+                display.push('/');
+            } else if character.is_ascii_control() || character == '%' {
                 let _ = write!(display, "%{:02X}", character as u8);
             } else {
                 display.push(character);
@@ -181,7 +181,7 @@ pub(super) fn check_output(
         .ok_or_else(|| failure(3, &output, "expected existing output directory"))?;
     let destinations = Destinations {
         project: &output,
-        device: info.dev(),
+        device: volume(&output, &output, &info)?,
         inputs: &files,
     };
     destinations.directory(Path::new(".codex"))?;
@@ -201,6 +201,12 @@ struct Destinations<'a> {
     inputs: &'a InputFiles,
 }
 
+/// The volume of the entry at `full`, which a message calls `path`.
+fn volume(full: &Path, path: &Path, info: &Metadata) -> Result<u64, Failure> {
+    let identity = facts::identity(full, info).map_err(|e| failure(3, path, e))?;
+    Ok(identity.volume)
+}
+
 // A device check cannot detect same-device bind mounts.
 fn same_device(path: &Path, project: u64, entry: u64) -> Result<(), Failure> {
     if entry != project {
@@ -211,7 +217,8 @@ fn same_device(path: &Path, project: u64, entry: u64) -> Result<(), Failure> {
 
 impl Destinations<'_> {
     fn directory(&self, path: &Path) -> Result<bool, Failure> {
-        let Some(info) = paths::metadata(&self.project.join(path), 3)? else {
+        let full = self.project.join(path);
+        let Some(info) = paths::metadata(&full, 3)? else {
             return Ok(false);
         };
         if !info.is_dir() {
@@ -222,12 +229,13 @@ impl Destinations<'_> {
             };
             return Err(failure(3, path, detail));
         }
-        same_device(path, self.device, info.dev())?;
+        same_device(path, self.device, volume(&full, path, &info)?)?;
         Ok(true)
     }
 
     fn file(&self, path: &Path) -> Result<Option<Metadata>, Failure> {
-        let Some(info) = paths::metadata(&self.project.join(path), 3)? else {
+        let full = self.project.join(path);
+        let Some(info) = paths::metadata(&full, 3)? else {
             return Ok(None);
         };
         if !info.is_file() {
@@ -238,16 +246,19 @@ impl Destinations<'_> {
             };
             return Err(failure(3, path, detail));
         }
-        same_device(path, self.device, info.dev())?;
-        self.refuse_input_alias(path, &info)?;
-        if info.nlink() > 1 {
+        self.refuse_other_entry(path, &info)?;
+        if facts::shared(&full, &info).map_err(|e| failure(3, path, e))? {
             return Err(failure(3, path, "owned file has more than one hard link"));
         }
         Ok(Some(info))
     }
 
-    fn refuse_input_alias(&self, path: &Path, info: &Metadata) -> Result<(), Failure> {
-        if let Some(input) = self.inputs.borrow().get(&(info.dev(), info.ino())) {
+    /// An entry of another device, or one that is an input under a second name.
+    fn refuse_other_entry(&self, path: &Path, info: &Metadata) -> Result<(), Failure> {
+        let identity = facts::identity(&self.project.join(path), info);
+        let identity = identity.map_err(|e| failure(3, path, e))?;
+        same_device(path, self.device, identity.volume)?;
+        if let Some(input) = self.inputs.borrow().get(&identity) {
             return Err(failure(
                 3,
                 path,
@@ -483,9 +494,8 @@ impl Plan {
                     .as_file()
                     .metadata()
                     .map_err(|e| failure(3, &path, e))?
-                    .mode()
-                    & 0o7777;
-                role_modes.insert(path.clone(), mode);
+                    .permissions();
+                role_modes.insert(path.clone(), facts::mode(&mode));
             }
             files.push((path, target, file, current));
         }
@@ -547,7 +557,7 @@ impl Plan {
                 if let Some((digest, mode)) = self.role_preimages.get(&path) {
                     let info = fs::symlink_metadata(&target).map_err(|e| failure(3, &path, e))?;
                     if !info.is_file()
-                        || info.mode() & 0o7777 != *mode
+                        || facts::mode(&info.permissions()) != *mode
                         || crate::digest::sha256(
                             &fs::read(&target).map_err(|e| failure(3, &path, e))?,
                         ) != *digest
@@ -635,7 +645,7 @@ fn file_matches(path: &Path, info: &Metadata, bytes: &[u8]) -> Result<bool, Fail
 }
 
 fn mode_matches(actual: &Metadata, planned: Option<&Permissions>) -> bool {
-    planned.is_none_or(|mode| actual.mode() & 0o7777 == mode.mode() & 0o7777)
+    planned.is_none_or(|mode| facts::mode(&actual.permissions()) == facts::mode(mode))
 }
 
 fn member_matches(
@@ -646,7 +656,7 @@ fn member_matches(
 ) -> Result<bool, Failure> {
     let full = project.join(path);
     match entry {
-        Entry::Link { target } => {
+        Entry::Link { target, .. } => {
             Ok(info.is_symlink()
                 && fs::read_link(&full).map_err(|e| failure(3, path, e))? == *target)
         }
@@ -671,8 +681,7 @@ impl Replacement {
         if let Some(info) = info {
             let mut pending = vec![(self.path.clone(), info)];
             while let Some((path, info)) = pending.pop() {
-                same_device(&path, destinations.device, info.dev())?;
-                destinations.refuse_input_alias(&path, &info)?;
+                destinations.refuse_other_entry(&path, &info)?;
                 if path == self.path
                     && !info.is_dir()
                     && matches!(self.entries.get(&path), Some(Entry::Directory(_)))
@@ -760,7 +769,9 @@ impl Replacement {
             match entry {
                 Entry::File(bytes, mode) => staging::write_file(&staged, &bytes, mode)?,
                 #[cfg(unix)]
-                Entry::Link { target } => std::os::unix::fs::symlink(target, &staged)?,
+                Entry::Link { target } => staging::link(&target, &staged)?,
+                #[cfg(windows)]
+                Entry::Link { target, directory } => staging::link(&target, directory, &staged)?,
                 Entry::Directory(_) => unreachable!(),
             }
         }
@@ -783,7 +794,11 @@ mod tests {
             let path = root.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, b"original").unwrap();
-            fs::set_permissions(path, Permissions::from_mode(0o640)).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(path, Permissions::from_mode(0o640)).unwrap();
+            }
         }
         Plan {
             directories: ["new-a", "new-a/nested", "new-b"].map(PathBuf::from).into(),
@@ -792,9 +807,7 @@ mod tests {
                     (
                         path.into(),
                         b"replacement".to_vec(),
-                        root.join(path)
-                            .exists()
-                            .then(|| Permissions::from_mode(0o640)),
+                        fs::metadata(root.join(path)).ok().map(|m| m.permissions()),
                     )
                 })
                 .into(),
@@ -815,6 +828,8 @@ mod tests {
                             PathBuf::from("later/link"),
                             Entry::Link {
                                 target: "new".into(),
+                                #[cfg(windows)]
+                                directory: false,
                             },
                         ),
                     ]),
@@ -856,7 +871,7 @@ mod tests {
             };
             result.insert(
                 path.strip_prefix(root).unwrap().into(),
-                (info.mode(), bytes),
+                (facts::mode(&info.permissions()), bytes),
             );
         }
         result
@@ -895,8 +910,13 @@ mod tests {
             let scratch = tempfile::tempdir().unwrap();
             let plan = transaction_fixture(scratch.path());
             let before = snapshot(scratch.path());
-            let first = fs::metadata(scratch.path().join("first")).unwrap();
-            let reused = fs::metadata(scratch.path().join("later/reused")).unwrap();
+            let which = |path: &str| {
+                let path = scratch.path().join(path);
+                let info = fs::metadata(&path).unwrap();
+                let identity = facts::identity(&path, &info).unwrap();
+                (identity, info.modified().unwrap())
+            };
+            let (first, reused) = (which("first"), which("later/reused"));
             let mut count = 0;
             let error = plan
                 .apply_with(scratch.path(), &mut |event, _| {
@@ -912,12 +932,7 @@ mod tests {
             assert!(error.message.contains("synthetic boundary failure"));
             assert_eq!(snapshot(scratch.path()), before, "{boundary} {after}");
             for (path, original) in [("first", first), ("later/reused", reused)] {
-                let restored = fs::metadata(scratch.path().join(path)).unwrap();
-                assert_eq!(restored.ino(), original.ino());
-                assert_eq!(
-                    (restored.mtime(), restored.mtime_nsec()),
-                    (original.mtime(), original.mtime_nsec())
-                );
+                assert_eq!(which(path), original, "{path}");
             }
         }
     }
@@ -1003,6 +1018,7 @@ mod tests {
         assert!(error.message.contains("owned"));
     }
 
+    #[cfg(unix)] // No name on Windows holds such bytes.
     #[test]
     fn check_path_escapes_invalid_utf8_bytes() {
         use std::ffi::OsStr;

@@ -1,6 +1,5 @@
 //! How a fact was reached, asked of the built console on a synthetic project: an automatic
 //! write never ends a stated fact, however often it runs.
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/memory_readers.rs"]

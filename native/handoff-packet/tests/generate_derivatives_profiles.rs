@@ -185,7 +185,6 @@ fn profile_argument_errors_are_usage() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn in_place_and_check_use_the_selected_profile() {
     let scratch = scratch();

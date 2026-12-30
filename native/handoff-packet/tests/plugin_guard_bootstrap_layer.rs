@@ -1,5 +1,4 @@
 //! A plugin-served project gets its central receipt issued on a guard call, then the gate decides.
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/executable.rs"]
@@ -10,14 +9,17 @@ mod guard_answer;
 use std::{
     fs,
     io::Write,
-    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Output},
     time::{Duration, SystemTime},
 };
 
-use handoff_packet::user_runtime_install::sha256_bytes;
+use handoff_packet::{project_path::canonical, user_runtime_install::sha256_bytes};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+#[cfg(windows)]
+use std::os::windows::fs::symlink_file as symlink;
 
 const NATIVE: &str = env!("CARGO_BIN_EXE_project-hooks");
 const GATE: &str = env!("CARGO_BIN_EXE_bootstrap-gate");
@@ -51,6 +53,16 @@ const INVALID: &[u8] =
     b"[BootstrapGate BLOCK] bootstrap is invalid; repair the receipt-bound runtime with setup.sh\n";
 const CENTRAL_INVALID: &[u8] = b"[BootstrapGate BLOCK] bootstrap is invalid\n[BootstrapGate BLOCK] central_form: conversion incomplete; run mir-init plan <root>, then mir-init apply <root>, outside this session\n";
 
+/// Windows has no such right, and finds no program there under a name without an ending.
+fn allow_start(program: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert!(program.is_file());
+}
+
 fn write(path: &Path, bytes: impl AsRef<[u8]>) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, bytes).unwrap();
@@ -72,7 +84,7 @@ struct Project {
 impl Project {
     fn new(declaration: &str) -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let scratch = temp.path().canonicalize().unwrap();
+        let scratch = canonical(temp.path()).unwrap();
         let root = scratch.join("project");
         fs::create_dir_all(root.join(".git")).unwrap();
         for directory in ["home", "tools"] {
@@ -86,13 +98,13 @@ impl Project {
                 scratch.join(MARKER).display()
             );
             executable::write(&path, script).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            allow_start(&path);
         }
         write(&root.join(DECLARATION), declaration);
         let console = scratch.join(CAPABILITIES).join(CONSOLE);
         fs::create_dir_all(console.parent().unwrap()).unwrap();
         executable::write(&console, CONSOLE_BYTES).unwrap();
-        fs::set_permissions(&console, fs::Permissions::from_mode(0o755)).unwrap();
+        allow_start(&console);
         let project = Self {
             _temp: temp,
             scratch,
@@ -129,6 +141,12 @@ impl Project {
 
     fn issued(&self) -> Value {
         let console = self.scratch.join(CAPABILITIES).join(CONSOLE);
+        let mut plugin = json!({"commit": COMMIT, "package_sha256": PACKAGE});
+        let mut console = json!({"executable": console, "sha256": CONSOLE_SHA});
+        // No native console is installed on Windows, so the receipt names none.
+        if cfg!(windows) {
+            (plugin, console) = (Value::Null, Value::Null);
+        }
         json!({
             "schema_version": 1,
             "mode": "central_form",
@@ -136,8 +154,8 @@ impl Project {
             "project_root": self.root.to_str().unwrap(),
             "declaration": {"path": DECLARATION, "sha256": CENTRAL_SHA},
             "policy": null,
-            "plugin": {"commit": COMMIT, "package_sha256": PACKAGE},
-            "console": {"executable": console.to_str().unwrap(), "sha256": CONSOLE_SHA},
+            "plugin": plugin,
+            "console": console,
             "observed": {}
         })
     }
@@ -151,6 +169,11 @@ impl Project {
             .env("TZ", "UTC")
             .env("PWD", &self.root)
             .env("HOME", self.scratch.join("home"))
+            .env("USERPROFILE", self.scratch.join("home"))
+            .env(
+                "SystemRoot",
+                std::env::var_os("SystemRoot").unwrap_or_default(),
+            )
             .env("PATH", self.scratch.join("tools"))
             .env("MIR_CAPABILITY_HOME", self.scratch.join(CAPABILITIES))
             .env("CLAUDE_PROJECT_DIR", &self.root);
@@ -202,6 +225,11 @@ impl Project {
             .env_clear()
             .env("LC_ALL", "C")
             .env("HOME", self.scratch.join("home"))
+            .env("USERPROFILE", self.scratch.join("home"))
+            .env(
+                "SystemRoot",
+                std::env::var_os("SystemRoot").unwrap_or_default(),
+            )
             .env("PATH", self.scratch.join("tools"))
             .env("MIR_CAPABILITY_HOME", self.scratch.join(CAPABILITIES))
             .args(["state", "--protocol", "1"])
@@ -459,6 +487,7 @@ fn manifest_without_receipt_still_gated() {
 // manifest to the guard's pre-check: the guard issues nothing and the gate stays closed. The
 // writer alone reads such a path as no manifest, so without the pre-check a receipt appears.
 #[test]
+#[cfg(unix)] // Windows says that such a path is absent, and it is.
 fn manifest_path_error_still_gated() {
     let project = Project::converted();
     write(&project.root.join("config"), "");

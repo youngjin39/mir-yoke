@@ -1,9 +1,12 @@
-#![cfg(unix)]
-
 use handoff_packet::central_receipt::{Issue, issue_with_console};
+use handoff_packet::project_path::canonical;
 use handoff_packet::user_runtime_install::sha256_bytes;
 use serde_json::{Value, json};
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+#[cfg(windows)]
+use std::os::windows::fs::symlink_dir as symlink;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use tempfile::TempDir;
@@ -42,7 +45,7 @@ impl Fixture {
     /// A converted project: a Git root, the central declaration and an ignored `.mir`.
     fn converted() -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let base = temp.path().canonicalize().unwrap();
+        let base = canonical(temp.path()).unwrap();
         let project = base.join("project");
         fs::create_dir_all(project.join(".git")).unwrap();
         put(&project, DECLARATION, CENTRAL);
@@ -98,21 +101,21 @@ fn issue_on_converted() {
     assert_eq!(fixture.issue(None, false), Issue::Issued);
     let expected = format!(
         concat!(
-            r#"{{"console":{{"executable":"{console}","sha256":"{console_sha}"}},"#,
+            r#"{{"console":{{"executable":{console},"sha256":"{console_sha}"}},"#,
             r#""declaration":{{"path":"harness/project-hooks.json","sha256":"{central}"}},"#,
             r#""mode":"central_form","observed":{{}},"#,
             r#""plugin":{{"commit":"{commit}","package_sha256":"{package}"}},"#,
             r#""policy":{{"path":"harness/project-policy.json","sha256":"{policy}"}},"#,
-            r#""project_root":"{root}","schema_version":1,"status":"ready"}}"#,
+            r#""project_root":{root},"schema_version":1,"status":"ready"}}"#,
             "\n"
         ),
-        console = fixture.console().display(),
+        console = json!(fixture.console()),
         console_sha = CONSOLE_SHA,
         central = CENTRAL_SHA,
         commit = COMMIT,
         package = PACKAGE,
         policy = POLICY_SHA,
-        root = fixture.project.display(),
+        root = json!(fixture.project),
     );
     assert_eq!(String::from_utf8(fixture.bytes()).unwrap(), expected);
     let names: Vec<_> = fs::read_dir(fixture.project.join(".mir"))
@@ -245,7 +248,7 @@ fn linked_mir_not_issued() {
     let fixture = Fixture::converted();
     let elsewhere = fixture.base.join("elsewhere");
     fs::create_dir(&elsewhere).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, fixture.project.join(".mir")).unwrap();
+    symlink(&elsewhere, fixture.project.join(".mir")).unwrap();
     assert_eq!(fixture.issue(None, true), Issue::NotIssued("linked-mir"));
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
 }

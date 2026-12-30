@@ -1,6 +1,7 @@
 //! Version 1 state determination only. The pinned shell remains the caller.
 //! Receipt/manifest objects tolerate unknown fields and use the last duplicate
 //! key, like jq. Shared by state and enforcement without a subprocess hop.
+use crate::project_path::canonical;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::{
@@ -64,15 +65,17 @@ pub(super) fn logical_directory(path: &Path) -> Option<std::path::PathBuf> {
             _ => logical.push(component.as_os_str()),
         }
     }
-    fs::canonicalize(logical).ok()
+    canonical(&logical).ok()
 }
+/// A path of another system: the shell cannot open it. Windows opens all of these.
 fn unsupported(path: &str) -> bool {
-    path.contains('\\')
-        || path.chars().any(char::is_control)
-        || (path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic())
+    let of_windows = path.contains('\\')
+        || (path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic());
+    path.chars().any(char::is_control) || of_windows && !cfg!(windows)
 }
 fn relative(path: &str) -> bool {
     !path.starts_with('/')
+        && !(cfg!(windows) && path.contains(['\\', ':']))
         && !path.starts_with("../")
         && !path.contains("/../")
         && !path.ends_with("/..")
@@ -230,7 +233,9 @@ fn runtime(root: &Path, cli: &Value) -> bool {
     let cli_name = raw(&cli["executable"], "");
     let path = Path::new(&cli_name);
     // Compares the parts of both paths, so no spelling of either hides a program in the project.
-    if path.starts_with(root) {
+    // Windows has more spellings than the parts show: another letter case, a short name.
+    let real = |path| canonical(path).unwrap_or_default();
+    if path.starts_with(root) || cfg!(windows) && real(path).starts_with(real(root)) {
         return false;
     }
     if !executable(path) || !matches_hash(path, &cli["sha256"]) {
@@ -365,8 +370,7 @@ pub fn central_facts_hold(root: &Path, receipt: &Value) -> bool {
 fn central(root: &Path, receipt: &Value) -> bool {
     receipt["schema_version"] == 1
         && !linked(&root.join(".mir"))
-        && fs::canonicalize(root)
-            .is_ok_and(|real| real.to_str() == receipt["project_root"].as_str())
+        && canonical(root).is_ok_and(|real| real.to_str() == receipt["project_root"].as_str())
         && central_facts_hold(root, receipt)
 }
 pub fn central_context(root: &Path) -> bool {
@@ -386,7 +390,7 @@ pub fn evaluate(root: &Path) -> (Value, i32) {
     let Some(root_text) = root.to_str() else {
         return unsupported_result();
     };
-    if cfg!(windows) || unsupported(root_text) {
+    if unsupported(root_text) {
         return unsupported_result();
     }
     let receipt_path = root.join(".mir/bootstrap-receipt.json");

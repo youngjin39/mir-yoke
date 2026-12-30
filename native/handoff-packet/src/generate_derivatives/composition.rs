@@ -348,14 +348,12 @@ impl Composition {
                     .text(Path::new(&path))?
                     .replace("\r\n", "\n")
                     .replace('\r', "\n");
-                #[cfg(unix)]
+                let file = inputs.root.join(&path);
+                if let Some(info) = super::paths::metadata(&file, 1)?
+                    && super::facts::shared(&file, &info)
+                        .map_err(|e| failure(1, Path::new(&path), e))?
                 {
-                    use std::os::unix::fs::MetadataExt;
-                    if super::paths::metadata(&inputs.root.join(&path), 1)?
-                        .is_some_and(|m| m.nlink() > 1)
-                    {
-                        return Err(invalid("linked agent instruction prefix"));
-                    }
+                    return Err(invalid("linked agent instruction prefix"));
                 }
                 if text.trim().is_empty() {
                     return Err(invalid("empty agent instruction prefix"));

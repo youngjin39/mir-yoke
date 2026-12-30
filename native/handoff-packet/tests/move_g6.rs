@@ -1,6 +1,5 @@
 //! The vectors of text chunks: the size of a repair, a repair in parts, and the texts of
 //! one request.
-#![cfg(unix)]
 #![forbid(unsafe_code)]
 
 #[path = "support/memory_readers.rs"]
