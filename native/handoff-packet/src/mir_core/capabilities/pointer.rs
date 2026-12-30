@@ -1,5 +1,7 @@
 //! `~/.local/state/mir/capability-home`: where the console of the account is, for a shell that does
-//! not know the capability home. A throwaway home never writes the one of the account.
+//! not know the capability home. A throwaway home never writes the one of the account. macOS and Linux
+//! say whose home it is, so a throwaway one gets no record; on Windows the home is USERPROFILE, for
+//! the readers of the record too, so a throwaway one has its own.
 #![forbid(unsafe_code)]
 use super::files::{object, random, text};
 use crate::account_console::{MAX_HOME_BYTES, below, valid_home};

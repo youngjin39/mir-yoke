@@ -150,6 +150,17 @@ def test_the_installation_tells_what_becomes_visible(tmp_path, release, home):
     forget_the_trial()
 
 
+def test_a_trial_that_has_only_another_home_is_refused(person, release):
+    """HOME is a throwaway folder, but the programs take USERPROFILE, the home of the account.
+    There is no `--agreed`, so nothing would be written without the refusal either."""
+    profile = os.environ["USERPROFILE"]
+    for spelled in (profile, profile.replace("\\", "/") + "/"):
+        person.environment |= {"HOME": str(person.home), "USERPROFILE": spelled}
+        done = person.run(release, "--from", release)
+        assert done.returncode == 1 and "a trial needs a USERPROFILE of its own" in done.stderr
+    assert list(person.files()) == [".claude/settings.json"]
+
+
 def test_a_running_program_stops_neither_an_update_nor_the_way_back(person, release):
     more = ("handoff-packet",)  # it waits for its input
     first = publish(release.parent, "v9.5.0", more=more)

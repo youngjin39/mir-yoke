@@ -1118,6 +1118,19 @@ fn status_of_the_usual_home() {
     let outcome = Console::with_python(LOUD).run(&case);
     assert_eq!(outcome["stdout"]["json"]["reason"], "busy", "{outcome}");
 }
+/// Nothing can be at such a place, so a record that names it is only described; that is the case
+/// `unenrolled/receipt-of-another-place`. A writer gets no file there either.
+#[cfg(windows)]
+#[test]
+fn a_home_that_windows_cannot_name_is_refused() {
+    let console = Console::with_python(LOUD);
+    for home in ["<root>/a<b", "<root>/a<b/cap", "<root>/a?/cap"] {
+        let outcome = console.run(&json!({"name": "", "remote": "A", "state": "clean",
+            "argv": ["sync", "--apply"], "edit": {}, "env": {"MIR_CAPABILITY_HOME": home}}));
+        assert_eq!(outcome["exit"], 1, "{home}: {outcome:#}");
+        assert_eq!(outcome["changes"], json!({}), "{home}: {outcome:#}");
+    }
+}
 /// The home of the account names the console, for the programs that know no capability home.
 #[cfg(windows)]
 #[test]

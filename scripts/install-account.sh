@@ -9,6 +9,7 @@
 # It needs Git and both clients, signed in, and on Linux curl. It needs no Python, no uv and no Rust.
 # Without a terminal it shows the plan and ends with a value; the same command with `--agreed <value>` does that plan.
 # `--from <folder>` reads the release from a folder in place of GitHub. `--trial` allows a HOME that is not the one of the account.
+# On Windows the home is USERPROFILE, whatever HOME says, and `--trial` needs another one than that of the account.
 # On Windows start it with the bash of Git for Windows. The one in System32 is WSL, a Linux of its own.
 set -euo pipefail
 
@@ -83,8 +84,12 @@ if [ "$TARGET" = x86_64-pc-windows-msvc ]; then
   find() { /usr/bin/find "$@"; }                                        # Windows has another program of this name
   # The policy for scripts concerns files, not such a command.
   powershell() { powershell.exe -NoProfile -NonInteractive -Command "$1" </dev/null; }
-  [ -n "$TRIAL" ] || powershell "if ([Environment]::GetFolderPath('UserProfile') -ne \$env:USERPROFILE.TrimEnd('\\')) { exit 3 }" || [ $? != 3 ] ||
-    die "USERPROFILE is $HOME, but the home of this account is another one"
+  asked="[Environment]::GetFolderPath('UserProfile') -eq \$env:USERPROFILE.Replace('/', '\\').TrimEnd('\\')" own=0
+  powershell "if ($asked) { exit 4 } else { exit 3 }" || own=$?
+  case "$own$TRIAL" in
+    3) die "USERPROFILE is $HOME, but the home of this account is another one" ;;
+    41) die "a trial needs a USERPROFILE of its own; $HOME is the home of this account" ;;
+  esac
 else
   : "${HOME:?}"
   eval "ACCOUNT_HOME=~$(id -un)"

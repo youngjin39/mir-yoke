@@ -163,12 +163,7 @@ impl Host for ProductionHost {
                     resolved.push(part);
                     match fs::canonicalize(&resolved) {
                         Ok(path) => resolved = path,
-                        Err(e)
-                            if matches!(
-                                e.kind(),
-                                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                            ) =>
-                        {
+                        Err(e) if crate::adoption_fs::absent(&e) => {
                             // canonicalize cannot follow a dangling link, but non-strict
                             // pathlib resolution still resolves its lexical target.
                             if let Ok(target) = fs::read_link(&resolved) {
@@ -487,4 +482,23 @@ fn validate_schema(
     _instance_repr: Option<&str>,
 ) -> Result<(), Error> {
     super::schema::validate(&value.to_string(), &schema.to_string())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// A place in a record that is not there keeps its name, on Windows also one that no file has.
+    #[test]
+    fn a_place_that_cannot_be_there_keeps_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = crate::supply::plain(folder.path().canonicalize().unwrap());
+        fs::write(root.join("file"), "").unwrap();
+        for below in ["gone/below", "file/below", "<x>", "a|b/below", "a?/../gone"] {
+            let place = ProductionHost::default().resolve(&root.join(below));
+            let expected = root.join(below.rsplit("../").next().unwrap());
+            assert_eq!(place.unwrap(), expected, "{below}");
+        }
+    }
 }
