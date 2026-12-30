@@ -27,6 +27,7 @@ pub use surfaces::{
 mod authored_text;
 #[path = "bootstrap_release.rs"]
 mod release;
+pub(crate) use authored::why;
 pub use authored::{
     CommandOutput, CommandRequest, ensure_authored_files, reset_provider_contract_state,
     reset_provider_task_state, validate_existing_profile,

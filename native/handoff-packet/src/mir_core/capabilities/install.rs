@@ -5,7 +5,7 @@ use super::enrollment::State;
 use super::files::{folder, refused, rows};
 use super::reader::Reader;
 use super::runtime::{RUNTIMES, listed_rows, row_name, row_path};
-use crate::mir_cli::bootstrap::{Error, Host};
+use crate::mir_cli::bootstrap::{Error, Host, why};
 use crate::python_json::{self, Value, python_strip};
 use std::path::Path;
 
@@ -221,11 +221,9 @@ pub fn derive(at: &Reader, disk: &mut Disk<impl Host>) -> Result<(), Error> {
     if code == 0 {
         return Ok(());
     }
-    let details = [python_strip(&told), python_strip(&printed), "unknown error"];
-    let detail = details.into_iter().find(|detail| !detail.is_empty());
-    let detail = detail.unwrap_or_default();
     Err(refused(format!(
-        "agent derivative regeneration failed: {detail}"
+        "agent derivative regeneration failed: {}",
+        why(&told, &printed)
     )))
 }
 /// Beside each `CLAUDE.md` of these folders the script writes an `AGENTS.md`.
