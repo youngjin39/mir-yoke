@@ -812,6 +812,7 @@ pub fn _adr_slug(path: &str) -> String {
     }
 }
 pub fn _is_never_ingested(path: &str) -> bool {
+    let path = crate::windows_path::shown(path);
     NEVER_INGEST_PREFIXES
         .iter()
         .any(|prefix| path.starts_with(prefix))

@@ -123,7 +123,10 @@ fn five_kits_seed_only_references_and_repeat_preserves_bytes() {
                 .find(|row| row["check"]["command"] == json!({"kit":key}))
                 .unwrap();
             assert_eq!(row["resolved"], record["commands"][key]);
-            assert_eq!(row["effective"], "blocked");
+            // The first one starts `scripts/mir.sh`, which has no right to run here. Windows has no
+            // such right, and Git Bash starts the script.
+            let starts = cfg!(windows) && key == "generated_parity";
+            assert_eq!(row["effective"], ["blocked", "auto"][usize::from(starts)]);
         }
         let repeat = init(&root, &["apply", "--tests"]);
         assert!(repeat.status.success(), "{repeat:?}");

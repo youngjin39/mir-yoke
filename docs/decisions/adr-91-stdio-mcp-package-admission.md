@@ -816,3 +816,21 @@ In the one-command installation on a Mac the yes to the plan approves `mir-mcp` 
 the installer writes the local file of acknowledgements and a record of the yes. The rule and its limits stand in the
 amendment of the same date of [ADR-88](adr-88-active-plugin-component-admission.md). "A human locally acknowledges the computed tree
 SHA256" of §4.8 and the local file as the only source that the console reads hold as before.
+
+## Amendment: 2026-12-30 — Git for Windows in the folder that its installer recorded
+
+The amendment of 0.13.43 fixed Git on Windows to two programs below `C:\Program Files\Git`. Git installed for one
+account or on another drive lies elsewhere, and there every answer about Git was `E_GIT`. The owner decided that the
+native server may also use the folder that the installer of Git recorded.
+
+- **Order.** The usual folder comes first, as before. Then come the values `InstallPath` of `SOFTWARE\GitForWindows` in
+  the registry, first of the computer, then of the account. In each folder the server looks for `ucrt64\bin\git.exe`,
+  then for `mingw64\bin\git.exe`. Without any of them Git stays unavailable (`E_GIT`).
+- **What stays out.** No `PATH`, no other variable of the environment and no wrapper `cmd\git.exe`. A folder that is
+  relative or lies on another computer is refused.
+- **Price.** The entry of the account can be written without administrator rights; the usual folder cannot. A program
+  that already runs as this account can thus name another Git for the server, where no Git lies in the usual folder. The
+  protection is a little weaker than with the usual folder only. This price was named to the owner before the decision.
+- **The Python server** keeps the two fixed programs.
+- **Evidence.** The order and the refusals are tested on every system. That the installer writes these values is tested
+  on Windows only.

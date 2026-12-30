@@ -14,11 +14,16 @@ use std::{
 /// A path in a message: on Windows with `/` only, which every shell and program there takes.
 pub fn shown(path: impl Display) -> String {
     let path = path.to_string();
-    if cfg!(windows) {
-        path.replace('\\', "/")
-    } else {
-        path
+    if cfg!(windows) { slashes(&path) } else { path }
+}
+
+/// The same path with `/`, and without the start with which Windows gives back a path that it resolved.
+fn slashes(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    if let Some(share) = path.strip_prefix("//?/UNC/") {
+        return format!("//{share}");
     }
+    path.strip_prefix("//?/").unwrap_or(&path).into()
 }
 
 /// The folders that a word can name by a variable, with `/` between the parts.
@@ -323,6 +328,19 @@ mod tests {
             home: "C:/People/me".into(),
             temp: "C:/People/me/AppData/Local/Temp".into(),
             project: r"C:\Work\p".into(),
+        }
+    }
+
+    #[test]
+    fn a_message_has_the_path_that_a_person_knows() {
+        for (path, told) in [
+            (r"\\?\C:\a b\c.md", "C:/a b/c.md"),
+            (r"\\?\UNC\server\share\c.md", "//server/share/c.md"),
+            (r"\\server\share\c.md", "//server/share/c.md"),
+            (r"C:\a\c.md.", "C:/a/c.md."),
+            (r"notes\c.md", "notes/c.md"),
+        ] {
+            assert_eq!(slashes(path), told);
         }
     }
 

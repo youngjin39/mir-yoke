@@ -80,7 +80,7 @@ jobs:
       - name: The Git of the MCP server
         if: ${{ !cancelled() }}
         working-directory: native/mir-mcp
-        run: cargo test --locked git::
+        run: "cargo test --locked git::"
 
   # A job of its own: its commands destroy what they name, in a throwaway folder and as an account without rights over the
   # machine. The test ends when that account can write to Windows, or when something outside of its folder is gone.

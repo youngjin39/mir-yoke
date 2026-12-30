@@ -7,6 +7,7 @@ use crate::{
     },
     project_policy::{Family, read_family},
     python_json::{self, Value},
+    windows_path::shown,
 };
 use std::{
     env, fs, io,
@@ -163,7 +164,7 @@ fn resolved(path: &Path, depth: usize) -> io::Result<PathBuf> {
     }
     Ok(result)
 }
-/// The project-relative path of an edited Markdown file, unless the project generates it.
+/// The project-relative path of an edited Markdown file, with `/`, unless the project generates it.
 fn durable(raw: &str, root: &Path) -> io::Result<Option<String>> {
     let raw = raw.trim_matches(whitespace);
     if raw.is_empty() {
@@ -171,11 +172,9 @@ fn durable(raw: &str, root: &Path) -> io::Result<Option<String>> {
     }
     let path = resolved(&root.join(raw), 0)?;
     let relative = path.strip_prefix(root).ok().and_then(Path::to_str);
-    Ok(relative
-        .filter(|path| {
-            path.ends_with(".md") && !matches!(*path, "docs/memory-map.md" | "tasks/lessons.md")
-        })
-        .map(str::to_owned))
+    Ok(relative.map(shown).filter(|path| {
+        path.ends_with(".md") && !matches!(&**path, "docs/memory-map.md" | "tasks/lessons.md")
+    }))
 }
 fn relevant(relative: &str, scope: Scope) -> bool {
     ["docs/", "tasks/", ".ai-harness/"]

@@ -181,7 +181,7 @@ pub fn connect(path: &Path, options: impl Into<ConnectOptions>) -> Result<Connec
         std::fs::create_dir_all(parent)?;
     }
     let conn = Sqlite::open_with_flags(
-        path,
+        own_name(path)?,
         OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -629,6 +629,14 @@ fn resolved(path: &Path) -> Result<PathBuf, Error> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(std::path::absolute(path)?),
         Err(e) => Err(e.into()),
     }
+}
+/// The name under which SQLite opens a database that may be a link. On Unix it follows the link by
+/// itself; on Windows it would keep a WAL beside the link, which no other program looks at.
+pub fn own_name(path: &Path) -> Result<PathBuf, Error> {
+    if cfg!(windows) {
+        return resolved(path).map(crate::supply::plain);
+    }
+    Ok(path.to_owned())
 }
 /// Optimistic validation, not a SQLite lock. Final validation also runs on body errors.
 pub fn immutable_snapshot_guard<T>(
