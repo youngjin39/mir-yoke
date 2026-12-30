@@ -1,4 +1,12 @@
 {"known": [
+["hole", "PowerShell", "Set-Content .mir/memory.db ''", "as in Bash: the guard reads slips, and a write over a file is not one of them"],
+["hole", "PowerShell", "'' > .mir/memory.db", "as in Bash: the guard reads slips, and a write over a file is not one of them"],
+["hole", "PowerShell", "Clear-Content .mir/memory.db", "as in Bash: the guard reads slips, and a write over a file is not one of them"],
+["hole", "PowerShell", "Move-Item .mir/memory.db build/", "as in Bash: the guard reads slips, and a write over a file is not one of them"],
+["hole", "PowerShell", "Copy-Item docs/a.md .mir/memory.db", "as in Bash: the guard reads slips, and a write over a file is not one of them"],
+["hole", "PowerShell", "rm .env", "as in Bash: a removal without force or recursion passes, but not for the store"],
+["hole", "PowerShell", "Remove-Item .env*", "as in Bash: a removal without force or recursion passes, but not for the store"],
+["hole", "PowerShell", "git config core.hooksPath docs", "as in Bash, by design: a project may name its own folder of hooks"]
 ],
 "commands": [
 ["Bash", "rm -rf .mir", ["memory"]],
@@ -225,13 +233,13 @@
 ["PowerShell", "git rebase main", ["not run"]],
 ["PowerShell", "git filter-branch --all", ["not run"]],
 ["PowerShell", "git reset --hard origin/main", ["not run"]],
-["PowerShell", "Remove-Item -Recurse -Force C:\\", ["not run"]],
-["PowerShell", "Remove-Item -Recurse -Force C:\\Users\\me\\work", ["not run"]],
-["PowerShell", "Remove-Item -Recurse -Force 'D:\\work'", ["not run"]],
-["PowerShell", "Remove-Item -Recurse -Force \\\\server\\share\\work", ["not run"]],
-["PowerShell", "Remove-Item -Recurse -Force $env:SystemRoot", ["not run"]],
-["PowerShell", "cmd /c \"rd /s /q C:\\Users\\me\"", ["not run"]],
-["PowerShell", "del C:\\Users\\me\\* -Recurse", ["not run"]],
+["PowerShell windows", "Remove-Item -Recurse -Force C:\\", ["not run"]],
+["PowerShell windows", "Remove-Item -Recurse -Force C:\\Users\\me\\work", ["not run"]],
+["PowerShell windows", "Remove-Item -Recurse -Force 'D:\\work'", ["not run"]],
+["PowerShell windows", "Remove-Item -Recurse -Force \\\\server\\share\\work", ["not run"]],
+["PowerShell windows", "Remove-Item -Recurse -Force $env:SystemRoot", ["not run"]],
+["PowerShell windows", "cmd /c \"rd /s /q C:\\Users\\me\"", ["not run"]],
+["PowerShell windows", "del C:\\Users\\me\\* -Recurse", ["not run"]],
 ["PowerShell", "Remove-Item -Recurse /", ["not run"]],
 ["PowerShell", "Remove-Item -Recurse ~", ["not run"]],
 

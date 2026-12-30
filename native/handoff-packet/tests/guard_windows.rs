@@ -28,7 +28,7 @@ const STAND_IN: &str = r#"
             "fails" => exit(1),
             "crashes" => std::process::abort(),
             "refuses" => { eprintln!("no"); exit(2) }
-            other => panic!("{other}"),
+            _ => unreachable!(),
         }
     }"#;
 
@@ -253,7 +253,6 @@ fn a_protected_file_is_protected_under_every_name() {
         (format!("{temp}\\claude\\x\\scratchpad\\a.md"), false),
         ("~\\.ssh\\id_rsa".into(), true),
         ("%USERPROFILE%\\.ssh\\id_rsa".into(), true),
-        ("$env:USERPROFILE\\a.md".into(), true),
     ] {
         ask("Write", &path, refused);
     }

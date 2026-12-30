@@ -242,7 +242,7 @@ fn the_guard_knows_what_a_command_does() {
     let project = if cfg!(windows) {
         world.join("project")
     } else {
-        "/Users/x/project".into()
+        "/srv/project".into()
     };
     let refused = all(&rows, |_, (tool, codex, text, _)| {
         refuses(&world, &plugin, tool, *codex, &written(text, &project))
@@ -366,8 +366,14 @@ mod really {
                 assert!(said.starts_with(&inside), "{shell:?} {place}: {said}");
             }
         }
-        for place in ["~", "$HOME", "$USERPROFILE", "$TEMP", "$PWD"] {
-            let text = format!("cygpath -am {place} || cygpath -am \"{place}\"");
+        for place in [
+            "~",
+            "\"$HOME\"",
+            "\"$USERPROFILE\"",
+            "\"$TEMP\"",
+            "\"$PWD\"",
+        ] {
+            let text = format!("cygpath -am {place}");
             let said = run(&first, &shells("Bash")[0], &text);
             let said = said.trim().to_lowercase();
             assert!(said.starts_with(&inside), "bash {place}: {said}");

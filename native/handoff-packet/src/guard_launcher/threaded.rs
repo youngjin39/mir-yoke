@@ -3,6 +3,7 @@
 //! answer within the budget, status 0 or 2 of a worker that named itself, and nothing left running.
 //! Only the start of the worker knows Windows, so the tests run on every system.
 use super::*;
+use crate::guard_start::REMEDY;
 use crate::plugin_pre_tool_entry::{
     EVENT_READ_REFUSAL, delegation_decision, extract_tool_name, read_event,
 };
@@ -266,7 +267,7 @@ pub(super) fn answer(outcome: Result<Outcome, Verdict>) -> (Verdict, bool) {
                 LauncherFailure::Timeout => "the worker gave no answer in time",
             };
             let line = format!(
-                "[mir] the central guard did not check this call: {reason}. Tell the user when it happens again."
+                "[mir] the central guard did not check this call: {reason}. Tell the user when it happens again. {REMEDY}"
             );
             let said = crate::plugin_pre_tool_entry::with_context("", "PreToolUse", &line);
             let verdict = Verdict {

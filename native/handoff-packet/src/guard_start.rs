@@ -12,6 +12,9 @@ use std::{
 /// The longest wait for the answer to `--mir-warmup`, which starts no worker and reads nothing.
 const LIMIT: Duration = Duration::from_secs(2);
 
+/// What a person does about a guard that does not start or gives no answer.
+pub const REMEDY: &str = "Remedy: reinstall the pinned mir-lifecycle-hooks release.";
+
 /// The line for a session of a project whose declaration `served`s the guard, or `None` when the
 /// guard starts, or when this program does not know where it lies.
 pub fn session_notice(served: bool) -> Option<String> {
@@ -24,7 +27,7 @@ pub fn session_notice(served: bool) -> Option<String> {
         LIMIT,
     )?;
     Some(format!(
-        "[mir] central guard not working: guard-launcher {fault}; tool calls run without the central guard. Remedy: reinstall the pinned mir-lifecycle-hooks release."
+        "[mir] central guard not working: guard-launcher {fault}; tool calls run without the central guard. {REMEDY}"
     ))
 }
 

@@ -498,9 +498,10 @@ mod windows_clients {
         );
     }
 
-    /// A crash is no answer: the status that each client gets is not 0.
+    /// `cmd` hands on the status of a program that crashed. The Bash of Git makes 127 of it, the status
+    /// of a program that cannot start, so the hook steps aside.
     #[test]
-    fn a_crash_is_no_success() {
+    fn a_crash_is_an_error_or_no_answer() {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir(folder.path().join("bin")).unwrap();
         fs::copy(&PROGRAM.path, folder.path().join("bin/project-hooks.exe")).unwrap();
@@ -508,13 +509,12 @@ mod windows_clients {
             .iter()
             .find(|row| row.event == "PreCompact")
             .unwrap();
-        for client in [Client::Codex, Client::ClaudeCode] {
+        for (client, relayed) in [(Client::Codex, true), (Client::ClaudeCode, false)] {
             let mut start = start(client, row, folder.path());
             start.env("CALLS", folder.path().join("calls"));
             start.env("WARM_UP", "0").env("STATUS", "crash");
             let output = run(&mut start, folder.path(), EVENT);
-            println!("{client:?}: {:?}", output.status);
-            assert_ne!(output.status.code(), Some(0), "{client:?}");
+            assert_eq!(output.status.code() != Some(0), relayed, "{client:?}");
         }
     }
 

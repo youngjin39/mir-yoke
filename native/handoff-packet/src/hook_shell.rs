@@ -1,5 +1,9 @@
 //! Which shell reads the text of a tool call. Client, tool and system decide it, never the text.
-use crate::windows_path::{Places, spelled, without_endings};
+use crate::{
+    power_read,
+    shell_read::starts,
+    windows_path::{Places, spelled, without_endings},
+};
 use std::path::{Path, PathBuf};
 
 /// The `commandWindows` texts of the plugin set it to `codex`. Only Codex starts these texts.
@@ -88,7 +92,7 @@ impl Reading {
         let (bash, written) = match shell {
             Shell::Bash => (command.to_owned(), command.to_owned()),
             Shell::PowerShell => {
-                let bash = crate::power_read::as_bash(command);
+                let bash = power_read::as_bash(command);
                 let written = format!("{command}\n{bash}");
                 (bash, written)
             }
@@ -100,7 +104,15 @@ impl Reading {
                 written,
             });
         }
-        let bash = without_endings(&bash);
+        let mut bash = without_endings(&bash);
+        let mut inner = Vec::new();
+        let _ = starts(&bash, (), |start, ()| {
+            inner.extend(power_read::started_shell(start.name, start.args));
+            false
+        });
+        for text in inner {
+            bash = format!("{bash}\n{text}");
+        }
         Some(Text {
             spelled: spelled(&bash, &self.places).into(),
             bash,
