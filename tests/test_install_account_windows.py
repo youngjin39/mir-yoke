@@ -10,7 +10,6 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -239,11 +238,3 @@ def test_the_policy_for_scripts_does_not_matter(person, release):
     )  # fmt: skip
     assert done.returncode == 3, done.stderr
     assert b"Nothing was written." in done.stdout
-
-
-def test_the_script_names_no_folder_with_a_slash_of_git_bash(person, release):
-    """The record of the approval and the pointer are read by programs of Windows."""
-    assert person.install(release).returncode == 0
-    pointer = (person.home / ".local/state/mir/capability-home").read_text(encoding="utf-8")
-    assert Path(pointer.rstrip("\n")) == person.programs.parents[3]
-    assert pointer[1:3] == ":\\"

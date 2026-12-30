@@ -475,6 +475,25 @@ def test_an_installation_made_another_way_is_left_alone(person, release, file, t
     assert person.files() == before
 
 
+def test_the_folder_that_the_console_recorded_is_found_again(person, release, tmp_path):
+    """The console writes this record in the home of an account, never in a throwaway one."""
+    place = tmp_path / "a place" / "capabilities"
+    person.environment["MIR_CAPABILITY_HOME"] = str(place)
+    assert person.install(release).returncode == 0
+    del person.environment["MIR_CAPABILITY_HOME"]
+    record = person.home / ".local/state/mir/capability-home"
+    record.parent.mkdir(parents=True)
+    record.write_text(f"{place}\n", encoding="utf-8", newline="\n")
+    commit = json.loads((place / "active.json").read_text())["commit"]
+    shown = person.run(release, "--from", release)
+    assert shown.returncode == 3, shown.stderr
+    assert f"now        {commit}" in shown.stdout
+    asked = person.run(release, "back")
+    gone = person.run(release, "back", "--agreed", asked.stdout.split()[-1])
+    assert gone.returncode == 0, gone.stderr
+    assert not record.exists() and not place.exists()
+
+
 @unix
 @pytest.mark.parametrize("sign", ["SIGINT", "SIGHUP", "SIGKILL"])
 def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, sign):

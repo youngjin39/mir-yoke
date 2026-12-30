@@ -15041,13 +15041,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account.py",
-      "sha256": "9824040e5a9a54fe39f618a2912cb0c75b8be0bc55e833794d49a28938b9ce67"
+      "sha256": "3fd7648cbd2c15f0e6453fbfa71f1f9cc824b9fa7c5bd45bde811cba15214d6f"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_windows.py",
-      "sha256": "da88e3777a8d04ecec18fd8bd4e28fafbe4e4960cc0aac223306bd3005e99156"
+      "sha256": "caeb670c1c127a248e7a32c28f4bd662bcd601803a3317b49c71ce291e69a155"
     },
     {
       "classification": "template-maintainer-tool",
