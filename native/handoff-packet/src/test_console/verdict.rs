@@ -1,5 +1,5 @@
 //! What a framework's own report says, read together with how the command ended.
-use super::run::Ended;
+use super::child::Ended;
 use crate::executor_worktree::redact_secret_like_content;
 use serde::Serialize;
 use serde_json::Value;
@@ -357,6 +357,12 @@ fn flutter(text: &str, report: &mut Report) {
                 let path = suite.and_then(|s| s["path"].as_str()).unwrap_or("");
                 let inside = Path::new(path).strip_prefix(report.cwd);
                 let path = inside.ok().and_then(Path::to_str).unwrap_or(path);
+                // One name of a test on every system; Flutter takes it like this on Windows too.
+                let path = if cfg!(windows) {
+                    &path.replace('\\', "/")
+                } else {
+                    path
+                };
                 let name = test["name"].as_str().unwrap_or("");
                 // Only the loading of a file is in no group.
                 let phase = if test["groupIDs"].as_array().is_some_and(Vec::is_empty) {

@@ -8,7 +8,9 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+// This test starts its program by itself.
 #[cfg(windows)]
+#[allow(dead_code)]
 #[path = "../src/executor_hooks_windows.rs"]
 mod process_job;
 

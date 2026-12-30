@@ -57,7 +57,8 @@ fn scratch() -> tempfile::TempDir {
 fn invocation(project: &Path, output: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_mir"));
     command
-        .current_dir(output.ancestors().find(|path| path.is_dir()).unwrap())
+        // Windows renames no folder that somebody works in, so not the output folder itself.
+        .current_dir(output.ancestors().skip(1).find(|p| p.is_dir()).unwrap())
         .arg("generate-derivatives")
         .arg("--output-root")
         .arg(output)

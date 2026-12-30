@@ -126,8 +126,6 @@ fn assert_b11_rows(actual: &Value, expected: &Value, project: &Project) {
 }
 
 fn assert_ingest_output(out: &Output, code: i32, stdout: &str, stderr: &str) {
-    #[cfg(windows)]
-    let (stdout, stderr) = (stdout.replace('\n', "\r\n"), stderr.replace('\n', "\r\n"));
     assert_eq!(out.status.code(), Some(code), "{out:?}");
     assert_eq!(out.stdout, stdout.as_bytes(), "{out:?}");
     assert_eq!(out.stderr, stderr.as_bytes(), "{out:?}");

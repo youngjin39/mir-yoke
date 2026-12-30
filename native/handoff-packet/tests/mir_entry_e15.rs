@@ -2,11 +2,9 @@
 #[path = "support/executable.rs"]
 mod executable;
 use serde_json::Value;
-use std::{
-    fs,
-    process::Command,
-    time::{Duration, Instant},
-};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
+use std::{fs, process::Command};
 
 fn scratch() -> tempfile::TempDir {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/mig-scratch/Y-E15");

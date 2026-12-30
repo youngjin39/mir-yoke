@@ -1,10 +1,22 @@
 use super::contract::{Check, Command, KEYS, id};
-use crate::{adoption_fs, mir_core::capabilities::mcp::closed_json_bytes};
+use crate::{adoption_fs, hook_shell, mir_core::capabilities::mcp::closed_json_bytes};
 use serde_json::Value;
 use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
+    process,
 };
+
+/// What Windows starts by itself, in the order in which it looks for a bare name.
+const ENDINGS: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
+/// What Git Bash starts there.
+const SCRIPT: &str = ".sh";
+
+fn ends(name: &str, ending: &str) -> bool {
+    let at = name.len().checked_sub(ending.len());
+    at.and_then(|at| name.get(at..))
+        .is_some_and(|end| end.eq_ignore_ascii_case(ending))
+}
 
 pub(crate) struct Kit {
     pub project: String,
@@ -93,15 +105,49 @@ pub(super) fn cwd(root: &Path, check: &Check) -> PathBuf {
     }
 }
 
-/// The file that a run starts. A bare name is looked up once in the caller's PATH.
+/// The name of a program without its folder, and on Windows without its ending.
+pub(super) fn program(word: &str) -> Option<&str> {
+    let name = Path::new(word).file_name()?.to_str()?;
+    let ending = ENDINGS
+        .iter()
+        .find(|ending| cfg!(windows) && ends(name, ending));
+    Some(ending.map_or(name, |ending| &name[..name.len() - ending.len()]))
+}
+
+/// The start of a resolved tool. Windows itself knows no script of a shell.
+pub(super) fn start(tool: &Path) -> process::Command {
+    if cfg!(windows) && tool.to_str().is_some_and(|tool| ends(tool, SCRIPT)) {
+        let mut bash = process::Command::new(hook_shell::bash());
+        bash.arg(tool);
+        return bash;
+    }
+    process::Command::new(tool)
+}
+
+/// The file that a run starts. A bare name is looked up once in the caller's PATH; on Windows
+/// with each ending of a program, because the file without one is a script for another system.
 pub(super) fn tool(root: &Path, check: &Check, name: &str) -> Result<PathBuf, &'static str> {
     match reason(root, check, name) {
-        "tool-unpinned" => std::env::var_os("PATH")
-            .iter()
-            .flat_map(std::env::split_paths)
-            .map(|dir| root.join(dir).join(name))
-            .find(|path| path.is_file() && adoption_fs::is_executable(path))
-            .ok_or("tool-missing"),
+        // The `bash` on the PATH of Windows starts WSL, which is another computer.
+        "tool-unpinned" if cfg!(windows) && program(name) == Some("bash") => {
+            Some(hook_shell::bash())
+                .filter(|bash| bash.is_file())
+                .ok_or("tool-missing")
+        }
+        "tool-unpinned" => {
+            let whole = !cfg!(windows) || ENDINGS.iter().any(|ending| ends(name, ending));
+            let endings = if whole { &[""][..] } else { &ENDINGS };
+            std::env::var_os("PATH")
+                .iter()
+                .flat_map(std::env::split_paths)
+                .flat_map(|dir| endings.iter().map(move |end| (dir.clone(), end)))
+                .map(|(dir, end)| root.join(dir).join(format!("{name}{end}")))
+                .find(|path| path.is_file() && adoption_fs::is_executable(path))
+                .ok_or("tool-missing")
+        }
+        "backend-unavailable" if cfg!(windows) => {
+            Ok(cwd(root, check).join(name.replace('/', "\\")))
+        }
         "backend-unavailable" => Ok(cwd(root, check).join(name)),
         reason => Err(reason),
     }
@@ -126,6 +172,10 @@ pub(super) fn reason(root: &Path, check: &Check, tool: &str) -> &'static str {
         }
         #[cfg(unix)]
         if p.slot_metadata()?.st_mode & 0o111 == 0 {
+            return Ok("tool-not-executable");
+        }
+        let mut started = ENDINGS.iter().chain([&SCRIPT]);
+        if cfg!(windows) && !started.any(|ending| ends(tool, ending)) {
             return Ok("tool-not-executable");
         }
         Ok(if check.admission == "off" {

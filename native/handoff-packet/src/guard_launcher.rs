@@ -142,12 +142,8 @@ mod windows {
     use std::{
         env,
         io::Read,
-        os::windows::process::CommandExt,
         process::{Child, Command, Stdio},
     };
-
-    const CREATE_SUSPENDED: u32 = 0x0000_0004;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     fn start_worker() -> io::Result<(Child, ProcessJob)> {
         let worker = env::current_exe()?.with_file_name("project-hooks.exe");
@@ -156,21 +152,12 @@ mod windows {
             .args(["plugin", "pre-tool-use-worker-v1"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            // The job takes the worker in before its first step, so nothing leaves the job.
-            .creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+            .stderr(Stdio::piped());
         if env::var_os("HOME").is_none() {
             // Git takes the profile of the account for the home folder; the reader of Bash asks HOME.
             command.env("HOME", Places::here().home);
         }
-        let job = ProcessJob::new()?;
-        let mut child = command.spawn()?;
-        if let Err(error) = job.assign_and_resume(&child) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
-        Ok((child, job))
+        ProcessJob::start(&mut command)
     }
 
     pub(super) fn supervise_current(

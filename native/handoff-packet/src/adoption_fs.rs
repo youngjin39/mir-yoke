@@ -419,9 +419,9 @@ pub(crate) fn path_from_points(points: &[u32]) -> std::path::PathBuf {
       }
       OsString::from_wide(&wide).into() }
 }
-/// Repeats a rename for up to a second when Windows refuses it. A virus scanner or the search
-/// index holds a fresh file for a moment there, and nothing says who does. A refusal that has
-/// another reason comes a second later.
+/// Repeats a rename for up to a second when Windows refuses it, because another program can hold
+/// a fresh file there for a moment, such as a virus scanner. No run has shown such a case yet. A
+/// refusal that lasts, as for a folder that somebody works in, comes a second later.
 fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     use std::time::{Duration, Instant};
     // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION

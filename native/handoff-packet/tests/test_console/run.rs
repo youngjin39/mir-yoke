@@ -2,17 +2,27 @@
 #[path = "../support/executable.rs"]
 pub mod executable;
 
+use handoff_packet::project_path::canonical;
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     collections::BTreeSet,
+    env::consts::EXE_SUFFIX,
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
+/// Windows starts a program by its ending. The recorded cases name `scripts/tool`.
+const TOOL: &str = if cfg!(windows) {
+    "scripts/tool.exe"
+} else {
+    "scripts/tool"
+};
+#[cfg(unix)]
 const FAKE: &str =
     "#!/bin/sh\nprintf '%s\\n' \"$@\" > ../ran\n/bin/cat ../out\n/bin/cat ../err >&2\n";
 
@@ -32,11 +42,29 @@ pub fn stream(cases: &Value, parts: &Value, root: &Path) -> String {
             .split_once('<')
             .map_or((name, None), |(n, e)| (n, Some(e)));
         let text = cases["reports"][name].as_str().unwrap();
-        end.map_or(text, |end| text.split_once(end).unwrap().0)
-            .to_owned()
+        let text = end.map_or(text, |end| text.split_once(end).unwrap().0);
+        if cfg!(windows) && name.starts_with("flutter") {
+            return windows_paths(text, root);
+        }
+        text.to_owned()
     };
     let text: String = parts.as_array().unwrap().iter().map(part).collect();
     text.replace("/work/demo", root.to_str().unwrap())
+}
+
+/// The JSON of Flutter with the paths and the addresses that it has on Windows.
+fn windows_paths(report: &str, root: &Path) -> String {
+    let path = regex::Regex::new(r"(file://)?/work/demo((?:/\w+(?:\.dart)?)*)").unwrap();
+    let root = root.to_str().unwrap();
+    let change = |found: &regex::Captures| {
+        let path = format!("{root}{}", &found[2]);
+        if found.get(1).is_some() {
+            format!("file:///{}", path.replace('\\', "/"))
+        } else {
+            path.replace('/', "\\").replace('\\', "\\\\")
+        }
+    };
+    path.replace_all(report, change).into_owned()
 }
 
 pub fn merge(value: &mut Value, change: &Value) {
@@ -54,7 +82,7 @@ pub struct Case {
 impl Case {
     pub fn new(adapter: &str) -> Self {
         let tree = tempfile::tempdir().unwrap();
-        let base = tree.path().canonicalize().unwrap();
+        let base = canonical(tree.path()).unwrap();
         let root = base.join("demo");
         for dir in ["demo/harness", "demo/scripts", "demo/tests", "tmp"] {
             fs::create_dir_all(base.join(dir)).unwrap();
@@ -71,7 +99,7 @@ impl Case {
             "cargo" => json!(["cargo", "test"]),
             "unittest" => json!(["python3", "-m", "unittest"]),
             "flutter" => json!(["flutter", "test"]),
-            "validator" => json!(["scripts/tool", "a b", "$HOME", "*", ";exit"]),
+            "validator" => json!([TOOL, "a b", "$HOME", "*", ";exit"]),
             _ => json!(["pytest", "-q"]),
         };
         let mut check = json!({"id":"demo.unit","level":"unit","claim":"product","command":{"argv":argv},
@@ -80,32 +108,49 @@ impl Case {
         let mut second = check.clone();
         second["id"] = json!("demo.second");
         let contract = json!({"v":1,"kind":"contract","project":"demo","scratch":"private","checks":[check, second]});
-        fs::write(
-            self.root.join("harness/project-tests.json"),
-            contract.to_string(),
-        )
-        .unwrap();
+        let contract = contract
+            .to_string()
+            .replace("\"scripts/tool\"", &format!("\"{TOOL}\""));
+        fs::write(self.root.join("harness/project-tests.json"), contract).unwrap();
     }
 
     pub fn at(&self, name: &str) -> PathBuf {
         self.root.with_file_name(name)
     }
 
+    pub fn program(&self, name: &str) -> PathBuf {
+        let name = format!("{name}{EXE_SUFFIX}");
+        self.root.join("scripts").join(name)
+    }
+
     pub fn tool(&self, out: &str, err: &str, end: &str) {
         fs::write(self.at("out"), out).unwrap();
         fs::write(self.at("err"), err).unwrap();
+        #[cfg(windows)]
+        fs::write(self.at("end"), end).unwrap();
         for name in ["pytest", "cargo", "python3", "flutter", "dart", "tool"] {
-            let path = self.root.join("scripts").join(name);
-            executable::write(&path, format!("{FAKE}{end}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            let path = self.program(name);
+            #[cfg(windows)]
+            fs::write(path, super::windows::stand_in()).unwrap();
+            #[cfg(unix)]
+            {
+                executable::write(&path, format!("{FAKE}{end}\n")).unwrap();
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
     }
 
     pub fn start(&self, op: &str, request: &Value, env: &[(&str, &str)]) -> Child {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_mir"))
+        let mut console = Command::new(env!("CARGO_BIN_EXE_mir"));
+        console.env_clear();
+        #[cfg(windows)]
+        console
+            .env("SystemRoot", std::env::var_os("SystemRoot").unwrap())
+            .env("TEMP", self.at("tmp"))
+            .env("TMP", self.at("tmp"));
+        let mut child = console
             .args(["test", op])
             .current_dir(&self.root)
-            .env_clear()
             .env("PATH", self.root.join("scripts"))
             .env("TMPDIR", self.at("tmp"))
             .envs(env.iter().copied())
@@ -170,6 +215,7 @@ pub fn names(dir: &Path) -> BTreeSet<String> {
     entries.map(|e| name(e).into_string().unwrap()).collect()
 }
 
+#[cfg(unix)]
 pub fn mode(path: &Path) -> u32 {
     path.symlink_metadata().unwrap().permissions().mode() & 0o777
 }
@@ -185,6 +231,7 @@ pub fn wait_for(path: &Path) -> String {
     }
 }
 
+#[cfg(unix)]
 pub fn signal(kind: &str, pid: &str) -> bool {
     let mut kill = Command::new("/bin/kill");
     kill.args([kind, pid]).stderr(Stdio::null());
@@ -193,14 +240,26 @@ pub fn signal(kind: &str, pid: &str) -> bool {
 
 #[test]
 fn the_report_and_the_exit_code_decide_together() {
+    each_report_decides("\n");
+}
+
+/// A tool on Windows ends its lines with CR LF.
+#[test]
+fn a_report_with_other_line_ends_decides_the_same() {
+    each_report_decides("\r\n");
+}
+
+fn each_report_decides(line_end: &str) {
     let cases = cases();
     for case in cases["runs"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
+        // Windows ends a process with a code only.
+        if cfg!(windows) && !case["signal"].is_null() {
+            continue;
+        }
         let project = Case::new(case["adapter"].as_str().unwrap());
-        let (out, err) = (
-            stream(&cases, &case["stdout"], &project.root),
-            stream(&cases, &case["stderr"], &project.root),
-        );
+        let [out, err] = ["stdout", "stderr"]
+            .map(|key| stream(&cases, &case[key], &project.root).replace('\n', line_end));
         project.tool(&out, &err, case["end"].as_str().unwrap());
         let before = names(&project.root);
         let output = project.start("run", &project.request(), &[]);
@@ -279,9 +338,9 @@ fn a_refused_request_starts_and_writes_nothing() {
 fn only_the_declared_argv_reaches_the_tool() {
     let project = Case::new("validator");
     let r = project.run(0);
-    let argv = json!(["scripts/tool", "a b", "$HOME", "*", ";exit"]);
+    let argv = json!([TOOL, "a b", "$HOME", "*", ";exit"]);
     assert_eq!(r["argv"], argv);
-    assert_eq!(r["tool"], json!(project.root.join("scripts/tool")));
+    assert_eq!(r["tool"], json!(project.program("tool")));
     assert_eq!(
         fs::read_to_string(project.at("ran")).unwrap(),
         "a b\n$HOME\n*\n;exit\n"
@@ -313,7 +372,7 @@ fn inspect_names_the_file_that_a_run_would_start() {
         let row = project.view()["checks"][0].take();
         ["runnable", "refusal", "tool", "effective", "reason"].map(|key| row[key].clone())
     };
-    let tool = |name: &str| json!(project.root.join("scripts").join(name));
+    let tool = |name: &str| json!(project.program(name));
     let bare = json!([true, null, tool("pytest"), "auto", "tool-unpinned"]);
     assert_eq!(json!(row(json!({}))), bare);
     let local = json!({"command":{"argv":["scripts/tool"]}});
@@ -347,11 +406,13 @@ fn inspect_names_the_file_that_a_run_would_start() {
 }
 
 // Ignores TERM and holds both pipes.
+#[cfg(unix)]
 const STUBBORN: &str = concat!(
     "/bin/sh -c 'trap \"\" TERM; echo $$ > ../grandchild; while :; do /bin/sleep 0.1; done' &\n",
     "wait"
 );
 
+#[cfg(unix)]
 #[test]
 fn the_deadline_ends_the_whole_group() {
     let project = Case::new("pytest");
@@ -373,6 +434,7 @@ fn the_deadline_ends_the_whole_group() {
     assert!(r["duration_ms"].as_u64().unwrap() >= 1000);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_check_gets_the_chance_to_clean_up_at_the_deadline() {
     let project = Case::new("pytest");
@@ -384,6 +446,7 @@ fn a_check_gets_the_chance_to_clean_up_at_the_deadline() {
     assert_eq!(fs::read_to_string(project.at("cleaned")).unwrap(), "done\n");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_signal_to_the_console_ends_the_whole_group() {
     for (kind, name) in [("-INT", "SIGINT"), ("-TERM", "SIGTERM")] {
@@ -506,11 +569,12 @@ fn two_runs_at_the_same_time_keep_their_own_private_records() {
     let both = [(); 2].map(|()| project.start("run", &request, &[]));
     let ids = both.map(|child| reply(child, 0)["run"].as_str().unwrap().to_owned());
     assert_eq!(names(&project.runs()), ids.clone().into());
-    assert_eq!(mode(&project.runs()), 0o700);
-    assert_eq!(mode(&project.at("tmp").join("mir-test-runs")), 0o700);
+    #[cfg(unix)]
+    for folder in [&project.runs(), &project.at("tmp").join("mir-test-runs")] {
+        assert_eq!(mode(folder), 0o700);
+    }
     for id in ids {
         let run = project.runs().join(id);
-        assert_eq!(mode(&run), 0o700);
         let files = names(&run);
         assert_eq!(
             files,
@@ -518,7 +582,11 @@ fn two_runs_at_the_same_time_keep_their_own_private_records() {
                 .map(str::to_owned)
                 .into()
         );
-        assert!(files.iter().all(|file| mode(&run.join(file)) == 0o600));
+        #[cfg(unix)]
+        {
+            assert_eq!(mode(&run), 0o700);
+            assert!(files.iter().all(|file| mode(&run.join(file)) == 0o600));
+        }
     }
 }
 
@@ -529,9 +597,14 @@ fn a_shared_record_directory_is_refused_before_the_start() {
         let base = project.at("tmp").join("mir-test-runs");
         if link {
             fs::create_dir(project.at("elsewhere")).unwrap();
+            #[cfg(unix)]
             std::os::unix::fs::symlink(project.at("elsewhere"), &base).unwrap();
+            #[cfg(windows)]
+            std::os::windows::fs::symlink_dir(project.at("elsewhere"), &base).unwrap();
         } else {
             fs::create_dir(&base).unwrap();
+            // On Windows it has the rights of the folder above.
+            #[cfg(unix)]
             fs::set_permissions(&base, fs::Permissions::from_mode(0o777)).unwrap();
         }
         assert_eq!(project.run(3)["reason"], "record-unsafe");
@@ -628,8 +701,7 @@ fn the_newest_twenty_runs_stay_and_only_own_directories_go() {
 #[test]
 fn a_run_without_a_child_or_a_record_does_not_pass() {
     let project = Case::new("validator");
-    let tool = project.root.join("scripts/tool");
-    executable::write(&tool, "#!/absent/interpreter\n").unwrap();
+    executable::write(project.program("tool"), "#!/absent/interpreter\n").unwrap();
     assert_eq!(project.run(4)["reason"], "spawn-failed");
     assert!(names(&project.runs()).is_empty() && !project.at("ran").exists());
     project.tool("", "", "/bin/chmod 500 \"$TMPDIR\"/mir-test-runs/demo/*");
@@ -643,16 +715,15 @@ fn a_run_without_a_child_or_a_record_does_not_pass() {
 #[test]
 fn an_unfinished_run_of_another_console_is_not_removed() {
     let project = Case::new("validator");
+    // It makes the directories with their rights.
+    project.run(0);
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis();
     let id = |ms: u128| format!("{ms:012x}{}", "0".repeat(20));
     // Twenty newer runs push both unfinished ones out of the newest twenty.
     for n in 1..=20 {
         let dir = project.runs().join(id(now + 3_600_000 + n));
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir(&dir).unwrap();
         fs::write(dir.join("result.json"), "{}").unwrap();
-    }
-    for dir in [project.at("tmp").join("mir-test-runs"), project.runs()] {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
     }
     let (live, dead) = (id(now - 10_000), id(now - 3 * 3_600_000));
     for name in [&live, &dead] {

@@ -27,6 +27,7 @@ jobs:
         --test bootstrap_central_mode --test plugin_guard_bootstrap_layer --test central_receipt_issue --test init_apply
         --test generate_derivatives --test generate_derivatives_in_place --test generate_derivatives_profiles
         --test generate_derivatives_rules --test generate_derivatives_composition --test generate_derivatives_reviewer
+        --test test_console --test line_ends
     defaults:
       run:
         shell: bash
@@ -54,13 +55,13 @@ jobs:
       - name: Format and lint
         run: |
           cargo fmt --check
-          cargo clippy --locked --lib --bins --test plugin_hook_commands --test guard_windows --test windows_truth $FILES -- -D warnings
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Build
         if: ${{ !cancelled() }}
         run: cargo test --locked --no-run --lib --test plugin_hook_commands --test guard_windows --test windows_truth $FILES
       - name: The rules
         if: ${{ !cancelled() }}
-        run: cargo test --locked --lib -- hook_shell windows_path guard_launcher guard_start power_read project_path generate_derivatives replace_tests
+        run: cargo test --locked --lib -- hook_shell windows_path guard_launcher guard_start power_read project_path generate_derivatives replace_tests private_access
       - name: Every hook as each client starts it
         if: ${{ !cancelled() }}
         run: cargo test --locked --test plugin_hook_commands -- --nocapture
@@ -73,6 +74,13 @@ jobs:
       - name: Files, rights and locks
         if: ${{ !cancelled() }}
         run: cargo test --locked --no-fail-fast $FILES
+      - name: What Windows does where the capability manager depends on it
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --test windows_facts -- --nocapture --test-threads 1
+      - name: The Git of the MCP server
+        if: ${{ !cancelled() }}
+        working-directory: native/mir-mcp
+        run: "cargo test --locked git::"
 
   # A job of its own: its commands destroy what they name, in a throwaway folder and as an account without rights over the
   # machine. The test ends when that account can write to Windows, or when something outside of its folder is gone.

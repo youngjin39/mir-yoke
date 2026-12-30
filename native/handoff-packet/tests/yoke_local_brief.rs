@@ -72,15 +72,7 @@ fn disabled_parser_extensions_do_not_control_execute_or_resume() {
             assert!(output.stdout.is_empty(), "{arguments:?}: {output:?}");
             if disabled {
                 assert_eq!(output.status.code(), Some(1), "{arguments:?}: {output:?}");
-                let expected = if cfg!(windows) {
-                    String::from_utf8(expected.to_vec())
-                        .unwrap()
-                        .replace('\n', "\r\n")
-                        .into_bytes()
-                } else {
-                    expected.to_vec()
-                };
-                assert_eq!(output.stderr, expected, "{arguments:?}: {output:?}");
+                assert_eq!(output.stderr, *expected, "{arguments:?}: {output:?}");
                 assert!(!trace.exists(), "{arguments:?}: unexpected decline");
             } else {
                 assert_eq!(output.status.code(), Some(64), "{arguments:?}: {output:?}");
@@ -344,11 +336,6 @@ fn invalid_hook_selection_is_a_final_refusal_for_every_command() {
                     "{local} {value} {argv:?}: {out:?}"
                 );
                 assert!(out.stdout.is_empty(), "{local} {value} {argv:?}: {out:?}");
-                let expected = if cfg!(windows) {
-                    expected.replace('\n', "\r\n")
-                } else {
-                    expected.clone()
-                };
                 assert_eq!(out.stderr, expected.as_bytes(), "{local} {value} {argv:?}");
                 assert_eq!(fs::read(&db).unwrap(), before, "{argv:?}: registry changed");
             }
@@ -407,11 +394,6 @@ fn absent_selector_retains_head_dispatch_diagnostics() {
         assert_eq!(out.status.code(), Some(1), "{bytes:?}: {out:?}");
         assert!(out.stdout.is_empty());
         let expected = format!("[mir_executor] DispatchBrief error: {expected}\n");
-        let expected = if cfg!(windows) {
-            expected.replace('\n', "\r\n")
-        } else {
-            expected
-        };
         assert_eq!(out.stderr, expected.as_bytes(), "{bytes:?}");
     }
 }
@@ -440,10 +422,5 @@ fn absent_selector_does_not_eagerly_validate_unparseable_legacy_data() {
     assert!(out.stdout.is_empty());
     // Frozen HEAD status outcome: the absent selector does not own this config.
     let expected = "[mir_executor] job_id not found: 'missing'\n";
-    let expected = if cfg!(windows) {
-        expected.replace('\n', "\r\n")
-    } else {
-        expected.to_owned()
-    };
     assert_eq!(out.stderr, expected.as_bytes());
 }

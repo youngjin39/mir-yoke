@@ -60,6 +60,12 @@ fn custom() -> Value {
     }]})
 }
 
+#[cfg(unix)]
+fn executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 fn init(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mir-init"))
         .args(args)
@@ -117,7 +123,10 @@ fn five_kits_seed_only_references_and_repeat_preserves_bytes() {
                 .find(|row| row["check"]["command"] == json!({"kit":key}))
                 .unwrap();
             assert_eq!(row["resolved"], record["commands"][key]);
-            assert_eq!(row["effective"], "blocked");
+            // The first one starts `scripts/mir.sh`, which has no right to run here. Windows has no
+            // such right, and Git Bash starts the script.
+            let starts = cfg!(windows) && key == "generated_parity";
+            assert_eq!(row["effective"], ["blocked", "auto"][usize::from(starts)]);
         }
         let repeat = init(&root, &["apply", "--tests"]);
         assert!(repeat.status.success(), "{repeat:?}");
@@ -129,10 +138,8 @@ fn five_kits_seed_only_references_and_repeat_preserves_bytes() {
 }
 
 // The whole way of a new project: the draft, the view of its checks, and one run of each.
-#[cfg(unix)]
 #[test]
 fn every_check_of_a_draft_runs_without_an_edit() {
-    use std::os::unix::fs::PermissionsExt;
     let tree = fixture("demo");
     let root = tree.path().join("demo");
     kit(&root, "demo");
@@ -143,7 +150,8 @@ fn every_check_of_a_draft_runs_without_an_edit() {
     for script in ["verify.sh", "mir.sh"] {
         let path = root.join("scripts").join(script);
         fs::write(&path, "#!/bin/sh\necho \"$1\" >>ran\n[ \"$1\" != build ]\n").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        executable(&path);
     }
     let v = view(&root);
     let mut seen = Vec::new();
@@ -280,14 +288,7 @@ fn custom_declaration_is_preserved_and_never_executed() {
     assert_eq!(v["checks"][0]["reason"], "tool-missing");
     fs::write(root.join("scripts/probe"), "#!/bin/sh\n: >ran\n").unwrap();
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(
-            root.join("scripts/probe"),
-            fs::Permissions::from_mode(0o755),
-        )
-        .unwrap();
-    }
+    executable(&root.join("scripts/probe"));
     let v = view(&root);
     assert_eq!(v["kind"], "view");
     assert_eq!(v["checks"][0]["check"], custom()["checks"][0]);
@@ -295,9 +296,14 @@ fn custom_declaration_is_preserved_and_never_executed() {
         v["checks"][0]["resolved"],
         json!(["scripts/probe", "\u{d55c} \u{ae00}"])
     );
-    let runnable = if cfg!(unix) { "auto" } else { "blocked" };
-    assert_eq!(v["checks"][0]["effective"], runnable);
-    assert_eq!(v["checks"][0]["reason"], "backend-unavailable");
+    // Windows starts a program by its ending, and this file has none.
+    let expected = if cfg!(windows) {
+        ["blocked", "tool-not-executable"]
+    } else {
+        ["auto", "backend-unavailable"]
+    };
+    let row = &v["checks"][0];
+    assert_eq!([&row["effective"], &row["reason"]], expected);
     assert_eq!(v["backend"], Value::Null);
     assert!(init(&root, &["apply", "--tests"]).status.success());
     assert_eq!(fs::read(root.join(CONTRACT)).unwrap(), bytes);

@@ -3,7 +3,7 @@
 mod hook_rows;
 
 use handoff_packet::{handoff_hook, supply::plain, user_runtime_install::sha256_bytes};
-use hook_rows::{Cases, Kind, PYTHON, Row, crlf, expand, in_process, link, program, run};
+use hook_rows::{Cases, Kind, PYTHON, Row, expand, in_process, link, program, run};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command, thread, time::Duration};
 
@@ -1133,9 +1133,6 @@ fn a_windows_folder_fits_into_every_kind_of_file() {
         text(r#"{"@TMP@", bad}"#, Kind::Json),
         r#"{"C:\\Users\\runner\\x", bad}"#
     );
-
-    let answer = "{\"context\":\"one\\ntwo\"}\n";
-    assert_eq!(crlf(answer.as_bytes()), b"{\"context\":\"one\\ntwo\"}\r\n");
 
     // A runner of the rows prints a JSON text with the folder in it: two literals, one in the other.
     let cases = Cases::read(LIFECYCLE);

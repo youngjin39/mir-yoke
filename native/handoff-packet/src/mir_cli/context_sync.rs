@@ -548,6 +548,8 @@ fn console_parent(
         if dry_run {
             return Ok(chunks::plan(&db, &root, preflight).unwrap_or_else(|refusal| refusal));
         }
+        // The path was admitted as it is written; from here on it is only opened.
+        let db = store::own_name(&db).map_err(|e| format!("{}: {e}", e.python_class()))?;
         // A normal read can create WAL sidecars even on a closed database.
         // This preview can veto a scan, never admit a schema or ignore a live WAL.
         let preview = match store::connect_read_only(&db) {

@@ -3,6 +3,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -27,6 +29,19 @@ def test_should_run_local_validation_without_notification_when_tagged() -> None:
     assert "verify_release_readiness.py" in workflow
     for forbidden in ("discord", "webhook", "notify_fleet", "mir_fleet"):
         assert forbidden not in workflow
+
+
+# GitHub starts no job of a workflow that is no valid YAML, and no job turns red.
+def test_should_have_jobs_with_steps_when_a_workflow_is_read() -> None:
+    workflows = sorted((ROOT / ".github/workflows").glob("*.y*ml"))
+    assert workflows
+    for path in workflows:
+        jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+        assert jobs, path.name
+        for name, job in jobs.items():
+            assert "uses" in job or job["steps"], f"{path.name}: {name}"
+            for step in job.get("steps", []):
+                assert isinstance(step.get("run", ""), str), f"{path.name}: {name}: {step}"
 
 
 # @spec CR-006 IR-001 QR-004

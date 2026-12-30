@@ -178,9 +178,37 @@ fn a_failing_audit_entry_changes_nothing() {
     }
 }
 
+/// How long a command waits for others before it says that the database is locked.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The answers of commands that run at the same time. A disk that stands still can make one wait longer than it
+/// has patience: such a refusal must come after the whole wait and never before, and the command runs again when it is
+/// alone. What the commands leave behind stays exact.
 fn outcomes(t: &Case, running: Vec<Child>) -> Vec<Value> {
     let done = running.into_iter().map(|child| child.wait_with_output());
     done.map(|out| t.outcome(out.unwrap())).collect()
+}
+
+/// The answers of commands that start at the same time. Where the disk stands still, one can wait longer than it has
+/// patience: such a refusal must come after the whole wait and never before, and the command runs again when it is
+/// alone. What the commands leave behind stays exact.
+fn together(t: &Case, commands: &[Value]) -> Vec<Value> {
+    let running = commands.iter().map(|argv| {
+        let (started, child) = (Instant::now(), t.mir(argv).spawn().unwrap());
+        std::thread::spawn(move || (child.wait_with_output().unwrap(), started.elapsed()))
+    });
+    let running: Vec<_> = running.collect();
+    let done: Vec<_> = running.into_iter().map(|one| one.join().unwrap()).collect();
+    let answers = commands.iter().zip(done).map(|(argv, (out, waited))| {
+        let answer = t.outcome(out);
+        if answer != json!([1, "", "OperationalError: database is locked\n"]) {
+            return answer;
+        }
+        println!("{argv}: refused after {waited:?}");
+        assert!(waited >= PATIENCE, "{argv}: refused after {waited:?}");
+        t.run(argv)
+    });
+    answers.collect()
 }
 
 /// With a lease, and in a lock directory that gives none.
@@ -189,13 +217,14 @@ fn writers_at_the_same_time_leave_one_value() {
     for bits in [0o700, 0o777] {
         let t = case("");
         mode(&t.locks, bits);
-        let values = ["a", "b", "c", "d"].map(|v| t.mir(&replace(v)).spawn().unwrap());
-        let retired = [(); 2].map(|()| t.mir(&retire(&["4"])).spawn().unwrap());
-        for answer in outcomes(&t, values.into()) {
+        let mut commands = ["a", "b", "c", "d"].map(replace).to_vec();
+        commands.extend([retire(&["4"]), retire(&["4"])]);
+        let mut values = together(&t, &commands);
+        let mut retired = values.split_off(4);
+        for answer in values {
             let line = answer[1].as_str().unwrap();
             assert!(line.ends_with(" superseded=1\n"), "{bits:o}: {answer}");
         }
-        let mut retired = outcomes(&t, retired.into());
         retired.sort_by_key(|answer| answer[0].as_i64());
         let again = "error: fact id=4 is not active (rejected)\n";
         let want = [json!([0, "retired=1\n", ""]), json!([2, "", again])];
@@ -221,14 +250,24 @@ fn the_check_waits_for_the_write_lock() {
         ),
         (replace("red"), json!([0, "fact id=8 superseded=0\n", ""])),
     ] {
-        let t = case("");
-        let foreign = Connection::open(&t.db).unwrap();
-        let change = "BEGIN IMMEDIATE; UPDATE facts SET status='superseded' WHERE id=1;";
-        foreign.execute_batch(change).unwrap();
-        let child = t.mir(&argv).spawn().unwrap();
-        std::thread::sleep(Duration::from_secs(2));
-        foreign.execute_batch("COMMIT").unwrap();
-        assert_eq!(outcomes(&t, vec![child]), [answer], "{argv}");
+        // A commit that itself takes longer than the command waits is another case: then once more.
+        let (said, held) = (0..5)
+            .map(|_| {
+                let t = case("");
+                let foreign = Connection::open(&t.db).unwrap();
+                let change = "BEGIN IMMEDIATE; UPDATE facts SET status='superseded' WHERE id=1;";
+                foreign.execute_batch(change).unwrap();
+                let started = Instant::now();
+                let child = t.mir(&argv).spawn().unwrap();
+                std::thread::sleep(Duration::from_secs(2));
+                foreign.execute_batch("COMMIT").unwrap();
+                let held = started.elapsed();
+                println!("{argv}: the lock was held for {held:?}");
+                (t.outcome(child.wait_with_output().unwrap()), held)
+            })
+            .find(|(_, held)| *held < PATIENCE)
+            .expect("each commit took longer than a command waits");
+        assert_eq!(said, answer, "{argv}: the lock was held for {held:?}");
     }
 }
 

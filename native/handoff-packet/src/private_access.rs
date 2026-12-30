@@ -11,31 +11,52 @@ pub(crate) fn close_folder(folder: &Path) -> io::Result<()> {
     std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
 }
 
+/// Makes a folder that is closed from its first moment.
+#[cfg(unix)]
+pub(crate) fn make_closed(folder: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(folder)
+}
+
+/// Whether no other account may open the folder. On Unix a folder of another one fails its first
+/// use instead.
+#[cfg(unix)]
+pub(crate) fn is_closed(folder: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    folder
+        .symlink_metadata()
+        .is_ok_and(|found| found.mode() & 0o077 == 0)
+}
+
 #[cfg(windows)]
-pub(crate) use windows::close_folder;
+pub(crate) use windows::{close_folder, is_closed, make_closed};
 
 #[cfg(windows)]
 mod windows {
     use super::*;
     use std::{
         fs::{File, OpenOptions},
-        mem::size_of,
-        os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
-        ptr::null_mut,
+        mem::{size_of, zeroed},
+        os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
+        ptr::{from_ref, null_mut},
     };
     use windows_sys::Win32::{
-        Foundation::HANDLE,
+        Foundation::{HANDLE, LocalFree},
         Security::{
             ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx,
-            Authorization::{SE_FILE_OBJECT, SetSecurityInfo},
-            CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, GetLengthSid, GetTokenInformation,
-            InitializeAcl, OBJECT_INHERIT_ACE, PROTECTED_DACL_SECURITY_INFORMATION, PSID,
-            TOKEN_USER, TokenUser,
+            Authorization::{GetSecurityInfo, SE_FILE_OBJECT, SetSecurityInfo},
+            CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetLengthSid,
+            GetTokenInformation, InitializeAcl, InitializeSecurityDescriptor, IsWellKnownSid,
+            OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+            PSID, SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
+            SetSecurityDescriptorControl, SetSecurityDescriptorDacl, TOKEN_USER, TokenUser,
+            WinBuiltinAdministratorsSid,
         },
         Storage::FileSystem::{
-            FILE_ALL_ACCESS, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-            READ_CONTROL, WRITE_DAC,
+            CreateDirectoryW, FILE_ALL_ACCESS, FILE_FLAG_BACKUP_SEMANTICS,
+            FILE_FLAG_OPEN_REPARSE_POINT, READ_CONTROL, WRITE_DAC,
         },
+        System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, SECURITY_DESCRIPTOR_REVISION},
     };
 
     fn checked(success: i32) -> io::Result<()> {
@@ -68,23 +89,14 @@ mod windows {
         }
     }
 
-    /// The folder itself, never what a link leads to.
-    fn open(folder: &Path) -> io::Result<File> {
-        OpenOptions::new()
-            .access_mode(READ_CONTROL | WRITE_DAC)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(folder)
-    }
-
-    pub(crate) fn close_folder(folder: &Path) -> io::Result<()> {
-        let folder = open(folder)?;
-        let account = Account::own()?;
+    /// The access list with the one entry of the account, in the memory that holds it.
+    fn own_list(account: &Account) -> io::Result<Vec<usize>> {
         // SAFETY: a valid name of an account from the token.
         let name = unsafe { GetLengthSid(account.name()) } as usize;
         let size = size_of::<ACL>() + size_of::<ACCESS_ALLOWED_ACE>() + name;
-        let mut list = vec![0_usize; size.div_ceil(size_of::<usize>())];
-        let bytes = (list.len() * size_of::<usize>()) as u32;
-        let list: *mut ACL = list.as_mut_ptr().cast();
+        let mut held = vec![0_usize; size.div_ceil(size_of::<usize>())];
+        let bytes = (held.len() * size_of::<usize>()) as u32;
+        let list: *mut ACL = held.as_mut_ptr().cast();
         let below = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;
         // SAFETY: `list` is aligned and has the stated size, with room for its one entry.
         checked(unsafe { InitializeAcl(list, bytes, ACL_REVISION) })?;
@@ -92,6 +104,20 @@ mod windows {
         checked(unsafe {
             AddAccessAllowedAceEx(list, ACL_REVISION, below, FILE_ALL_ACCESS, account.name())
         })?;
+        Ok(held)
+    }
+
+    /// The folder itself, never what a link leads to.
+    fn open(folder: &Path, access: u32) -> io::Result<File> {
+        OpenOptions::new()
+            .access_mode(access)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(folder)
+    }
+
+    pub(crate) fn close_folder(folder: &Path) -> io::Result<()> {
+        let folder = open(folder, READ_CONTROL | WRITE_DAC)?;
+        let list = own_list(&Account::own()?)?;
         // SAFETY: a live handle with WRITE_DAC and a complete list; owner and group stay.
         let error = unsafe {
             SetSecurityInfo(
@@ -100,7 +126,7 @@ mod windows {
                 DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
                 null_mut(),
                 null_mut(),
-                list,
+                list.as_ptr().cast(),
                 null_mut(),
             )
         };
@@ -108,5 +134,95 @@ mod windows {
             return Err(io::Error::from_raw_os_error(error as i32));
         }
         Ok(())
+    }
+
+    pub(crate) fn make_closed(folder: &Path) -> io::Result<()> {
+        let mut list = own_list(&Account::own()?)?;
+        // SAFETY: a structure of numbers and pointers, for which zero is a valid value.
+        let mut rights: SECURITY_DESCRIPTOR = unsafe { zeroed() };
+        let held = (&raw mut rights).cast();
+        // SAFETY: a writable descriptor of the size that the call expects.
+        checked(unsafe { InitializeSecurityDescriptor(held, SECURITY_DESCRIPTOR_REVISION) })?;
+        // SAFETY: an initialized descriptor and a complete list that outlives it.
+        checked(unsafe { SetSecurityDescriptorDacl(held, 1, list.as_mut_ptr().cast(), 0) })?;
+        // SAFETY: the same descriptor. Nothing comes from the folder above.
+        checked(unsafe {
+            SetSecurityDescriptorControl(held, SE_DACL_PROTECTED, SE_DACL_PROTECTED)
+        })?;
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: held,
+            bInheritHandle: 0,
+        };
+        let name: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: a name that ends with zero and attributes that live during the call.
+        checked(unsafe { CreateDirectoryW(name.as_ptr(), from_ref(&attributes)) })
+    }
+
+    /// The owner may always change the list, so it has to be this account or the administrators,
+    /// who own what an elevated account makes.
+    pub(crate) fn is_closed(folder: &Path) -> bool {
+        let (Ok(folder), Ok(account)) = (open(folder, READ_CONTROL), Account::own()) else {
+            return false;
+        };
+        let (mut owner, mut list, mut held) = (null_mut(), null_mut(), null_mut());
+        // SAFETY: a live handle with READ_CONTROL and places for the three answers.
+        let error = unsafe {
+            GetSecurityInfo(
+                folder.as_raw_handle(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner,
+                null_mut(),
+                &mut list,
+                null_mut(),
+                &mut held,
+            )
+        };
+        if error != 0 {
+            return false;
+        }
+        // SAFETY: owner and list lead into `held`, which lives until the end of the block. An
+        // absent list, which lets everybody in, is not read, and an entry is read only after its
+        // kind was compared.
+        unsafe {
+            let ours = EqualSid(owner, account.name()) != 0
+                || IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0;
+            let mut entry = null_mut();
+            let one = !list.is_null() && (*list).AceCount == 1 && GetAce(list, 0, &mut entry) != 0;
+            let entry: *const ACCESS_ALLOWED_ACE = entry.cast();
+            let closed = ours
+                && one
+                && u32::from((*entry).Header.AceType) == ACCESS_ALLOWED_ACE_TYPE
+                && EqualSid(
+                    (&raw const (*entry).SidStart).cast_mut().cast(),
+                    account.name(),
+                ) != 0;
+            LocalFree(held);
+            closed
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_folder_is_closed_from_its_first_moment() {
+            let tree = tempfile::tempdir().unwrap();
+            let [made, open] = ["made", "open"].map(|name| tree.path().join(name));
+            make_closed(&made).unwrap();
+            assert!(is_closed(&made));
+            // What is made in it later has the same rights.
+            let below = made.join("below");
+            std::fs::create_dir(&below).unwrap();
+            assert!(is_closed(&below));
+            let again = make_closed(&made).unwrap_err();
+            assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+            std::fs::create_dir(&open).unwrap();
+            assert!(!is_closed(&open));
+            close_folder(&open).unwrap();
+            assert!(is_closed(&open));
+        }
     }
 }

@@ -76,14 +76,6 @@ fn check_files(root: &Path, dir: &Path, db: Option<&Path>, files: &mut Value) {
     }
 }
 
-fn platform_text(s: &str) -> String {
-    if cfg!(windows) {
-        s.replace('\n', "\r\n")
-    } else {
-        s.to_owned()
-    }
-}
-
 #[test]
 fn frozen_memory_console() {
     let data: Value = serde_json::from_str(include_str!("fixtures/memory-console.json")).unwrap();
@@ -153,8 +145,8 @@ fn frozen_memory_console() {
             _ => case["stderr"].as_str().unwrap(),
         };
         if output.status.code() != Some(case["exit"].as_i64().unwrap() as i32)
-            || output.stdout != platform_text(&stdout).as_bytes()
-            || output.stderr != platform_text(stderr).as_bytes()
+            || output.stdout != stdout.as_bytes()
+            || output.stderr != stderr.as_bytes()
         {
             failures.push(format!(
                 "{name}: {output:?}, expected {} {stdout:?} {stderr:?}",
@@ -179,7 +171,7 @@ fn frozen_memory_console() {
                 continue;
             }
             if key.ends_with(".md") {
-                files[key] = json!(platform_text(value.as_str().unwrap()));
+                files[key] = value.clone();
             } else {
                 expected[key] = value.clone();
             }

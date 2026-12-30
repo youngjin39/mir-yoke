@@ -162,7 +162,7 @@ impl Cases {
         let output = answer(&folder, &self.expand(&call["input"], Kind::Json, root));
         let mut wrong = Vec::new();
         for (stream, got) in [("stdout", &output.stdout), ("stderr", &output.stderr)] {
-            let want = native_lines(self.today(&call[stream], root));
+            let want = self.today(&call[stream], root);
             if *got != want {
                 wrong.push(format!("{stream}: {}\n want {}", show(got), show(&want)));
             }
@@ -284,17 +284,6 @@ fn show(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
     let short: String = text.chars().take(1500).collect();
     format!("{short:?} ({} bytes)", bytes.len())
-}
-
-/// The captures come from POSIX; Python text streams end their lines with CRLF on Windows.
-fn native_lines(bytes: Vec<u8>) -> Vec<u8> {
-    if cfg!(windows) { crlf(&bytes) } else { bytes }
-}
-
-/// Real line ends only: an escaped one inside a JSON string stays as it is.
-pub fn crlf(bytes: &[u8]) -> Vec<u8> {
-    let lines: Vec<&[u8]> = bytes.split(|b| *b == b'\n').collect();
-    lines.join(&b"\r\n"[..])
 }
 
 /// Contents of a megabyte are stored compressed; the interpreter of the runner opens them.

@@ -48,6 +48,9 @@ fn service(kind: &Value) -> (String, Option<Service>) {
     (service.url.clone(), Some(service))
 }
 
+/// Windows asks a port without a listener again and tells only after two seconds that it refuses.
+const PATIENT: &str = "timeout_sec=5";
+
 /// The project in this state. No address: the configuration enables no embedding.
 fn case(state: &Value, url: &str) -> Case {
     let mut data = fixture();
@@ -66,6 +69,13 @@ fn case(state: &Value, url: &str) -> Case {
     let config = config
         .replace("@MODE@", state["mode"].as_str().unwrap_or("optional"))
         .replace("@EMBEDDING@", embedding)
+        .replace(
+            "timeout_sec=1",
+            match &state["service"] {
+                Value::String(kind) if cfg!(windows) && kind == "refused" => PATIENT,
+                _ => "timeout_sec=1",
+            },
+        )
         .replace("@REQUIRED@", &(state["required"] == true).to_string());
     data["config"] = json!(config);
     configure(&t, &data, url, "synthetic-v1");

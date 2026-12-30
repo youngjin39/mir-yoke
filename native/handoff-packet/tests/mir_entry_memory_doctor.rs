@@ -251,10 +251,8 @@ fn query_uses_cwd_default_even_with_doctor_config() {
     let path = project.root.join(".mir/memory.db");
     let message = format!(
         "no memory.db at {} — run `mir migrate up` first\n",
-        path.display()
+        handoff_packet::windows_path::shown(path.display())
     );
-    #[cfg(windows)]
-    let message = message.replace('\n', "\r\n");
     assert_output(&out, 2, &message, "");
     assert!(!path.exists());
 }

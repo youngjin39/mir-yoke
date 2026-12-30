@@ -35,7 +35,9 @@ trusts no hook, selects nothing for a project and allows no change in it.
   that is not set up; set it up with `mir-init`, because `setup.sh` needs WSL.
 - The hooks and the guard were tried on a Windows machine of GitHub, with events made by a test. Nobody has seen
   them in a session of Claude Code or Codex on Windows.
-- `mir test` has no `run`, `show` or `prove` there. The [`mir-init` guide](mir-init.md) names the limits.
+- `mir-mcp` reads the state of a repository with the Git that its installer put on the computer or into the account. It
+  does not find a portable Git or one of Scoop; the answers then say that Git is not available (`E_GIT`).
+- `mir test` has no `prove` there. The [`mir-init` guide](mir-init.md) names the limits.
 - Automated bootstrap is not supported: `setup.ps1` ends with status 1 before it does anything.
 - No converted project has been observed on Windows.
 

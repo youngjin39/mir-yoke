@@ -11,7 +11,8 @@ network connection. It writes only below `~/.claude`, `~/.codex`, `~/.mir` and i
 `~/.local/state/mir`.
 
 It was tried on macOS with throwaway home folders. The parts for Linux and Windows are tested there as
-plans for these systems. Nobody has observed a run on Linux, WSL or Windows.
+plans for these systems. Its tests also pass on a Windows machine of GitHub, with throwaway folders. Nobody has
+applied a profile to a real account on Linux, WSL or Windows.
 
 ## Use it
 

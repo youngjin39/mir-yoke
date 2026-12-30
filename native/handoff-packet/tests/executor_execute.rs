@@ -1,6 +1,8 @@
 //! `execute` through the program: a real bridge, a provider that answers from this machine, and
 //! the registry and the ledger that stay behind.
-use serde_json::{Value, json};
+#[cfg(unix)]
+use serde_json::Value;
+use serde_json::json;
 use std::fs;
 
 #[path = "support/executor_home.rs"]

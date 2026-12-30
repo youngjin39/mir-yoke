@@ -904,7 +904,8 @@ Exit 0 returns a view of declarations and runs nothing. Each row shows the check
 resolved argv when known, and what `test run` would do with it: `runnable`, the
 `refusal` reason if it would not start, and `tool`, the file that would run. A bare tool
 name is looked up once in the caller's PATH. File metadata distinguishes a missing local
-tool (`tool-missing`) from a file without execute bits (`tool-not-executable` on Unix).
+tool (`tool-missing`) from a file that the system does not start (`tool-not-executable`): on Unix one
+without execute bits, on Windows one that does not end with `.exe`, `.com`, `.cmd`, `.bat` or `.sh`.
 `effective` is `auto` for a runnable check and `blocked` for any other. `reason` names
 what a runnable check still lacks: `tool-unpinned` for a bare name and
 `backend-unavailable` for a local file, because this version has no isolated backend. The
@@ -934,8 +935,7 @@ With the adapter `flutter` declare `flutter test` as you type it: the console
 puts `--reporter=json` at the end of the command, `resolved` shows it, and that report
 decides. A script that starts the tests has to pass its arguments on.
 `auto` runs. `approval` and `off` are refused, and the request cannot override them. The
-adapter `steps`, a commit and an overlay are not built. Windows has no `run`, `show` or
-`prove` yet.
+adapter `steps`, a commit and an overlay are not built.
 
 The child gets a closed stdin, its own process group, the declared deadline and the
 caller's environment without variables whose names look like credentials; `env_removed`
@@ -943,6 +943,12 @@ names them. At the deadline, or when the console gets SIGINT or SIGTERM, the who
 gets TERM, and KILL as soon as the started process has ended or after two seconds. What
 the check leaves running in its group is ended too. A process that opened its own session
 is outside of the group and stays.
+
+On Windows a job takes the place of the group. At the deadline, and when the console ends in
+any way, the system ends every process in it at once: nobody asks the check to clean up, and a
+console that was stopped writes no record. A bare tool name gets the endings `.com`, `.exe`,
+`.bat` and `.cmd` in this order. A `.sh` file of the declaration and a bare `bash` run with the
+Bash of Git for Windows. So one declaration with `scripts/verify.sh` serves every system.
 
 The status comes from the exit code and the framework's own report together:
 
@@ -965,13 +971,17 @@ does not print. Up to 20 failures carry the name, the phase and the last 2048 ch
 of the message, with credentials redacted.
 
 Each run leaves `result.json`, `stdout.log` and `stderr.log` under
-`<temp dir>/mir-test-runs/<project>/<run>/`, readable by the owner only. The logs are not
+`<temp dir>/mir-test-runs/<project>/<run>/`, readable by the owner only (on Windows by the
+access list of the folder). The logs are not
 redacted. The newest 20 runs of a project stay. `run` writes nothing into the project or the
 account. `show` reads one run by its ID, or the newest of this checkout with null, compares
 the logs with the digests of the record, reports `contract_changed`, and never runs
 anything. The record is a local note, not proof against someone who can edit it.
 
 ### Ask whether a check notices a defect
+
+Not on Windows: `prove` answers `platform-not-built` there and touches nothing. Nobody has shown
+on that system that the files come back when the console is ended in the middle.
 
 ```sh
 printf '%s\n' '{"v":1,"kind":"prove","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null,"break":{"revert":["src/price.py"],"base":null}}' | mir test prove

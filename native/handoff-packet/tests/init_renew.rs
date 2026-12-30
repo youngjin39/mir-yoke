@@ -84,7 +84,10 @@ fn mode_of(path: &Path) -> u32 {
         fs::metadata(path).unwrap().permissions().mode() & 0o7777
     }
     #[cfg(not(unix))]
-    0
+    {
+        let _ = path;
+        0
+    }
 }
 
 /// Every entry below the target with its content and mode.

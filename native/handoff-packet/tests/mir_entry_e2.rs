@@ -1,6 +1,6 @@
-#[cfg(unix)]
 #[path = "support/parent_help.rs"]
 mod parent_help;
+#[cfg(unix)]
 #[path = "support/shared_program.rs"]
 mod shared_program;
 #[cfg(unix)]

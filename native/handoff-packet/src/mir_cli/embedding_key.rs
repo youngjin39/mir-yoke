@@ -3,6 +3,8 @@ use crate::mir_core::memory::external_store::HelperError;
 use crate::post_edit_memory_sync::account_home;
 use serde_json::Value;
 use std::io::Read as _;
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt as _;
 #[cfg(unix)]
 use {
     crate::guard_record_identity::uids,
@@ -44,9 +46,13 @@ fn key(emb: &Value, path: &str) -> Result<String, &'static str> {
     let mut options = std::fs::OpenOptions::new();
     #[cfg(unix)]
     options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    let file = options.read(true).open(path);
-    let file = file.map_err(|_| "there is no file to read, or it is a link")?;
+    // Windows opens the link itself, and what was opened tells that it is one.
+    #[cfg(windows)]
+    options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    let absent = "there is no file to read, or it is a link";
+    let file = options.read(true).open(path).map_err(|_| absent)?;
     let meta = file.metadata().map_err(|_| "the file has no metadata")?;
+    rule(!meta.is_symlink(), absent)?;
     #[cfg(unix)]
     let own = uids().is_some_and(|ids| ids.1 == meta.uid());
     #[cfg(not(unix))]

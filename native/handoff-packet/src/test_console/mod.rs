@@ -1,18 +1,16 @@
 //! Project tests: what is declared, one bounded run of a declared check, its record, and
 //! whether the check notices a defect.
 #![forbid(unsafe_code)]
+mod child;
 pub(crate) mod contract;
 pub(crate) mod files;
 #[cfg(unix)]
 mod pending;
 #[cfg(unix)]
 mod prove;
-#[cfg(unix)]
 mod record;
 pub(crate) mod resolver;
-#[cfg(unix)]
 mod run;
-#[cfg(unix)]
 mod verdict;
 
 use crate::mir_cli::argparse::{names, parent_help};
@@ -47,10 +45,15 @@ const COMMANDS: [(&str, &str); 4] = [
 ];
 #[cfg(unix)]
 const VERBS: [Verb; COMMANDS.len()] = [inspect, run::run, record::show, prove::prove];
+/// Nobody has shown on Windows that the files of the project come back after the console is ended
+/// in the middle, so `prove` breaks none there.
 #[cfg(not(unix))]
 const VERBS: [Verb; COMMANDS.len()] = {
-    const NOT_BUILT: Verb = |_| Err("platform-not-built");
-    [inspect, NOT_BUILT, NOT_BUILT, NOT_BUILT]
+    const CLOSED: Verb = |_| {
+        let gaps = vec!["no-shown-restore".into()];
+        Ok(refusal("prove", "platform-not-built", gaps))
+    };
+    [inspect, run::run, record::show, CLOSED]
 };
 const ABOUT: &str = "Reads one JSON request from standard input and answers with one line of JSON.";
 /// In the order of the commands: a request that works after the names are filled in.
@@ -153,9 +156,6 @@ fn project() -> Result<Project, &'static str> {
 impl Project {
     /// What `run` starts for a check, or why it refuses. The request has no override.
     fn admit(&self, check: &Check) -> Result<(Vec<String>, PathBuf), &'static str> {
-        if cfg!(not(unix)) {
-            return Err("platform-not-built");
-        }
         match check.admission.as_str() {
             "auto" => {}
             "off" => return Err("disabled"),
