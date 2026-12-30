@@ -286,6 +286,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `\dev\null` of the drive there, which another account may make. With a script in it a checkout ended with 1.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;
   Codex asks for the approval of the changed hooks once. Claude Code needs Git for Windows for the hooks.
+- The release workflow compares every file that the programs are built from with the commit that they were built from. Its pattern
+  matched no source file before, so it never compared one.
 - `mir init account apply` replaces an entry of a hook that has the same command and only another matcher or time limit. It added a
   second entry, and the command ran twice. The plan shows `change`, and `restore` brings the old entry back.
 - The yes to the plan of `install.sh` is the approval of the two packages that run code. The plan says so, and the

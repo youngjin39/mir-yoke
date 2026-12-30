@@ -67,7 +67,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ "v$(cat VERSION)" = "$GITHUB_REF_NAME" ] || { echo "the tag $GITHUB_REF_NAME is not v$(cat VERSION)" >&2; exit 1; }
-          git diff --quiet "$(jq -er .source.commit .mir/capability-lock.json)" HEAD -- 'native/*/src' 'native/*/Cargo.*' ||
+          # What the programs are built from: their folders, then each file elsewhere that is compiled in. A test keeps the list whole.
+          built_from="
+            native/handoff-packet/src native/handoff-packet/data native/handoff-packet/build.rs
+            native/handoff-packet/Cargo.toml native/handoff-packet/Cargo.lock native/handoff-packet/rust-toolchain.toml
+            native/handoff-packet/tests/fixtures/executor_admission_schema.json
+            native/handoff-packet/tests/fixtures/python312-lower.rs native/handoff-packet/tests/fixtures/python312-sigma.rs
+            native/mir-mcp/src native/mir-mcp/build.rs native/mir-mcp/tools.json native/mir-mcp/windows-long-paths.manifest
+            native/mir-mcp/Cargo.toml native/mir-mcp/Cargo.lock native/mir-mcp/rust-toolchain.toml
+            .ai-harness/deny-list.yaml .claude-plugin/marketplace.json
+            config/capability-sources.json config/model-routing.lock.json config/project-hooks-provider.json config/repo-kinds
+            plugins/mir-core/skills/ontology/references/common-contract.json plugins/mir-lifecycle-hooks/hooks/hooks.json
+            plugins/mir-mcp/.mcp.claude.json plugins/mir-mcp/.mcp.codex.json
+            recipes/project-agent-kit/central/harness/project-hooks.json recipes/project-agent-kit/central/scripts/mir.sh
+            recipes/project-agent-kit/project-agent-kit.schema.json src/mir/core/engine/memory/migrations
+            templates/common-harness/scripts/mir.sh templates/common-harness/scripts/render-hook-configs.py
+          "
+          git diff --quiet "$(jq -er .source.commit .mir/capability-lock.json)" HEAD -- $built_from ||
             { echo "the pinned programs were not built from the sources of this tag" >&2; exit 1; }
           native="$(jq -er '.native_artifacts.mir.targets["aarch64-apple-darwin"].url | split("/")[-2]' .mir/capability-lock.json)"
           gh release download "$native" --dir "$RUNNER_TEMP/native" --pattern '*-apple-darwin' --pattern '*-linux-gnu' --pattern '*-windows-msvc.exe'

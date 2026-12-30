@@ -161,7 +161,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/release.yml",
-      "sha256": "0c5a3d6206cc617874557ab0a9fa61442d223f337f6a25c8e49d193a151426c7"
+      "sha256": "7a1904b6c96dee997e466009389ce366fa8f7c26190971e546a98c51ae1b1a9e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -173,7 +173,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/windows.yml",
-      "sha256": "9054fe14002d1ad36efabe1c7c19f57fb52654408be61a9d80480c15b635736f"
+      "sha256": "4dca825ec821ce487e0b4282ea5aab85743b7b855d22d9715392a13f2f2f13e6"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "768da74f48ef1ca90dd1f5081a58c3bb63056a93338d3aab1d1c58201ed54485"
+      "sha256": "62d2a5b7db696f5b5d9b3f71c763977296349af72d6a75fda65ec660e787c6f9"
     },
     {
       "classification": "reference",
@@ -15395,7 +15395,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_release_readiness.py",
-      "sha256": "9653575cb9093f8d7cf7643d1bb128ee3e33137f5ab332c04bae8d5bc7bf1793"
+      "sha256": "99fac729284974e5e73e5a0d1555d6807ec6891e2772a1884cf878d5d4e54645"
     },
     {
       "classification": "template-maintainer-tool",
