@@ -891,10 +891,16 @@ fn policy(
         let command = &*read.bash;
         let finds = |search| read.forms().any(|v| may_start(runs(v, search)));
         // The rules for the raw text do not see a word that the command only carries.
-        let text = without_carried(command).unwrap_or_else(|| command.to_owned());
-        let text = &*without_json_tool(&text);
+        let shown = |command: &str| {
+            let text = without_carried(command);
+            without_json_tool(text.as_deref().unwrap_or(command))
+        };
+        let text = &*shown(command);
+        // Two patterns are too strict for a command over several lines: the one for `rm` refuses a temporary
+        // path, and the one for a download a filter for JSON. There `finds` and `runs_download` know more.
+        let lines = &*shown(&read.lines);
         if safety(
-            text,
+            lines,
             r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.\.?([^[:alnum:]_.-]|$)|\.[^[:space:]]*[*?[{]|\.(env|git|mir|claude|codex|agents|ssh|aws))",
         )? || finds(Search::Removal)
             || read.forms().any(removes_state)
@@ -979,6 +985,11 @@ fn policy(
                 "This command needs administrator rights: ask the user to run it.",
             ),
         ] {
+            let text = if pattern.contains("python") {
+                lines
+            } else {
+                text
+            };
             if safety(text, pattern)? || reason == "bypass-flag" && finds(Search::NoVerify) {
                 return Err(block(reason, message));
             }

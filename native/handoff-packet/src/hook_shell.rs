@@ -59,13 +59,16 @@ pub struct Reading {
 /// A command as the rules see it.
 #[derive(Debug, Default)]
 pub struct Text {
-    /// What Bash would have to run to do the same, for the rules that look for words in it.
+    /// What Bash would have to run to do the same, for the rules that look for words in it. A line that
+    /// goes on behind a backslash is one with the next.
     pub bash: String,
+    /// The same with its lines as they are written, for a rule that is too strict for a longer command.
+    pub lines: String,
     /// The same for the rules that look at each start of a program: with brackets around a shell that
     /// has a folder of its own, and on Windows also with one spelling of each path.
     pub forms: Vec<String>,
-    /// What the rows of a project are matched against: the text as it is written, and behind the
-    /// text of another shell its form for Bash.
+    /// What the rows of a project are matched against: the text as it is written, but for the lines that go
+    /// on, and behind the text of another shell its form for Bash.
     pub written: String,
     /// A shell of Windows runs what comes to its input, and the text does not show what that is.
     pub fed: bool,
@@ -111,6 +114,48 @@ fn started(bash: &str, budget: &mut Budget) -> Result<(String, String), Stop> {
     Ok((words, trace.text()))
 }
 
+/// The command with each line that Bash goes on with behind a backslash joined to the next one. The
+/// reader tells where that is: a program of a name that nobody has stands in front of each backslash, and
+/// in a quote, a heredoc or a comment it does not start. Where a shell runs such a text, it does.
+fn joined(command: &str) -> Result<String, Stop> {
+    const HERE: char = '\u{6}';
+    const GOES_ON: &str = "\\\n";
+    let mut command = command.to_owned();
+    // Only a joined command shows which text it runs: `bash \` and `-c '...'` on the next line.
+    for _ in 0..=TEXTS {
+        let pieces: Vec<_> = command.split(GOES_ON).collect();
+        let mut marked = String::new();
+        for (i, piece) in pieces.iter().enumerate() {
+            if i > 0 {
+                marked.push_str(&format!(";{HERE}{i};{GOES_ON}"));
+            }
+            marked.push_str(piece);
+        }
+        let mut goes_on = vec![false; pieces.len()];
+        if pieces.len() > 1 {
+            starts(&marked, (), |start, ()| {
+                let at = start.name.strip_prefix(HERE).and_then(|i| i.parse().ok());
+                if let Some(at) = at.and_then(|i: usize| goes_on.get_mut(i)) {
+                    *at = true;
+                }
+                false
+            })?;
+        }
+        if !goes_on.contains(&true) {
+            return Ok(command);
+        }
+        let mut next = String::new();
+        for (i, piece) in pieces.iter().enumerate() {
+            if i > 0 && !goes_on[i] {
+                next.push_str(GOES_ON);
+            }
+            next.push_str(piece);
+        }
+        command = next;
+    }
+    Err(Stop::Deep)
+}
+
 /// Shows every start of the text, and tells when the rules cannot read all of it.
 fn whole(text: &str, mut see: impl FnMut(&Start)) -> Result<(), Stop> {
     let mut words = 0;
@@ -151,12 +196,15 @@ impl Reading {
     fn read(&self, shell: Shell, command: &str) -> Result<Text, Stop> {
         let windows = self.system == System::Windows;
         let mut budget = Budget::of(command);
-        let (mut read, written) = match shell {
-            Shell::Bash => (command.to_owned(), command.to_owned()),
+        let (mut read, mut lines, written) = match shell {
+            Shell::Bash => {
+                let read = joined(command)?;
+                (read.clone(), command.to_owned(), read)
+            }
             Shell::PowerShell => {
                 let read = power_read::as_bash(command, &mut budget);
                 let written = format!("{command}\n{}", flat(&read));
-                (read, written)
+                (read.clone(), flat(&read), written)
             }
         };
         // The marks of the reader. A command of Bash may hold the same signs.
@@ -168,6 +216,7 @@ impl Reading {
         }
         if windows {
             read = without_endings(&read);
+            lines = without_endings(&lines);
         }
         let (mut bash, mut first) = (flat(&read), placed(&read));
         let mut fed = false;
@@ -187,6 +236,7 @@ impl Reading {
                 depth += 1;
                 let text = placed(&inner.1);
                 bash = format!("{bash}\n{}", inner.0);
+                lines = format!("{lines}\n{}", inner.0);
                 first = format!("({text})\n{first}");
                 inner = started(&text, &mut budget)?;
             }
@@ -204,6 +254,7 @@ impl Reading {
         }
         Ok(Text {
             bash,
+            lines,
             forms,
             written,
             fed,
