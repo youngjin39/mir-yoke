@@ -11165,7 +11165,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_apply.rs",
-      "sha256": "4f8dfc3efc25a6f0ff60f29e4a5bb9727567fd9213ab6fa091ce119df624a357"
+      "sha256": "bbafc6621f585f91922148ad777f8b7912529cd974b99bcc956a9a70f670387f"
     },
     {
       "classification": "template-maintainer-tool",
