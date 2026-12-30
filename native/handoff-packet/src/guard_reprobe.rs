@@ -20,7 +20,9 @@ use std::{
 /// The only argument that starts the recheck.
 pub const ARGUMENT: &str = "--mir-reprobe";
 const LOCK_WAIT: Duration = Duration::from_secs(2);
-const GUARD_CHECK: &str = "rerun mir fleet guard-check";
+const PASSED: &str = "none; the next session starts without the notice";
+const NOTHING: &str = "none";
+const CLEAR: &str = "move the record folder pre-tool-guard away; the guard makes a new one";
 const REPAIR: &str = "repair the guard launcher and rerun this recheck";
 const RETRY: &str = "rerun this recheck";
 
@@ -205,12 +207,12 @@ pub fn run_with(
 ) -> u8 {
     let (code, cause) = recheck(resolved, budget, lock_wait, launch);
     let (outcome, remedy) = match (code, cause) {
-        (0, _) => ("passed", GUARD_CHECK),
+        (0, _) => ("passed", PASSED),
         (1, _) => ("failed", REPAIR),
-        (2, _) => ("nothing_to_recheck", GUARD_CHECK),
+        (2, _) => ("nothing_to_recheck", NOTHING),
         (3, _) => ("unresolved", RETRY),
         (_, "busy" | "changed") => ("unrecorded", RETRY),
-        _ => ("unrecorded", GUARD_CHECK),
+        _ => ("unrecorded", CLEAR),
     };
     let _ = write!(
         out,

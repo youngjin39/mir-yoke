@@ -526,8 +526,10 @@ are in `flows-and-invariants.md`. [built] `src/init_plan.rs` `struct InitPlan`, 
 
 In folder `pre-tool-guard` under the state root `.local/state/mir` of the account home. Writers: the record writer
 (`guard-launcher --mir-record-failure`, one request on stdin from the launcher after a supply failure) and the recheck
-(`guard-launcher --mir-reprobe`, reprobe evidence). Reader: the recheck (open launcher rows of its scope); nothing calls
-`mark_exported`. [built] `src/guard_record_facts.rs` `fn resolve`; `src/guard_record_writer.rs` `fn run`;
+(`guard-launcher --mir-reprobe`, reprobe evidence). Readers: the recheck (open launcher rows of its scope) and the
+session start, which names an open row of the installed release until a recheck of its latest failure has passed;
+nothing calls `mark_exported`, and nothing issues the check of the host that closes a row. The scope's release is
+the `commit` of the receipt, or `release_tag` and `source_commit` where an older installer wrote them. [built] `src/guard_record_facts.rs` `fn resolve`; `src/guard_record_writer.rs` `fn run`;
 `src/guard_reprobe.rs` `fn select`; `src/guard_supply_state.rs` `fn record_failure_until`, `fn record_reprobe`
 
 Rules: Unix only; folder owned by the account, mode 0700, no link; file regular, one link, owned, mode 0600; exclusive

@@ -33,6 +33,10 @@ use std::{
 
 type Tree = BTreeMap<String, Value>;
 
+/// The revision that no record has; see `Remote`. A file is called after the first revision that has
+/// it, so this name stands behind the recorded ones.
+const GUARDED: &str = "with-guard";
+
 /// Cases in which the console differs from the record, each with the outcome that it has instead.
 /// - An undo that is not complete names each step that failed.
 /// - A disk that refuses is told in one line, and so is a state file that is no text. The Python
@@ -199,6 +203,39 @@ fn a_program_is_fetched_with_curl() {
         );
         assert_eq!(outcome["exit"], 0, "{answer}");
     }
+}
+/// A failure of the guard is recorded for the release that the receipt names. The console writes the
+/// receipt here, so a field that it renames or leaves out ends this test, not the records.
+#[test]
+fn the_receipt_names_the_release_of_a_guard_failure() {
+    use handoff_packet::{
+        guard_record_release::{Invocation, release_facts_at},
+        guard_supply_state::{Cli, Digest, Token},
+    };
+    let acknowledged = "project/config/capability-acknowledgements.local.json";
+    let outcome = Console::with_python(LOUD).run(&json!({"name": "", "remote": GUARDED,
+        "state": "clean", "argv": ["sync", "--apply"],
+        "env": {"MIR_CAPABILITY_NATIVE_ARTIFACTS": "1"},
+        "edit": {
+            acknowledged: {"mode": "644", "json": {"active_package_digest_acknowledgements":
+                {"mir-lifecycle-hooks": "<digest:hooks>"}}},
+            "project/config/capability-sources.json":
+                "file 644 hooks:config/capability-sources.json"}}));
+    assert_eq!(outcome["exit"], 0, "{outcome}");
+    let home = tempfile::tempdir().unwrap();
+    let receipt = outcome["changes"]["cap/active.json"]["json"].to_string();
+    let receipt = remote().expand(&receipt, home.path());
+    fs::write(home.path().join("active.json"), receipt).unwrap();
+    let invocation = Invocation {
+        cli: Cli::Claude,
+        cli_version: Token::new("unmeasured").unwrap(),
+        registration: Digest::new(&"0".repeat(64)).unwrap(),
+    };
+    let facts = release_facts_at(home.path(), &target(), invocation).unwrap();
+    let commit = &remote().commits[GUARDED];
+    assert_eq!(facts.release_id.as_str(), commit);
+    assert_eq!(facts.release_commit.as_str(), commit);
+    assert!(facts.expected_package.is_some());
 }
 /// The first writers: the whole of `attest` and `finalize`.
 #[test]
@@ -1258,7 +1295,18 @@ impl Remote {
         let base = provider["revisions"]["A"].as_object().unwrap();
         let (mut commits, mut sources) = (BTreeMap::new(), BTreeMap::<String, Vec<String>>::new());
         let mut hooks = String::new();
-        for (name, changes) in provider["revisions"].as_object().unwrap() {
+        let revisions = provider["revisions"].as_object().unwrap();
+        // The records know no release that has the guard and its program.
+        let mut guarded = revisions["hooks"].clone();
+        let lock = ".mir/capability-lock.json";
+        let pins = revisions["native"][lock].as_str().unwrap();
+        let pins = pins
+            .replace("\"tool\"", "\"project-hooks\"")
+            .replace("bin/tool", "bin/project-hooks")
+            .replace("mir-core", "mir-lifecycle-hooks");
+        guarded[lock] = json!(pins);
+        let guarded = (&GUARDED.to_owned(), &guarded);
+        for (name, changes) in revisions.iter().chain([guarded]) {
             let tree = home.path().join(name);
             let mut files = base.clone();
             files.extend(changes.as_object().unwrap().clone());

@@ -1,6 +1,7 @@
 //! Release identity and pins for a pre-tool guard supply-failure record.
 //! Every value comes from the account's active capability receipt:
-//! `release_id` is `release_tag` and `release_commit` is `source_commit`;
+//! `release_id` and `release_commit` are `commit`, as the console writes it. A receipt of the
+//! installer before it has `release_tag` and `source_commit`, and they come first there;
 //! `expected_native` is the worker pin `native_artifacts["project-hooks"]` for
 //! the running target. The CLI tuple is caller input, carried unread.
 //! Any missing or invalid value gives no facts at all.
@@ -100,10 +101,16 @@ pub fn release_facts_at(home: &Path, target: &str, invocation: Invocation) -> Op
         Some(digest) => Some(Digest::new(digest.as_str()?).ok()?),
         None => None,
     };
+    // The commit names the release, not the tag of its programs: a release can bring other
+    // packages with the same programs, and a scope takes one set of pins only.
+    let (release, commit) = match receipt.get("release_tag") {
+        Some(tag) => (tag, &receipt["source_commit"]),
+        None => (&receipt["commit"], &receipt["commit"]),
+    };
     Some(ReleaseFacts {
-        release_id: Token::new(receipt["release_tag"].as_str()?).ok()?,
+        release_id: Token::new(release.as_str()?).ok()?,
         target: Token::new(target).ok()?,
-        release_commit: CommitId::new(receipt["source_commit"].as_str()?).ok()?,
+        release_commit: CommitId::new(commit.as_str()?).ok()?,
         expected_native: Digest::new(pin.as_str()?).ok()?,
         expected_package,
         invocation,

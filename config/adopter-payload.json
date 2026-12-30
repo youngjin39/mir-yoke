@@ -239,7 +239,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "7484caa2a5c152cc67dccd723783fb815d7456d93067a0d07af80aeae7ca1553"
+      "sha256": "399fe5606f69acdef608c1a0ddf4b05a0746fa418fd0f3152207073c6851d28a"
     },
     {
       "classification": "reference",
@@ -3179,7 +3179,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/central-init/components-and-data.md",
-      "sha256": "ded794e076d16dca0f2fbf9905ab94625c368060048af5b89afab868067d6d9b"
+      "sha256": "e587a760874ed3271bfe763f8fdeb0345cc626dbcb2562b4733b967496ee4d67"
     },
     {
       "classification": "reference",
@@ -4139,7 +4139,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/guard_record_facts.rs",
-      "sha256": "ede4d5e9875e6e8f423e37594a535ca9dc6739f48c534ec92ca407d508f26705"
+      "sha256": "8a637c8db3f82bd4bb7188d60ff5cf6a5569f29ab57eda71b52be70b9867bf47"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4151,7 +4151,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/guard_record_release.rs",
-      "sha256": "621c4e03d9f74821a752711957c9fb3f8ca618de94fc21b118698bf4007ed46c"
+      "sha256": "26b9c417793baa0bd31485150923f293d2285c85ae0e60e443bde7ee66d4996a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4163,7 +4163,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/guard_reprobe.rs",
-      "sha256": "e474e5d95bf5f4410a5a2a659a769e622429cf45f7351684e20f9e182bb72c07"
+      "sha256": "f033ace6c369a9836f70924858563e27a8fa8276134b5e70aa2461c7275cbd99"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5603,7 +5603,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/capability_port.rs",
-      "sha256": "d4765f60526b44933f9baaa03485736c219274fafd173dfbf3a1604092df3989"
+      "sha256": "5fbe8e986a6a361c301e8e5f86cee5655acf53795b142789b3b73192835e502c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10979,7 +10979,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_record_release.rs",
-      "sha256": "8174b5d3be1788fb26e0bff4a88cfb2d78e9ada8c469b5d6bda31eccbb2352ab"
+      "sha256": "559388471f29f6157fbc364119db079f2e9cb3ea195668cc41ab5a72d2413a48"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10991,7 +10991,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_reprobe.rs",
-      "sha256": "2f508507dbe43292d811464b82eef61746986e5db3488da50ccf3bd2fb1a0dc3"
+      "sha256": "fffe1ae9ea826bdf1fc22b87f5c3a24369974dd45c54008fb8c62b00f6767666"
     },
     {
       "classification": "template-maintainer-tool",
