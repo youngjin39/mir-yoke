@@ -181,9 +181,6 @@ fn a_failing_audit_entry_changes_nothing() {
 /// How long a command waits for others before it says that the database is locked.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// The answers of commands that run at the same time. A disk that stands still can make one wait longer than it
-/// has patience: such a refusal must come after the whole wait and never before, and the command runs again when it is
-/// alone. What the commands leave behind stays exact.
 fn outcomes(t: &Case, running: Vec<Child>) -> Vec<Value> {
     let done = running.into_iter().map(|child| child.wait_with_output());
     done.map(|out| t.outcome(out.unwrap())).collect()

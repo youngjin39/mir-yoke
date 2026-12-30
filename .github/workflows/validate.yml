@@ -328,18 +328,23 @@ jobs:
           tests/test_mir_mcp_package.py
           tests/test_mir_mcp_checker.py
           tests/test_mir_mcp_relations.py
+      # From here each step reports its own result. A red step before must not hide the others, and without the environment
+      # for Python 3.14 no parity test starts.
       - name: PowerShell launcher (Python 3.12)
+        if: ${{ !cancelled() }}
         env:
           UV_PROJECT_ENVIRONMENT: .venv-312
         run: uv run --no-sync pytest -q tests/test_setup_wrappers.py -k powershell_launcher
       # Native handoff byte parity on Windows (same steps as native_handoff).
       - name: Preflight uv lock (Python 3.14)
+        if: ${{ !cancelled() }}
         run: uv sync --python 3.14 --extra dev --extra vector --locked
       - name: Preflight Python 3.14
+        if: ${{ !cancelled() }}
         run: uv run --no-sync --python 3.14 python scripts/ci_preflight.py --runtime-only --sqlite-vector
-      - run: cargo fmt --check
+      - if: ${{ !cancelled() }}
+        run: cargo fmt --check
         working-directory: native/handoff-packet
-      # From here each step reports its own result: a failed lint must not hide the tests.
       - if: ${{ !cancelled() }}
         run: cargo clippy --all-targets --locked -- -D warnings
         working-directory: native/handoff-packet

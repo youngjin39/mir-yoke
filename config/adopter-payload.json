@@ -167,7 +167,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/validate.yml",
-      "sha256": "d0fb3b756f6d89ff0e4941249eb33724a04de2c797c1ee7eb0c35d65f56c70cd"
+      "sha256": "bc296465e61bdf4340f044950fd32b69219ed11fe54774f7f2c50a351a040aff"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11729,7 +11729,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/move_h.rs",
-      "sha256": "8f392afb60c25d0781b9b873a6d834315811fe18509184596f747d5e8174a9e7"
+      "sha256": "630e55a8509cd3a2062d4fecfcf9e4a30e3ff027df521e094d81997093135bb3"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13901,7 +13901,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/conftest.py",
-      "sha256": "54499ee4500ab038095a3ac995b663e1d5618d55c605c980af7dda6e178821c1"
+      "sha256": "8dc8b6e02a5bce95218fc7fbb4cd8dc4d9c63149e14f6e33c0288758cb109e8c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14699,7 +14699,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_cli.py",
-      "sha256": "cbd58c31d7479fae09d6e61ed627fc0c3682a456509f030e22c998d6633c769d"
+      "sha256": "d196e7b6d7fc0514c7b2c30c82ca0aedf8bdec7b34a0132faed393bdf695e39e"
     },
     {
       "classification": "template-maintainer-tool",

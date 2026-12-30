@@ -38,6 +38,11 @@ from mir.core.capabilities.manager import _consumer_key, _file_digest, _installe
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _leads_to(link: Path) -> Path:
+    """The target of a link, without the start that Windows writes before an absolute one."""
+    return Path(str(link.readlink()).removeprefix("\\\\?\\"))
+
+
 def use_schema2_capability_source(project: Path) -> None:
     path = project / "config" / "capability-sources.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -456,7 +461,7 @@ def test_retired_project_files(tmp_path, monkeypatch, capsys, operation, state):
         assert outside.read_bytes() == delivered
         for kind, path in retired.items():
             assert preview[kind[:-1] + "_changes"][path] == "diverged"
-            assert (project / path).readlink() == outside
+            assert _leads_to(project / path) == outside
         return
 
     after = json.loads(lock.read_bytes())
@@ -569,7 +574,7 @@ def test_retired_command_with_symlink_parent_refused(retired_command, tmp_path):
     for apply in (False, True):
         with pytest.raises(CapabilityError, match="project target parent is a symlink"):
             manager.update("hybrid_pipeline", apply=apply)
-        assert target.parent.readlink() == outside
+        assert _leads_to(target.parent) == outside
         assert (outside / target.name).read_bytes() == body
         assert manager.lock_path.read_bytes() == before
         assert capability_cli.snapshot_project(manager.project_root) == snapshot
@@ -603,7 +608,7 @@ def test_retired_command_changed_before_apply(retired_command, monkeypatch, tmp_
     if change == "edit":
         assert target.read_bytes() == edited
     else:
-        assert target.readlink() == outside
+        assert _leads_to(target) == outside
         assert outside.read_bytes() == delivered
     # A late refusal followed by rollback would rewrite even a byte-identical lock.
     assert manager.lock_path.stat().st_ino == lock_inode, "lock replaced before refusal"
