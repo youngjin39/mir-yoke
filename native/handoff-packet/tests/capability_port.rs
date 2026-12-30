@@ -1352,6 +1352,7 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
                         continue;
                     }
                     let mut expected = case_system::case(case);
+                    changes_here(case, &mut expected);
                     if let Some((_, exit, stderr)) = DIFFERS.iter().find(|row| row.0 == name) {
                         assert_ne!(
                             (&case["exit"], &case["stderr"]),
@@ -1423,6 +1424,23 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
     );
 }
 
+/// The files and folders that a case begins with.
+fn start_of(case: &Value) -> Tree {
+    let state = &remote().states[case["state"].as_str().unwrap()];
+    object(&case_system::case(&json!(applied(state, &case["edit"]))))
+}
+/// Where the system has no such modes, a change of a mode alone is no change.
+fn changes_here(case: &Value, expected: &mut Value) {
+    let start = start_of(case);
+    let real = |changes: &mut Value| {
+        let changes = changes.as_object_mut().unwrap();
+        changes.retain(|path, now| start.get(path) != Some(now));
+    };
+    real(&mut expected["changes"]);
+    let ends = expected.get_mut("afterwards").and_then(Value::as_array_mut);
+    let ends = ends.into_iter().flatten();
+    ends.filter_map(|end| end.get_mut("changes")).for_each(real);
+}
 /// The refusal comes before the first write; a preview says the same and is not ready.
 fn unwritten(told: &str, expected: &mut Value, actual: &Value) {
     assert_eq!(expected["exit"], 0);
@@ -2079,9 +2097,7 @@ impl Console {
         let temp = tempfile::tempdir().unwrap();
         let root = &case_system::whole(temp.path());
         let text = |key: &str| case[key].as_str();
-        let state = &remote.states[text("state").unwrap()];
-        let state = case_system::case(&json!(applied(state, &case["edit"])));
-        let state = object(&state);
+        let state = start_of(case);
         write(root, &state);
         fs::create_dir(root.join("bin")).unwrap();
         for name in ["git", "claude", "codex"] {
