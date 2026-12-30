@@ -31,10 +31,10 @@ RUN = (
 )
 TARGETS = (
     "aarch64-apple-darwin", "x86_64-apple-darwin",
-    "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc",
 )
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="no console is built for Windows")
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="written for the other systems")
 
 
 def pin(data: bytes, **changes) -> dict:
@@ -54,6 +54,9 @@ def header(target: str, program=True) -> bytes:
     if "linux" in target:
         kind, processor = 3 if program else 1, 183 if arm else 62
         return struct.pack("<4s12B2H", b"\x7fELF", 2, 1, 1, *[0] * 9, kind, processor)
+    if "windows" in target:
+        flags = 0x22 if program else 0x2022
+        return struct.pack("<2s58xI4sH16xHH", b"MZ", 64, b"PE\0\0", 0x8664, flags, 0x20B)
     return struct.pack("<4I", 0xFEEDFACF, 0x0100000C if arm else 0x01000007, 0, 2 if program else 1)
 
 
@@ -163,8 +166,8 @@ def test_the_bytes_are_the_pinned_program_of_this_computer(target):
         with pytest.raises(ValueError, match=f"not a program for {target}"):
             _console._check(other, target, pin(other))
     # A pin for a system that nobody tried yet is not a way around the check.
-    with pytest.raises(ValueError, match="not a program for x86_64-pc-windows-msvc"):
-        _console._check(data, "x86_64-pc-windows-msvc", pin(data))
+    with pytest.raises(ValueError, match="not a program for aarch64-pc-windows-msvc"):
+        _console._check(data, "aarch64-pc-windows-msvc", pin(data))
 
 
 def test_the_pinned_console_runs_from_the_local_copy_and_is_kept(tmp_path, home, monkeypatch):

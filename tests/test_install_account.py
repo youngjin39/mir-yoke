@@ -6,6 +6,7 @@ no home of a person takes part.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -74,11 +75,18 @@ save()
 print("{}")
 """  # noqa: E501
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the script is for macOS and Linux")
+WINDOWS = sys.platform == "win32"
+# Other programs in front of those of the system, a signal for a group, a terminal, links.
+unix = pytest.mark.skipif(WINDOWS, reason="test_install_account_windows.py has the way of Windows")
+EXE = ".exe" if WINDOWS else ""
+# On Windows the first `bash` is WSL. That of Git lies beside its `cmd/git.exe`.
+BASH = str(Path(shutil.which("git")).parents[1] / "bin/bash.exe") if WINDOWS else "/bin/bash"
 DIGEST = "shasum" if sys.platform == "darwin" else "sha256sum"
 
 
-def publish(folder: Path, version: str, *, command: str = "", console: bytes = b"") -> Path:
+def publish(
+    folder: Path, version: str, *, command: str = "", console: bytes = b"", more: tuple = (),
+) -> Path:  # fmt: skip
     """A release folder of the files that a version tag publishes."""
     source, native, out = folder / "source", folder / NATIVE, folder / version
     shutil.rmtree(source, ignore_errors=True)
@@ -86,15 +94,16 @@ def publish(folder: Path, version: str, *, command: str = "", console: bytes = b
         (source / path).parent.mkdir(parents=True, exist_ok=True)
         copy = shutil.copytree if (ROOT / path).is_dir() else shutil.copy2
         copy(ROOT / path, source / path)
-    (source / "VERSION").write_text(version.removeprefix("v") + "\n")
-    with (source / ".claude/commands/review-code.md").open("a") as text:
+    (source / "VERSION").write_text(version.removeprefix("v") + "\n", newline="\n")
+    with (source / ".claude/commands/review-code.md").open("a", newline="\n") as text:
         text.write(command)
     native.mkdir(exist_ok=True)
     pins = {}
-    for name in ("mir", "mir-init"):
+    for name in ("mir", "mir-init", *more):
         data = console if console and name == "mir" else build_binary(name).read_bytes()
-        (native / f"{name}-{TARGET}").write_bytes(data)
-        url = f"https://github.com/youngjin39/mir-yoke/releases/download/{NATIVE}/{name}-{TARGET}"
+        file = f"{name}-{TARGET}{EXE}"
+        (native / file).write_bytes(data)
+        url = f"https://github.com/youngjin39/mir-yoke/releases/download/{NATIVE}/{file}"
         pin = {"url": url, "sha256": sha256(data).hexdigest(), "size": len(data)}
         place = {"plugin": "mir-lifecycle-hooks", "install_path": f"bin/{name}"}
         pins[name] = place | {"targets": {TARGET: pin}}
@@ -104,14 +113,14 @@ def publish(folder: Path, version: str, *, command: str = "", console: bytes = b
     git = ["git", "-C", source, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     for words in (["init", "-q"], ["add", "-Af"], ["commit", "-qm", version]):
         subprocess.run([*git, *words], check=True)
-    build = ["bash", source / "scripts/build-release-archive.sh", "HEAD", native, out]
+    build = [BASH, source / "scripts/build-release-archive.sh", "HEAD", native, out]
     subprocess.run(build, check=True, capture_output=True)
     return out
 
 
 def test_the_reader_of_json_gives_values_keys_and_rows(tmp_path):
     """`field` of the script, in awk: neither system has a common tool for JSON."""
-    text = (ROOT / "scripts/install-account.sh").read_text()
+    text = (ROOT / "scripts/install-account.sh").read_text(encoding="utf-8")
     reader = text[text.index("JSON='") : text.index("\nFROM=")]
     file = tmp_path / "file.json"
     path = "/h\u00e9 \"q\"/\u20ac\U0001f600"
@@ -131,12 +140,13 @@ def test_the_reader_of_json_gives_values_keys_and_rows(tmp_path):
         for key, lines in wanted.items():
             script = f'{reader}\nfield "$1" "$2"'
             done = subprocess.run(
-                ["/bin/bash", "-euc", script, "-", file, key], capture_output=True, check=True,
+                [BASH, "-euc", script, "-", file, key], capture_output=True, check=True,
             )  # fmt: skip
             assert done.stdout.decode().split("\n") == [*(lines or [""] * (key == "nothing")), ""]
             assert done.stderr == b""
 
 
+@unix
 def test_a_client_of_windows_is_refused_in_wsl():
     """WSL has the programs of Windows on its PATH; nothing here has a folder below /mnt/c."""
     text = (ROOT / "scripts/install-account.sh").read_text()
@@ -155,37 +165,64 @@ clients"""
         assert (done.returncode, "one of Windows" in done.stdout) == (code, code == 1), done
 
 
+def forget_the_trial() -> None:
+    """What `--trial` writes in place of the PATH of the account."""
+    if WINDOWS:
+        import winreg
+
+        with contextlib.suppress(FileNotFoundError):
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, r"Software\mir-yoke-trial")
+
+
 @pytest.fixture(scope="module")
 def release(tmp_path_factory):
     return publish(tmp_path_factory.mktemp("releases"), "v9.0.0")
 
 
 class Person:
-    def __init__(self, folder: Path):
-        self.home = folder / "home"
-        tools = folder / "tools"
+    def __init__(self, folder: Path, home: str = "home"):
+        self.home = folder / home
+        self.tools = tools = folder / "tools"
         tools.mkdir()
         (folder / "client.py").write_text(CLIENT)
+        python = f'"{Path(sys.executable).as_posix()}" -X utf8 -I "{folder.as_posix()}/client.py"'
         for name in ("claude", "codex"):
-            call = f'exec "{sys.executable}" -I "{folder}/client.py" {name} "$@"'
-            (tools / name).write_text(f"#!/bin/sh\n{call}\n")
+            (tools / name).write_text(f'#!/bin/sh\nexec {python} {name} "$@"\n', newline="\n")
             (tools / name).chmod(0o755)
+            if WINDOWS:  # as npm makes them
+                (tools / f"{name}.cmd").write_text(f"@{python} {name} %*\n")
         (self.home / ".claude").mkdir(parents=True)
         (self.home / ".claude/settings.json").write_text('{"model": "mine"}\n')
         self.environment = {
-            "HOME": str(self.home), "PATH": f"{self.home}/.local/bin:{tools}:/usr/bin:/bin",
-            "TMPDIR": str(folder), "HTTPS_PROXY": "http://127.0.0.1:1",
-            "MIR_LOCAL_SOURCE": str(folder / "none"),
+            "HTTPS_PROXY": "http://127.0.0.1:1", "MIR_LOCAL_SOURCE": str(folder / "none"),
         }  # fmt: skip
+        if WINDOWS:
+            system = Path(os.environ["SystemRoot"], "System32")
+            path = (tools, Path(BASH).parents[1] / "cmd", system, system / "WindowsPowerShell/v1.0")
+            names = ("SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "USERNAME", "ProgramFiles")
+            self.environment |= {name: os.environ[name] for name in names} | {
+                # Nobody may take the HOME of Git Bash for the one of the account.
+                "USERPROFILE": str(self.home), "HOME": str(folder / "other"),
+                "TEMP": str(folder), "TMP": str(folder), "PATH": ";".join(map(str, path)),
+            }  # fmt: skip
+        else:
+            self.environment |= {
+                "HOME": str(self.home), "PATH": f"{self.home}/.local/bin:{tools}:/usr/bin:/bin",
+                "TMPDIR": str(folder),
+            }  # fmt: skip
+        self.programs = self.home / (
+            ".local/share/mir-yoke/capabilities/active/plugins/mir-lifecycle-hooks/bin"
+        )
 
     def command(self, release: Path, *words) -> list:
-        return ["/bin/bash", release / "install.sh", *words, "--trial"]
+        return [BASH, release / "install.sh", *words, "--trial"]
 
     def run(self, release: Path, *words) -> subprocess.CompletedProcess[str]:
         """With the umask of Ubuntu, which leaves a new file open to the group."""
+        umask = {} if WINDOWS else {"umask": 0o002}
         return subprocess.run(
             self.command(release, *words), env=self.environment, stdin=subprocess.DEVNULL,
-            capture_output=True, text=True, umask=0o002,
+            capture_output=True, encoding="utf-8", **umask,
         )  # fmt: skip
 
     def install(self, release: Path) -> subprocess.CompletedProcess[str]:
@@ -198,7 +235,7 @@ class Person:
     def files(self) -> dict[str, str]:
         found = {}
         for path in sorted(self.home.rglob("*")):
-            name = str(path.relative_to(self.home))
+            name = path.relative_to(self.home).as_posix()
             if path.is_symlink():
                 found[name] = os.readlink(path)
             elif path.is_file() and "mir-yoke/backups/" not in name:
@@ -206,12 +243,15 @@ class Person:
         return found
 
     def console(self, *words) -> str:
-        return subprocess.check_output(["mir", *words], env=self.environment, text=True)
+        program = self.programs / "mir.exe" if WINDOWS else "mir"
+        return subprocess.check_output([program, *words], env=self.environment, text=True)
 
 
 @pytest.fixture
 def person(tmp_path):
-    return Person(tmp_path)
+    forget_the_trial()
+    yield Person(tmp_path)
+    forget_the_trial()
 
 
 def test_a_plan_writes_nothing_a_yes_installs_and_back_leaves_the_home_as_it_was(person, release):
@@ -228,7 +268,8 @@ def test_a_plan_writes_nothing_a_yes_installs_and_back_leaves_the_home_as_it_was
     assert commands <= set(installed)
     copies = list(person.home.glob(".local/share/mir-yoke/backups/*/settings.json"))
     assert [path.read_text() for path in copies] == ['{"model": "mine"}\n']
-    assert [path.parent.stat().st_mode & 0o777 for path in copies] == [0o700]  # keys can be in them
+    if not WINDOWS:  # keys can be in them; there the home of an account is closed to others
+        assert [path.parent.stat().st_mode & 0o777 for path in copies] == [0o700]
 
     again = person.install(release)
     assert again.returncode == 0, again.stderr
@@ -248,7 +289,7 @@ def approval(person: Person) -> tuple[dict, str]:
     record = json.loads((config / "capability-approval.local.json").read_text())
     known = json.loads((config / "capability-acknowledgements.local.json").read_text())
     assert record["packages"] == known["active_package_digest_acknowledgements"]
-    text = (config / "capability-approval.plan.txt").read_text()
+    text = (config / "capability-approval.plan.txt").read_bytes().decode()
     assert sha256(text.encode()).hexdigest() == record["plan_text_sha256"]
     return record, text
 
@@ -267,6 +308,8 @@ def test_the_yes_to_the_plan_is_recorded_as_the_approval_of_both_packages(person
     assert set(record["packages"]) == {"mir-lifecycle-hooks", "mir-mcp"}
     assert all(digest in text for digest in record["packages"].values())
 
+    if WINDOWS:
+        return
     # At a terminal the person types it. Anything but yes writes nothing.
     for answer, code in (("y", 1), ("yes", 0)):
         before = person.files()
@@ -295,6 +338,7 @@ PATH=/usr/bin:/bin exec {name} "$@"
 
 
 # While the console works, a second time during the way back, and while the approval is written.
+@unix
 @pytest.mark.parametrize(
     "name, when, held",
     [
@@ -331,6 +375,7 @@ def test_an_installation_that_is_stopped_leaves_the_earlier_approval(
     assert approval(person) == before
 
 
+@unix
 @pytest.mark.parametrize("first", [False, True])
 def test_a_stop_after_the_last_file_of_the_console_does_not_go_back(person, release, first):
     newer = publish(release.parent, "v9.2.0")
@@ -374,6 +419,7 @@ PATH=/usr/bin:/bin exec {program.name} "$@"
     return programs
 
 
+@unix
 def test_a_way_back_that_fails_keeps_the_only_copy_and_says_where(person, release):
     newer = publish(release.parent, "v9.2.0")
     assert person.install(release).returncode == 0
@@ -390,6 +436,7 @@ def test_a_way_back_that_fails_keeps_the_only_copy_and_says_where(person, releas
     assert approval(person) == before
 
 
+@unix
 def test_what_is_left_after_the_console_is_finished_or_said(person, release):
     newer = publish(release.parent, "v9.3.0", command="\nOne more line.\n")
     # Ctrl-C in the last steps: they take a moment and are done to the end.
@@ -423,6 +470,7 @@ def test_what_is_left_after_the_console_is_finished_or_said(person, release):
     assert changed.read_text() == old + "\nOne more line.\n"
 
 
+@unix
 def test_a_stop_after_the_last_step_is_no_failure(person, release):
     words = ["--from", release]
     value = person.run(release, *words).stdout.split()[-1]
@@ -436,6 +484,7 @@ def test_a_stop_after_the_last_step_is_no_failure(person, release):
     assert not list(Path(person.environment["TMPDIR"]).glob("mir-yoke.*"))
 
 
+@unix
 def test_a_command_that_is_a_link_stays_one(person, release):
     newer = publish(release.parent, "v9.3.0", command="\nOne more line.\n")
     assert person.install(release).returncode == 0
@@ -479,6 +528,7 @@ def without(person: Person, name: str) -> None:
     person.environment["PATH"] = str(tools)
 
 
+@unix
 def test_without_cmp_nothing_is_written(person, release):
     assert person.install(release).returncode == 0
     without(person, "cmp")
@@ -489,6 +539,7 @@ def test_without_cmp_nothing_is_written(person, release):
     assert person.files() == before
 
 
+@unix
 def test_a_comparison_that_fails_is_no_answer(person, release):
     """Neither `kept`, nor `finished`: the console was stopped, and nobody knows how far it came."""
     newer = publish(release.parent, "v9.3.0", command="\nOne more line.\n")
@@ -530,6 +581,7 @@ if finished now '{old}'; then echo yes; else echo no; fi"""
     assert (told.returncode, told.stdout) == (1, "") and str(old) in told.stderr
 
 
+@unix
 def test_programs_that_do_not_start_are_refused(person, release):
     broken = publish(release.parent, "v9.4.0", console=b"#!/nowhere/ld-musl\n")
     before = person.files()
@@ -577,7 +629,7 @@ def test_a_yes_to_another_plan_and_a_foreign_home_write_nothing(person, release)
     other = person.run(release, "v9.0.0", "--from", release, "--agreed", "1" * 64)
     assert other.returncode == 1 and "not the plan that was agreed to" in other.stderr
     command = person.command(release, "v9.0.0", "--from", release)[:-1]  # without --trial
-    foreign = subprocess.run(command, env=person.environment, capture_output=True, text=True)
+    foreign = subprocess.run(command, env=person.environment, capture_output=True, encoding="utf-8")
     assert foreign.returncode == 1 and "the home of this account is" in foreign.stderr
     assert person.files() == before
 
@@ -603,9 +655,11 @@ def test_an_installation_made_another_way_is_left_alone(person, release, file, t
     assert person.files() == before
 
 
-@pytest.mark.parametrize("sign", [signal.SIGINT, signal.SIGHUP, signal.SIGKILL])
+@unix
+@pytest.mark.parametrize("sign", ["SIGINT", "SIGHUP", "SIGKILL"])
 def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, sign):
     """Ctrl-C is taken back, a closed window changes nothing, the next run clears a kill."""
+    sign = getattr(signal, sign)
     value = person.run(release, "v9.0.0", "--from", release).stdout.split()[-1]
     (person.home / "hold").write_text("mir-content")
     command = person.command(release, "v9.0.0", "--from", release, "--agreed", value)

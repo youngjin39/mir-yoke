@@ -19,7 +19,7 @@ TARGETS = (
     'aarch64-apple-darwin', 'x86_64-apple-darwin',
     'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu', 'x86_64-pc-windows-msvc',
 )
-MAC, CONSOLE = TARGETS[:2], TARGETS[:4]
+MAC = TARGETS[:2]
 NAMES = (
     'handoff-packet', 'runtime-continuity', 'bootstrap-gate', 'runtime-verify', 'executor-query',
     'delegation-gate', 'project-hooks', 'mir-init', 'guard-launcher', 'mir-mcp',
@@ -65,12 +65,12 @@ def run_tool(directory, lock, source=None, *, options=()):
                           cwd=ROOT, capture_output=True)
 
 
-def add_console(directory, targets=CONSOLE):
+def add_console(directory, targets=TARGETS):
     manifest = directory / 'release.json'
     release = json.loads(manifest.read_text())
     pins = {}
     for target in targets:
-        name = f'mir-{target}'
+        name = f'mir-{target}' + ('.exe' if 'windows' in target else '')
         data = name.encode()
         (directory / name).write_bytes(data)
         pin = {'url': f'{BASE}/{name}', 'sha256': hashlib.sha256(data).hexdigest(),
@@ -198,7 +198,7 @@ def test_console_without_host_pin_skips_placement(assets, monkeypatch, capsys, t
     records = {'mir': {
         'plugin': 'mir-lifecycle-hooks',
         'install_path': 'bin/mir',
-        'targets': add_console(directory)['targets'],
+        'targets': add_console(directory, TARGETS[:4])['targets'],
     }}
 
     def unexpected_read(*args):
@@ -219,11 +219,11 @@ def test_console_without_host_pin_skips_placement(assets, monkeypatch, capsys, t
     (None, None), ('digest', b'SHA256 mismatch'), ('missing', b'incomplete release'),
     ('stranger', b'unexpected or duplicate'), ('downloaded', b'not for a downloaded release'),
 ])
-@pytest.mark.skipif(HOST not in CONSOLE, reason='no console is built there')
+@pytest.mark.skipif(HOST not in TARGETS, reason='no console is built there')
 def test_built_files_get_the_address_that_their_prerelease_would_have(assets, damage, message):
     """ADR-80 rule 2: local delivery pins what this machine built, for its own target."""
     directory, lock = assets
-    other = next(target for target in CONSOLE if target != HOST)
+    other = next(target for target in TARGETS if target != HOST)
     console = add_console(directory)
     console['targets'] = {HOST: console['targets'][HOST]}
     kept = {'url': 'https://example.com/old', 'sha256': 'd' * 64, 'size': 1}
@@ -513,7 +513,7 @@ def test_workflow_publication_is_opt_in_and_collects_all_binaries():
     build = '\n'.join(step.get('run', '') for step in workflow['jobs']['build']['steps'])
     for name in NAMES:
         assert name in build
-    assert 'for name in ' + ' '.join(NAMES) + ' $console; do' in build
+    assert 'for name in ' + ' '.join(NAMES) + ' mir; do' in build
     assert '*-apple-darwin' in job['steps'][0]['with']['pattern']
     assert '"$mir" --help' in build and '"$mir" runtime-manifest create' in build
     matrix = workflow['jobs']['build']['strategy']['matrix']['include']
@@ -603,7 +603,7 @@ gh() {
     return output, calls, run
 
 
-@pytest.mark.parametrize(('mac_only', 'count'), [(False, 59), (True, 24)])
+@pytest.mark.parametrize(('mac_only', 'count'), [(False, 60), (True, 24)])
 @pytest.mark.parametrize('delta', [-1, 0, 1])
 def test_publish_requires_exact_asset_count(staged_publish, count, delta):
     output, calls, run = staged_publish
@@ -698,7 +698,7 @@ def test_workflow_digest_step_agrees_with_release_tool(assets, tmp_path):
     crate.mkdir(parents=True)
     output = tmp_path / 'build/dist-native'
     for target in TARGETS:
-        names = (*NAMES, 'mir') if target in CONSOLE else NAMES
+        names = (*NAMES, 'mir')
         for name in names:
             source_crate = crate.parent / ('mir-mcp' if name == 'mir-mcp' else 'handoff-packet')
             release = source_crate / 'target' / target / 'release'
@@ -727,8 +727,9 @@ def test_native_workflow_smokes_the_installer_of_the_console():
     workflow = yaml.safe_load((ROOT / '.github/workflows/native-artifacts.yml').read_text())
     steps = workflow['jobs']['build']['steps']
     smoke = next(step['run'] for step in steps if step.get('name') == 'smoke run')
-    console = smoke[smoke.index("if [[ '${{ matrix.target }}' != *-windows-msvc ]]"):]
+    console = smoke[smoke.index('mir="target/${{ matrix.target }}/release/mir${{ matrix.exe }}"'):]
     assert '"$mir" capability digest ../../plugins/mir-core' in console
+    assert 'windows' not in smoke
 
 
 def test_source_argument_must_match_the_tag(assets):

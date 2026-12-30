@@ -70,7 +70,7 @@ jobs:
           git diff --quiet "$(jq -er .source.commit .mir/capability-lock.json)" HEAD -- 'native/*/src' 'native/*/Cargo.*' ||
             { echo "the pinned programs were not built from the sources of this tag" >&2; exit 1; }
           native="$(jq -er '.native_artifacts.mir.targets["aarch64-apple-darwin"].url | split("/")[-2]' .mir/capability-lock.json)"
-          gh release download "$native" --dir "$RUNNER_TEMP/native" --pattern '*-apple-darwin' --pattern '*-linux-gnu'
+          gh release download "$native" --dir "$RUNNER_TEMP/native" --pattern '*-apple-darwin' --pattern '*-linux-gnu' --pattern '*-windows-msvc.exe'
           bash scripts/build-release-archive.sh "$GITHUB_SHA" "$RUNNER_TEMP/native" "$RUNNER_TEMP/release-files"
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

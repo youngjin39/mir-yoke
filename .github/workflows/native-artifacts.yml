@@ -103,24 +103,20 @@ jobs:
             "$init" plan "$init_root" > init.out
             grep -qx 'case: empty' init.out
           )
-          if [[ '${{ matrix.target }}' != *-windows-msvc ]]; then
-            mir="target/${{ matrix.target }}/release/mir"
-            "$mir" --help
-            "$mir" capability digest ../../plugins/mir-core | grep -Eqx '[0-9a-f]{64}'
-            runtime="$(mktemp -d)"
-            trap 'rm -rf "$runtime"' EXIT
-            PATH= "$mir" runtime-manifest create --runtime-root "$runtime" \
-              --manifest "$runtime/manifest.json" --source-url https://github.com/${{ github.repository }} \
-              --source-commit "${{ github.sha }}" --constraints-sha256 smoke
-            test -s "$runtime/manifest.json"
-          fi
+          mir="target/${{ matrix.target }}/release/mir${{ matrix.exe }}"
+          "$mir" --help
+          "$mir" capability digest ../../plugins/mir-core | grep -Eqx '[0-9a-f]{64}'
+          runtime="$(mktemp -d)"
+          trap 'rm -rf "$runtime"' EXIT
+          PATH= "$mir" runtime-manifest create --runtime-root "$runtime" \
+            --manifest "$runtime/manifest.json" --source-url https://github.com/${{ github.repository }} \
+            --source-commit "${{ github.sha }}" --constraints-sha256 smoke
+          test -s "$runtime/manifest.json"
       - name: digest
         run: |
           mkdir -p ../../dist-native
           cd ../../dist-native
-          console=""
-          if [[ '${{ matrix.target }}' != *-windows-msvc ]]; then console=mir; fi
-          for name in handoff-packet runtime-continuity bootstrap-gate runtime-verify executor-query delegation-gate project-hooks mir-init guard-launcher mir-mcp $console; do
+          for name in handoff-packet runtime-continuity bootstrap-gate runtime-verify executor-query delegation-gate project-hooks mir-init guard-launcher mir-mcp mir; do
             f="$name-${{ matrix.target }}${{ matrix.exe }}"
             crate=handoff-packet
             if test "$name" = mir-mcp; then crate=mir-mcp; fi
@@ -163,7 +159,7 @@ jobs:
           set -euo pipefail
           tag="native-${SOURCE_SHA:0:12}"
           cd dist-native
-          expected=59
+          expected=60
           if [[ "$MAC_ONLY" == true ]]; then expected=24; fi
           test "$(find . -maxdepth 1 -type f | wc -l)" -eq "$expected"
           for digest in SHA256-*.txt; do

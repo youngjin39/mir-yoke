@@ -26,8 +26,10 @@ from urllib.parse import urlsplit
 from mir.core.capabilities.native import host_target, validate_artifacts
 
 MAC_TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin")
-CONSOLE_TARGETS = (*MAC_TARGETS, "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu")
-TARGETS = (*CONSOLE_TARGETS, "x86_64-pc-windows-msvc")
+TARGETS = (
+    *MAC_TARGETS, "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+)  # fmt: skip
 BINARIES = {
     "handoff-packet": "mir-lifecycle-hooks",
     "runtime-continuity": "mir-lifecycle-hooks",
@@ -119,11 +121,8 @@ def pin_release(
     ):
         raise ValueError("release was not built from the given source commit")
     targets = (host_target(),) if built else MAC_TARGETS if mac_only else TARGETS
-    names_by_target = {
-        target: (*BINARIES, "mir") if cli_pin and target in CONSOLE_TARGETS else tuple(BINARIES)
-        for target in targets
-    }
-    expected = {filename(name, target) for target in targets for name in names_by_target[target]}
+    names = (*BINARIES, "mir") if cli_pin else tuple(BINARIES)
+    expected = {filename(name, target) for target in targets for name in names}
     expected.update(f"SHA256-{target}.txt" for target in targets)
     assets = {}
     bases = set()
@@ -156,7 +155,7 @@ def pin_release(
     records = {name: {"plugin": BINARIES[name], "install_path": f"bin/{name}", "targets": {}}
                for name in BINARIES}
     console_targets = {}
-    for target, names in names_by_target.items():
+    for target in targets:
         lines = assets[f"SHA256-{target}.txt"][1].decode("ascii").splitlines()
         checksums = {}
         for line in lines:

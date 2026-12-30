@@ -194,6 +194,6 @@ agree (`tests/test_release_metadata.py`). The version tag is separate from the n
 A version tag stands on a commit whose lock pins both macOS targets to one native prerelease. The release workflow
 downloads its files, and `scripts/build-release-archive.sh` makes what `install.sh` needs and publishes with the
 version: `install.sh`, one `mir-yoke-<target>.tar.gz` for each target whose console the lock pins to that prerelease,
-and `SHA256SUMS`. After a full publication these are two macOS and two Linux targets, after a Mac cohort the two of macOS. An archive holds `VERSION`, `source.git` with the one commit, and the eleven programs of its target.
+and `SHA256SUMS`. After a full publication these are two macOS and two Linux targets and the one of Windows, after a Mac cohort the two of macOS. An archive holds `VERSION`, `source.git` with the one commit, and the eleven programs of its target.
 To try a release before its tag, build the files from a folder and run `bash install.sh --from <folder> --trial` with a
 throwaway `HOME`.

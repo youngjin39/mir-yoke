@@ -262,8 +262,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   another name first, and what is left of it goes with a later apply. A folder that cannot move, because somebody works in
   it, stays as it was, and the command says so.
 - On Windows a Ctrl-C during `--apply` waits until the files are in order, as on macOS and Linux.
-- On Windows an apply records where the `mir` of the account is, and the memory sync after an edit finds it there. `mir init`
-  still gives no project the shell wrapper of the account console there: that script does not know Windows yet.
+- `install.sh` runs on Windows, in the Bash of Git for Windows, with the same plan, the same yes and the same way back. No
+  Python and no `.ps1` file takes part. The folder of the programs comes at the end of the PATH of the account, and the plan names
+  the commands that become visible. Git Bash waits for the console after a Ctrl-C, but can report 130 for one that finished; the
+  script looks at what was installed instead. A release brings the archive of Windows once its lock pins the console there.
+- The Python package starts the console that it pins on Windows, too.
+- On Windows an apply records where the `mir` of the account is, and the memory sync after an edit finds it there.
 - On Windows a Git that Mir starts looks for hooks in no folder of the disk. `core.hooksPath=/dev/null` means the folder
   `\dev\null` of the drive there, which another account may make. With a script in it a checkout ended with 1.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;

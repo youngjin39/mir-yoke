@@ -86,6 +86,17 @@ jobs:
         working-directory: native/mir-mcp
         run: "cargo test --locked git::"
 
+  installation:
+    name: the installation (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+      - run: uv sync --python 3.12 --extra dev --extra vector --locked
+      - name: Plan, yes, update, way back, stops and the PATH, in throwaway homes
+        run: uv run --no-sync pytest -v --durations=10 tests/test_install_account.py tests/test_install_account_windows.py
+
   # A job of its own: its commands destroy what they name, in a throwaway folder and as an account without rights over the
   # machine. The test ends when that account can write to Windows, or when something outside of its folder is gone.
   what_commands_do:

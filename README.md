@@ -23,7 +23,7 @@ Read what you need here over the web or from a copy outside the folder. Never cl
    plugin, and use its name in the commands below.
    Without either one, or when it knows no `guide`, this computer has no current Mir Yoke. Say so, let the
    user choose, and write nothing before the answer:
-   - *Install it for the account.* On a Mac or on Linux [one command](#install-on-a-mac-or-on-linux) shows its plan and then installs;
+   - *Install it for the account.* [One command](#install) shows its plan and then installs;
      elsewhere follow the [setup guide](docs/operations/new-machine-setup.md). Then start again here.
    - *Without an install.* Run `git init .` where there is no repository, and go to step 3. The project gets
      the texts of [`starter/`](starter/) and no hook, and nothing updates them later.
@@ -61,7 +61,7 @@ A project says what it takes in four files. Only the first one is needed:
 | `project-policy.json` | The [project's own values](docs/operations/mir-init.md#a-projects-own-values) where they differ from the shared ones. |
 | `project-tests.json` | The [checks](docs/operations/mir-init.md#declare-project-tests) that `mir test` may run. |
 
-## Install on a Mac or on Linux
+## Install
 
 You need Git, Claude Code and Codex, signed in, and nothing else: no Python, no uv, no Rust. On Linux, WSL
 included, the system needs glibc 2.34 or newer, as Ubuntu 22.04 and Debian 12 have it.
@@ -70,6 +70,15 @@ included, the system needs glibc 2.34 or newer, as Ubuntu 22.04 and Debian 12 ha
 curl -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
 bash install.sh
 ```
+
+On Windows the same script runs in the Bash of [Git for Windows](https://gitforwindows.org). In PowerShell:
+
+```powershell
+curl.exe -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
+& "$env:ProgramFiles\Git\bin\bash.exe" install.sh
+```
+
+[Another place of Git](docs/operations/new-machine-setup.md#on-windows). A plain `bash` in PowerShell can be WSL, a Linux of its own.
 
 The [script](scripts/install-account.sh) belongs to one release and is short enough to read first. It
 downloads one archive of that release, compares it with the digest in `SHA256SUMS`, shows the plan and
@@ -86,7 +95,7 @@ A newer release has a script of its own that renews the installation.
 
 ## Start
 
-1. **Install once per computer.** On a Mac and on Linux use the command above. The
+1. **Install once per computer.** Use the command above. The
    [setup guide](docs/operations/new-machine-setup.md) shows what
    is installed, what must be reviewed first and how to check the result in both CLIs. Nothing is
    written to a home folder before the owner of the computer agrees.

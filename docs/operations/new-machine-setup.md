@@ -13,7 +13,7 @@ curl -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/inst
 bash install.sh
 ```
 
-For macOS, and for Linux on arm64 or x86-64, WSL included. It needs Git (on a Mac `xcode-select --install`), Claude
+For macOS, for Linux on arm64 or x86-64, WSL included, and for [Windows](#on-windows). It needs Git (on a Mac `xcode-select --install`), Claude
 Code and Codex, signed in, and on Linux curl. It needs no Python, uv or Rust, because every program of a release is
 built. The script covers sections 2 and 3 and the restart line of
 section 6; the other sections hold as they are.
@@ -61,12 +61,38 @@ It is a Linux with homes of its own: install Git, both clients and Mir Yoke insi
 
 This part follows from the code. Nobody has tried it in WSL.
 
+### On Windows
+
+The same script runs in the Bash of Git for Windows, which the hooks of Claude Code need, too. In PowerShell:
+
+```powershell
+curl.exe -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
+& "$env:ProgramFiles\Git\bin\bash.exe" install.sh
+```
+
+| Git was installed | Its `bash.exe` |
+| --- | --- |
+| for the computer | `C:\Program Files\Git\bin\bash.exe` |
+| for the account | `%LOCALAPPDATA%\Programs\Git\bin\bash.exe` |
+| elsewhere | `(Get-Command git).Source` in PowerShell names `<Git>\cmd\git.exe`; the file is `<Git>\bin\bash.exe` |
+
+- `C:\Windows\System32\bash.exe`, which a plain `bash` can start, is WSL: there the script installs for that Linux. The first
+  line of the plan names the system and the home.
+- The policy for PowerShell scripts does not matter, because no `.ps1` file runs.
+- In place of the link in `~/.local/bin` the folder of the programs comes at the end of the PATH of your account. So `mir` is found in every new
+  window, and so are the other programs that the plan names. When another `mir` is found first, the script names it. A PATH that would be longer than
+  8,191 characters, or has an unusual kind, stays as it is, and the script shows the folder to add by hand.
+- An update and `back` work while a program of Mir Yoke runs. Its file goes with a later update, or the script tells you which folder to delete.
+- When you close the window while the script works, the installation is cut off. Run the same command again.
+- The programs are not signed. Windows can ask before it starts them, and a company can forbid them.
+
 ### What was tried
 
 On macOS: a release in a folder (`--from <folder>`), throwaway homes and stand-ins for both clients. On Ubuntu 24.04
 (arm64): the same, and a release built there with the real Claude Code 2.1.358 and Codex 0.180.0, without a sign-in: plan,
 installation, update and `back`, with what `plugin list` of both says after each. The programs started with the glibc of
 Ubuntu 22.04. Not tried: x86-64, whose need of glibc the release build checks, WSL, a session of a signed-in client on Linux, and a download from a published release there.
+On Windows nobody has run it yet; its tests with throwaway homes run on a machine of GitHub.
 
 ## 1. Look at the system
 
@@ -75,7 +101,7 @@ Ubuntu 22.04. Not tried: x86-64, whose need of glibc the release build checks, W
 | macOS | Git, Python 3.12 or newer, uv, Bash, Claude Code, and Codex with plugin support | The first platform: releases are built, installed and proven here. |
 | Linux | The same tools for the Linux user | A lane of its own. The [one command](#one-command) was tried on Ubuntu 24.04; the commands below were not. |
 | WSL | The same tools inside WSL | A Linux lane with its own homes, caches, trust and receipts, never those of Windows. The commands below were not run by the maintainer there. |
-| Native Windows | Git, the native Claude Code and Codex, and Python | See [section 7](#7-native-windows). |
+| Native Windows | Git for Windows, the native Claude Code and Codex | The [one command](#on-windows). For a project see [section 7](#7-native-windows). |
 
 Get the tools from their official installers and sign in to each one itself. Copy no credential into
 Mir Yoke.

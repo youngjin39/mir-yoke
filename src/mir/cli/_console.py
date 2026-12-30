@@ -71,6 +71,13 @@ def _check(data: bytes, target: str, pin: dict) -> None:
         # 64 bits, little-endian; a program is of the kind "shared", as it can lie at any address.
         kind, processor = struct.unpack_from("<2H", data, 16)
         runs = (data[:6], kind, processor) == (b"\x7fELF\x02\x01", 3, 183 if arm else 62)
+    elif target == "x86_64-pc-windows-msvc" and data[:2] == b"MZ" and len(data) >= 64:
+        # The old header names the place of the real one: a program of 64 bits, and no library.
+        start = struct.unpack_from("<I", data, 60)[0]
+        if len(data) >= start + 26:
+            machine, flags, magic = struct.unpack_from("<4xH16xHH", data, start)
+            known = data[start : start + 4], machine, magic
+            runs = known == (b"PE\0\0", 0x8664, 0x20B) and flags & 0x2002 == 2
     if not runs:
         raise ValueError(f"not a program for {target}")
 
@@ -116,7 +123,8 @@ def _kept(pin: dict) -> Path:
         caches = Path.home() / "Library/Caches"
     else:
         caches = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    return caches / "mir/console" / pin["sha256"] / "mir"
+    name = "mir.exe" if sys.platform == "win32" else "mir"
+    return caches / "mir/console" / pin["sha256"] / name
 
 
 def _program() -> Path | None:
@@ -135,7 +143,7 @@ def _program() -> Path | None:
         _check(data, target, pin)
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=path.parent) as folder:
-            fresh = Path(folder) / "mir"
+            fresh = Path(folder) / path.name
             fresh.write_bytes(data)
             fresh.chmod(0o755)
             fresh.replace(path)
@@ -179,8 +187,12 @@ def main(argv: list[str]) -> int:
     for name in ("SIGPIPE", "SIGXFSZ"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), signal.SIG_DFL)
+    command = [os.fspath(program), "capability", *argv]
     try:
-        os.execv(program, [os.fspath(program), "capability", *argv])
+        if sys.platform == "win32":  # There a shell would not wait for the new process.
+            with _patient():
+                return subprocess.run(command, check=False).returncode
+        os.execv(program, command)
     except OSError as exc:
         raise _refusal(exc) from exc
 

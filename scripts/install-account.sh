@@ -9,6 +9,7 @@
 # It needs Git and both clients, signed in, and on Linux curl. It needs no Python, no uv and no Rust.
 # Without a terminal it shows the plan and ends with a value; the same command with `--agreed <value>` does that plan.
 # `--from <folder>` reads the release from a folder in place of GitHub. `--trial` allows a HOME that is not the one of the account.
+# On Windows start it with the bash of Git for Windows. The one in System32 is WSL, a Linux of its own.
 set -euo pipefail
 
 SOURCE=https://github.com/youngjin39/mir-yoke
@@ -66,25 +67,101 @@ case "$(uname -m)" in arm64 | aarch64) TARGET=aarch64 ;; x86_64) TARGET=x86_64 ;
 case "$(uname -s)" in
   Darwin) TARGET="$TARGET-apple-darwin"; digest() { shasum -a 256 "$1" | cut -c1-64; }; mode() { stat -f %Lp "$1"; } ;;
   Linux) TARGET="$TARGET-unknown-linux-gnu"; digest() { sha256sum "$1" | cut -c1-64; }; mode() { stat -c %a "$1"; } ;;
-  *) die "this way is for macOS and Linux; see docs/operations/new-machine-setup.md" ;;
+  MINGW* | MSYS*) TARGET=x86_64-pc-windows-msvc; digest() { sha256sum "$1" | cut -c1-64; }; mode() { stat -c %a "$1"; } ;;   # arm64 runs them, too
+  *) die "this way is for macOS, Linux and Windows; see docs/operations/new-machine-setup.md" ;;
 esac
-: "${HOME:?}"
-eval "ACCOUNT_HOME=~$(id -un)"
-[ -n "$TRIAL" ] || [ "$HOME" -ef "$ACCOUNT_HOME" ] || die "HOME is $HOME, but the home of this account is $ACCOUNT_HOME"
+EXE='' SAME=-xF
+PLACE="${WSL_DISTRO_NAME:+ in WSL ($WSL_DISTRO_NAME), home ${HOME:-}}"  # for the plan, where a person can mistake one system for another
+real() { (cd "$1" && pwd -P); }                                         # a folder as the console names it
+recorded() { cat "$POINTER"; }
+if [ "$TARGET" = x86_64-pc-windows-msvc ]; then
+  # Every program of Windows takes C:/a. The clients and the console know the home as USERPROFILE; the HOME of Git Bash can be another one.
+  export LC_ALL=C.UTF-8 HOME; HOME="$(cygpath -ml "${USERPROFILE:?}")"
+  EXE=.exe SAME=-ixF PLACE=" on Windows, home $HOME"
+  real() { cygpath -wl "$1"; }
+  recorded() { cygpath -m "$(cat "$POINTER")"; }
+  find() { /usr/bin/find "$@"; }                                        # Windows has another program of this name
+  # The policy for scripts concerns files, not such a command.
+  powershell() { powershell.exe -NoProfile -NonInteractive -Command "$1" </dev/null; }
+  [ -n "$TRIAL" ] || powershell "if ([Environment]::GetFolderPath('UserProfile') -ne \$env:USERPROFILE.TrimEnd('\\')) { exit 3 }" || [ $? != 3 ] ||
+    die "USERPROFILE is $HOME, but the home of this account is another one"
+else
+  : "${HOME:?}"
+  eval "ACCOUNT_HOME=~$(id -un)"
+  [ -n "$TRIAL" ] || [ "$HOME" -ef "$ACCOUNT_HOME" ] || die "HOME is $HOME, but the home of this account is $ACCOUNT_HOME"
+fi
 
 DATA="$HOME/.local/share/mir-yoke"
 ROOT="$DATA/account"                                                    # the folder that the installer of the console works for
 LINK="$HOME/.local/bin/mir"
 POINTER="$HOME/.local/state/mir/capability-home"
 CAP="${MIR_CAPABILITY_HOME:-}"                                          # the packages and programs
+[ -z "$EXE" ] || [ -z "$CAP" ] || CAP="$(cygpath -m "$CAP")"
 if [ -z "$CAP" ] && [ -d "$ROOT" ] && [ -s "$POINTER" ]; then           # where this installation put them, and no other one
-  CAP="$(cat "$POINTER")"
-  field "$CAP/consumers.json" consumers | grep -xF "$(cd "$ROOT" && pwd -P)" >/dev/null || CAP=''
+  CAP="$(recorded)"
+  field "$CAP/consumers.json" consumers | grep "$SAME" "$(real "$ROOT")" >/dev/null || CAP=''
 fi
 CAP="${CAP:-$DATA/capabilities}"
-CONSOLE="$CAP/active/plugins/mir-lifecycle-hooks/bin/mir"
+CONSOLE="$CAP/active/plugins/mir-lifecycle-hooks/bin/mir$EXE"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" CODEX="${CODEX_HOME:-$HOME/.codex}"
 PLUGINS=(mir-core mir-code mir-content mir-lifecycle-hooks mir-mcp)
+
+# How a shell finds `mir`: by a link in a folder of the PATH. On Windows, where a link needs a right of its own, the folder
+# of the programs is in the PATH of the account.
+LINK_IS='a link to the console'
+link() {
+  mkdir -p "${LINK%/*}"
+  if [ ! -e "$LINK" ] && [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" = "$CONSOLE" ]; then ln -sf "$CONSOLE" "$LINK"
+  else say "kept: $LINK is another program; the console is $CONSOLE" || true; fi
+}
+unlink_it() { [ "$(readlink "$LINK")" != "$CONSOLE" ] || rm "$LINK"; }
+found() { case ":$PATH:" in *":${LINK%/*}:"*) ;; *) say "Add ${LINK%/*} to your PATH, so that \`mir\` is found." ;; esac; }
+if [ -n "$EXE" ]; then
+  LINK="$(cygpath -w "${CONSOLE%/*}")"
+  # At the end, so that no command of the person changes. The value keeps its kind and the variables in it. Status 4: nothing was written.
+  IFS= read -r -d '' ENTRY <<'POWERSHELL' || true
+$ErrorActionPreference = 'Stop'
+$folder = $env:MIR_FOLDER
+$key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($env:MIR_KEY)
+$kind = 'String'
+if ($key.GetValueNames() -contains 'Path') { $kind = [string]$key.GetValueKind('Path') }
+if ($kind -ne 'String' -and $kind -ne 'ExpandString') { exit 4 }
+$held = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if ($env:MIR_DO -eq 'add') {
+  if ($folder -match '[;%]') { exit 4 }
+  foreach ($entry in $held.Split(';')) {
+    if ([Environment]::ExpandEnvironmentVariables($entry).TrimEnd('\') -eq $folder) { exit 0 }
+  }
+  $new = $folder
+  if ($held) { $new = $held + ';' + $folder }
+  # A program gets this value behind the one of the computer, and `cmd` takes no longer line.
+  $whole = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::ExpandEnvironmentVariables($new)
+  if ($whole.Length -gt 8191) { exit 4 }
+} else {
+  $new = @($held.Split(';') | Where-Object { $_ -ne $folder }) -join ';'
+  if ($new -eq $held) { exit 0 }
+}
+if ($new) { $key.SetValue('Path', $new, $kind) } else { $key.DeleteValue('Path') }
+# Removes a variable that nobody has, because Windows tells the open programs of it.
+if ($env:MIR_KEY -eq 'Environment') { [Environment]::SetEnvironmentVariable('MIR_PATH_CHANGED', $null, 'User') }
+POWERSHELL
+  entry() {                                                             # <add or remove>; a trial never touches the PATH of the account
+    local key=Environment; [ -z "$TRIAL" ] || key='Software\mir-yoke-trial'
+    MIR_DO="$1" MIR_KEY="$key" MIR_FOLDER="$LINK" powershell "$ENTRY"
+  }
+  link() { entry add || say "The PATH of this account was not changed. Add this folder by hand: $LINK" || true; }
+  unlink_it() { entry remove || say "Remove this folder from the PATH of this account by hand: $LINK"; }
+  found() {                                                             # what is in front of it on the PATH wins
+    local folder name IFS=:
+    say "Open a new window, so that \`mir\` is found."
+    for folder in $PATH; do
+      [ ! "$folder" -ef "${CONSOLE%/*}" ] || return 0
+      for name in mir.exe mir.cmd mir.bat mir; do
+        [ ! -f "$folder/$name" ] || { say "But \`mir\` is another program there: $(cygpath -w "$folder/$name"). The console is $(cygpath -w "$CONSOLE")"; return; }
+      done
+    done
+  }
+fi
 
 agree() {                                                               # <value of the plan>; GIVEN says how the yes came
   GIVEN='--agreed with the value of the plan'
@@ -101,10 +178,17 @@ agree() {                                                               # <value
 
 # A stop by Ctrl-C is taken back by the console. After a kill or a power failure its lock folder stays: then nothing of that attempt counts.
 cut_off() { [ -d "$CAP/.apply.lock" ] || [ -d "$CAP/.active.previous" ]; }
-others() { field "$CAP/consumers.json" consumers | grep -vxF "$(cd "$ROOT" 2>/dev/null && pwd -P)" || true; }
+others() { field "$CAP/consumers.json" consumers | grep -v "$SAME" "$(real "$ROOT" 2>/dev/null)" || true; }
 alone() { [ -z "$(others)" ] || die "other folders are enrolled in $CAP; take them out first:"$'\n'"$(others)"; }
 clear_home() {
-  rm -rf "$CAP"/active "$CAP"/.active.* "$CAP"/.apply.lock "$CAP"/tmp "$CAP"/{active,consumers,consumer-bindings}.json "$ROOT"
+  local left
+  # Windows keeps the file of a running program. So the folder leaves its place whole, or nothing is removed.
+  [ -z "$EXE" ] || [ ! -d "$CAP/active" ] || mv "$CAP/active" "$CAP/.active.stale-$$" ||
+    die "$CAP/active cannot move, because a program works in it. Close both clients, then run this again"
+  rm -rf "$CAP"/active "$CAP"/.active.* "$CAP"/.apply.lock "$CAP"/tmp "$CAP"/{active,consumers,consumer-bindings}.json "$ROOT" || [ -n "$EXE" ]
+  for left in "$CAP"/.active.*; do
+    [ ! -e "$left" ] || say "A program of it still runs. Close both clients, then delete $left"
+  done
   rmdir "$CAP" 2>/dev/null || true
 }
 
@@ -192,7 +276,8 @@ put() {                                                                 # <file 
   cp "$1" "$new" && if [ -e "$to" ]; then chmod "$(mode "$to")" "$new"; else chmod =rw "$new"; fi && mv -f "$new" "$to" || { rm -f "$new"; return 1; }
 }
 
-# The console writes the lock last, and before it everything goes back. So these two files tell whether it finished.
+# The console writes the lock last, and before it everything goes back. So these two files tell whether it finished. After a
+# Ctrl-C its status does not: Git Bash waits for the console, but then it can report 130 for one that finished.
 finished() {                                                            # <commit> <copy of the account folder of before>
   local lock=.mir/capability-lock.json code=1
   [ "$(field "$CAP/active.json" commit)" = "$1" ] && [ -f "$ROOT/$lock" ] || return 1
@@ -203,13 +288,14 @@ finished() {                                                            # <commi
 
 install_release() {
   TAG="$1"; clients
-  [ ! -s "$POINTER" ] || [ "$(cat "$POINTER")" = "$CAP" ] || die "this account has an installation in $(cat "$POINTER"); renew it the way it was made"
+  [ ! -s "$POINTER" ] || [ "$(recorded)" = "$CAP" ] || die "this account has an installation in $(cat "$POINTER"); renew it the way it was made"
   [ ! -e "$CAP/active.json" ] || [ -d "$ROOT" ] || die "$CAP was installed in another way; renew it that way"
   local client
   [ -d "$ROOT" ] || for client in claude codex; do
     ! listed "$client" || die "$client has plugins of mir-yoke that came in another way; renew them that way, or take them out there first"
   done
-  WORK="$(mktemp -d "${TMPDIR:-/tmp}/mir-yoke.XXXXXX")"; WORK="$(cd "$WORK" && pwd -P)"
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/mir-yoke.XXXXXX")"; WORK="$(real "$WORK")"
+  [ -z "$EXE" ] || WORK="$(cygpath -m "$WORK")"
   trap 'rm -rf "$WORK"' EXIT
   local seen="$CAP" now; now="$(field "$CAP/active.json" commit)"
   if cut_off; then
@@ -220,13 +306,16 @@ install_release() {
   # 1. The release: one archive, and the file of the same release that names its digest.
   local archive="mir-yoke-$TARGET.tar.gz" named got program native
   fetch SHA256SUMS "$WORK/SHA256SUMS"; fetch "$archive" "$WORK/$archive"
-  named="$(awk -v name="$archive" '$2 == name { print $1 }' "$WORK/SHA256SUMS")"; got="$(digest "$WORK/$archive")"
+  named="$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$WORK/SHA256SUMS")"; got="$(digest "$WORK/$archive")"
   [ "$got" = "$named" ] || die "$archive is damaged or not of this release (SHA-256 $got, named ${named:-nowhere}); nothing was written"
-  tar -xzf "$WORK/$archive" -C "$WORK"
+  tar -xzf - -C "$WORK" < "$WORK/$archive"                               # a `C:` in the name of an archive is a computer for tar
   [ "$(cat "$WORK/release/VERSION")" = "${TAG#v}" ] || die "the archive holds release $(cat "$WORK/release/VERSION"), not $TAG; nothing was written"
-  native="$(ls "$WORK/release/native")"; program="$WORK/release/native/$native/mir-$TARGET"
+  native="$(ls "$WORK/release/native")"; program="$WORK/release/native/$native/mir-$TARGET$EXE"
   "$program" --help >/dev/null || die "the programs of $TAG do not start on this system; nothing was written"
-  TREE="$WORK/tree"; git clone -q "$WORK/release/source.git" "$TREE"
+  if [ -n "$EXE" ]; then                                                 # mir-mcp lies in another package
+    LINK_IS="at the end of the PATH of this account. These commands are found then: $(cd "$WORK/release/native/$native" && ls | sed "s/-$TARGET.*//" | grep -vx mir-mcp | tr '\n' ' ')"
+  fi
+  TREE="$WORK/tree"; git -c core.autocrlf=false -c core.longpaths=true clone -q "$WORK/release/source.git" "$TREE"
   # The console asks the published addresses. This record says where their files lie, so that it reads no network.
   # It takes the record only when nobody else may write it, which the umask of Ubuntu allows a group.
   (umask 077; say "{\"schema_version\": 1, \"copies\": {\"$SOURCE.git\": \"$WORK/release/source.git\", \"$SOURCE/releases/download/\": \"$WORK/release/native/\"}}" > "$WORK/record.json")
@@ -243,7 +332,7 @@ install_release() {
   fi
   local commit at; commit="$(field "$WORK/plan.json" required_commit)"
   cat > "$WORK/plan.txt" <<PLAN
-Mir Yoke $TAG for the account $(id -un), $TARGET
+Mir Yoke $TAG for the account $(id -un), $TARGET$PLACE
   now        ${now:-not installed}
   then       $commit
   archive    SHA-256 $got, as the release names it
@@ -260,7 +349,7 @@ Both clients get, for every project of this account:
 Written:
   $DATA   packages, programs, the memory of this installer
   $CLAUDE_HOME, $CODEX   by \`claude plugin\` and \`codex plugin\`; and five commands in $CLAUDE_HOME/commands
-  $LINK   a link to the console
+  $LINK   $LINK_IS
   $POINTER   where the console is
 Your instructions, permissions, MCP servers and projects stay. Copies of both settings files come first.
 Way back: bash $0 back
@@ -288,23 +377,22 @@ PLAN
     trap '' INT; trap - EXIT                                             # a second Ctrl-C does not cut the way back off,
     rm -rf "$ROOT" && { [ ! -f "$old/.mir/capability-lock.json" ] || mv "$old" "$ROOT"; } ||   # and the only copy stays until it is back
       die "not installed, and $ROOT could not be put back. What stood there before is in $old ; put that folder in its place, then run this again"
-    rm -rf "$WORK"
+    rm -rf "$WORK" || true
     die "not installed. What stood before is in force, except for what a line above names; then run this again"
   fi
   trap '' INT                                                            # from here nothing goes back; the rest takes a moment
   trap 'rm -rf "$WORK"; say "install: Mir Yoke $TAG is in force in both clients, but its five commands or $LINK are not complete. Run this again: that finishes it" >&2 || true' EXIT
-  mkdir -p "$CLAUDE_HOME/commands" "${LINK%/*}"
+  mkdir -p "$CLAUDE_HOME/commands"
   for own in "$ROOT"/.claude/commands/*.md; do
     named="$CLAUDE_HOME/commands/${own##*/}"
     if [ -L "$named" ] && [ ! -f "$named" ]; then say "kept: $named is a link that leads to no file" || true          # the window can be closed
     elif [ ! -e "$named" ] || ours "${own##*/}"; then put "$own" "$named"
     else say "kept: $named is not from Mir Yoke" || true; fi
   done
-  if [ ! -e "$LINK" ] && [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" = "$CONSOLE" ]; then ln -sf "$CONSOLE" "$LINK"
-  else say "kept: $LINK is another program; the console is $CONSOLE" || true; fi
+  link
   trap - EXIT; rm -rf "$WORK" || true                                    # Ctrl-C stays off: what is done is no failure
   say "" "Installed: Mir Yoke $TAG. Now open a new session in each client, look at the hooks that it shows, and trust them there."
-  case ":$PATH:" in *":${LINK%/*}:"*) ;; *) say "Add ${LINK%/*} to your PATH, so that \`mir\` is found." ;; esac
+  found
   say "Your own global settings: bash $0 profile <folder>. A project: mir init guide <folder>"
 }
 
@@ -345,8 +433,8 @@ PLAN
     ! listed "$client" || die "$client still lists a plugin of mir-yoke; remove it there and run this again"
   done
   [ "${#leave[@]}" = 0 ] || rm "${leave[@]}"
-  [ "$(readlink "$LINK")" != "$CONSOLE" ] || rm "$LINK"
-  [ ! -f "$POINTER" ] || [ "$(cat "$POINTER")" != "$CAP" ] || rm "$POINTER"
+  unlink_it
+  [ ! -f "$POINTER" ] || [ "$(recorded)" != "$CAP" ] || rm "$POINTER"
   clear_home
   say "" "Taken away."
 }
@@ -355,5 +443,5 @@ case "$VERB" in
   v[0-9]*) install_release "$VERB" ;;
   profile) apply_profile "${WORDS[@]:1}" ;;
   back) take_away ;;
-  *) sed -n '2,11p' "$0" | cut -c3-; exit 2 ;;
+  *) sed -n "2,$((11 + ${#EXE} / 4))p" "$0" | cut -c3-; exit 2 ;;
 esac
