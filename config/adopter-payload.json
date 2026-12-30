@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "d53e7c31ca3f0cc370218d00a85f4d14311bdf09535599bdcea0225627343fef"
+      "sha256": "92cf89947c63238f31913fa260709884babbac1a8e09dffc8914f1e2c752bcdb"
     },
     {
       "classification": "reference",
@@ -3395,7 +3395,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "6ab7f4057f2b7f57af0c7ac48076aae861508fa13de3ea7faf857f03b05b0a4b"
+      "sha256": "b5d0554239d2c15ccc98a44326c255c33181223e7c30639099afcf9283344d5b"
     },
     {
       "classification": "reference",
@@ -4757,7 +4757,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/capabilities/pointer.rs",
-      "sha256": "32a2a7abd38af481f2a666a002aac8a4c9b3eb6304d9349a680d4c9a0046120b"
+      "sha256": "acad4a98f590fc79ed96d287cc8dd33daddb0606c9bb7c668ac78d44c24fba97"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13265,7 +13265,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/install-account.sh",
-      "sha256": "e0a3b2a593527cf34de67cfa1a842e94d64fb862af8469526aab6a84af8ff9a0"
+      "sha256": "7d2254ee2a8e7190dd84010a6e5b3dc6eda2a1f80ba8c620f444d9d6da913b62"
     },
     {
       "classification": "reference",
@@ -15059,13 +15059,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account.py",
-      "sha256": "eaa4a10831ec0b9d4b642ab1a5162871a43295f9cc22dadb3a1e675ba7633c20"
+      "sha256": "93aed56d4b954ecc90772a32cb044f771db93569ac3ea0bda1035db247e64c58"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_windows.py",
-      "sha256": "caeb670c1c127a248e7a32c28f4bd662bcd601803a3317b49c71ce291e69a155"
+      "sha256": "672299041c9862b190b1765f5f1134be8f622974dd752ecf9f76a16f081a0a9d"
     },
     {
       "classification": "template-maintainer-tool",

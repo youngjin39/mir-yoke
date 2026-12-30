@@ -475,15 +475,36 @@ def test_an_installation_made_another_way_is_left_alone(person, release, file, t
     assert person.files() == before
 
 
+def record_of_this_account() -> tuple[int, int] | None:
+    """Which file it is and when it was written, or that there is none."""
+    if WINDOWS:
+        home = Path.home()
+    else:
+        import pwd
+
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    try:
+        found = (home / ".local/state/mir/capability-home").lstat()
+    except FileNotFoundError:
+        return None
+    return found.st_ino, found.st_mtime_ns
+
+
 def test_the_folder_that_the_console_recorded_is_found_again(person, release, tmp_path):
-    """The console writes this record in the home of an account, never in a throwaway one."""
+    """The home of an account has the record. macOS and Linux say which one that is, so a
+    throwaway home gets none; on Windows it is USERPROFILE. No trial writes into the real one."""
+    real = record_of_this_account()
     place = tmp_path / "a place" / "capabilities"
     person.environment["MIR_CAPABILITY_HOME"] = str(place)
     assert person.install(release).returncode == 0
     del person.environment["MIR_CAPABILITY_HOME"]
     record = person.home / ".local/state/mir/capability-home"
-    record.parent.mkdir(parents=True)
-    record.write_text(f"{place}\n", encoding="utf-8", newline="\n")
+    assert record.exists() == WINDOWS
+    if WINDOWS:
+        assert Path(record.read_text(encoding="utf-8").removesuffix("\n")).samefile(place)
+    else:
+        record.parent.mkdir(parents=True)
+        record.write_text(f"{place}\n", encoding="utf-8")
     commit = json.loads((place / "active.json").read_text())["commit"]
     shown = person.run(release, "--from", release)
     assert shown.returncode == 3, shown.stderr
@@ -492,6 +513,7 @@ def test_the_folder_that_the_console_recorded_is_found_again(person, release, tm
     gone = person.run(release, "back", "--agreed", asked.stdout.split()[-1])
     assert gone.returncode == 0, gone.stderr
     assert not record.exists() and not place.exists()
+    assert record_of_this_account() == real
 
 
 @unix

@@ -100,9 +100,9 @@ Ubuntu 22.04. On x86-64 only the tests with stand-ins ran, on a machine of GitHu
 its programs need. Not tried on Linux: WSL, a session of a signed-in client, and a download from a published release.
 
 On Windows (x64) only tests ran, on a machine of GitHub, with throwaway homes, stand-ins for both clients and `--trial`,
-which leaves the PATH of the account alone: plan, installation, update, `back`, Ctrl-C, and a program that runs meanwhile. In the
-last run that was read, 27 of the 32 tests for Windows passed. The other five stopped at a wrong expectation of the test
-itself, among them the one that compares the whole home before and after; they were repaired and had not run again when
+which leaves the PATH of the account alone and needs a USERPROFILE of its own there: plan, installation, update, `back`,
+Ctrl-C, and a program that runs meanwhile. In the last run that was read, 31 of the 32 tests for Windows passed, among
+them the one that compares the whole home before and after. The other one expected no record of the console in a throwaway home; it was repaired and had not run again when
 this was written. Nobody has yet used a real client there, installed for the account
 itself or downloaded a published release, so nobody has seen what Windows says to a downloaded program without a signature.
 

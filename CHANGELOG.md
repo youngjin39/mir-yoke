@@ -272,12 +272,13 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `install.sh` runs on Windows, in the Bash of Git for Windows, with the same plan, the same yes and the same way back. No
   Python and no `.ps1` file takes part. The folder of the programs comes at the end of the PATH of the account, and the plan names
   the commands that become visible. Git Bash waits for the console after a Ctrl-C, but can report 130 for one that finished; the
-  script looks at what was installed instead. A release brings the archive of Windows once its lock pins the console there.
+  script looks at what was installed instead. The home there is USERPROFILE,
+  whatever HOME says, so `--trial` refuses the one of the account. A release brings the archive of Windows once its lock pins the console there.
 - The Python package starts the console that it pins on Windows, too.
 - `mir bootstrap` still refuses on Windows, and its message names `install.sh` and `mir init guide <folder>` first.
 - On Windows an apply records where the `mir` of the account is, and the wrapper of a project and the memory sync after an
-  edit find it there. Until this entry it never did: the question whose the folder is failed there each time. Checked with
-  the types and lints of Windows only; the test for it has not run there yet.
+  edit find it there. Until this entry it never did: the question whose the folder is failed there each time. On a
+  Windows machine of GitHub an installation made the folder of the record; the tests that read it had not run again yet.
 - When a script that derives the files of a project fails, `mir capability` and `mir bootstrap` do not give the line of Git
   Bash about a missing `/tmp` as the reason. It could stand in the place of the reason of the script.
 - On Windows a Git that Mir starts looks for hooks in no folder of the disk. `core.hooksPath=/dev/null` means the folder
