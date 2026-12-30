@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "62d2a5b7db696f5b5d9b3f71c763977296349af72d6a75fda65ec660e787c6f9"
+      "sha256": "8416929914bb039fa379055b85c03d576586ed964328b582ad8ebbc4706ed7fa"
     },
     {
       "classification": "reference",
@@ -3395,7 +3395,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "b5d0554239d2c15ccc98a44326c255c33181223e7c30639099afcf9283344d5b"
+      "sha256": "8dba45240fd1bbb0c35462c7b2898b79b117370e4132802d0ac2a29a2de61d68"
     },
     {
       "classification": "reference",
@@ -13265,7 +13265,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/install-account.sh",
-      "sha256": "7d2254ee2a8e7190dd84010a6e5b3dc6eda2a1f80ba8c620f444d9d6da913b62"
+      "sha256": "f76e7a34779ba709c4ddae630fcb08d3bbb273ecd439a762ba85cca98eec5dc9"
     },
     {
       "classification": "reference",
@@ -14639,7 +14639,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_install_account.py",
-      "sha256": "5166b76871d23b0a395b5ce55829d87a3865157e1db456ac942502ebd54ef6cd"
+      "sha256": "630802be9cc47a0d802f52ff6d57bbd04087183fc9001ba37c27740d6fc7cb92"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15059,13 +15059,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account.py",
-      "sha256": "93aed56d4b954ecc90772a32cb044f771db93569ac3ea0bda1035db247e64c58"
+      "sha256": "eddfac2442778659c6d9860a4ab7183282ab1819eff6dd53aad1a731b8086d1d"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_windows.py",
-      "sha256": "672299041c9862b190b1765f5f1134be8f622974dd752ecf9f76a16f081a0a9d"
+      "sha256": "658cbce1384505c8174888d8bcd5d629f8a1436a0f0ad61c0ddbf0bdcf641233"
     },
     {
       "classification": "template-maintainer-tool",

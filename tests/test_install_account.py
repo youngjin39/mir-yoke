@@ -6,6 +6,7 @@ no home of a person takes part.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -99,8 +100,217 @@ def test_a_plan_writes_nothing_a_yes_installs_and_back_leaves_the_home_as_it_was
     assert asked.returncode == 3 and person.files().keys() == installed.keys()
     gone = person.run(release, "back", "--agreed", asked.stdout.split()[-1])
     assert gone.returncode == 0, gone.stderr
-    own = ("state.json", "config.toml")  # what the stand-ins keep
-    assert {k: v for k, v in person.files().items() if not k.endswith(own)} == before
+    assert without_clients(person) == before
+
+
+def without_clients(person: Person) -> dict[str, str]:
+    """The files of the home but for what the stand-ins keep."""
+    own = ("state.json", "config.toml")
+    return {name: held for name, held in person.files().items() if not name.endswith(own)}
+
+
+def share(person: Person) -> Path:
+    return person.home / ".local/share/mir-yoke"
+
+
+def cut_off(person: Person, minutes: int = 15) -> None:
+    """What a kill or a power failure leaves of an installation."""
+    lock = share(person) / "capabilities/.apply.lock"
+    lock.mkdir(exist_ok=True)
+    os.utime(lock, (time.time() - minutes * 60,) * 2)
+
+
+@contextlib.contextmanager
+def at_work(person: Person, release: Path):
+    """An installation that stands still in the middle and goes on after the block."""
+    words = ["--from", release]
+    value = person.run(release, *words).stdout.split()[-1]
+    (person.home / "hold").write_text("mir-content")
+    with (person.home.parent / "told").open("wb") as out:
+        running = subprocess.Popen(
+            person.command(release, *words, "--agreed", value), env=person.environment,
+            stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+        )  # fmt: skip
+        try:
+            while not (person.home / "held").exists():
+                assert running.poll() is None, (person.home.parent / "told").read_text()
+                time.sleep(0.05)
+            yield running
+        finally:
+            (person.home / "go").touch()
+            running.wait(timeout=120)
+
+
+def test_a_second_run_changes_nothing_while_the_first_one_works(person, release):
+    newer = publish(release.parent, "v9.2.0")
+    value = person.run(newer, "--from", newer).stdout.split()[-1]
+    with at_work(person, release) as first:
+        before = person.files()
+        for words in (
+            ("--from", newer), ("--from", newer, "--agreed", value),
+            ("back",), ("back", "--agreed", "cut-off"),
+        ):  # fmt: skip
+            done = person.run(newer, *words)
+            assert done.returncode == 1 and person.files() == before, (words, done)
+            assert "another run of this script works" in done.stderr
+            assert "Wait until it ends, then run this again" in done.stderr
+    assert first.returncode == 0, (person.home.parent / "told").read_text()
+    assert "usage: mir" in person.console("--help")
+    assert not list(share(person).glob(".run-*"))
+    assert person.install(newer).returncode == 0
+
+
+def test_a_run_that_was_killed_stops_nobody(person, release):
+    """Its number belongs to no process, or to another program by now."""
+    share(person).mkdir(parents=True)
+    for number in (99999999, os.getpid()):
+        (share(person) / f".run-{number}").write_text("2026-01-01 00:00:00\nbash install.sh \n")
+    done = person.install(release)
+    assert done.returncode == 0, done.stderr
+    assert not list(share(person).glob(".run-*"))
+
+
+@unix
+@pytest.mark.parametrize("asked", ["install", "back"])
+@pytest.mark.parametrize("meanwhile", ["another run", "the console", "a run that ended"])
+def test_after_the_yes_the_script_looks_again(person, release, asked, meanwhile):
+    """The plan is old when the yes comes: the question can stand there for an hour."""
+    assert person.install(release).returncode == 0
+    words = ("back",) if asked == "back" else ("--from", release)
+    import termios
+
+    ours, theirs = os.openpty()
+    modes = termios.tcgetattr(theirs)
+    modes[3] &= ~termios.ECHO  # nobody reads the echo, and macOS keeps a program until it is read
+    termios.tcsetattr(theirs, termios.TCSANOW, modes)
+    waits = subprocess.Popen(
+        person.command(release, *words), env=person.environment, stdin=theirs,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+    )  # fmt: skip
+    shown = ""
+    while "Type yes" not in shown:
+        shown += (letter := waits.stdout.read(1))
+        assert letter, shown
+    with contextlib.ExitStack() as stack:
+        if meanwhile == "another run":
+            stack.enter_context(at_work(person, release))
+        elif meanwhile == "the console":
+            cut_off(person, minutes=0)
+        else:
+            assert person.install(publish(release.parent, "v9.2.0")).returncode == 0
+        before = person.files()
+        os.write(ours, b"yes\n")
+        told = waits.communicate(timeout=60)[0]
+        assert waits.returncode == 1 and person.files() == before, told
+        assert {
+            "another run": "another run of this script works",
+            "the console": "less than five minutes ago",
+            "a run that ended": "another run changed the installation",
+        }[meanwhile] in told
+    os.close(ours)
+    os.close(theirs)
+
+
+FULL = ("codex plugin remove", "codex plugin marketplace remove")  # a client that takes nothing out
+
+
+@pytest.mark.parametrize("then", ["again", "back"])
+def test_a_first_installation_that_failed_locks_nobody_out(person, release, then):
+    before = person.files()
+    person.refuse("codex plugin add mir-content", *FULL)
+    failed = person.install(release)
+    assert failed.returncode == 1 and "What stood before" not in failed.stderr, failed
+    assert "plugins of it may still be in: codex" in failed.stderr
+    assert "Run this again, or clear away what is left" in failed.stderr
+    person.refuse()
+    if then == "again":
+        done = person.install(release)
+        assert done.returncode == 0, done.stderr
+        assert "cut off or failed" in done.stdout
+        assert "usage: mir" in person.console("--help")
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    assert without_clients(person) == before
+    for client in ("claude", "codex"):
+        state = json.loads((person.home / f".{client}/plugins/state.json").read_text())
+        assert state == {"source": None, "plugins": {}}
+
+
+def test_what_came_in_another_way_after_a_failure_is_still_refused(person, release):
+    # A failure that left nothing: what is there later is not from the script.
+    before = person.files()
+    person.refuse("codex plugin add mir-content")
+    failed = person.install(release)
+    assert failed.returncode == 1 and "Nothing of Mir Yoke is installed now" in failed.stderr
+    person.refuse()
+    assert without_clients(person) == before
+    state = person.home / ".codex/plugins/state.json"
+    state.write_text('{"source": "/checkout", "plugins": {"mir-core": {"version": "1"}}}')
+    done = person.run(release, "--from", release)
+    assert done.returncode == 1 and "codex has plugins of mir-yoke" in done.stderr
+    state.unlink()
+    # One that left something: other folders that joined in the meantime are not cleared with it.
+    person.refuse("codex plugin add mir-content", *FULL)
+    assert person.install(release).returncode == 1
+    person.refuse()
+    place = share(person) / "capabilities"
+    place.mkdir(exist_ok=True)
+    (place / "consumers.json").write_text('{"consumers": {"/elsewhere": {}}}')
+    here = person.files()
+    for words in (("--from", release), ("back",)):
+        done = person.run(release, *words)
+        assert done.returncode == 1 and "/elsewhere" in done.stderr, done
+    person.environment["MIR_CAPABILITY_HOME"] = str(person.home.parent / "other place")
+    done = person.run(release, "back")
+    assert done.returncode == 1 and "without MIR_CAPABILITY_HOME" in done.stderr, done
+    assert person.files() == here
+
+
+def test_a_failure_after_the_rest_was_cleared_does_not_say_that_all_is_in_force(person, release):
+    before = person.files()
+    assert person.install(release).returncode == 0
+    cut_off(person)
+    person.refuse("codex plugin add")
+    failed = person.install(release)
+    assert failed.returncode == 1 and "What stood before" not in failed.stderr, failed
+    assert "Nothing of Mir Yoke is installed now, so its guard does not run" in failed.stderr
+    assert "Run this again, or clear away what is left" in failed.stderr
+    person.refuse()
+    assert person.linked()  # to nothing: this and the five commands are what is left
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    assert without_clients(person) == before and not person.linked()
+
+
+@contextlib.contextmanager
+def stuck(place: Path):
+    """Nobody can remove the receipt of the packages."""
+    if WINDOWS:
+        with (place / "active.json").open("rb"):
+            yield
+    else:
+        place.chmod(0o500)
+        yield
+        place.chmod(0o700)
+
+
+def test_a_way_back_that_stopped_finds_the_packages_again(person, release, tmp_path):
+    place = tmp_path / "a place" / "capabilities"
+    person.environment["MIR_CAPABILITY_HOME"] = str(place)
+    assert person.install(release).returncode == 0
+    del person.environment["MIR_CAPABILITY_HOME"]  # as in the next window
+    record = person.home / ".local/state/mir/capability-home"
+    if not WINDOWS:  # a throwaway home gets no record there
+        record.parent.mkdir(parents=True)
+        record.write_text(f"{place}\n", encoding="utf-8")
+    with stuck(place):
+        stopped = person.back(release)
+        assert stopped.returncode == 1 and "Taken away" not in stopped.stdout, stopped
+        assert "active.json" in stopped.stderr and "then run this again" in stopped.stderr
+        assert (place / "active.json").exists() and record.exists() and person.linked()
+    gone = person.back(release)
+    assert gone.returncode == 0 and "Taken away" in gone.stdout, gone
+    assert not place.exists() and not record.exists() and not person.linked()
 
 
 def approval(person: Person) -> tuple[dict, str]:
@@ -189,8 +399,8 @@ def test_an_installation_that_is_stopped_leaves_the_earlier_approval(
     if held:
         os.killpg(running.pid, signal.SIGINT)
     (person.home / "go").touch()
-    running.communicate(timeout=60)
-    assert running.returncode != 0
+    told = running.communicate(timeout=60)[0].decode()
+    assert running.returncode != 0 and "What stood before is in force" in told, told
     assert (person.home / "struck").exists() == bool(name)
     assert approval(person) == before
 
@@ -384,7 +594,7 @@ def test_a_comparison_that_fails_is_no_answer(person, release):
     old = person.home.parent / "old"
     shutil.copytree(account, old)
     script = f"""die() {{ echo "$*" >&2; exit 1; }}; field() {{ echo now; }}
-CAP=x ROOT='{account}'; trap 'echo cleared' EXIT
+CAP=x ROOT='{account}' WORK=x; trap '[ -z "$WORK" ] || echo cleared' EXIT
 {look}
 if finished now '{old}'; then echo yes; else echo no; fi"""
 
@@ -540,9 +750,14 @@ def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, sign):
     if sign == signal.SIGINT:
         assert not (share / "account").exists() and not (share / "capabilities/active").exists()
 
+    if sign == signal.SIGKILL:
+        waits = person.run(release, "--from", release)
+        assert waits.returncode == 1 and "less than five minutes ago" in waits.stderr
+        cut_off(person)
     done = person.install(release)
     assert done.returncode == 0, done.stderr
     assert ("cut off" in done.stdout) == (sign == signal.SIGKILL)
+    assert not list(share.glob(".run-*"))
     assert "usage: mir" in person.console("--help")
     assert not (share / "capabilities/.apply.lock").exists()
 

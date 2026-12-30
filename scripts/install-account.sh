@@ -65,15 +65,18 @@ done
 VERB="${WORDS[0]:-$RELEASE}"
 
 case "$(uname -m)" in arm64 | aarch64) TARGET=aarch64 ;; x86_64) TARGET=x86_64 ;; *) die "there are no programs for $(uname -m)" ;; esac
+who() { tr '\0' ' ' < "/proc/$1/cmdline"; }                              # the command of a process, or nothing
 case "$(uname -s)" in
-  Darwin) TARGET="$TARGET-apple-darwin"; digest() { shasum -a 256 "$1" | cut -c1-64; }; mode() { stat -f %Lp "$1"; } ;;
+  Darwin) TARGET="$TARGET-apple-darwin"; digest() { shasum -a 256 "$1" | cut -c1-64; }; mode() { stat -f %Lp "$1"; }
+    who() { LC_ALL=C ps -ww -o args= -p "$1"; } ;;
   Linux) TARGET="$TARGET-unknown-linux-gnu"; digest() { sha256sum "$1" | cut -c1-64; }; mode() { stat -c %a "$1"; } ;;
   MINGW* | MSYS*) TARGET=x86_64-pc-windows-msvc; digest() { sha256sum "$1" | cut -c1-64; }; mode() { stat -c %a "$1"; } ;;   # arm64 runs them, too
   *) die "this way is for macOS, Linux and Windows; see docs/operations/new-machine-setup.md" ;;
 esac
 EXE='' SAME=-xF
 PLACE="${WSL_DISTRO_NAME:+ in WSL ($WSL_DISTRO_NAME), home ${HOME:-}}"  # for the plan, where a person can mistake one system for another
-real() { (cd "$1" && pwd -P); }                                         # a folder as the console names it
+# A folder as the console names it, also one that is gone.
+real() { (cd "$1" 2>/dev/null && pwd -P) || say "$(cd "${1%/*}" && pwd -P)/${1##*/}"; }
 recorded() { cat "$POINTER"; }
 if [ "$TARGET" = x86_64-pc-windows-msvc ]; then
   # Every program of Windows takes C:/a. The clients and the console know the home as USERPROFILE; the HOME of Git Bash can be another one.
@@ -100,8 +103,13 @@ DATA="$HOME/.local/share/mir-yoke"
 ROOT="$DATA/account"                                                    # the folder that the installer of the console works for
 LINK="$HOME/.local/bin/mir"
 POINTER="$HOME/.local/state/mir/capability-home"
+MARK="$DATA/unfinished"                                                 # from the first change to the last one; it names the folder of the packages
 CAP="${MIR_CAPABILITY_HOME:-}"                                          # the packages and programs
 [ -z "$EXE" ] || [ -z "$CAP" ] || CAP="$(cygpath -m "$CAP")"
+if [ -s "$MARK" ]; then
+  CAP="${CAP:-$(cat "$MARK")}"
+  [ "$CAP" = "$(cat "$MARK")" ] || die "a run that did not come to its end worked in $(cat "$MARK"). Run this again without MIR_CAPABILITY_HOME: that finishes it"
+fi
 if [ -z "$CAP" ] && [ -d "$ROOT" ] && [ -s "$POINTER" ]; then           # where this installation put them, and no other one
   CAP="$(recorded)"
   field "$CAP/consumers.json" consumers | grep "$SAME" "$(real "$ROOT")" >/dev/null || CAP=''
@@ -181,16 +189,51 @@ agree() {                                                               # <value
   fi
 }
 
-# A stop by Ctrl-C is taken back by the console. After a kill or a power failure its lock folder stays: then nothing of that attempt counts.
-cut_off() { [ -d "$CAP/.apply.lock" ] || [ -d "$CAP/.active.previous" ]; }
+# One run at a time changes an account. After its yes each one writes a file with its number, and then looks for the others: of two
+# that start together at least one stops. The file of a run that was killed names no process any more, so it stops nobody.
+WORK='' RUN=''
+leave() { local one; for one in "$WORK" "$RUN"; do [ -z "$one" ] || rm -rf "$one" || true; done; }
+trap leave EXIT
+works() { case "$(who "$1" 2>/dev/null)" in '') kill -0 "$1" 2>/dev/null ;; "$2") ;; *) false ;; esac; }     # <number> <its command>
+quiet() {
+  local file number
+  for file in "$DATA"/.run-*; do
+    number="${file##*-}"
+    [ -f "$file" ] && [ "$number" != $$ ] || continue
+    ! works "$number" "$(sed 1d "$file")" ||
+      die "another run of this script works since $(head -n 1 "$file") as process $number. Wait until it ends, then run this again. This run changed nothing"
+    [ -z "$RUN" ] || rm -f "$file"
+  done
+  [ -z "$(find "$CAP/.apply.lock" -maxdepth 0 -mmin -5 2>/dev/null)" ] ||
+    die "\`mir capability\` works in $CAP, or was cut off less than five minutes ago. Run this again in five minutes. This run changed nothing"
+}
+claim() {
+  (umask 077; mkdir -p "$DATA"; { date '+%F %T'; who $$ || true; } > "$DATA/.new-$$")
+  RUN="$DATA/.run-$$"; mv "$DATA/.new-$$" "$RUN"                          # whole at once, so nobody reads a half
+  quiet
+}
+
+# A stop by Ctrl-C is taken back by the console. After a kill or a power failure its lock folder stays: then nothing of that attempt
+# counts. Nor does anything of a run of this script that began and left no installation behind.
+cut_off() { [ -d "$CAP/.apply.lock" ] || [ -d "$CAP/.active.previous" ] || { [ -s "$MARK" ] && [ ! -f "$ROOT/.mir/capability-lock.json" ]; }; }
+standing() {
+  if cut_off; then say "an installation that was cut off or failed; what is left of it is cleared away first"
+  else field "$CAP/active.json" commit; fi
+}
 others() { field "$CAP/consumers.json" consumers | grep -v "$SAME" "$(real "$ROOT" 2>/dev/null)" || true; }
 alone() { [ -z "$(others)" ] || die "other folders are enrolled in $CAP; take them out first:"$'\n'"$(others)"; }
+pieces() {
+  local one
+  for one in "$CAP"/{active,active.json,consumers.json,consumer-bindings.json,.apply.lock,.active.previous} "$ROOT"; do [ ! -e "$one" ] || say "  $one"; done
+}
 clear_home() {
   local left
   # Windows keeps the file of a running program. So the folder leaves its place whole, or nothing is removed.
   [ -z "$EXE" ] || [ ! -d "$CAP/active" ] || mv "$CAP/active" "$CAP/.active.stale-$$" ||
     die "$CAP/active cannot move, because a program works in it. Close both clients, then run this again"
-  rm -rf "$CAP"/active "$CAP"/.active.* "$CAP"/.apply.lock "$CAP"/tmp "$CAP"/{active,consumers,consumer-bindings}.json "$ROOT" || [ -n "$EXE" ]
+  rm -rf "$CAP"/active "$CAP"/.active.* "$CAP"/.apply.lock "$CAP"/tmp "$CAP"/{active,consumers,consumer-bindings}.json "$ROOT" || true
+  left="$(pieces)"
+  [ -z "$left" ] || die "stopped half-way, because this cannot be removed:"$'\n'"$left"$'\n'"Close both clients and what else works there, then run this again"
   for left in "$CAP"/.active.*; do
     [ ! -e "$left" ] || say "A program of it still runs. Close both clients, then delete $left"
   done
@@ -215,6 +258,14 @@ clients() {
 listed() {                                                              # <client>: does it hold a plugin of mir-yoke?
   local rows; rows="$("$1" plugin list --json </dev/null)" || die "$1 does not list its plugins; nothing more was changed"
   case "$rows" in *@mir-yoke*) return 0 ;; *) return 1 ;; esac
+}
+
+holders() {                                                             # the clients that hold a plugin of mir-yoke or do not say it
+  local client rows
+  for client in claude codex; do
+    rows="$("$client" plugin list --json </dev/null 2>/dev/null)" || rows=@mir-yoke
+    case "$rows" in *@mir-yoke*) printf ' %s' "$client" ;; esac
+  done
 }
 
 fetch() {                                                               # <file of the release> <where to>
@@ -287,26 +338,24 @@ finished() {                                                            # <commi
   local lock=.mir/capability-lock.json code=1
   [ "$(field "$CAP/active.json" commit)" = "$1" ] && [ -f "$ROOT/$lock" ] || return 1
   [ ! -f "$2/$lock" ] || { code=0; cmp -s "$ROOT/$lock" "$2/$lock" || code=$?; }
-  [ "$code" -le 1 ] || { trap - EXIT; die "nobody can say whether the installation finished: $ROOT/$lock cannot be compared. What stood in $ROOT before is in $2 ; run this again"; }
+  [ "$code" -le 1 ] || { WORK=''; die "nobody can say whether the installation finished: $ROOT/$lock cannot be compared. What stood in $ROOT before is in $2 ; run this again"; }
   [ "$code" = 1 ]
 }
 
 install_release() {
-  TAG="$1"; clients
+  TAG="$1"; clients; quiet
   [ ! -s "$POINTER" ] || [ "$(recorded)" = "$CAP" ] || die "this account has an installation in $(cat "$POINTER"); renew it the way it was made"
-  [ ! -e "$CAP/active.json" ] || [ -d "$ROOT" ] || die "$CAP was installed in another way; renew it that way"
   local client
-  [ -d "$ROOT" ] || for client in claude codex; do
-    ! listed "$client" || die "$client has plugins of mir-yoke that came in another way; renew them that way, or take them out there first"
-  done
+  if [ ! -d "$ROOT" ] && [ ! -s "$MARK" ]; then                          # what is there is not from this script
+    [ ! -e "$CAP/active.json" ] || die "$CAP was installed in another way; renew it that way"
+    for client in claude codex; do
+      ! listed "$client" || die "$client has plugins of mir-yoke that came in another way; renew them that way, or take them out there first"
+    done
+  fi
   WORK="$(mktemp -d "${TMPDIR:-/tmp}/mir-yoke.XXXXXX")"; WORK="$(real "$WORK")"
   [ -z "$EXE" ] || WORK="$(cygpath -m "$WORK")"
-  trap 'rm -rf "$WORK"' EXIT
-  local seen="$CAP" now; now="$(field "$CAP/active.json" commit)"
-  if cut_off; then
-    alone; seen="$WORK/none"; now="an installation that was cut off, or that runs at this moment; it is cleared away first"
-    [ -z "$(find "$CAP/.apply.lock" -maxdepth 0 -mmin -5 2>/dev/null)" ] || [ -n "$TRIAL" ] || die "an installation started less than five minutes ago; wait for it, or try again then"
-  fi
+  local seen="$CAP" now cleared=''; now="$(standing)"
+  if cut_off; then alone; seen="$WORK/none" cleared=1; fi
 
   # 1. The release: one archive, and the file of the same release that names its digest.
   local archive="mir-yoke-$TARGET.tar.gz" named got program native
@@ -361,14 +410,16 @@ Way back: bash $0 back
 PLAN
   cat "$WORK/plan.txt"
   agree "$got"; at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  claim; [ "$(standing)" = "$now" ] || die "another run changed the installation after this plan was shown. This run changed nothing; run it again for a new plan"
 
   # 3. The installation. The console takes everything back when it fails or is stopped before its last file.
-  local backup own old="$WORK/old" stopped='' over=''
-  backup="$DATA/backups/$(date -u +%Y%m%dT%H%M%SZ)"; (umask 077; mkdir -p "$backup" "$DATA")
+  local backup own work rest told old="$WORK/old" stopped='' over=''
+  backup="$DATA/backups/$(date -u +%Y%m%dT%H%M%SZ)"; (umask 077; mkdir -p "$backup")
   for own in "$CLAUDE_HOME/settings.json" "$CODEX/config.toml"; do [ ! -f "$own" ] || cp -p "$own" "$backup/"; done
   [ ! -d "$ROOT/.claude/commands" ] || cp -Rp "$ROOT/.claude/commands" "$backup/"
   trap '' HUP TERM                                                       # a closed window does not cut it off; Ctrl-C takes it back
-  ! cut_off || clear_home
+  say "$CAP" > "$MARK"
+  [ -z "$cleared" ] || clear_home
   mkdir -p "$old"; [ ! -d "$ROOT" ] || cp -Rp "$ROOT/." "$old/"
   trap 'stopped=1' INT                                                    # then the folder below goes back, too
   if account_folder "$ROOT" && approval "$ROOT" "$got" "$commit" "$at" && [ -z "$stopped" ]; then
@@ -379,14 +430,18 @@ PLAN
     fi
   fi
   if [ -z "$over" ]; then
-    trap '' INT; trap - EXIT                                             # a second Ctrl-C does not cut the way back off,
+    trap '' INT; work="$WORK" WORK=''                                     # a second Ctrl-C does not cut the way back off,
     rm -rf "$ROOT" && { [ ! -f "$old/.mir/capability-lock.json" ] || mv "$old" "$ROOT"; } ||   # and the only copy stays until it is back
       die "not installed, and $ROOT could not be put back. What stood there before is in $old ; put that folder in its place, then run this again"
-    rm -rf "$WORK" || true
-    die "not installed. What stood before is in force, except for what a line above names; then run this again"
+    WORK="$work"
+    [ ! -d "$ROOT" ] || { rm -f "$MARK"; die "not installed. What stood before is in force, except for what a line above names; then run this again"; }
+    rest="$(holders)"; told="Nothing of Mir Yoke is installed now, so its guard does not run"
+    [ -z "$rest$(pieces)" ] || told="Mir Yoke is not whole now${rest:+ (plugins of it may still be in:$rest)}, so do not count on its guard" cleared=1
+    [ -n "$cleared" ] || { rm -f "$MARK"; die "not installed. $told. Run this again"; }
+    die "not installed. $told. Run this again, or clear away what is left: bash $0 back"
   fi
-  trap '' INT                                                            # from here nothing goes back; the rest takes a moment
-  trap 'rm -rf "$WORK"; say "install: Mir Yoke $TAG is in force in both clients, but its five commands or $LINK are not complete. Run this again: that finishes it" >&2 || true' EXIT
+  trap '' INT; rm -f "$MARK" || true                                     # from here nothing goes back; the rest takes a moment
+  trap 'leave; say "install: Mir Yoke $TAG is in force in both clients, but its five commands or $LINK are not complete. Run this again: that finishes it" >&2 || true' EXIT
   mkdir -p "$CLAUDE_HOME/commands"
   for own in "$ROOT"/.claude/commands/*.md; do
     named="$CLAUDE_HOME/commands/${own##*/}"
@@ -395,7 +450,7 @@ PLAN
     else say "kept: $named is not from Mir Yoke" || true; fi
   done
   link
-  trap - EXIT; rm -rf "$WORK" || true                                    # Ctrl-C stays off: what is done is no failure
+  trap - EXIT; leave                                                     # Ctrl-C stays off: what is done is no failure
   say "" "Installed: Mir Yoke $TAG. Now open a new session in each client, look at the hooks that it shows, and trust them there."
   found
   say "Your own global settings: bash $0 profile <folder>. A project: mir init guide <folder>"
@@ -412,10 +467,11 @@ apply_profile() {
 }
 
 take_away() {
-  [ -d "$ROOT" ] || die "no installation of this script in $DATA"
+  quiet
+  [ -d "$ROOT" ] || [ -s "$MARK" ] || die "no installation of this script in $DATA"
   command -v cmp >/dev/null || die "missing on this computer: cmp (package diffutils); nothing was removed"
   alone
-  local name client commit; commit="$(field "$CAP/active.json" commit)"; commit="${commit:-cut-off}"
+  local name client commit now; now="$(standing)"; commit="$(field "$CAP/active.json" commit)"; commit="${commit:-cut-off}"
   cat <<PLAN
 Take Mir Yoke ($commit) away from the account $(id -un):
   the five plugins and their marketplace, from both clients
@@ -424,12 +480,14 @@ Take Mir Yoke ($commit) away from the account $(id -un):
 What stays: copies of your settings files and of earlier commands in $DATA/backups, and each project with its files. Its Mir hooks no longer run.
 PLAN
   [ ! -f "$HOME/.local/state/mir/account-profile/receipt.json" ] || say "The settings of a profile stay, too. To take them back, do that first: mir init account restore"
-  agree "$commit"
+  agree "$commit"; claim
+  [ "$(standing)" = "$now" ] || die "another run changed the installation after this plan was shown. This run changed nothing; run it again for a new plan"
   for client in claude codex; do
     command -v "$client" >/dev/null || die "$client is missing, so its plugins cannot leave; nothing was removed"
   done
-  local leave=()
-  for name in "$ROOT"/.claude/commands/*.md; do ! ours "${name##*/}" || leave+=("$CLAUDE_HOME/commands/${name##*/}"); done
+  local gone=()
+  for name in "$CLAUDE_HOME"/commands/*.md; do ! ours "${name##*/}" || gone+=("$name"); done
+  say "$CAP" > "$MARK"                                                   # so a second run finds the packages, whatever is gone by then
   for client in claude codex; do
     for name in "${PLUGINS[@]}"; do
       if [ "$client" = claude ]; then claude plugin uninstall "$name@mir-yoke" --scope user; else codex plugin remove "$name@mir-yoke" --json; fi
@@ -437,10 +495,11 @@ PLAN
     if [ "$client" = claude ]; then claude plugin marketplace remove mir-yoke --scope user; else codex plugin marketplace remove mir-yoke --json; fi >/dev/null 2>&1 </dev/null || true
     ! listed "$client" || die "$client still lists a plugin of mir-yoke; remove it there and run this again"
   done
-  [ "${#leave[@]}" = 0 ] || rm "${leave[@]}"
+  [ "${#gone[@]}" = 0 ] || rm "${gone[@]}"
+  clear_home
   unlink_it
   [ ! -f "$POINTER" ] || [ "$(recorded)" != "$CAP" ] || rm "$POINTER"
-  clear_home
+  rm "$MARK"
   say "" "Taken away."
 }
 

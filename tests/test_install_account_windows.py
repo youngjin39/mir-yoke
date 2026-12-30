@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -182,7 +183,7 @@ def test_a_running_program_stops_neither_an_update_nor_the_way_back(person, rele
         words = ("back", "--agreed", asked.stdout.split()[-1])
         stopped = person.run(second, *words)
         assert stopped.returncode == 1 and "Close both clients" in stopped.stderr
-        assert program.is_file()
+        assert program.is_file() and person.linked()
         running.pop().communicate()
         start()
         gone = person.run(second, *words)
@@ -214,7 +215,10 @@ def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, how):
         subprocess.run(end, check=True, capture_output=True)
         (person.home / "go").touch()
         running.wait(timeout=60)
-        assert (share / "capabilities/.apply.lock").exists()
+        lock = share / "capabilities/.apply.lock"
+        waits = person.run(release, "--from", release)
+        assert waits.returncode == 1 and "less than five minutes ago" in waits.stderr
+        os.utime(lock, (time.time() - 900,) * 2)
     else:
         strikes = [sys.executable, "-I", "-c", STRIKES, json.dumps(command), told, held, how]
         ended = subprocess.run(
@@ -227,7 +231,7 @@ def test_a_stop_in_the_middle_leaves_nothing_half_done(person, release, how):
             assert "Installed: Mir Yoke v9.0.0" in text
             assert "usage: mir" in person.console("--help")
             return
-        assert ended.returncode == 1 and "What stood before is in force" in text, text
+        assert ended.returncode == 1 and "Nothing of Mir Yoke is installed now" in text, text
         assert not (share / "account").exists()
         assert not (share / "capabilities/active").exists()
     assert path_value() is None

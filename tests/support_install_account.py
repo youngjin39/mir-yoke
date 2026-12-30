@@ -40,6 +40,9 @@ if hold.is_file() and hold.read_text() in " ".join(args):
     hold.rename(home / "held")
     while not (home / "go").exists():
         time.sleep(0.05)
+refuse = home / "refuse"
+if refuse.is_file() and any(words in " ".join([tool, *args]) for words in refuse.read_text().splitlines()):
+    sys.exit("No space left on device")
 def save():
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps(state))
@@ -178,6 +181,30 @@ class Person:
         shown = self.run(release, *words)
         assert shown.returncode == 3, shown.stderr
         return self.run(release, *words, "--agreed", shown.stdout.split()[-1])
+
+    def back(self, release: Path) -> subprocess.CompletedProcess[str]:
+        """Shows what goes, takes the value and agrees to it."""
+        shown = self.run(release, "back")
+        assert shown.returncode == 3, shown.stderr
+        return self.run(release, "back", "--agreed", shown.stdout.split()[-1])
+
+    def refuse(self, *commands: str) -> None:
+        """From now on the clients fail with these commands, or with none."""
+        (self.home / "refuse").write_text("\n".join(commands))
+        if not commands:
+            (self.home / "refuse").unlink()
+
+    def linked(self) -> bool:
+        """Does a shell of this account find the console?"""
+        if not WINDOWS:
+            return (self.home / ".local/bin/mir").is_symlink()
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\mir-yoke-trial") as key:
+                return "mir-lifecycle-hooks" in winreg.QueryValueEx(key, "Path")[0]
+        except FileNotFoundError:
+            return False
 
     def files(self) -> dict[str, str]:
         found = {}
