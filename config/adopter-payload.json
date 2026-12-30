@@ -4763,7 +4763,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/capabilities/reader.rs",
-      "sha256": "aa3a846f4ecb5b4743aee622255c0f181b8f6394e614d1555935a9c84b0166d5"
+      "sha256": "57b16593d56dcce7d7ccb4b7de3111427168c2f985f38448116f1f3d8f3c9264"
     },
     {
       "classification": "template-maintainer-tool",

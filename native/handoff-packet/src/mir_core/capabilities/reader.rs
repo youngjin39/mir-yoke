@@ -447,23 +447,32 @@ struct Observation {
     guard: Option<bool>,
 }
 
-/// Pauses that grow from 10 to 100 milliseconds, two seconds in all.
+/// Pauses that grow from 10 to 100 milliseconds, two seconds in all. The first ones come whatever the
+/// clock says: on a slow computer one look takes longer, and a change during it is no writer at work.
 struct Wait {
     end: Instant,
     pause: Duration,
+    sure: u8,
 }
 impl Wait {
     fn new() -> Self {
         Self {
             end: Instant::now() + BOUND,
             pause: Duration::from_millis(10),
+            sure: 2,
         }
     }
     fn again(&mut self) -> bool {
         let left = self.end.saturating_duration_since(Instant::now());
-        std::thread::sleep(self.pause.min(left));
+        let sure = self.sure > 0;
+        self.sure = self.sure.saturating_sub(1);
+        std::thread::sleep(if sure {
+            self.pause
+        } else {
+            self.pause.min(left)
+        });
         self.pause = (self.pause * 2).min(Duration::from_millis(100));
-        !left.is_zero()
+        sure || !left.is_zero()
     }
 }
 
@@ -654,5 +663,21 @@ fn publishing(home: &Path) -> Option<&'static str> {
         Some("busy") => Some("busy"),
         Some("interrupted") => Some("interrupted"),
         _ => found(&home.join(GUARD))?.map(|_| "busy"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One look of a slow computer can take longer than all the time there is.
+    #[test]
+    fn a_change_during_a_slow_look_gets_another_one() {
+        let mut wait = Wait::new();
+        wait.end = Instant::now();
+        assert_eq!(
+            [wait.again(), wait.again(), wait.again()],
+            [true, true, false]
+        );
     }
 }
