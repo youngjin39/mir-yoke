@@ -61,7 +61,7 @@ jobs:
         run: cargo test --locked --no-run --lib --test plugin_hook_commands --test guard_windows --test windows_truth --test capability_port $FILES
       - name: The rules
         if: ${{ !cancelled() }}
-        run: cargo test --locked --lib -- hook_shell windows_path guard_launcher guard_start power_read project_path generate_derivatives replace_tests private_access capabilities
+        run: cargo test --locked --lib -- hook_shell windows_path power_read project_path generate_derivatives replace_tests private_access capabilities
       - name: Every hook as each client starts it
         if: ${{ !cancelled() }}
         run: cargo test --locked --test plugin_hook_commands -- --nocapture

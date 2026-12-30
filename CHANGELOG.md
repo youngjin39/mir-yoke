@@ -278,14 +278,25 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The Python package starts the console that it pins on Windows, too.
 - `mir bootstrap` still refuses on Windows, and its message names `install.sh` and `mir init guide <folder>` first.
 - On Windows an apply records where the `mir` of the account is, and the wrapper of a project and the memory sync after an
-  edit find it there. Until this entry it never did: the question whose the folder is failed there each time. On a
-  Windows machine of GitHub an installation made the folder of the record; the tests that read it had not run again yet.
+  edit find it there. Until this entry it never did: the question whose the folder is failed there each time.
 - When a script that derives the files of a project fails, `mir capability` and `mir bootstrap` do not give the line of Git
   Bash about a missing `/tmp` as the reason. It could stand in the place of the reason of the script.
 - On Windows a Git that Mir starts looks for hooks in no folder of the disk. `core.hooksPath=/dev/null` means the folder
   `\dev\null` of the drive there, which another account may make. With a script in it a checkout ended with 1.
-- On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;
-  Codex asks for the approval of the changed hooks once. Claude Code needs Git for Windows for the hooks.
+- On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing.
+  Claude Code needs Git for Windows for the hooks.
+- The hooks of `mir-lifecycle-hooks` changed on every system, so Codex wants a new approval of them on macOS and Linux, too. Until you
+  give it, a new Codex session refuses every tool call, in every folder. Hooks that nobody ever approved refuse nothing. What an open
+  session does: [the table](docs/operations/mir-init.md#when-codex-cannot-run-the-guard).
+- Two runs of `install.sh` at once no longer destroy the installation: the second one, `back` too, changes nothing and says so. It looks
+  again after the yes, because the question can stand there for an hour.
+- A first installation that failed locks nobody out. When a client did not give its plugins back, the same command goes on from there and
+  `install.sh back` clears it. Before, both refused. A failure no longer says "What stood before is in force" when nothing is installed; it
+  says that no guard runs.
+- `install.sh back` removes the packages before the entry in the PATH and the record of the console, and says what it could not remove. A
+  second `back` finds the packages again. On Windows it could say "Taken away" while they stayed.
+- The release workflow compares every file that the programs are built from with the commit that they were built from. Its pattern
+  matched no source file before, so it never compared one.
 - `mir init account apply` replaces an entry of a hook that has the same command and only another matcher or time limit. It added a
   second entry, and the command ran twice. The plan shows `change`, and `restore` brings the old entry back.
 - The yes to the plan of `install.sh` is the approval of the two packages that run code. The plan says so, and the

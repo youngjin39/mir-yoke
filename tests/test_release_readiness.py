@@ -327,6 +327,48 @@ def test_should_include_every_required_gate_when_release_script_is_inspected() -
         assert token in body
 
 
+def compiled_in(source: Path) -> set[str]:
+    """The files that this Rust source takes into the program, but for those of its tests."""
+    if "test" in source.stem:
+        return set()
+    attribute = re.compile(r" *#\[test\]|#\[|//")
+    word = re.compile(r"pub|fn|const|static|mod|impl|macro|include|use|struct|enum")
+    of_tests = re.compile(r"#\[(test\]|cfg\((test\)|all\(([^()]*, )?test\b))")
+    taken = re.compile(r'include(?:_str|_bytes)?!\(\s*(?:concat!\(\s*)?"([^"]+)"')
+    items, marked = [""], False  # an item begins in the first column, behind its attributes
+    for line in source.read_text(encoding="utf-8").splitlines(keepends=True):
+        before = attribute.match(line)
+        begins = before or word.match(line)
+        if begins and not marked:
+            items.append("")
+        items[-1] += line
+        marked = before or (marked and not begins)
+    found = set()
+    for item in items:
+        if not of_tests.search(item.split("{")[0]):
+            found |= set(taken.findall(item))
+    return {(source.parent / path).resolve().relative_to(ROOT).as_posix() for path in found}
+
+
+def test_a_release_compares_every_file_that_the_programs_are_built_from() -> None:
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    listed = workflow.split('built_from="')[1].split('"')[0].split()
+    assert "HEAD -- $built_from" in workflow
+
+    def tracked(*paths: str) -> set[str]:
+        command = ["git", "-C", str(ROOT), "ls-files", "--", *paths]
+        return set(subprocess.check_output(command, text=True).splitlines())
+
+    # A pattern such as `native/*/src` names no file, and Git compares nothing without a word.
+    assert [path for path in listed if not tracked(path)] == []
+    compared = tracked(*listed)
+    sources = [path for path in tracked("native") if re.match(r"native/[^/]+/src/.*\.rs$", path)]
+    needed = set().union(*(compiled_in(ROOT / name) for name in sources))
+    assert {"native/handoff-packet/data/present-copies.json", "native/mir-mcp/tools.json"} <= needed
+    missing = {path for path in needed if not (path in compared or path in listed)}
+    assert missing == set()
+
+
 def test_tag_workflow_publishes_release_after_repository_validation() -> None:
     workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 

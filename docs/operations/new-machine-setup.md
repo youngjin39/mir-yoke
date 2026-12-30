@@ -28,11 +28,17 @@ program of a release is built. The script covers sections 2 and 3; go on with se
 
 - Everything lies in `~/.local/share/mir-yoke`, or the packages in the folder that `MIR_CAPABILITY_HOME` names. Copies
   of `settings.json` and `config.toml` as they were, and the five commands of the release before, lie in its folder `backups`.
-- After a kill or a power failure run the same command again: it says so in the plan and starts afresh.
+- One run at a time changes an account. A second one, `back` too, changes nothing, and says since when the other one works.
+- After a kill or a power failure run the same command again: it says so in the plan and starts afresh. In the first five minutes it asks you
+  to wait, because it cannot see whether the console still works.
+- When a first installation fails, the last line says whether something is left, for example plugins that a client did not give back. The same
+  command clears that and goes on, and `back` clears it as well.
 - An account that got its packages in another way is refused. Renew it that way.
 - `bash install.sh profile <folder>` runs `plan` and `apply` of `mir init account` for a [profile](account-profile.md), with
   the same options and the same question.
 - The skills are there from the next session on. The hooks run after you looked at them and trusted them in each client.
+- An update that changes the hooks needs that again in Codex, on every system. Until then a new session of Codex
+  [refuses every tool call](mir-init.md#when-codex-cannot-run-the-guard).
 
 ### On Linux
 
@@ -84,6 +90,7 @@ curl.exe -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/
   window, and so are the other programs that the plan names. When another `mir` is found first, the script names it. A PATH that would be longer than
   8,191 characters, or has an unusual kind, stays as it is, and the script shows the folder to add by hand.
 - An update and `back` work while a program of Mir Yoke runs. Its file goes with a later update, or the script tells you which folder to delete.
+  When something else cannot be removed, `back` names it and stops. Close what uses it and run `back` again: it finds the rest.
 - When you close the window while the script works, the installation is cut off. Run the same command again.
 - `mir bootstrap` refuses on Windows. [Connect a project](#7-the-first-project) with `mir init` instead.
 - The [record of local copies](../decisions/adr-80-release-runtime-isolation-and-adopter-ownership.md) names files on the disk
@@ -101,9 +108,11 @@ its programs need. Not tried on Linux: WSL, a session of a signed-in client, and
 
 On Windows (x64) only tests ran, on a machine of GitHub, with throwaway homes, stand-ins for both clients and `--trial`,
 which leaves the PATH of the account alone and needs a USERPROFILE of its own there: plan, installation, update, `back`,
-Ctrl-C, and a program that runs meanwhile. In the last run that was read, 31 of the 32 tests for Windows passed, among
-them the one that compares the whole home before and after. The other one expected no record of the console in a throwaway home; it was repaired and had not run again when
-this was written. Nobody has yet used a real client there, installed for the account
+Ctrl-C, and a program that runs meanwhile. In the run of 2026-12-30 (commit `9ae667c8`) 33 tests passed, 16 for the other systems were skipped
+and none failed. Among the 33 is the one that compares the whole home before and after. Some of the 16 have no twin for Windows, so nobody has seen
+these there: an update that is stopped (a first installation was), a stop or a full disk while the five commands are written, a failed installation
+whose way back fails, too, a `cmp` that is missing or fails, and programs that do not start. The tests for two runs at once, for what a failed installation
+leaves and for a `back` that cannot remove everything are younger than that run. Nobody has yet used a real client there, installed for the account
 itself or downloaded a published release, so nobody has seen what Windows says to a downloaded program without a signature.
 
 ## 1. Look at the system

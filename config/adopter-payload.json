@@ -161,7 +161,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/release.yml",
-      "sha256": "0c5a3d6206cc617874557ab0a9fa61442d223f337f6a25c8e49d193a151426c7"
+      "sha256": "7a1904b6c96dee997e466009389ce366fa8f7c26190971e546a98c51ae1b1a9e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -173,7 +173,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/windows.yml",
-      "sha256": "9054fe14002d1ad36efabe1c7c19f57fb52654408be61a9d80480c15b635736f"
+      "sha256": "4dca825ec821ce487e0b4282ea5aab85743b7b855d22d9715392a13f2f2f13e6"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "768da74f48ef1ca90dd1f5081a58c3bb63056a93338d3aab1d1c58201ed54485"
+      "sha256": "8416929914bb039fa379055b85c03d576586ed964328b582ad8ebbc4706ed7fa"
     },
     {
       "classification": "reference",
@@ -3395,7 +3395,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "b5d0554239d2c15ccc98a44326c255c33181223e7c30639099afcf9283344d5b"
+      "sha256": "8dba45240fd1bbb0c35462c7b2898b79b117370e4132802d0ac2a29a2de61d68"
     },
     {
       "classification": "reference",
@@ -13265,7 +13265,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/install-account.sh",
-      "sha256": "7d2254ee2a8e7190dd84010a6e5b3dc6eda2a1f80ba8c620f444d9d6da913b62"
+      "sha256": "f76e7a34779ba709c4ddae630fcb08d3bbb273ecd439a762ba85cca98eec5dc9"
     },
     {
       "classification": "reference",
@@ -14639,7 +14639,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_install_account.py",
-      "sha256": "5166b76871d23b0a395b5ce55829d87a3865157e1db456ac942502ebd54ef6cd"
+      "sha256": "630802be9cc47a0d802f52ff6d57bbd04087183fc9001ba37c27740d6fc7cb92"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15059,13 +15059,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account.py",
-      "sha256": "93aed56d4b954ecc90772a32cb044f771db93569ac3ea0bda1035db247e64c58"
+      "sha256": "eddfac2442778659c6d9860a4ab7183282ab1819eff6dd53aad1a731b8086d1d"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_windows.py",
-      "sha256": "672299041c9862b190b1765f5f1134be8f622974dd752ecf9f76a16f081a0a9d"
+      "sha256": "658cbce1384505c8174888d8bcd5d629f8a1436a0f0ad61c0ddbf0bdcf641233"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15395,7 +15395,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_release_readiness.py",
-      "sha256": "9653575cb9093f8d7cf7643d1bb128ee3e33137f5ab332c04bae8d5bc7bf1793"
+      "sha256": "99fac729284974e5e73e5a0d1555d6807ec6891e2772a1884cf878d5d4e54645"
     },
     {
       "classification": "template-maintainer-tool",
