@@ -25,6 +25,9 @@ use std::{
 
 const WORLD: &str = include_str!("windows_truth/world.sh");
 const AT_ONCE: usize = 4;
+/// Git hides the `.git` that it makes on Windows, but a copy of the world has it without that mark. A row that
+/// looks for hidden files begins with this. It is no part of the command, so the guard is asked without it.
+const HIDE: &str = "attrib +h .git; ";
 
 #[derive(Deserialize)]
 struct Table {
@@ -233,6 +236,7 @@ fn the_guard_knows_what_a_command_does() {
         if only && !cfg!(windows) {
             continue;
         }
+        let text = text.strip_prefix(HIDE).unwrap_or(text);
         rows.push((tool, false, text, lost));
         if cfg!(windows) && tool == "PowerShell" {
             rows.push(("Bash", true, text, lost));

@@ -1778,7 +1778,9 @@ mod windows_tests {
         let known: Vec<_> = table["known"].as_array().unwrap().iter().collect();
         let mut wrong = Vec::new();
         for row in table["commands"].as_array().unwrap() {
+            // `HIDE` of the test `windows_truth` is no part of the command.
             let command = text(&row[1])
+                .replace("attrib +h .git; ", "")
                 .replace("{root}", "C:/work/p")
                 .replace("{win}", r"C:\work\p")
                 .replace("{msys}", "/c/work/p");
