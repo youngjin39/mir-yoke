@@ -24,12 +24,13 @@ use std::{
 const RENDERED: &str = r#"if [ "${MIR_NATIVE_HOOKS:-1}" != 0 ] && [ -f "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" ] && [ -x "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" ] && [ ! -L "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" ] && "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec "${CLAUDE_PLUGIN_ROOT}/bin/project-hooks" plugin JOB ); _mir_status=$?; case "$_mir_status" in 64|126|127) ;; *) exit "$_mir_status" ;; esac; fi; exit 0"#;
 /// The one job whose output each client gives to the session says that the plugin is off.
 const OFF: &str = r#"fi; [ "${MIR_NATIVE_HOOKS:-1}" = 0 ] || echo "[mir] ${CLAUDE_PLUGIN_ROOT}/bin/project-hooks does not start: in this session the guard, the handoff and the project hooks are off. Tell the user; the plugin has to be installed again."; exit 0"#;
+const OFF_WINDOWS: &str = r#"(if not "%MIR_NATIVE_HOOKS%"=="0" echo [mir] "${CLAUDE_PLUGIN_ROOT}\bin\project-hooks.exe" does not start: in this session the guard, the handoff and the project hooks are off. Tell the user; the plugin has to be installed again.)& exit 0"#;
 // Answers warmup first, then records its arguments outside the plugin and follows STUB_* knobs.
 const STUB: &str = "#!/bin/sh\n[ \"$1\" = --mir-warmup ] && exit 0\n\
 cat >/dev/null; printf '%s\\n' \"$*\" > \"$MARKS/args\"\n\
 [ -n \"$STUB_ERR\" ] && printf '%s\\n' \"$STUB_ERR\" >&2\nexit \"${STUB_STATUS:-0}\"\n";
 // The Windows command every registration carries; JOB is the job name.
-const WINDOWS: &str = r#"python3 "${CLAUDE_PLUGIN_ROOT}\hooks\windows_hook.py" project-hooks JOB ; exit $LASTEXITCODE"#;
+const WINDOWS: &str = r#"set "MIR_HOOK_CLIENT=codex"& (if not "%MIR_NATIVE_HOOKS%"=="0" if exist "${CLAUDE_PLUGIN_ROOT}\bin\project-hooks.exe" ("${CLAUDE_PLUGIN_ROOT}\bin\project-hooks.exe" --mir-warmup <nul >nul 2>&1 && ("${CLAUDE_PLUGIN_ROOT}\bin\project-hooks.exe" plugin JOB& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0"#;
 const DECOY: &str = "#!/bin/sh\n: > \"$MARKS/decoy-$(basename \"$0\")\"\nexit 97\n";
 const JOBS: [&str; 2] = ["session-start", "pre-merge-gate"];
 const LAUNCHER: &str = env!("CARGO_BIN_EXE_guard-launcher");
@@ -98,7 +99,12 @@ fn registers_session_start_side_job_once() {
     assert_eq!(hook["timeout"].as_u64(), Some(30));
     assert_eq!(
         hook["commandWindows"].as_str(),
-        Some(WINDOWS.replace("JOB", "session-start").as_str())
+        Some(
+            WINDOWS
+                .replace("JOB", "session-start")
+                .replace("exit 0", OFF_WINDOWS)
+                .as_str()
+        )
     );
     let compact = &doc["hooks"]["SessionStart"][1];
     assert_eq!(compact["matcher"].as_str(), Some("^compact$"));
@@ -106,7 +112,7 @@ fn registers_session_start_side_job_once() {
 }
 
 #[test]
-fn registers_pre_merge_gate_for_bash_only() {
+fn registers_pre_merge_gate_for_the_two_shells_only() {
     let doc = hooks_doc();
     let found = registrations(&doc, "pre-merge-gate");
     assert_eq!(found.len(), 1, "one hook names plugin pre-merge-gate");
@@ -128,7 +134,7 @@ fn registers_pre_merge_gate_for_bash_only() {
     let mut keys: Vec<_> = group.keys().collect();
     keys.sort();
     assert_eq!(keys, ["hooks", "matcher"]);
-    assert_eq!(group["matcher"].as_str(), Some("^Bash$"));
+    assert_eq!(group["matcher"].as_str(), Some("^(Bash|PowerShell)$"));
     assert_eq!(group["hooks"].as_array().unwrap().len(), 1);
     let hook = &group["hooks"][0];
     assert_eq!(hook["type"].as_str(), Some("command"));

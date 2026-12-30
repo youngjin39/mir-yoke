@@ -82,7 +82,11 @@ pub mod guard_record_writer;
 #[cfg(unix)]
 #[forbid(unsafe_code)]
 pub mod guard_reprobe;
+#[forbid(unsafe_code)]
+pub mod guard_start;
 pub mod guard_supply_state;
+#[forbid(unsafe_code)]
+pub mod hook_shell;
 #[forbid(unsafe_code)]
 pub mod init_plan;
 #[forbid(unsafe_code)]
@@ -90,6 +94,8 @@ pub mod invocation_log;
 #[forbid(unsafe_code)]
 pub mod plugin_declaration;
 pub mod plugin_pre_tool_entry;
+#[forbid(unsafe_code)]
+pub mod power_read;
 #[forbid(unsafe_code)]
 pub mod project_path;
 #[forbid(unsafe_code)]
@@ -811,3 +817,5 @@ pub mod posix_ere;
 pub mod post_edit_memory_sync;
 
 pub mod readonly_index;
+#[forbid(unsafe_code)]
+pub mod windows_path;

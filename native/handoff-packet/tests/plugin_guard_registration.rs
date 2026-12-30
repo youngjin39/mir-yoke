@@ -19,7 +19,7 @@ use std::{
 };
 
 const GUARD: &str = r#"if [ "${MIR_NATIVE_HOOKS:-1}" != 0 ] && [ -f "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher" ] && [ -x "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher" ] && [ ! -L "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher" ] && "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher" PreToolUse ); _mir_status=$?; case "$_mir_status" in 64|126|127) ;; *) exit "$_mir_status" ;; esac; fi; exit 0"#;
-const WINDOWS: &str = r#"python3 "${CLAUDE_PLUGIN_ROOT}\hooks\windows_hook.py" guard-launcher PreToolUse ; exit $LASTEXITCODE"#;
+const WINDOWS: &str = r#"set "MIR_HOOK_CLIENT=codex"& (if not "%MIR_NATIVE_HOOKS%"=="0" if exist "${CLAUDE_PLUGIN_ROOT}\bin\guard-launcher.exe" ("${CLAUDE_PLUGIN_ROOT}\bin\guard-launcher.exe" --mir-warmup <nul >nul 2>&1 && ("${CLAUDE_PLUGIN_ROOT}\bin\guard-launcher.exe" PreToolUse& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0"#;
 // Answers warmup, records each event call outside the observed tree, then follows STUB_* knobs.
 const STUB: &str = "#!/bin/sh\n[ \"$1\" = --mir-warmup ] && exit \"${STUB_WARMUP:-0}\"\n\
 cat >/dev/null; : > \"$MARKS/event-$1\"\n\

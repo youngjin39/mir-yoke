@@ -1,0 +1,65 @@
+# The hooks and the guard on Windows, with Git Bash, PowerShell 7 and Windows PowerShell 5.1. The job fails when one of
+# its tests fails; the Windows lane of `validate.yml` is advisory.
+name: windows
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    # The second one is the branch on which a change is tried before it reaches `main`.
+    branches: [main, test/windows-linux]
+
+permissions:
+  contents: read
+
+jobs:
+  hooks_and_guard:
+    name: hooks and guard (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/handoff-packet
+    steps:
+      - uses: actions/checkout@v4
+      - name: What this machine has
+        run: |
+          echo "== programs"; which -a bash git powershell pwsh cmd python3 || true
+          git --version; bash --version | head -1
+          powershell -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          echo "== places"; echo "HOME=$HOME USERPROFILE=$USERPROFILE TEMP=$TEMP TMPDIR=${TMPDIR:-}"
+          cmd //c 'echo %TEMP% %LOCALAPPDATA% %COMSPEC% %HOMEDRIVE%%HOMEPATH%'
+          echo "== a program x.exe under the name x"
+          work=$(mktemp -d); cd "$work"; mkdir folder.exe; cp "$(which true).exe" x.exe || cp /usr/bin/true.exe x.exe
+          echo text > text.exe; cmd //c 'mklink link.exe x.exe' || true
+          for name in x text folder link gone; do
+            for test in -e -f -x -d -L; do
+              if [ $test $name ]; then said=yes; else said=no; fi; printf '%s %s: %s; ' "$test" "$name" "$said"
+            done
+            if ( exec ./$name ) 2>&1; then echo "exec: 0"; else echo "exec: $?"; fi
+          done
+          echo "== short names"; for drive in C D; do cmd //c "fsutil 8dot3name query $drive:" || true; done
+      - name: Format and lint
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --lib --bins --test plugin_hook_commands --test guard_windows --test windows_truth -- -D warnings
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --no-run --lib --test plugin_hook_commands --test guard_windows --test windows_truth
+      - name: The rules
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --lib -- hook_shell windows_path guard_launcher guard_start power_read
+      - name: Every hook as each client starts it
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --test plugin_hook_commands -- --nocapture
+      - name: The guard with its time limit and with every name of a file
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --test guard_windows -- --nocapture
+      - name: What each command really does
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --test windows_truth reality -- --ignored --nocapture
+      - name: The guard asked about each command
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --test windows_truth guard -- --nocapture

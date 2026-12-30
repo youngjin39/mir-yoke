@@ -1,7 +1,8 @@
 //! Which Mir functions a tool call uses, as the fixed words that the hook log may hold.
 #![forbid(unsafe_code)]
 use handoff_packet::{
-    mir_front::SUBCOMMANDS, plugin_pre_tool_entry::stream_extract, shell_read::starts,
+    hook_shell::Reading, mir_front::SUBCOMMANDS, plugin_pre_tool_entry::stream_extract,
+    shell_read::starts,
 };
 use serde_json::Value;
 
@@ -51,8 +52,10 @@ fn console(command: &str) -> Vec<String> {
 
 pub fn of_call(tool: &str, documents: &[Value]) -> Vec<String> {
     let input = |key| stream_extract(documents, true, &[key]);
-    if tool == "Bash" {
-        return input("command").map_or_else(Vec::new, |command| console(&command));
+    let reading = Reading::here();
+    if reading.text(tool, "").is_some() {
+        let command = input("command").and_then(|command| reading.text(tool, &command));
+        return command.map_or_else(Vec::new, |command| console(&command.bash));
     }
     if tool == "Skill" {
         let skill = input("skill").filter(|name| is_mir_skill(name));

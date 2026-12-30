@@ -227,14 +227,6 @@ fn hook_package_is_the_one_of_this_release() {
     hooks("shared hook manifest content rejected in", &|p| {
         fs::write(p.join(".codex-plugin/x.txt"), "x").unwrap();
     });
-    hooks("Windows hook launcher is not the reviewed", &|p| {
-        append(&p.join("hooks/windows_hook.py"), "# x\n");
-    });
-    hooks("Windows hook launcher is missing or linked", &|p| {
-        let launcher = p.join("hooks/windows_hook.py");
-        fs::rename(&launcher, p.with_extension("py")).unwrap();
-        symlink(p.with_extension("py"), launcher).unwrap();
-    });
     hooks("shared handoff scripts rejected", &|p| {
         let scripts = p.join("skills/runtime-continuity/scripts");
         fs::create_dir_all(&scripts).unwrap();

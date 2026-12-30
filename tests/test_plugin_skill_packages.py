@@ -11,7 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from mir.core.capabilities.manager import _tree_digest, _validate_plugin
+from mir.core.capabilities.manager import (
+    _HOOKS_SCHEMA,
+    _tree_digest,
+    _validate_plugin,
+    _windows_hook_command,
+)
 from scripts import verify_plugin_cli_activation as activation
 from scripts.verify_codex_sync import PLUGIN_SKILLS, validate_plugin_skill_providers
 from scripts.verify_plugin_cli_activation import _validate_installed_path
@@ -108,10 +113,8 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
         assert list(groups[0]) == ["hooks"]
         assert "python3" not in hook["command"]
         assert ".exe" not in hook["command"]
-        assert hook["commandWindows"] == (
-            'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
-            f'{name} {event} ; exit $LASTEXITCODE'
-        )
+        assert "python" not in hook["commandWindows"]
+        assert f'"${{CLAUDE_PLUGIN_ROOT}}\\bin\\{name}.exe"' in hook["commandWindows"]
     # The guard supervisor: the same guarded form with its event argument and a silent fallback.
     guard = "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher"
     assert hooks["hooks"]["PreToolUse"][0]["hooks"][1] == {
@@ -123,10 +126,7 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
             f'( exec "{guard}" PreToolUse ); _mir_status=$?; '
             'case "$_mir_status" in 64|126|127) ;; *) exit "$_mir_status" ;; esac; fi; exit 0'
         ),
-        "commandWindows": (
-            'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
-            "guard-launcher PreToolUse ; exit $LASTEXITCODE"
-        ),
+        "commandWindows": _windows_hook_command("guard-launcher", "PreToolUse", " PreToolUse"),
         "timeout": 8,
         # Codex refuses the tool call when it cannot start or finish the guard.
         "onFailure": "block",
@@ -135,14 +135,14 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
     for event, index, matcher, registrations in (
         ("SessionStart", 0, None, [(None, 2), ("session-start", 30)]),
         ("SessionStart", 1, "^compact$", [("compact-resume", 30)]),
-        ("PreToolUse", 1, "^Bash$", [("pre-merge-gate", 90)]),
+        ("PreToolUse", 1, "^(Bash|PowerShell)$", [("pre-merge-gate", 90)]),
         ("UserPromptSubmit", 0, None, [(None, 8), ("prompt-submit", 30)]),
         ("Stop", 0, None, [(None, 8), ("stop-audit", 30), ("closing-check", 30)]),
         ("PreCompact", 0, None, [("pre-compact", 60)]),
         ("PostCompact", 0, None, [("post-compact", 60)]),
         ("SessionEnd", 0, None, [("session-end", 3)]),
         ("StopFailure", 0, None, [("stop-failure-audit", 30)]),
-        ("PostToolUse", 0, "^(Bash|apply_patch|Edit|Write)$", [
+        ("PostToolUse", 0, "^(Bash|PowerShell|apply_patch|Edit|Write)$", [
             ("post-edit-check", 30), ("post-edit-memory-sync", 30),
         ]),
     ):
@@ -166,11 +166,9 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
                     '"; exit 0'
                 )
             assert hook["command"] == expected
-            assert hook["commandWindows"] == (
-                'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
-                f'project-hooks {argument} ; exit $LASTEXITCODE'
+            assert hook["commandWindows"] == _windows_hook_command(
+                "project-hooks", argument, f" plugin {argument}"
             )
-    from mir.core.capabilities.manager import _HOOKS_SCHEMA
     assert hooks == _HOOKS_SCHEMA
     assert not (plugin_root / "hooks" / "runtime_continuity.py").exists()
     assert not (plugin_root / "skills/runtime-continuity/scripts/handoff_packet.py").exists()

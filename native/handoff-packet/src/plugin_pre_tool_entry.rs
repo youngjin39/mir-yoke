@@ -158,7 +158,7 @@ pub fn admit_project(override_dir: Option<&OsStr>, cwd: &Path) -> Option<PathBuf
 }
 
 fn admit_root(root: &Path) -> Option<(PathBuf, Service)> {
-    let project = root.canonicalize().ok()?;
+    let project = crate::windows_path::canonical(root).ok()?;
     if !project.is_dir() {
         return None;
     }

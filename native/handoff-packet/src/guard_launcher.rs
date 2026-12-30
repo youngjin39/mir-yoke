@@ -7,7 +7,12 @@
 //! calling CLI's hook deadline bounds a stalled launch.
 
 use crate::guard_supply_state::{Facts, LauncherFailure, Pins, ProbeStage, ScopeKey};
-use std::{fs::File, process::ExitCode, time::Duration};
+use std::{
+    fs::File,
+    io,
+    process::ExitCode,
+    time::{Duration, Instant},
+};
 
 pub const DEFAULT_BUDGET: Duration = Duration::from_millis(7_500);
 
@@ -31,7 +36,6 @@ pub struct Record<'a> {
 pub enum Outcome {
     Verdict(Verdict),
     SupplyFailure(Failure),
-    Unsupported,
 }
 
 #[derive(Debug)]
@@ -49,6 +53,53 @@ pub struct Failure {
     pub handshake_seen: bool,
 }
 
+const MARKER: &[u8] = b"mir-project-hooks-plugin-pre-tool-use-v1\n";
+const STREAM_BYTES: usize = 1_048_576;
+const CHUNK_BYTES: usize = 8192;
+const POLL_INTERVAL: Duration = Duration::from_millis(1);
+
+impl Failure {
+    fn new(class: LauncherFailure, stage: ProbeStage, handshake_seen: bool) -> Self {
+        Self {
+            class,
+            stage,
+            os_error: None,
+            handshake_seen,
+        }
+    }
+
+    fn timeout(handshake_seen: bool) -> Self {
+        Self::new(
+            LauncherFailure::Timeout,
+            ProbeStage::Deadline,
+            handshake_seen,
+        )
+    }
+
+    fn worker_exit() -> Self {
+        Self::new(LauncherFailure::FailedLaunch, ProbeStage::WorkerExit, true)
+    }
+
+    fn spawn(error: io::Error) -> Self {
+        Self {
+            os_error: error.raw_os_error(),
+            ..Self::new(LauncherFailure::FailedLaunch, ProbeStage::Launch, false)
+        }
+    }
+}
+
+fn remaining(start: Instant, budget: Duration) -> Duration {
+    budget.saturating_sub(start.elapsed())
+}
+
+fn entry_verdict((status, stderr): (u8, &str)) -> Verdict {
+    Verdict {
+        status: i32::from(status),
+        stdout: Vec::new(),
+        stderr: stderr.as_bytes().to_vec(),
+    }
+}
+
 /// Admit the project and consume at most one event from the supplied input.
 pub fn supervise(input: File, budget: Duration, record: Option<Record<'_>>) -> Outcome {
     #[cfg(unix)]
@@ -60,18 +111,89 @@ pub fn supervise(input: File, budget: Duration, record: Option<Record<'_>>) -> O
         |_| None,
     )
     .unwrap_or_else(Outcome::Verdict);
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = (input, budget, record);
-        Outcome::Unsupported
+        // A record of a failure needs the identity of the account, which only Unix has here.
+        let _ = record;
+        windows::supervise_current(input, budget, Instant::now()).unwrap_or_else(Outcome::Verdict)
     }
 }
 
 pub fn run_cli() -> ExitCode {
     #[cfg(unix)]
     return unix::run_cli();
-    #[cfg(not(unix))]
-    ExitCode::SUCCESS
+    #[cfg(windows)]
+    windows::run_cli()
+}
+
+#[cfg(any(windows, test))]
+mod threaded;
+
+#[cfg(windows)]
+mod windows {
+    use super::{
+        threaded::{answer, relay, supervise},
+        *,
+    };
+    use crate::{
+        executor_hooks_windows::ProcessJob, plugin_pre_tool_entry::admit_current_project,
+        windows_path::Places,
+    };
+    use std::{
+        env,
+        io::Read,
+        os::windows::process::CommandExt,
+        process::{Child, Command, Stdio},
+    };
+
+    const CREATE_SUSPENDED: u32 = 0x0000_0004;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    fn start_worker() -> io::Result<(Child, ProcessJob)> {
+        let worker = env::current_exe()?.with_file_name("project-hooks.exe");
+        let mut command = Command::new(worker);
+        command
+            .args(["plugin", "pre-tool-use-worker-v1"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // The job takes the worker in before its first step, so nothing leaves the job.
+            .creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+        if env::var_os("HOME").is_none() {
+            // Git takes the profile of the account for the home folder; the reader of Bash asks HOME.
+            command.env("HOME", Places::here().home);
+        }
+        let job = ProcessJob::new()?;
+        let mut child = command.spawn()?;
+        if let Err(error) = job.assign_and_resume(&child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok((child, job))
+    }
+
+    pub(super) fn supervise_current(
+        input: impl Read + Send + 'static,
+        budget: Duration,
+        start: Instant,
+    ) -> Result<Outcome, Verdict> {
+        let admit = || admit_current_project().map(|(project, ..)| project);
+        supervise(admit, input, start_worker, budget, start)
+    }
+
+    pub(super) fn run_cli() -> ExitCode {
+        let start = Instant::now();
+        let outcome = supervise_current(io::stdin(), DEFAULT_BUDGET, start);
+        let status = relay(
+            answer(outcome),
+            io::stdout(),
+            io::stderr(),
+            start,
+            DEFAULT_BUDGET,
+        );
+        ExitCode::from(status as u8)
+    }
 }
 
 #[cfg(unix)]
@@ -103,47 +225,9 @@ mod unix {
         time::{Instant, SystemTime},
     };
 
-    const MARKER: &[u8] = b"mir-project-hooks-plugin-pre-tool-use-v1\n";
-    const STREAM_BYTES: usize = 1_048_576;
-    const CHUNK_BYTES: usize = 8192;
-    const POLL_INTERVAL: Duration = Duration::from_millis(1);
     const REAP_LIMIT: Duration = Duration::from_millis(20);
     // An empty pipe holds at least this much, so writing the request never blocks.
     const REQUEST_LIMIT: usize = 16 * 1024;
-
-    impl Failure {
-        fn new(class: LauncherFailure, stage: ProbeStage, handshake_seen: bool) -> Self {
-            Self {
-                class,
-                stage,
-                os_error: None,
-                handshake_seen,
-            }
-        }
-
-        fn timeout(handshake_seen: bool) -> Self {
-            Self::new(
-                LauncherFailure::Timeout,
-                ProbeStage::Deadline,
-                handshake_seen,
-            )
-        }
-
-        fn worker_exit() -> Self {
-            Self::new(LauncherFailure::FailedLaunch, ProbeStage::WorkerExit, true)
-        }
-
-        fn spawn(error: io::Error) -> Self {
-            Self {
-                os_error: error.raw_os_error(),
-                ..Self::new(LauncherFailure::FailedLaunch, ProbeStage::Launch, false)
-            }
-        }
-    }
-
-    fn remaining(start: Instant, budget: Duration) -> Duration {
-        budget.saturating_sub(start.elapsed())
-    }
 
     fn interest(fd: Option<RawFd>, events: libc::c_short) -> libc::pollfd {
         libc::pollfd {
@@ -909,14 +993,6 @@ mod unix {
         }
     }
 
-    fn entry_verdict((status, stderr): (u8, &str)) -> Verdict {
-        Verdict {
-            status: i32::from(status),
-            stdout: Vec::new(),
-            stderr: stderr.as_bytes().to_vec(),
-        }
-    }
-
     pub(super) fn run_cli() -> ExitCode {
         let start = Instant::now();
         let input = || io::stdin().as_fd().try_clone_to_owned().map(File::from);
@@ -946,7 +1022,7 @@ mod unix {
         let (verdict, own_refusal) = match outcome {
             Ok(Outcome::Verdict(verdict)) => (verdict, false),
             Err(refusal) => (refusal, true),
-            _ => return 0,
+            Ok(Outcome::SupplyFailure(_)) => return 0,
         };
         let mut sinks = [
             Sink::new(stdout, &verdict.stdout),

@@ -9,7 +9,15 @@ from pathlib import Path
 
 import pytest
 from e02a_binary import build_binary
-from w1_golden import ARCHIVE, ARCHIVED_HOOKS, FIXTURES, ROOT, assert_replay, reference_source
+from w1_golden import (
+    ARCHIVE,
+    ARCHIVED_HOOKS,
+    FIXTURES,
+    ROOT,
+    WINDOWS,
+    assert_replay,
+    reference_source,
+)
 
 MANIFEST = json.loads((FIXTURES / "manifest.json").read_text())
 RECORDS = json.loads((FIXTURES / "records.json").read_text())
@@ -44,7 +52,6 @@ TEMPLATE = {
     "post-compact.sh",
     "pre-compact.sh",
 }
-WINDOWS = "plugins/mir-lifecycle-hooks/hooks/windows_hook.py"
 FAMILIES = (
     {".claude/hooks/" + name for name in OWN}
     | {"templates/common-harness/.claude/hooks/" + name for name in TEMPLATE}

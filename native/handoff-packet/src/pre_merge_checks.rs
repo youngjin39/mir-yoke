@@ -14,13 +14,13 @@ const CODE_SUFFIXES: &[&str] = &[
 ];
 
 /// Step 6. True when `config/harness-consistency.json` under `root` is not a regular file (a
-/// link to one counts; nothing runs then) or when `/bin/bash -c <command>` in `root` exits 0
+/// link to one counts; nothing runs then) or when Bash with `-c <command>` in `root` exits 0
 /// within `ceiling`. A nonzero exit, a signal, a spawn failure or a timeout is false.
 pub(crate) fn consistency_passes(root: &Path, command: &OsStr, ceiling: Duration) -> bool {
     if !root.join("config/harness-consistency.json").is_file() {
         return true;
     }
-    let mut shell = Command::new("/bin/bash");
+    let mut shell = Command::new(handoff_packet::hook_shell::bash());
     shell.arg("-c").arg(command).current_dir(root);
     match run_child(&mut shell, None, ceiling) {
         ChildRun::Exited { status, .. } => status.success(),

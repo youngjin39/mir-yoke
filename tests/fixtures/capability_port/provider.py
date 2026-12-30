@@ -1,7 +1,7 @@
 """The synthetic provider of the recorded capability cases: revision A and what others change.
 
-Nothing here is read from the living plugins, except the hook table and the Windows launcher of
-revision `hooks`: the program accepts only the exact ones of its own release.
+Nothing here is read from the living plugins, except the hook table of revision `hooks`:
+the program accepts only the exact one of its own release.
 """
 
 from __future__ import annotations
@@ -43,8 +43,8 @@ TARGET = {
 }[platform.system(), platform.machine()]
 PLATFORM = {"Darwin": "macos", "Linux": "linux"}[platform.system()]
 LIFECYCLE = "plugins/mir-lifecycle-hooks"
-# These two follow the living plugin: the program accepts only the hook table of its own release.
-LIVING = [f"{LIFECYCLE}/hooks/{name}" for name in ("hooks.json", "windows_hook.py")]
+# It follows the living plugin: the program accepts only the hook table of its own release.
+LIVING = [f"{LIFECYCLE}/hooks/hooks.json"]
 NATIVE = "#!/bin/sh\nexit 0\n"
 NATIVE_SERVER = '#!/bin/sh\nexit "${MIR_CASE_ANSWER:-0}"\n'
 RELEASED = f"download/native-{'a' * 12}/mir-mcp"

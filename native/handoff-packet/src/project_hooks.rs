@@ -202,7 +202,11 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         let client = handoff_packet::guard_record_facts::own_cli();
         #[cfg(not(unix))]
-        let client: Option<Cli> = None;
+        let client = Some(if handoff_packet::hook_shell::codex_on_windows() {
+            Cli::Codex
+        } else {
+            Cli::Claude
+        });
         let codex = client == Some(Cli::Codex);
         let root = plugin_project();
         let block = root.as_deref().and_then(|root| plugin_block(root, codex));
@@ -220,7 +224,13 @@ fn main() -> ExitCode {
         };
         let served = parsed.serves_pre_tool_use();
         #[cfg(unix)]
-        if let Some(line) = handoff_packet::guard_record_facts::session_notice(served) {
+        let recorded = handoff_packet::guard_record_facts::session_notice(served);
+        #[cfg(not(unix))]
+        let recorded = None;
+        // The record knows the account and the release; without it a guard that does not start is
+        // said all the same.
+        if let Some(line) = recorded.or_else(|| handoff_packet::guard_start::session_notice(served))
+        {
             let _ = writeln!(io::stdout(), "{line}");
         }
         if parsed.serves_session_start()

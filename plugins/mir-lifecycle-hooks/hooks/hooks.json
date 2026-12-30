@@ -6,13 +6,13 @@
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" runtime-continuity SessionStart ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\runtime-continuity.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\runtime-continuity.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\runtime-continuity.exe\"& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 2
           },
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin session-start ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; [ \"${MIR_NATIVE_HOOKS:-1}\" = 0 ] || echo \"[mir] ${CLAUDE_PLUGIN_ROOT}/bin/project-hooks does not start: in this session the guard, the handoff and the project hooks are off. Tell the user; the plugin has to be installed again.\"; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks session-start ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin session-start& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" echo [mir] \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" does not start: in this session the guard, the handoff and the project hooks are off. Tell the user; the plugin has to be installed again.)& exit 0",
             "timeout": 30
           }
         ]
@@ -23,7 +23,7 @@
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin compact-resume ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks compact-resume ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin compact-resume& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 30
           }
         ]
@@ -35,13 +35,13 @@
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" handoff-packet UserPromptSubmit ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\handoff-packet.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\handoff-packet.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\handoff-packet.exe\"& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 8
           },
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin prompt-submit ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks prompt-submit ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin prompt-submit& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 30
           }
         ]
@@ -53,25 +53,25 @@
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; printf '%s\\n' 'mir-lifecycle-hooks: native handoff-packet unavailable for PreToolUse' >&2; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" handoff-packet PreToolUse ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\handoff-packet.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\handoff-packet.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\handoff-packet.exe\"& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& >&2 echo mir-lifecycle-hooks: native handoff-packet unavailable for PreToolUse& exit 0",
             "timeout": 8
           },
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" PreToolUse ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" guard-launcher PreToolUse ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\guard-launcher.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\guard-launcher.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\guard-launcher.exe\" PreToolUse& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 8,
             "onFailure": "block"
           }
         ]
       },
       {
-        "matcher": "^Bash$",
+        "matcher": "^(Bash|PowerShell)$",
         "hooks": [
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin pre-merge-gate ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks pre-merge-gate ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin pre-merge-gate& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 90
           }
         ]
@@ -83,19 +83,19 @@
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; printf '%s\\n' 'mir-lifecycle-hooks: native handoff-packet unavailable for Stop' >&2; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" handoff-packet Stop ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\handoff-packet.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\handoff-packet.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\handoff-packet.exe\"& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& >&2 echo mir-lifecycle-hooks: native handoff-packet unavailable for Stop& exit 0",
             "timeout": 8
           },
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin stop-audit ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks stop-audit ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin stop-audit& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 30
           },
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin closing-check ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks closing-check ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin closing-check& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 30
           }
         ]
@@ -107,7 +107,7 @@
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin pre-compact ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks pre-compact ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin pre-compact& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 60
           }
         ]
@@ -119,7 +119,7 @@
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin post-compact ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks post-compact ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin post-compact& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 60
           }
         ]
@@ -131,7 +131,7 @@
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin session-end ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks session-end ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin session-end& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 3
           }
         ]
@@ -143,7 +143,7 @@
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin stop-failure-audit ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks stop-failure-audit ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin stop-failure-audit& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 30
           }
         ]
@@ -151,18 +151,18 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "^(Bash|apply_patch|Edit|Write)$",
+        "matcher": "^(Bash|PowerShell|apply_patch|Edit|Write)$",
         "hooks": [
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin post-edit-check ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks post-edit-check ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin post-edit-check& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 30
           },
           {
             "type": "command",
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin post-edit-memory-sync ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
-            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks post-edit-memory-sync ; exit $LASTEXITCODE",
+            "commandWindows": "set \"MIR_HOOK_CLIENT=codex\"& (if not \"%MIR_NATIVE_HOOKS%\"==\"0\" if exist \"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" --mir-warmup <nul >nul 2>&1 && (\"${CLAUDE_PLUGIN_ROOT}\\bin\\project-hooks.exe\" plugin post-edit-memory-sync& (if not errorlevel 64 exit)& (if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& exit 0",
             "timeout": 30
           }
         ]

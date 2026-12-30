@@ -14,10 +14,8 @@ use std::{
     sync::LazyLock,
 };
 
-/// The hook table and the Windows launcher of this release: no other ones are admitted.
+/// The hook table of this release: no other one is admitted.
 const HOOKS: &str = include_str!("../../../../../plugins/mir-lifecycle-hooks/hooks/hooks.json");
-const LAUNCHER: &[u8] =
-    include_bytes!("../../../../../plugins/mir-lifecycle-hooks/hooks/windows_hook.py");
 const CLAUDE_KEYS: [&str; 9] = [
     "$schema",
     "author",
@@ -184,7 +182,7 @@ fn no_credentials(tree: &Tree) -> Result<(), Error> {
 }
 fn validate_hooks(tree: &Tree, name: &str) -> Result<(), Error> {
     require(
-        tree.names("hooks") == names(&["hooks.json", "windows_hook.py"]),
+        tree.names("hooks") == names(&["hooks.json"]),
         format!("shared hook content rejected in {name}"),
     )?;
     let table = tree.json("hooks/hooks.json")?.unwrap_or(Value::Null);
@@ -192,15 +190,6 @@ fn validate_hooks(tree: &Tree, name: &str) -> Result<(), Error> {
     require(
         !shipped.is_null() && same(&table, &shipped),
         format!("shared hook schema drift for {name}"),
-    )?;
-    let launcher = tree.file("hooks/windows_hook.py").ok_or_else(|| {
-        refused(format!(
-            "Windows hook launcher is missing or linked: {name}"
-        ))
-    })?;
-    require(
-        launcher == LAUNCHER,
-        "Windows hook launcher is not the reviewed read-only launcher",
     )?;
     let scripts = "skills/runtime-continuity/scripts";
     let empty = match tree.entries.get(Path::new(scripts)) {

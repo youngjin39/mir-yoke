@@ -33,7 +33,7 @@ fn payload(value: &Value, output: &mut String) -> u8 {
     }
     let Some(tool) = tool
         .as_str()
-        .filter(|s| matches!(*s, "Edit" | "Write" | "Bash"))
+        .filter(|s| matches!(*s, "Edit" | "Write" | "Bash" | "PowerShell"))
     else {
         return 0;
     };

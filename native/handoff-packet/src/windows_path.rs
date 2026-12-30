@@ -1,0 +1,422 @@
+//! The spellings of a path on Windows, as text: the rules of the guard compare one spelling, and a
+//! Mac tests them. `C:\a`, `C:/a`, `\\?\C:\a` and `/c/a` of Git Bash are one place, and Windows
+//! drops a dot or a space behind a name. A short name (`PROGRA~1`) and a link are known only to the
+//! file system: `canonical` asks it.
+use crate::shell_read::{SHELLS, starts};
+use std::{
+    env, fs, io,
+    path::{Component, Path, PathBuf},
+};
+
+/// The folders that a word can name by a variable, with `/` between the parts.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    pub home: String,
+    pub temp: String,
+}
+
+impl Places {
+    pub fn here() -> Self {
+        let value = |keys: &[&str]| {
+            let found = keys.iter().find_map(|key| env::var(key).ok());
+            let found = found.unwrap_or_default().replace('\\', "/");
+            named_drive(&found).unwrap_or(found)
+        };
+        Self {
+            home: value(&["USERPROFILE", "HOME"]),
+            temp: value(&["TEMP", "TMP"]),
+        }
+    }
+
+    /// What a variable stands for, whose name is in small letters.
+    fn of(&self, name: &str) -> Option<String> {
+        Some(match name {
+            "home" | "userprofile" => self.home.clone(),
+            "temp" | "tmp" | "tmpdir" => self.temp.clone(),
+            "localappdata" => format!("{}/AppData/Local", self.home),
+            "appdata" => format!("{}/AppData/Roaming", self.home),
+            "systemdrive" | "homedrive" => "C:".into(),
+            "systemroot" | "windir" => "C:/Windows".into(),
+            "programfiles" => "C:/Program Files".into(),
+            "programfiles(x86)" => "C:/Program Files (x86)".into(),
+            "programdata" | "allusersprofile" => "C:/ProgramData".into(),
+            _ => return None,
+        })
+    }
+}
+
+/// The name and the rest of a word that begins with a variable of Bash, PowerShell or `cmd`.
+fn variable(word: &str) -> Option<(String, &str)> {
+    let (name, rest) = if let Some(word) = word.strip_prefix('%') {
+        word.split_once('%')?
+    } else if let Some(word) = word.strip_prefix("${") {
+        word.split_once('}')?
+    } else {
+        let word = word.strip_prefix('$')?;
+        let bare = word.get(..4).filter(|v| v.eq_ignore_ascii_case("env:"));
+        let from = bare.map_or(0, str::len);
+        let end = word[from..].find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        word.split_at(end.map_or(word.len(), |end| from + end))
+    };
+    let name = name.to_ascii_lowercase();
+    Some((name.strip_prefix("env:").unwrap_or(&name).to_owned(), rest))
+}
+
+/// `C:/a` for `C:/a`, `c:/a`, `C:a`, `/c/a` and `/cygdrive/c/a`.
+fn named_drive(path: &str) -> Option<String> {
+    let letter = |v: &str| match v.as_bytes() {
+        [one] if one.is_ascii_alphabetic() => Some(v.to_ascii_uppercase()),
+        _ => None,
+    };
+    let (drive, rest) = match path.split_once(':') {
+        Some((drive, rest)) => (letter(drive)?, rest),
+        None => {
+            let path = path.strip_prefix("/cygdrive").unwrap_or(path);
+            let path = path.strip_prefix('/')?;
+            let (drive, rest) = path.split_once('/').unwrap_or((path, ""));
+            (letter(drive)?, rest)
+        }
+    };
+    Some(format!("{drive}:/{}", rest.trim_start_matches('/')))
+}
+
+/// The name without what Windows drops: dots and spaces at its end, and a stream (`.env::$DATA`).
+fn name(part: &str) -> &str {
+    if [".", ".."].contains(&part) || part.len() == 2 && part.ends_with(':') {
+        return part;
+    }
+    let part = part.split(':').next().unwrap_or(part);
+    part.trim_end_matches(['.', ' '])
+}
+
+/// A path with `/` between its parts and each name as Windows reads it.
+pub fn plain(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    let path = path
+        .strip_prefix("Microsoft.PowerShell.Core/")
+        .unwrap_or(&path);
+    let share = ["//?/UNC/", "//./UNC/"]
+        .iter()
+        .find_map(|start| path.strip_prefix(start));
+    let device = ["//?/", "//./", "FileSystem::"]
+        .iter()
+        .find_map(|start| path.strip_prefix(start));
+    let path = match share {
+        Some(share) => format!("//{share}"),
+        None => device.unwrap_or(path).to_owned(),
+    };
+    // `C:a` has its drive in the first name.
+    let (drive, path) = match path.as_bytes() {
+        [letter, b':', ..] if letter.is_ascii_alphabetic() => path.split_at(2),
+        _ => ("", &*path),
+    };
+    let names: Vec<_> = path.split('/').map(name).collect();
+    format!("{drive}{}", names.join("/"))
+}
+
+/// The path from a drive or a share on, `C:/a/b` or `//server/share`, or `None` for a relative one.
+/// `/usr` of Git Bash stays as it is: it lies in the folder of Git.
+pub fn absolute(word: &str, places: &Places) -> Option<String> {
+    let below = |start: String, rest: &str| {
+        let rest = plain(rest);
+        (rest.is_empty() || rest.starts_with('/')).then(|| format!("{start}{rest}"))
+    };
+    if let Some(rest) = word.strip_prefix('~') {
+        return below(places.home.clone(), rest);
+    }
+    if let Some((name, rest)) = variable(word) {
+        // `%HOMEDRIVE%%HOMEPATH%` is the home folder in two halves.
+        if let Some((_, rest)) = variable(rest).filter(|(second, _)| second == "homepath") {
+            return below(places.home.clone(), rest);
+        }
+        return below(places.of(&name)?, rest);
+    }
+    let path = plain(word);
+    named_drive(&path).or_else(|| path.starts_with('/').then_some(path))
+}
+
+/// The path that a tool names, for the file system. `~` and the variables stand for their folders.
+pub fn expand(path: &str) -> PathBuf {
+    absolute(path, &Places::here()).map_or_else(|| plain(path).into(), PathBuf::from)
+}
+
+/// The path without links, short names and other letter cases. On Windows it has no `\\?\` in
+/// front, which neither `cmd` nor Git take for a working folder.
+pub fn canonical(path: &Path) -> io::Result<PathBuf> {
+    let path = fs::canonicalize(path)?;
+    let simple = path.to_str().and_then(without_prefix);
+    Ok(simple.map_or(path, PathBuf::from))
+}
+
+/// `C:\a` of `\\?\C:\a`. A path that is too long for the simple form, or a share, keeps its form,
+/// and so does every path of another system.
+fn without_prefix(path: &str) -> Option<String> {
+    let simple = path.strip_prefix(r"\\?\")?;
+    (simple.as_bytes().get(1) == Some(&b':') && simple.len() < 248).then(|| simple.to_owned())
+}
+
+/// A path that need not exist, as Windows finds it: `..` goes first, and the part that is there is
+/// `canonical`. A link that leads nowhere is an error.
+pub fn resolve(path: &Path) -> io::Result<PathBuf> {
+    let mut whole = PathBuf::new();
+    for part in std::path::absolute(path)?.components() {
+        match part {
+            Component::ParentDir => drop(whole.pop()),
+            Component::CurDir => (),
+            part => whole.push(part),
+        }
+    }
+    let mut rest = Vec::new();
+    let mut there = whole.as_path();
+    while let Err(error) = fs::symlink_metadata(there) {
+        let absent = [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory];
+        if !absent.contains(&error.kind()) {
+            return Err(error);
+        }
+        let (Some(name), Some(above)) = (there.file_name(), there.parent()) else {
+            return Ok(whole);
+        };
+        rest.push(name);
+        there = above;
+    }
+    let there = canonical(there)?;
+    Ok(rest.iter().rev().fold(there, |path, name| path.join(name)))
+}
+
+/// The rest of `path` below `project`; Windows does not tell large letters from small ones.
+pub fn below(project: &str, path: &str) -> Option<String> {
+    let (project, path) = (plain(project), plain(path));
+    let start = path.get(..project.len())?;
+    let rest = path[project.len()..].strip_prefix('/')?;
+    start
+        .eq_ignore_ascii_case(&project)
+        .then(|| rest.trim_start_matches('/').to_owned())
+}
+
+/// A name of a program without its folder and its ending, in small letters.
+pub fn program(name: &str) -> String {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let name = name.to_ascii_lowercase();
+    let ending = [".exe", ".cmd", ".bat", ".com"]
+        .iter()
+        .find_map(|ending| name.strip_suffix(ending));
+    ending.map(str::to_owned).unwrap_or(name)
+}
+
+/// The text with `git` for `git.exe`, for the rules that look for words in it.
+pub fn without_endings(command: &str) -> String {
+    let named = r"(?i)\b(git|gh|curl|wget|codex|bash|sh|rm|sudo|python|python3)\.exe\b";
+    regex::Regex::new(named).map_or_else(
+        |_| command.into(),
+        |named| {
+            let small = |found: &regex::Captures| found[1].to_ascii_lowercase();
+            named.replace_all(command, small).into()
+        },
+    )
+}
+
+/// A word in the text of Bash.
+pub fn quoted(word: &str) -> String {
+    let bare = |c: char| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c);
+    if !word.is_empty() && word.chars().all(bare) {
+        return word.to_owned();
+    }
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// The starts of a Bash text once more, each with the plain name of its program and with each path
+/// in one spelling, for the rules that look at the words of a program. The first text has a drive as
+/// `C:/a`, which the file system knows; the second one as `/c/a`, so that a rule for an absolute
+/// path holds, and the folder `Temp` as `tmp`, which such a rule lets go. The names behind `rm` are
+/// in small letters, as the rules have them.
+pub fn spelled(command: &str, places: &Places) -> [String; 2] {
+    let mut texts = [String::new(), String::new()];
+    let _ = starts(command, (), |start, ()| {
+        let code = SHELLS.contains(&start.name) || start.name == "eval";
+        let name = program(start.name);
+        for (rooted, text) in texts.iter_mut().enumerate() {
+            text.push_str(&quoted(&name));
+            for word in start.args {
+                let word = if code {
+                    word.clone()
+                } else {
+                    spelled_word(word, places, rooted == 1)
+                };
+                // Windows finds `.ENV` as `.env`.
+                let word = if name == "rm" {
+                    word.to_lowercase()
+                } else {
+                    word
+                };
+                text.push(' ');
+                text.push_str(&quoted(&word));
+            }
+            text.push('\n');
+        }
+        false
+    });
+    texts
+}
+
+fn spelled_word(word: &str, places: &Places, rooted: bool) -> String {
+    if word.eq_ignore_ascii_case("nul") {
+        return "/dev/null".into();
+    }
+    if let Some((key, value)) = word.split_once('=')
+        && key.eq_ignore_ascii_case("core.hooksPath")
+    {
+        return format!("{key}={}", spelled_word(value, places, rooted));
+    }
+    // A text with a line break is no path.
+    if word.contains('\n') {
+        return word.to_owned();
+    }
+    let Some(path) = absolute(word, places) else {
+        return word.replace('\\', "/");
+    };
+    if !rooted {
+        return path;
+    }
+    let mut parts: Vec<_> = path.split('/').collect();
+    let drive = parts[0].strip_suffix(':').map(str::to_ascii_lowercase);
+    for part in &mut parts {
+        if part.eq_ignore_ascii_case("temp") {
+            *part = "tmp";
+        }
+    }
+    match drive {
+        Some(drive) => format!("/{drive}/{}", parts[1..].join("/")),
+        None => parts.join("/"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn places() -> Places {
+        Places {
+            home: "C:/Users/me".into(),
+            temp: "C:/Users/me/AppData/Local/Temp".into(),
+        }
+    }
+
+    #[test]
+    fn every_spelling_of_a_place_is_one_path() {
+        for (word, path) in [
+            (r"C:\Users\me\a.md", Some("C:/Users/me/a.md")),
+            ("c:/Users/me/a.md", Some("C:/Users/me/a.md")),
+            ("/c/Users/me/a.md", Some("C:/Users/me/a.md")),
+            ("/cygdrive/c/Users/me/a.md", Some("C:/Users/me/a.md")),
+            (r"\\?\C:\Users\me\a.md", Some("C:/Users/me/a.md")),
+            (r"FileSystem::C:\a", Some("C:/a")),
+            (r"Microsoft.PowerShell.Core\FileSystem::C:\a", Some("C:/a")),
+            ("C:", Some("C:/")),
+            ("C:a", Some("C:/a")),
+            ("/c", Some("C:/")),
+            (r"\\server\share\a", Some("//server/share/a")),
+            (r"\\?\UNC\server\share\a", Some("//server/share/a")),
+            ("~", Some("C:/Users/me")),
+            (r"~\a", Some("C:/Users/me/a")),
+            ("$HOME/a", Some("C:/Users/me/a")),
+            ("${HOME}/a", Some("C:/Users/me/a")),
+            (r"%USERPROFILE%\a", Some("C:/Users/me/a")),
+            (r"%UserProfile%\a", Some("C:/Users/me/a")),
+            (r"%HOMEDRIVE%%HOMEPATH%\a", Some("C:/Users/me/a")),
+            (r"$env:USERPROFILE\a", Some("C:/Users/me/a")),
+            (r"${env:USERPROFILE}\a", Some("C:/Users/me/a")),
+            ("$USERPROFILE/a", Some("C:/Users/me/a")),
+            (r"$env:LOCALAPPDATA\a", Some("C:/Users/me/AppData/Local/a")),
+            (r"$env:SystemDrive\a", Some("C:/a")),
+            (r"$env:TEMP\a", Some("C:/Users/me/AppData/Local/Temp/a")),
+            ("/usr/bin", Some("/usr/bin")),
+            (r"docs\a.md", None),
+            ("docs/a.md", None),
+            ("..", None),
+            ("$HOMEPAGE/a", None),
+            ("$other/a", None),
+            ("~other/a", None),
+            ("https://example.invalid/a", None),
+            ("main:main", None),
+            ("", None),
+        ] {
+            assert_eq!(absolute(word, &places()).as_deref(), path, "{word}");
+        }
+    }
+
+    #[test]
+    fn what_windows_drops_from_a_name_hides_nothing() {
+        for (path, one) in [
+            (r".git\config", ".git/config"),
+            (".env.", ".env"),
+            (".env ", ".env"),
+            (".env::$DATA", ".env"),
+            (r".git.\hooks\x", ".git/hooks/x"),
+            (r"..\a", "../a"),
+            (r".\a", "./a"),
+            (r"C:\a.\b", "C:/a/b"),
+            ("a..b/c.d", "a..b/c.d"),
+        ] {
+            assert_eq!(plain(path), one, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_path_below_the_project_loses_its_prefix_in_any_case() {
+        for (path, rest) in [
+            (r"c:\WORK\p\src\a.rs", Some("src/a.rs")),
+            ("C:/work/p//src/a.rs", Some("src/a.rs")),
+            (r"C:\work\pq\a", None),
+            (r"C:\work\p", None),
+            ("a", None),
+        ] {
+            assert_eq!(below(r"C:\work\p", path).as_deref(), rest, "{path}");
+        }
+        assert_eq!(without_prefix(r"\\?\C:\a").as_deref(), Some(r"C:\a"));
+        assert_eq!(without_prefix(r"\\?\UNC\a\b"), None);
+        assert_eq!(without_prefix(r"C:\a"), None);
+    }
+
+    /// The rules of Bash see one spelling of a program and its places.
+    #[test]
+    fn a_command_is_spelled_for_the_rules() {
+        for (command, placed, rooted) in [
+            (
+                r"rm -rf 'C:\Users\me\x'",
+                "rm -rf c:/users/me/x\n",
+                "rm -rf /c/users/me/x\n",
+            ),
+            (
+                "rm -rf /d/x ~/y build",
+                "rm -rf d:/x c:/users/me/y build\n",
+                "rm -rf /d/x /c/users/me/y build\n",
+            ),
+            (
+                r#"rm -rf "$TEMP/x""#,
+                "rm -rf c:/users/me/appdata/local/temp/x\n",
+                "rm -rf /c/users/me/appdata/local/tmp/x\n",
+            ),
+            (
+                r#"cd a && "C:\Program Files\Git\cmd\git.exe" -c core.hooksPath=NUL commit"#,
+                "cd a\ngit -c core.hooksPath=/dev/null commit\n",
+                "cd a\ngit -c core.hooksPath=/dev/null commit\n",
+            ),
+            (
+                r"RM.EXE -Rf .ENV && git -C Sub status",
+                "rm -rf .env\ngit -C Sub status\n",
+                "rm -rf .env\ngit -C Sub status\n",
+            ),
+            (
+                r"bash -c 'rm -rf C:/x'",
+                "bash -c 'rm -rf C:/x'\nrm -rf c:/x\n",
+                "bash -c 'rm -rf C:/x'\nrm -rf /c/x\n",
+            ),
+        ] {
+            assert_eq!(
+                spelled(command, &places()),
+                [placed.to_owned(), rooted.to_owned()],
+                "{command}"
+            );
+        }
+    }
+}
