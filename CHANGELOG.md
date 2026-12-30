@@ -72,7 +72,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   removal of `secrets`. A folder below, such as `"$PWD/build"`, passes as before.
 - Two rows of the shipped deny list hold in every project that has no row of the same id: a recursive `chmod 777` and a `dd` to a device.
   A mistake in a project's own `.ai-harness/deny-list.yaml` no longer refuses the edit that repairs it.
-- One command installs Mir Yoke for the account of a Mac: `install.sh` of a release. It downloads one archive, compares it with
+- One command installs Mir Yoke for an account on macOS or Linux: `install.sh` of a release. It downloads one archive, compares it with
   `SHA256SUMS`, shows the plan, waits for a yes and hands over to the capability manager. It needs no Python, uv or
   Rust. `install.sh profile <folder>` applies an account profile afterwards, and `install.sh back` takes the
   installation away. A version tag now publishes these files (`scripts/build-release-archive.sh`).

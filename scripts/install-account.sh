@@ -1,12 +1,12 @@
 #!/bin/bash
-# Mir Yoke for one account of a Mac: skills, hooks, a server with read-only tools, and the console `mir`, for Claude Code and Codex.
+# Mir Yoke for one account of a Mac or a Linux system: skills, hooks, a server with read-only tools, and the console `mir`, for Claude Code and Codex.
 #
 #   bash install.sh                     show the plan, ask, install the release that this file belongs to
 #   bash install.sh v1.2.3              the same with another release, newer or older
 #   bash install.sh profile <folder>    then: the owner's own global settings, with the options of `mir init account`
 #   bash install.sh back                take the installation away
 #
-# It needs Git and both clients, signed in. It needs no Python, no uv and no Rust.
+# It needs Git and both clients, signed in, and on Linux curl. It needs no Python, no uv and no Rust.
 # Without a terminal it shows the plan and ends with a value; the same command with `--agreed <value>` does that plan.
 # `--from <folder>` reads the release from a folder in place of GitHub. `--trial` allows a HOME that is not the one of the account.
 set -euo pipefail
@@ -15,8 +15,41 @@ SOURCE=https://github.com/youngjin39/mir-yoke
 RELEASE=''                                                              # build-release-archive.sh writes the tag here
 say() { printf '%s\n' "$@"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
-digest() { shasum -a 256 "$1" | cut -c1-64; }
-field() { plutil -extract "$2" raw -o - "$1" 2>/dev/null || true; }     # one value of a JSON file, or the keys of an object
+
+# JSON for awk, which both systems have: a value of the outer object by its name, the keys if it is an object, the rows if a list.
+JSON='
+function letter(c) {
+  if (c < 128) return sprintf("%c", c)
+  if (c < 2048) return sprintf("%c%c", 192 + int(c / 64), 128 + c % 64)
+  if (c < 65536) return sprintf("%c%c%c", 224 + int(c / 4096), 128 + int(c / 64) % 64, 128 + c % 64)
+  return sprintf("%c%c%c%c", 240 + int(c / 262144), 128 + int(c / 4096) % 64, 128 + int(c / 64) % 64, 128 + c % 64)
+}
+function hex(s,  i, n) { for (i = 1; i <= 4; i++) n = n * 16 + index("0123456789abcdef", tolower(substr(s, i, 1))) - 1; return n }
+function plain(s,  out, at, c) {
+  while ((at = index(s, "\\")) > 0) {
+    out = out substr(s, 1, at - 1); c = substr(s, at + 1, 1)
+    if (c != "u") { out = out (c == "n" ? "\n" : c == "t" ? "\t" : c); s = substr(s, at + 2); continue }
+    c = hex(substr(s, at + 2)); s = substr(s, at + 6)
+    if (c >= 55296 && c < 56320) { c = 65536 + (c - 55296) * 1024 + hex(substr(s, 3)) - 56320; s = substr(s, 7) }
+    out = out letter(c)
+  }
+  return out s
+}
+{
+  while (match($0, /"([^"\\]|\\.)*"|[][{}:,]|[^][{}:, \t"]+/)) {
+    t = substr($0, RSTART, RLENGTH); $0 = substr($0, RSTART + RLENGTH)
+    if (t ~ /^[[{]$/) { kind[++depth] = t; name = t == "{" }
+    else if (t ~ /^[]}]$/) { depth--; name = 0 }
+    else if (t == ",") name = kind[depth] == "{"
+    else if (t == ":") name = 0
+    else {
+      s = t ~ /^"/ ? plain(substr(t, 2, length(t) - 2)) : t == "null" ? "" : t
+      if (depth == 1 && name) key = s
+      else if (key == want && (depth == 1 || depth == 2 && (name || kind[2] == "["))) print s
+    }
+  }
+}'
+field() { [ ! -f "$1" ] || LC_ALL=C awk -v want="$2" "$JSON" "$1" 2>/dev/null || true; }
 
 FROM='' AGREED='' TRIAL='' WORDS=()
 while [ $# -gt 0 ]; do
@@ -29,8 +62,12 @@ while [ $# -gt 0 ]; do
 done
 VERB="${WORDS[0]:-$RELEASE}"
 
-[ "$(uname -s)" = Darwin ] || die "this way is for macOS; see docs/operations/new-machine-setup.md"
-case "$(uname -m)" in arm64) TARGET=aarch64-apple-darwin ;; *) TARGET=x86_64-apple-darwin ;; esac
+case "$(uname -m)" in arm64 | aarch64) TARGET=aarch64 ;; x86_64) TARGET=x86_64 ;; *) die "there are no programs for $(uname -m)" ;; esac
+case "$(uname -s)" in
+  Darwin) TARGET="$TARGET-apple-darwin"; digest() { shasum -a 256 "$1" | cut -c1-64; } ;;
+  Linux) TARGET="$TARGET-unknown-linux-gnu"; digest() { sha256sum "$1" | cut -c1-64; } ;;
+  *) die "this way is for macOS and Linux; see docs/operations/new-machine-setup.md" ;;
+esac
 : "${HOME:?}"
 eval "ACCOUNT_HOME=~$(id -un)"
 [ -n "$TRIAL" ] || [ "$HOME" -ef "$ACCOUNT_HOME" ] || die "HOME is $HOME, but the home of this account is $ACCOUNT_HOME"
@@ -42,7 +79,7 @@ POINTER="$HOME/.local/state/mir/capability-home"
 CAP="${MIR_CAPABILITY_HOME:-}"                                          # the packages and programs
 if [ -z "$CAP" ] && [ -d "$ROOT" ] && [ -s "$POINTER" ]; then           # where this installation put them, and no other one
   CAP="$(cat "$POINTER")"
-  field "$CAP/consumers.json" consumers | grep -qxF "$(cd "$ROOT" && pwd -P)" || CAP=''
+  field "$CAP/consumers.json" consumers | grep -xF "$(cd "$ROOT" && pwd -P)" >/dev/null || CAP=''
 fi
 CAP="${CAP:-$DATA/capabilities}"
 CONSOLE="$CAP/active/plugins/mir-lifecycle-hooks/bin/mir"
@@ -72,12 +109,17 @@ clear_home() {
 }
 
 clients() {
-  local missing=''
-  if [ "$(command -v git)" = /usr/bin/git ]; then xcode-select -p >/dev/null 2>&1 || missing='Git (xcode-select --install)'
+  local missing='' name
+  if [ "$(uname -s) $(command -v git)" = 'Darwin /usr/bin/git' ]; then xcode-select -p >/dev/null 2>&1 || missing='Git (xcode-select --install)'
   else command -v git >/dev/null || missing=Git; fi
+  [ -n "$FROM" ] || command -v curl >/dev/null || missing="${missing:+$missing, }curl"
   command -v claude >/dev/null || missing="${missing:+$missing, }Claude Code"
   command -v codex >/dev/null || missing="${missing:+$missing, }Codex"
   [ -z "$missing" ] || die "missing on this computer: $missing"
+  # WSL puts the programs of Windows on the PATH, too. Such a client keeps its plugins in the home on Windows.
+  [ -z "${WSL_DISTRO_NAME:-}" ] || for name in claude codex; do
+    case "$(command -v "$name")" in /mnt/[a-z]/*) die "$name is the one of Windows ($(command -v "$name")); install it in this Linux, too" ;; esac
+  done
 }
 
 listed() {                                                              # <client>: does it hold a plugin of mir-yoke?
@@ -146,9 +188,11 @@ install_release() {
   tar -xzf "$WORK/$archive" -C "$WORK"
   [ "$(cat "$WORK/release/VERSION")" = "${TAG#v}" ] || die "the archive holds release $(cat "$WORK/release/VERSION"), not $TAG; nothing was written"
   native="$(ls "$WORK/release/native")"; program="$WORK/release/native/$native/mir-$TARGET"
+  "$program" --help >/dev/null || die "the programs of $TAG do not start on this system; nothing was written"
   TREE="$WORK/tree"; git clone -q "$WORK/release/source.git" "$TREE"
   # The console asks the published addresses. This record says where their files lie, so that it reads no network.
-  say "{\"schema_version\": 1, \"copies\": {\"$SOURCE.git\": \"$WORK/release/source.git\", \"$SOURCE/releases/download/\": \"$WORK/release/native/\"}}" > "$WORK/record.json"
+  # It takes the record only when nobody else may write it, which the umask of Ubuntu allows a group.
+  (umask 077; say "{\"schema_version\": 1, \"copies\": {\"$SOURCE.git\": \"$WORK/release/source.git\", \"$SOURCE/releases/download/\": \"$WORK/release/native/\"}}" > "$WORK/record.json")
   export MIR_LOCAL_SOURCE="$WORK/record.json"
 
   # 2. The plan, made by the console for a folder that goes away again.
@@ -157,7 +201,7 @@ install_release() {
   "$program" capability update --mcp --project-root "$WORK/account" --capability-home "$seen" --json > "$WORK/plan.json" || die "no plan; nothing was written"
   if [ "$(field "$WORK/plan.json" ready_to_apply)" != true ]; then
     say "The console would refuse this:" "$(field "$WORK/plan.json" refusal)$(field "$WORK/plan.json" reason)"
-    plutil -extract collisions xml1 -o - "$WORK/plan.json" 2>/dev/null | sed -n 's|.*<string>\(.*\)</string>.*|  a skill of the same name: \1|p'
+    field "$WORK/plan.json" collisions | sed 's/^/  a skill of the same name: /'
     die "nothing was written"
   fi
   local commit at; commit="$(field "$WORK/plan.json" required_commit)"
