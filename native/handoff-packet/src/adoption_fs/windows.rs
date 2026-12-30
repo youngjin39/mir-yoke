@@ -377,7 +377,8 @@ fn regular(file: File) -> io::Result<File> {
 
 pub(super) fn open(parent: &Parent, write: bool, append: bool) -> io::Result<File> {
     let access = if !write {
-        FILE_READ_DATA
+        // The one who reads may ask whose the file is, as with `File::open`.
+        FILE_READ_DATA | READ_CONTROL
     } else if append {
         FILE_APPEND_DATA
     } else {
@@ -529,10 +530,19 @@ pub(super) fn unlink(parent: &Parent, name: &OsStr, directory: bool) -> io::Resu
 pub(super) fn sync_file(parent: &File) -> io::Result<File> {
     // FlushFileBuffers requires GENERIC_WRITE. open_counted adds the attributes
     // needed for directory verification; GENERIC_READ would also demand LIST_DIRECTORY.
+    reopen(parent, FILE_GENERIC_WRITE)
+}
+
+/// The held folder with the right to ask whose it is. A folder on the way may refuse that.
+pub(super) fn rights(parent: &File) -> io::Result<File> {
+    reopen(parent, READ_CONTROL)
+}
+
+fn reopen(parent: &File, access: u32) -> io::Result<File> {
     directory(open_counted(
         parent,
         &mut [],
-        FILE_GENERIC_WRITE,
+        access,
         FILE_OPEN,
         FILE_DIRECTORY_FILE,
     )?)

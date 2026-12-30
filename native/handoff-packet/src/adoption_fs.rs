@@ -771,6 +771,13 @@ impl Parent {
         #[cfg(windows)]
         windows::sync_file(&self.directory)
     }
+    /// The held folder, open to ask whose it is.
+    pub(crate) fn rights(&self) -> io::Result<File> {
+        #[cfg(windows)]
+        return windows::rights(&self.directory);
+        #[cfg(not(windows))]
+        self.directory.try_clone()
+    }
     pub(crate) fn create(&self, name: &OsStr, mode: u32) -> io::Result<File> {
         #[cfg(unix)]
         {
