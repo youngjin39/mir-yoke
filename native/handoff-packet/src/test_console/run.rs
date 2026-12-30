@@ -1,37 +1,22 @@
 //! One bounded child of this host. Only the declared argv runs, in the project itself.
 use super::{
     Project, Reply,
+    child::{self, Ended},
     contract::{self, Check},
-    record::{Run, lock},
+    record::Run,
     resolver, verdict,
 };
 use crate::{
-    digest::sha256,
-    executor_process_unix::{
-        available, child_exited, install_interrupts, interruption, signal_owned_group,
-    },
-    executor_verifier::poll_account_group_empty,
-    executor_worktree::redact_secret_like_content,
-    mir_core::capabilities::mcp::closed_json_bytes,
+    executor_worktree::redact_secret_like_content, mir_core::capabilities::mcp::closed_json_bytes,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     ffi::OsString,
-    io::{self, Read},
-    os::{
-        fd::AsRawFd,
-        unix::process::{CommandExt, ExitStatusExt},
-    },
     path::Path,
-    process::{Child, Command, Stdio},
-    thread::sleep,
+    process::Stdio,
     time::{Duration, Instant},
 };
-
-const CAP: usize = 4 * 1024 * 1024;
-const GRACE: Duration = Duration::from_secs(2);
-const TICK: Duration = Duration::from_millis(5);
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -92,7 +77,7 @@ fn exact(
         return Err("invalid-test");
     }
     let after = |word: &str, from: usize| {
-        let is = |a: &String| Path::new(a).file_name().is_some_and(|n| n == word);
+        let is = |a: &String| resolver::program(a) == Some(word);
         Some(from + argv.get(from..)?.iter().position(is)? + 1)
     };
     let free = match check.adapter.as_str() {
@@ -166,110 +151,12 @@ fn credential(name: &str) -> bool {
         || redact_secret_like_content(&line).map_or(true, |clean| clean != line)
 }
 
-#[derive(Default)]
-pub(super) struct Stream {
-    pub bytes: Vec<u8>,
-    total: usize,
-    pub cut: bool,
-}
-
-/// Takes only what is queued, so a descendant that keeps the pipe open cannot stall us.
-fn queued(pipe: Option<&mut (impl Read + AsRawFd)>) -> io::Result<Vec<u8>> {
-    let pipe = pipe.ok_or(io::ErrorKind::BrokenPipe)?;
-    let mut chunk = vec![0; available(pipe.as_raw_fd())?];
-    if !chunk.is_empty() {
-        let count = pipe.read(&mut chunk)?;
-        chunk.truncate(count);
-    }
-    Ok(chunk)
-}
-
-impl Stream {
-    fn take(&mut self, pipe: &mut Option<impl Read + AsRawFd>) -> usize {
-        let chunk = queued(pipe.as_mut()).unwrap_or_else(|error| {
-            self.cut |= error.kind() != io::ErrorKind::Interrupted;
-            Vec::new()
-        });
-        let room = CAP - self.bytes.len();
-        self.bytes
-            .extend_from_slice(&chunk[..chunk.len().min(room)]);
-        self.total += chunk.len();
-        self.cut |= self.total > CAP;
-        chunk.len()
-    }
-
-    fn log(&self, path: &Path) -> Value {
-        json!({"path":path.to_string_lossy(),"sha256":sha256(&self.bytes),"bytes":self.total,"cut":self.cut})
-    }
-}
-
-pub(super) struct Ended {
-    pub exit: Option<i32>,
-    pub signal: Option<i32>,
-    pub by: Option<&'static str>,
-    pub group_ended: bool,
-    pub stdout: Stream,
-    pub stderr: Stream,
-}
-
-/// Waits for the leader, the deadline or a signal, then ends and reaps the whole group.
-/// A descendant that made its own session is outside of the group and stays.
-fn wait(mut child: Child, limit: Duration) -> Ended {
-    let started = Instant::now();
-    let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
-    let (mut stdout, mut stderr) = (Stream::default(), Stream::default());
-    let mut drain = || stdout.take(&mut out) + stderr.take(&mut err);
-    // The leader stays unreaped until its group was signaled, so the ID stays ours.
-    let by = loop {
-        if child_exited(&child).unwrap_or(false) {
-            break None;
-        }
-        match interruption() {
-            0 => {}
-            libc::SIGINT => break Some("SIGINT"),
-            _ => break Some("SIGTERM"),
-        }
-        if started.elapsed() >= limit {
-            break Some("timeout");
-        }
-        if drain() == 0 {
-            sleep(TICK);
-        }
-    };
-    if by.is_some() {
-        let _ = signal_owned_group(&child, libc::SIGTERM);
-        let asked = Instant::now();
-        while asked.elapsed() < GRACE && !child_exited(&child).unwrap_or(false) {
-            if drain() == 0 {
-                sleep(TICK);
-            }
-        }
-    }
-    let _ = signal_owned_group(&child, libc::SIGKILL);
-    // Each poll gives a loaded host half a second to reap what was killed.
-    let status = (0..10).find_map(|_| poll_account_group_empty(&mut child, "check").ok());
-    let ended = Instant::now();
-    let mut left = drain();
-    while left > 0 && ended.elapsed() < GRACE {
-        left = drain();
-    }
-    // Only a process outside of the group can still write here.
-    stdout.cut |= left > 0;
-    stderr.cut |= left > 0;
-    Ended {
-        exit: status.and_then(|s| s.code()),
-        signal: status.and_then(|s| s.signal()),
-        by,
-        group_ended: status.is_some(),
-        stdout,
-        stderr,
-    }
-}
-
 /// What one start of the check showed. Nothing of it is saved yet.
 pub(super) struct Seen {
     pub ended: Ended,
     pub status: &'static str,
+    /// Only `prove` asks for it.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub tested: bool,
     pub result: Value,
 }
@@ -278,7 +165,8 @@ pub(super) fn run(input: &[u8]) -> Result<Reply, &'static str> {
     let request = parse(input, "run").ok_or("invalid-request")?;
     let project = super::project()?;
     let start = admit(&request, &project)?;
-    let _shared = lock(&project.root, false)?;
+    #[cfg(unix)]
+    let _shared = super::record::lock(&project.root, false)?;
     let record = Run::create(&request.project)?;
     let seen = start(&record).inspect_err(|_| record.discard())?;
     Ok(record.finish(&seen.ended, seen.status, seen.result))
@@ -314,21 +202,19 @@ pub(super) fn admit<'a>(
             .map(|(name, _)| name)
             .filter(|name| credential(&name.to_string_lossy()))
             .collect();
-        let mut command = Command::new(&tool);
+        let mut command = resolver::start(&tool);
         command
             .args(&argv[1..])
             .current_dir(&cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
+            .stderr(Stdio::piped());
         for name in &removed {
             command.env_remove(name);
         }
-        install_interrupts();
         let started = Instant::now();
-        let child = command.spawn().map_err(|_| "spawn-failed")?;
-        let ended = wait(child, Duration::from_secs(check.timeout_s.into()));
+        let limit = Duration::from_secs(check.timeout_s.into());
+        let ended = child::run(&mut command, limit).map_err(|_| "spawn-failed")?;
         let duration = started.elapsed().as_millis() as u64;
         let verdict = verdict::judge(&check.adapter, &cwd, &ended);
         let mut gaps = super::GAPS.to_vec();

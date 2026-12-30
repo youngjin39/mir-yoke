@@ -105,7 +105,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   can start each of its checks as it is.
 - `mir test run` runs one declared check in the working tree and answers with a verdict
   from the exit code and the framework's own report (pytest, cargo, unittest, Flutter, or a
-  validator's exit code). `mir test show` reads that record again. Not on Windows yet.
+  validator's exit code). `mir test show` reads that record again. On Windows a check
+  and all that it started end at the deadline or with the console, and a `.sh` file runs with the Bash of Git.
   A cargo test may name its target (`scenarios/cart::price`, `lib/cart::price`), so one
   test no longer builds and starts every target of the crate. A check with the adapter
   `flutter` runs `flutter test` with `--reporter=json` at its end, and
@@ -115,6 +116,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   compile or collection error does not count as caught. The next `mir test` call repairs
   what a killed `prove` left, also after the system emptied its temporary folder: the earlier
   bytes lie in `.mir/runtime` where Git ignores it, otherwise in the Git folder of the work tree.
+  Not on Windows yet.
 - An install brings the global settings. The first session of a project that serves
   `session-start` writes the defaults of the release to the account file
   `.mir/model-routing/sub-agent-policy.json` when there is none, and a later release renews

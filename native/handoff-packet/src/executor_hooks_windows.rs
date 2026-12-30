@@ -4,8 +4,8 @@ use std::{
     ffi::c_void,
     io,
     mem::{size_of, zeroed},
-    os::windows::io::AsRawHandle,
-    process::Child,
+    os::windows::{io::AsRawHandle, process::CommandExt},
+    process::{Child, Command},
     ptr,
 };
 
@@ -100,6 +100,20 @@ impl ProcessJob {
             return Err(io::Error::last_os_error());
         }
         Ok(job)
+    }
+    /// Starts a program without a window in a new job. The job takes it in before its first step,
+    /// so nothing that it starts stays outside.
+    pub(crate) fn start(command: &mut Command) -> io::Result<(Child, Self)> {
+        const SUSPENDED: u32 = 0x0000_0004;
+        const NO_WINDOW: u32 = 0x0800_0000;
+        let job = Self::new()?;
+        let mut child = command.creation_flags(SUSPENDED | NO_WINDOW).spawn()?;
+        if let Err(error) = job.assign_and_resume(&child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok((child, job))
     }
     pub(crate) fn assign_and_resume(&self, child: &Child) -> io::Result<()> {
         // SAFETY: std Child owns the process handle for this call. The command
