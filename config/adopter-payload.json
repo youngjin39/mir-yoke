@@ -173,7 +173,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/windows.yml",
-      "sha256": "9054fe14002d1ad36efabe1c7c19f57fb52654408be61a9d80480c15b635736f"
+      "sha256": "f3a46d4033cff6b966946eb1512dd3c5250cb6425416fb2303f087e36dbe7e1d"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "6096458748b1b738304f020b96f743bdb6aa6b9d07b64e83960d4c846baa6a79"
+      "sha256": "c4c5d067f6cde08926e598771ed85ff5557120c101c9498ed98bcc8e45818ada"
     },
     {
       "classification": "reference",
@@ -3665,7 +3665,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/adoption_fs.rs",
-      "sha256": "17039ac2cff0f59fca6a6cbfc1cf5725449344f55e1016ce3c9c7cf635e1bf0e"
+      "sha256": "6eed1d956181fa984ef27ad984e8d648e1961dbad9aca3a99b8e0c74c3a50755"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3677,7 +3677,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/adoption_fs/windows.rs",
-      "sha256": "fbceea165a712b1ecc9e90a74f687a99b654c2e70e7951f2f6c1675a7e39d9af"
+      "sha256": "9409e9bc54f87310d8fd68cd03fd57dec84b8f8886953f3d19c08d9a169baa87"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4391,7 +4391,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap.rs",
-      "sha256": "f3ef189b6ab0bd3c32d252c3662ef5496557bb5730d59bbb4d5de30ab65e5d45"
+      "sha256": "03e7cc5dee13cede9f327917a46429577ddfa1d356e2194180ba65bf148465b6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4415,7 +4415,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_authored.rs",
-      "sha256": "9d1f063f873e73b987e75ac09832d7aabbcc0da46dd772fb1a47c74f2cbb8c3f"
+      "sha256": "220044bb274e21d1563c21cb668fa903050491d500f79ced2f7d2a7cbe0c69a7"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4703,7 +4703,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/capabilities/install.rs",
-      "sha256": "42d18f446649fb63e27dc52fe1573776e677c1f2ed002da7c9f2e97abe185221"
+      "sha256": "ae5286152ec1fe2422dc05acf7ec8a08d3139c41796eb010a52e2b1fcd36c922"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4757,7 +4757,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/capabilities/pointer.rs",
-      "sha256": "0bf71eaed94c381fe2b992ff4e1957c3ef8bab7a4307107be0b0996a0ad713ec"
+      "sha256": "32a2a7abd38af481f2a666a002aac8a4c9b3eb6304d9349a680d4c9a0046120b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5273,7 +5273,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/private_access.rs",
-      "sha256": "b55bf890346bfdd5a9bf8a52b49c71d453cf93e8231e1c97429a25f68c123fc4"
+      "sha256": "8f26e18758be8d9459d038eff5de012a7af66c8e8e895132a25dd296902c5a7d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5705,7 +5705,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/capability_port.rs",
-      "sha256": "a7d19d8f49cc6bb9cbd29f0aeebc5e60c697f2c0c93922512c946db10d0427cc"
+      "sha256": "8aded06d5eeec0d8419a24eb5e7c03c243622bb3ee8866389887a596d68de363"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12209,7 +12209,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/case_system.rs",
-      "sha256": "6bcbd721a0acf54fe96ce810a3e203a0ff556cb19baeca3f9f45f8a66bc8f117"
+      "sha256": "4c8a5a8f39255f34c823e0093147deb7b569e00f357c9ff166b6d3dd5a8c23ff"
     },
     {
       "classification": "template-maintainer-tool",

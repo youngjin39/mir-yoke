@@ -149,6 +149,8 @@ mod system {
                     Value::Object(fields)
                 }
                 Value::Array(items) => items.iter().map(|item| walk("", item)).collect(),
+                // Another system than the own one has to stay another one.
+                Value::String(text) if name == "platform" && text == "windows" => "macos".into(),
                 Value::String(text) if text == "different-user-home" => {
                     "console-unavailable".into()
                 }

@@ -54,7 +54,7 @@ fn write(account: &Path, home: &Path) -> Result<&'static str, &'static str> {
             is_own(file).then_some(()).ok_or_else(other)
         };
         let held = parent(account, &path)?;
-        own(&held.directory)?;
+        own(&held.rights()?)?;
         match held.open_file() {
             Err(error) if error.kind() == io::ErrorKind::NotFound => (),
             file => {

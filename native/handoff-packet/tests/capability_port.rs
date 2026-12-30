@@ -13,6 +13,8 @@ mod digest;
 #[cfg(unix)]
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/quiet_git.rs"]
+mod quiet_git;
 #[cfg(unix)]
 #[path = "support/shared_program.rs"]
 mod shared_program;
@@ -1346,69 +1348,12 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
                     let Some(case) = next.lock().unwrap().next() else {
                         return;
                     };
-                    let name = format!("{family}/{}", case["name"].as_str().unwrap());
-                    if let Some(why) = case_system::left_out(&name, case) {
-                        println!("{name} did not run: {why}");
-                        continue;
-                    }
-                    let mut expected = case_system::case(case);
-                    if let Some((_, exit, stderr)) = DIFFERS.iter().find(|row| row.0 == name) {
-                        assert_ne!(
-                            (&case["exit"], &case["stderr"]),
-                            (&json!(exit), &json!(stderr))
-                        );
-                        expected["exit"] = json!(exit);
-                        expected["stderr"] = json!(stderr);
-                    }
-                    // What refused to derive the files refuses in the undo as well.
-                    let told = expected["stderr"].as_str().unwrap().to_owned();
-                    let cause = told.strip_prefix(
-                        "ERROR: capability apply failed and local rollback \
-                        was incomplete: ",
-                    );
-                    if let Some(cause) = cause.filter(|cause| cause.contains("deriv")) {
-                        expected["stderr"] = json!(format!("{told}- the derived files: {cause}"));
-                    }
-                    if family == "older" && cause.is_some() {
-                        expected["stderr"] = json!(format!("{told}{NOT_BACK}"));
-                    }
-                    let mut actual = console.run(case);
-                    if let Some((_, form, way)) = OF_AN_OLDER_FORM.iter().find(|r| r.0 == name) {
-                        unwritten(&older_form(*form, way), &mut expected, &actual);
-                    }
-                    // The recorded program could write a home with a marker.
-                    if name == "check/marker-drift" {
-                        unwritten(marked(), &mut expected, &actual);
-                    }
-                    // An interrupt ends the program by its signal and without a word.
-                    if case["stderr"] == "<traceback>\nKeyboardInterrupt\n" {
-                        assert_eq!(case["exit"], -2, "{name}");
-                        expected["stderr"] = json!("");
-                    }
-                    if told.contains("local rollback was") {
-                        modes_of_before(case, &mut expected, &actual);
-                    }
-                    if case.get("stops").is_some() {
-                        as_told(&mut expected, &mut actual);
-                    }
-                    let mut keys = vec!["exit", "stdout", "stderr", "calls", "changes"];
-                    keys.extend(expected.get("afterwards").map(|_| "afterwards"));
-                    for key in keys {
-                        if actual[key] != expected[key] {
-                            let shown = |value: &Value| format!("{value:#}");
-                            let (held, now) = (shown(&expected[key]), shown(&actual[key]));
-                            let differs = |a: &str, b: &str| {
-                                let lines: BTreeSet<_> = b.lines().collect();
-                                let lines = a.lines().filter(|line| !lines.contains(line));
-                                lines.collect::<Vec<_>>().join("\n")
-                            };
-                            failures.lock().unwrap().push(format!(
-                                "{name}: {key}\n--- only recorded\n{}\n--- only now\n{}",
-                                differs(&held, &now),
-                                differs(&now, &held)
-                            ));
-                        }
-                    }
+                    // A panic is one of the failures and hides no other case.
+                    let one = || differences(family, case, console);
+                    let one = std::panic::catch_unwind(std::panic::AssertUnwindSafe(one));
+                    let name = case["name"].as_str().unwrap();
+                    let ended = |_| vec![format!("{family}/{name}: a panic, see above")];
+                    failures.lock().unwrap().extend(one.unwrap_or_else(ended));
                 }
             });
         }
@@ -1423,6 +1368,113 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
     );
 }
 
+/// What the program does otherwise than the record in one case.
+fn differences(family: &str, case: &Value, console: &Console) -> Vec<String> {
+    let name = format!("{family}/{}", case["name"].as_str().unwrap());
+    if let Some(why) = case_system::left_out(&name, case) {
+        println!("{name} did not run: {why}");
+        return Vec::new();
+    }
+    let mut expected = case_system::case(case);
+    changes_here(case, &mut expected);
+    if let Some((_, exit, stderr)) = DIFFERS.iter().find(|row| row.0 == name) {
+        assert_ne!(
+            (&case["exit"], &case["stderr"]),
+            (&json!(exit), &json!(stderr))
+        );
+        expected["exit"] = json!(exit);
+        expected["stderr"] = json!(stderr);
+    }
+    // What refused to derive the files refuses in the undo as well.
+    let told = expected["stderr"].as_str().unwrap().to_owned();
+    let cause = told.strip_prefix(
+        "ERROR: capability apply failed and local rollback \
+        was incomplete: ",
+    );
+    if let Some(cause) = cause.filter(|cause| cause.contains("deriv")) {
+        expected["stderr"] = json!(format!("{told}- the derived files: {cause}"));
+    }
+    if family == "older" && cause.is_some() {
+        expected["stderr"] = json!(format!("{told}{NOT_BACK}"));
+    }
+    let mut actual = console.run(case);
+    if let Some((_, form, way)) = OF_AN_OLDER_FORM.iter().find(|r| r.0 == name) {
+        unwritten(&older_form(*form, way), &mut expected, &actual);
+    }
+    // The recorded program could write a home with a marker.
+    if name == "check/marker-drift" {
+        unwritten(marked(), &mut expected, &actual);
+    }
+    // An interrupt ends the program by its signal and without a word.
+    if case["stderr"] == "<traceback>\nKeyboardInterrupt\n" {
+        assert_eq!(case["exit"], -2, "{name}");
+        expected["stderr"] = json!("");
+    }
+    if told.contains("local rollback was") {
+        modes_of_before(case, &mut expected, &actual);
+    }
+    if case.get("stops").is_some() {
+        as_told(&mut expected, &mut actual);
+    }
+    let mut failures = Vec::new();
+    let mut keys = vec!["exit", "stdout", "stderr", "calls", "changes"];
+    keys.extend(expected.get("afterwards").map(|_| "afterwards"));
+    for key in keys {
+        if actual[key] != expected[key] {
+            let shown = |value: &Value| format!("{value:#}");
+            let (held, now) = (shown(&expected[key]), shown(&actual[key]));
+            let differs = |a: &str, b: &str| {
+                let lines: BTreeSet<_> = b.lines().collect();
+                let lines = a.lines().filter(|line| !lines.contains(line));
+                lines.collect::<Vec<_>>().join("\n")
+            };
+            failures.push(format!(
+                "{name}: {key}\n--- only recorded\n{}\n--- only now\n{}",
+                differs(&held, &now),
+                differs(&now, &held)
+            ));
+        }
+    }
+    failures
+}
+
+/// The files and folders that a case begins with.
+fn start_of(case: &Value) -> Tree {
+    let state = &remote().states[case["state"].as_str().unwrap()];
+    let mut start = object(&case_system::case(&json!(applied(state, &case["edit"]))));
+    // A preview or an apply asks for the digests of 0.8.0; these three know only the ones of today.
+    let today = ["status", "attest", "finalize"].contains(&case["argv"][0].as_str().unwrap());
+    let receipt = start.get("cap/active.json");
+    if !today && receipt.is_some_and(|receipt| receipt["json"]["schema_version"] == 1) {
+        start.values_mut().for_each(first_digests);
+    }
+    start
+}
+/// Gives a document of 0.8.0 the digests that it had on this system.
+fn first_digests(value: &mut Value) {
+    match value {
+        Value::Object(fields) => fields.values_mut().for_each(first_digests),
+        Value::Array(items) => items.iter_mut().for_each(first_digests),
+        Value::String(text) => {
+            if let Some((_, first)) = remote().first.iter().find(|row| row.0 == *text) {
+                text.clone_from(first);
+            }
+        }
+        _ => (),
+    }
+}
+/// Where the system has no such modes, a change of a mode alone is no change.
+fn changes_here(case: &Value, expected: &mut Value) {
+    let start = start_of(case);
+    let real = |changes: &mut Value| {
+        let changes = changes.as_object_mut().unwrap();
+        changes.retain(|path, now| start.get(path) != Some(now));
+    };
+    real(&mut expected["changes"]);
+    let ends = expected.get_mut("afterwards").and_then(Value::as_array_mut);
+    let ends = ends.into_iter().flatten();
+    ends.filter_map(|end| end.get_mut("changes")).for_each(real);
+}
 /// The refusal comes before the first write; a preview says the same and is not ready.
 fn unwritten(told: &str, expected: &mut Value, actual: &Value) {
     assert_eq!(expected["exit"], 0);
@@ -1509,6 +1561,8 @@ struct Remote {
     /// The values that depend on the host or on the living hook table, and their tokens.
     tokens: Vec<(String, String)>,
     states: BTreeMap<String, Tree>,
+    /// The digests that 0.8.0 took otherwise on Windows, behind the recorded ones.
+    first: Vec<(String, String)>,
 }
 
 fn remote() -> &'static Remote {
@@ -1553,10 +1607,12 @@ impl Remote {
             home.path(),
             &["init", "-q", "--bare", bare.to_str().unwrap()],
         );
+        quiet_git::quiet(&bare);
         let target = target();
         let base = provider["revisions"]["A"].as_object().unwrap();
         let (mut commits, mut sources) = (BTreeMap::new(), BTreeMap::<String, Vec<String>>::new());
         let (mut hooks, mut of_this_host) = (String::new(), Vec::new());
+        let mut first = Vec::new();
         let revisions = provider["revisions"].as_object().unwrap();
         // The records know no release that has the guard and its program.
         let mut guarded = revisions["hooks"].clone();
@@ -1618,6 +1674,17 @@ impl Remote {
                     .or_default()
                     .push(format!("{name}:{path}"));
             }
+            // 0.8.0 took the names in the order of the system. On Windows no name is before
+            // another one for its capital letters. The records have the digests of macOS.
+            for package in fs::read_dir(tree.join("plugins")).into_iter().flatten() {
+                let package = package.unwrap().path();
+                let (paths, mut names) = (walk(&package), walk(&package));
+                let small = |part: &std::ffi::OsStr| part.to_str().unwrap().to_lowercase();
+                names.sort_by_cached_key(|path| path.iter().map(small).collect::<Vec<_>>());
+                if cfg!(windows) && names != paths {
+                    first.push((digest_of(&package, &paths), digest_of(&package, &names)));
+                }
+            }
             if name == "hooks" {
                 hooks = tree_digest(&tree.join("plugins/mir-lifecycle-hooks"));
             }
@@ -1641,6 +1708,9 @@ impl Remote {
             run(&bare, &["fetch", "-q", tree.to_str().unwrap(), &branch]);
             commits.insert(name.clone(), commit);
         }
+        // Each case copies this folder, so it has few files.
+        run(&bare, &["repack", "-q", "-a", "-d"]);
+        run(&bare, &["pack-refs", "--all"]);
         let platform = std::env::consts::OS;
         let mut tokens: Vec<_> = [
             (commits["hooks"].clone(), "<commit:hooks>"),
@@ -1678,6 +1748,7 @@ impl Remote {
             sources,
             tokens,
             states,
+            first,
         }
     }
     fn expand(&self, text: &str, root: &Path) -> String {
@@ -1712,13 +1783,16 @@ fn applied(tree: &Tree, changes: &Value) -> Tree {
 }
 /// Every name below the folder, files with their bytes.
 fn tree_digest(root: &Path) -> String {
+    digest_of(root, &walk(root))
+}
+fn digest_of(root: &Path, paths: &[PathBuf]) -> String {
     let mut input = Vec::new();
-    for path in walk(root) {
+    for path in paths {
         let name = path.strip_prefix(root).unwrap().to_str().unwrap();
         input.extend(name.replace('\\', "/").bytes());
         input.push(0);
         if path.is_file() {
-            input.extend(fs::read(&path).unwrap());
+            input.extend(fs::read(path).unwrap());
         }
         input.push(0);
     }
@@ -2079,9 +2153,7 @@ impl Console {
         let temp = tempfile::tempdir().unwrap();
         let root = &case_system::whole(temp.path());
         let text = |key: &str| case[key].as_str();
-        let state = &remote.states[text("state").unwrap()];
-        let state = case_system::case(&json!(applied(state, &case["edit"])));
-        let state = object(&state);
+        let state = start_of(case);
         write(root, &state);
         fs::create_dir(root.join("bin")).unwrap();
         for name in ["git", "claude", "codex"] {
@@ -2269,6 +2341,7 @@ mod stop {
     use serde_json::{Map, Value};
     use std::io::Write;
     use std::path::{Path, PathBuf};
+    use std::process::Stdio;
 
     pub fn run(words: &str) -> ! {
         let stops = std::env::var("MIR_CASE_STOPS").unwrap();
@@ -2365,7 +2438,8 @@ mod stop {
                 Some("else") => {
                     let words = std::env::var("MIR_CASE_ELSE").unwrap();
                     let mut other = crate::case_system::shell(&words);
-                    let other = other.current_dir(&self.root);
+                    // What it says is no word of this program.
+                    let other = other.current_dir(&self.root).stderr(Stdio::null());
                     assert!(other.status().unwrap().success());
                 }
                 Some(signal) => crate::case_system::end_itself(signal),

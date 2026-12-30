@@ -5,7 +5,7 @@ use super::enrollment::State;
 use super::files::{folder, refused, rows};
 use super::reader::Reader;
 use super::runtime::{RUNTIMES, listed_rows, row_name, row_path};
-use crate::mir_cli::bootstrap::{Error, Host};
+use crate::mir_cli::bootstrap::{Error, Host, why};
 use crate::python_json::{self, Value, python_strip};
 use std::path::Path;
 
@@ -182,7 +182,7 @@ pub fn derive(at: &Reader, disk: &mut Disk<impl Host>) -> Result<(), Error> {
         if at.target(source)?.is_symlink() {
             return Err(linked(source));
         }
-        instructions(&at.project, Path::new(source), &mut paths);
+        instructions(&at.project, source, &mut paths);
     }
     paths.sort();
     for path in &paths {
@@ -221,29 +221,25 @@ pub fn derive(at: &Reader, disk: &mut Disk<impl Host>) -> Result<(), Error> {
     if code == 0 {
         return Ok(());
     }
-    let details = [python_strip(&told), python_strip(&printed), "unknown error"];
-    let detail = details.into_iter().find(|detail| !detail.is_empty());
-    let detail = detail.unwrap_or_default();
     Err(refused(format!(
-        "agent derivative regeneration failed: {detail}"
+        "agent derivative regeneration failed: {}",
+        why(&told, &printed)
     )))
 }
 /// Beside each `CLAUDE.md` of these folders the script writes an `AGENTS.md`.
-fn instructions(project: &Path, folder: &Path, paths: &mut Vec<String>) {
+fn instructions(project: &Path, folder: &str, paths: &mut Vec<String>) {
     for entry in std::fs::read_dir(project.join(folder))
         .into_iter()
         .flatten()
         .flatten()
     {
-        let path = folder.join(entry.file_name());
         match entry.file_type() {
-            Ok(kind) if kind.is_dir() => instructions(project, &path, paths),
+            Ok(kind) if kind.is_dir() => {
+                let folder = format!("{folder}/{}", entry.file_name().to_string_lossy());
+                instructions(project, &folder, paths);
+            }
             Ok(kind) if kind.is_file() && entry.file_name() == "CLAUDE.md" => {
-                paths.push(
-                    path.with_file_name("AGENTS.md")
-                        .to_string_lossy()
-                        .into_owned(),
-                );
+                paths.push(format!("{folder}/AGENTS.md"));
             }
             _ => (),
         }

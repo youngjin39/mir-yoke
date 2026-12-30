@@ -277,6 +277,7 @@ mod windows {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::path::PathBuf;
 
         #[test]
         fn a_folder_is_closed_from_its_first_moment() {
@@ -294,6 +295,23 @@ mod windows {
             assert!(!is_closed(&open));
             close_folder(&open).unwrap();
             assert!(is_closed(&open));
+        }
+
+        /// A folder that is held for a change is open for little more than the way through it.
+        #[test]
+        fn a_held_folder_and_its_file_tell_whose_they_are() {
+            let tree = tempfile::tempdir().unwrap();
+            std::fs::write(tree.path().join("file"), "").unwrap();
+            let held = crate::adoption_fs::parent(tree.path(), &tree.path().join("file"));
+            let held = held.unwrap();
+            assert!(is_own(&held.rights().unwrap()));
+            assert!(is_own(&held.open_file().unwrap()));
+            // This one belongs to the installer of the system.
+            let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+            let held = crate::adoption_fs::parent(&system, &system.join("explorer.exe"));
+            let held = held.unwrap();
+            assert!(!is_own(&held.rights().unwrap()));
+            assert!(!is_own(&held.open_file().unwrap()));
         }
 
         /// The lists are made by a tool of Windows, so that this program does not judge its own.

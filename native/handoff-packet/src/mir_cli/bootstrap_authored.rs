@@ -392,19 +392,23 @@ fn reset_provider_contract_with_catalog(
     if output.returncode != 0 {
         let stderr = decode(output.stderr)?;
         let stdout = decode(output.stdout)?;
-        let detail = [
-            stderr.trim_matches(is_python_space),
-            stdout.trim_matches(is_python_space),
-        ]
-        .into_iter()
-        .find(|s| !s.is_empty())
-        .unwrap_or("unknown error");
+        let detail = why(&stderr, &stdout);
         return Err(value_error(format!(
             "product contract derivative generation failed: {detail}"
         )));
     }
     Ok(())
 }
+/// Why a script of a project failed, in its own words. The Bash of Git for Windows may put a line
+/// about its own folder in front, which is no reason and must not stand in the place of one.
+pub(crate) fn why(stderr: &str, stdout: &str) -> String {
+    let own = |line: &&str| !line.trim_end().ends_with(NO_TMP);
+    let stderr: String = stderr.split_inclusive('\n').filter(own).collect();
+    let told = [stderr.as_str(), stdout].map(|text| text.trim_matches(is_python_space));
+    let told = told.into_iter().find(|text| !text.is_empty());
+    told.unwrap_or("unknown error").to_owned()
+}
+const NO_TMP: &str = "warning: could not find /tmp, please create!";
 pub fn reset_provider_task_state(root: &Path, purpose: &str) -> Result<(), Error> {
     // This JSON uses Python's insertion order (not the sorted receipt writer).
     let purpose = json!(purpose).to_string();
@@ -436,4 +440,24 @@ pub fn reset_provider_task_state(root: &Path, purpose: &str) -> Result<(), Error
         ),
     ];
     release::rewrite_release_matched(root, &updates).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::why;
+
+    #[test]
+    fn a_word_of_git_bash_about_itself_is_no_reason() {
+        let own = "bash.exe: warning: could not find /tmp, please create!";
+        for (stderr, stdout, expected) in [
+            ("no agents\n", "one\n", "no agents"),
+            ("", " one \n", "one"),
+            (" \n", "\n", "unknown error"),
+            (&format!("{own}\nno agents\n"), "one\n", "no agents"),
+            (&format!("{own}\r\n"), "one\n", "one"),
+            (own, "", "unknown error"),
+        ] {
+            assert_eq!(why(stderr, stdout), expected, "{stderr:?} {stdout:?}");
+        }
+    }
 }
