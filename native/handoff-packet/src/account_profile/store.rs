@@ -3,7 +3,7 @@ use super::{
     Checked, Home, Homes, Plan, Refusal, receipt,
     target::{Found, check_home, look},
 };
-use crate::digest::sha256;
+use crate::{digest::sha256, private_access::close_folder};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -246,23 +246,12 @@ fn write_manifest(folder: &Path, manifest: &Manifest) -> io::Result<()> {
     put(&folder.join(MANIFEST), &bytes, Some(PRIVATE_FILE), false)
 }
 
-#[cfg(unix)]
-fn make_private(folder: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(folder, fs::Permissions::from_mode(0o700))
-}
-
-#[cfg(not(unix))]
-fn make_private(_: &Path) -> io::Result<()> {
-    Ok(())
-}
-
 /// A folder that is no link; it is made and closed to other accounts when it is missing.
 fn private_folder(folder: &Path) -> io::Result<()> {
     match fs::symlink_metadata(folder) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             fs::create_dir(folder)?;
-            make_private(folder)
+            close_folder(folder)
         }
         Err(error) => Err(error),
         Ok(about) if about.is_dir() => Ok(()),
@@ -288,7 +277,7 @@ fn new_backup(state: &Path) -> Checked<(String, PathBuf)> {
             let folder = backups.join(&name);
             match fs::create_dir(&folder) {
                 Ok(()) => {
-                    make_private(&folder)?;
+                    close_folder(&folder)?;
                     return Ok((name, folder));
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}

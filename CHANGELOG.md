@@ -217,6 +217,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
+- On Windows the backups of `mir-init account` are closed to other accounts by their access list. They took the rights of
+  the folder above before; a folder that an older version made keeps those.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;
   Codex asks for the approval of the changed hooks once. Claude Code needs Git for Windows for the hooks.
 - `mir init account apply` replaces an entry of a hook that has the same command and only another matcher or time limit. It added a

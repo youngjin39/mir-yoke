@@ -173,7 +173,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/windows.yml",
-      "sha256": "3df019c9f913fc3a74297886cf51d5de34c69ba3c78fc6516956ee075b732569"
+      "sha256": "2f55689589b43e8e458fa928b588c776f3b0bf003650451bd0cf25f83b399270"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "83ecd078183d44f2edddc848d7101ff1a6dc4b9f0a24dc27daa11d82de10e897"
+      "sha256": "3b682d3b16ced59143480b69c48e1b26b78e684ac4be5647f527c2b9a5b70e3c"
     },
     {
       "classification": "reference",
@@ -3629,7 +3629,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/account_profile/store.rs",
-      "sha256": "2b85fdc080437930d692657aac2c6443ab6b70d9331c6fd2fe98963105296bd2"
+      "sha256": "ae5fb37c5aa1e53ad142f9f58caf79ce8f6337ead303c60e57d726bae0884bf9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4319,7 +4319,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/lib.rs",
-      "sha256": "000e889136d929e589a3a471e6bfe732d3a65d3095c8d88e14787ffeb035482c"
+      "sha256": "e02af0b3478a5448f9825f70210f40ad9dd24d1440c0fab81924c382f0e12b82"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5224,6 +5224,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/src/private_access.rs",
+      "sha256": "2da5a3db7f528b2234f06ee84b8f852d3c8e87c7da23071f804f5e65a4f87e83"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/src/project_hooks.rs",
       "sha256": "12ef979267cfcd1fa9db0e6f87ca76879eeed1dfd4f9d8cf6a8be31645ead4ee"
     },
@@ -5591,7 +5597,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/account_profile.rs",
-      "sha256": "9ba44e3e10d5049a2ae4e75795e0b5a78906b78284a8e9df198937b180272b83"
+      "sha256": "c8d11e04a13677b322e003e86ef46cd7442be7b22a77534618bc3e35e1f3b47d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10121,7 +10127,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "5330b2a220cc321cf11c6fb2950f429595df34530531e053cf36d4b8a031f8e0"
+      "sha256": "447aa752a31aadd3ec2de8eac5a41fe8a487b6fffe515c17e5fc7da382f2be36"
     },
     {
       "classification": "template-maintainer-tool",

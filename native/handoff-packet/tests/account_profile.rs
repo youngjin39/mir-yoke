@@ -1,22 +1,26 @@
 //! `mir-init account`: one profile folder, the fixed rule for a computer that has settings, and the
 //! way back. No test names a folder of the account that runs it.
-#![cfg(unix)]
 
 #[path = "../src/digest.rs"]
 mod digest;
 
-use handoff_packet::account_profile::{
-    Homes, Plan, Request, Restore, State, System, apply, apply_with, plan, restore,
+use handoff_packet::{
+    account_profile::{
+        Homes, Plan, Request, Restore, State, System, apply, apply_with, plan, restore,
+    },
+    windows_path,
 };
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
-    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Output},
 };
 use tempfile::TempDir;
+
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 
 /// Stands for a value that must never be printed.
 const MARKER: &str = "zq-value-of-a-person";
@@ -34,14 +38,18 @@ struct Computer {
 impl Computer {
     fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().canonicalize().unwrap();
+        let root = windows_path::canonical(temp.path()).unwrap();
         fs::create_dir_all(root.join("home")).unwrap();
         fs::create_dir_all(root.join("profile")).unwrap();
         fs::write(root.join("beside"), "not touched\n").unwrap();
         Self {
             _temp: temp,
             root,
-            system: System::Macos,
+            system: if cfg!(windows) {
+                System::Windows
+            } else {
+                System::Macos
+            },
             host: None,
             values: BTreeMap::new(),
             take: BTreeSet::new(),
@@ -73,13 +81,24 @@ impl Computer {
         fs::read_to_string(self.root.join(path)).unwrap()
     }
 
-    fn mode(&self, path: &str) -> u32 {
+    /// Windows has no modes, so there is nothing to compare.
+    fn has_mode(&self, path: &str, expected: u32) {
         let about = fs::metadata(self.root.join(path)).unwrap();
-        about.permissions().mode() & 0o777
+        assert!(
+            [None, Some(expected)].contains(&mode(&about)),
+            "{path}: {about:?}"
+        );
     }
 
+    /// On Windows a file is read-only or not.
     fn chmod(&self, path: &str, mode: u32) {
-        fs::set_permissions(self.root.join(path), fs::Permissions::from_mode(mode)).unwrap();
+        let path = self.root.join(path);
+        let mut rights = fs::metadata(&path).unwrap().permissions();
+        #[cfg(unix)]
+        std::os::unix::fs::PermissionsExt::set_mode(&mut rights, mode);
+        #[cfg(windows)]
+        rights.set_readonly(mode & 0o200 == 0);
+        fs::set_permissions(path, rights).unwrap();
     }
 
     fn homes(&self) -> Homes {
@@ -147,6 +166,7 @@ impl Computer {
         let output = Command::new(env!("CARGO_BIN_EXE_mir-init"))
             .current_dir(&self.root)
             .env("HOME", &trap)
+            .env("USERPROFILE", &trap)
             .env("CLAUDE_CONFIG_DIR", trap.join("claude"))
             .env("CODEX_HOME", trap.join("codex"))
             .arg("account")
@@ -160,6 +180,22 @@ impl Computer {
     }
 }
 
+fn mode(about: &fs::Metadata) -> Option<u32> {
+    #[cfg(unix)]
+    return Some(std::os::unix::fs::PermissionsExt::mode(&about.permissions()) & 0o777);
+    #[cfg(windows)]
+    return Some(about).and(None);
+}
+
+#[cfg(windows)]
+fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
+    let target = target.as_ref();
+    if target.is_dir() {
+        return std::os::windows::fs::symlink_dir(target, link);
+    }
+    std::os::windows::fs::symlink_file(target, link)
+}
+
 fn listing(root: &Path) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
     let mut folders = vec![root.to_path_buf()];
@@ -168,6 +204,7 @@ fn listing(root: &Path) -> BTreeMap<String, String> {
             let path = entry.unwrap().path();
             let about = fs::symlink_metadata(&path).unwrap();
             let name = path.strip_prefix(root).unwrap().to_str().unwrap();
+            let name = name.replace('\\', "/");
             let content = if about.is_dir() {
                 folders.push(path.clone());
                 "folder".to_owned()
@@ -176,11 +213,16 @@ fn listing(root: &Path) -> BTreeMap<String, String> {
             } else {
                 digest::sha256(&fs::read(&path).unwrap())
             };
-            let mode = about.permissions().mode() & 0o777;
-            found.insert(name.to_owned(), format!("{mode:o} {content}"));
+            let mode = mode(&about).unwrap_or(0);
+            found.insert(name, format!("{mode:o} {content}"));
         }
     }
     found
+}
+
+/// A folder as a profile writes it: with `/` on every system.
+fn written(folder: &Path) -> String {
+    folder.to_str().unwrap().replace('\\', "/")
 }
 
 fn states(plan: &Plan) -> Vec<(String, State)> {
@@ -255,12 +297,17 @@ fn a_fresh_home_gets_everything_and_a_second_run_writes_nothing() {
     let output = computer.run(&["apply", "profile", "--plan", &digest]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 
-    let home = computer.root.join("home");
+    let home = written(&computer.root.join("home"));
+    let notes = if cfg!(windows) {
+        "Documents/notes"
+    } else {
+        "notes"
+    };
     assert_eq!(
         computer.read(RULES_FILE),
         format!(
-            "# Instructions for every project\n\n- Answer in English.\n- Read the project's own instructions first. They win where they are narrower.\n- Change what the task needs, and report what you did not check.\n- Notes of the owner are in `{0}/notes`.\n\n## Reviews\n\n- Before a review, read `{0}/.claude/policies/reviews.md`.\n",
-            home.display()
+            "# Instructions for every project\n\n- Answer in English.\n- Read the project's own instructions first. They win where they are narrower.\n- Change what the task needs, and report what you did not check.\n- Notes of the owner are in `{0}/{notes}`.\n\n## Reviews\n\n- Before a review, read `{0}/.claude/policies/reviews.md`.\n",
+            home
         )
     );
     assert_eq!(
@@ -268,18 +315,21 @@ fn a_fresh_home_gets_everything_and_a_second_run_writes_nothing() {
         computer.read("home/.codex/AGENTS.md")
     );
     let settings: Value = serde_json::from_str(&computer.read(CLAUDE_FILE)).unwrap();
-    assert_eq!(settings["env"], json!({"EDITOR": "vi"}));
-    assert_eq!(
-        settings["hooks"]["SessionStart"][0]["hooks"][0]["command"],
-        format!("\"{}/.claude/hooks/session-note.sh\"", home.display())
-    );
+    let editor = if cfg!(windows) { "notepad" } else { "vi" };
+    assert_eq!(settings["env"], json!({"EDITOR": editor}));
+    if cfg!(unix) {
+        assert_eq!(
+            settings["hooks"]["SessionStart"][0]["hooks"][0]["command"],
+            format!("\"{home}/.claude/hooks/session-note.sh\"")
+        );
+        computer.has_mode("home/.claude/hooks/session-note.sh", 0o755);
+    }
     // The order is that of the profile, with its layout.
     assert!(computer.read(CLAUDE_FILE).starts_with(
         "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"language\": \"English\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git status:*)\",\n"
     ));
-    assert_eq!(computer.mode(RULES_FILE), 0o644);
-    assert_eq!(computer.mode("home/.claude/hooks/session-note.sh"), 0o755);
-    assert_eq!(computer.mode(CLAUDE_FILE), 0o600);
+    computer.has_mode(RULES_FILE, 0o644);
+    computer.has_mode(CLAUDE_FILE, 0o600);
 
     let applied = listing(&computer.root);
     let output = computer.run(&["plan", "profile", "--json"]);
@@ -317,12 +367,42 @@ fn the_backup_is_private_and_nothing_else_is_written() {
         } else {
             0o600
         };
-        assert_eq!(computer.mode(path), expected, "{path}");
+        computer.has_mode(path, expected);
         count += 1;
     }
     assert!(count >= 5, "{after:?}");
     let leftovers = after.keys().filter(|path| path.contains(".mir-account-"));
     assert_eq!(leftovers.count(), 0);
+}
+
+/// The rights as `icacls` of Windows names them, one entry in a line.
+#[cfg(windows)]
+#[test]
+fn only_the_account_itself_may_open_a_backup() {
+    let computer = example();
+    computer.apply();
+    let state = "home/.local/state/mir/account-profile";
+    let account = Command::new("whoami").output().unwrap().stdout;
+    let account = String::from_utf8(account).unwrap().trim().to_lowercase();
+    let mut count = 0;
+    for path in listing(&computer.root).keys() {
+        if !path.starts_with(state) {
+            continue;
+        }
+        let path = computer.root.join(path);
+        let output = Command::new("icacls").arg(&path).output().unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).to_lowercase();
+        let rights: Vec<_> = text.lines().filter(|line| line.contains(":(")).collect();
+        assert_eq!(rights.len(), 1, "{text}");
+        assert!(rights[0].contains(&format!("{account}:")), "{text}");
+        assert!(rights[0].ends_with("(f)"), "{text}");
+        // The outer folder takes nothing from the one above it.
+        let inherited = rights[0].contains("(i)");
+        assert!(!inherited || path != computer.root.join(state), "{text}");
+        assert!(fs::metadata(&path).is_ok(), "{text}");
+        count += 1;
+    }
+    assert!(count >= 5, "{count}");
 }
 
 #[test]
@@ -361,11 +441,7 @@ fn own_values_stay_and_missing_ones_are_added_in_place() {
         computer.read(CLAUDE_FILE),
         "{\n\t\"zeta\": [1,   2],\n\t\"model\": \"two\",\n\t\"ui\": {\"theme\": \"light\", \"wide\": true},\n\t\"permissions\": {\n\t\t\"allow\": [\n\t\t\t\"Own\",\n\t\t\t\"B\",\n\t\t\t\"A\"\n\t\t],\n\t\t\"deny\": [\n\t\t\t\"C\"\n\t\t]\n\t},\n\t\"argv\": [\"y\"],\n\t\"alpha\": {},\n\t\"language\": \"English\"\n}"
     );
-    assert_eq!(
-        computer.mode(CLAUDE_FILE),
-        0o640,
-        "the mode of a file stays"
-    );
+    computer.has_mode(CLAUDE_FILE, 0o640);
 }
 
 #[test]
@@ -1127,7 +1203,10 @@ fn a_failing_write_puts_everything_back() {
         let receipt = "home/.local/state/mir/account-profile/receipt.json";
         assert!(!computer.root.join(receipt).exists());
     }
-    // The same with a folder that takes no file.
+    // The same with a folder that takes no file. A mode does not make one on Windows.
+    if cfg!(windows) {
+        return;
+    }
     fs::create_dir(computer.root.join("home/.codex")).unwrap();
     computer.chmod("home/.codex", 0o555);
     let digest = digest_of(&computer.run(&["plan", "profile", "--take", "rules"]));
@@ -1196,8 +1275,8 @@ fn a_windows_path_is_written_with_slashes() {
     let mut request = computer.request();
     request.homes.home = "C:\\Homes\\me".into();
     apply(&plan(&request).unwrap()).unwrap();
-    let claude = computer.homes().claude;
-    let expected = format!("C:/Homes/me {}\n", claude.display());
+    let claude = written(&computer.homes().claude);
+    let expected = format!("C:/Homes/me {claude}\n");
     assert_eq!(computer.read(RULES_FILE), expected);
 }
 
@@ -1303,10 +1382,10 @@ fn a_placeholder_without_a_value_is_named() {
         .values
         .insert("street".to_owned(), "a \"b\"".to_owned());
     computer.apply();
-    let codex = computer.homes().codex;
+    let codex = written(&computer.homes().codex);
     assert_eq!(
         computer.read(RULES_FILE),
-        format!("{} {{X {{{{Not one}}}} Oslo\n", codex.display())
+        format!("{codex} {{X {{{{Not one}}}} Oslo\n")
     );
     let settings: Value = serde_json::from_str(&computer.read(CLAUDE_FILE)).unwrap();
     assert_eq!(settings["where"], "in a \"b\"");
@@ -1553,24 +1632,25 @@ fn a_read_only_file_and_a_large_file_stay() {
     assert_eq!(computer.states(), expected(&[("rules", State::Refused)]));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_mode_of_the_profile_is_part_of_the_file() {
     let body = RULES.replace("CLAUDE.md\"", "CLAUDE.md\"\nmode = \"0755\"");
     let mut computer = Computer::with(&body, &[("rules.md", "x\n")]);
     computer.apply();
-    assert_eq!(computer.mode(RULES_FILE), 0o755);
+    computer.has_mode(RULES_FILE, 0o755);
     computer.chmod(RULES_FILE, 0o644);
     assert_eq!(computer.states(), expected(&[("rules", State::Yours)]));
     computer.take = ["rules".to_owned()].into();
     computer.apply();
-    assert_eq!(computer.mode(RULES_FILE), 0o755);
+    computer.has_mode(RULES_FILE, 0o755);
     computer.take.clear();
     computer.profile(&body.replace("0755", "0700"), &[]);
     assert_eq!(
         states(&computer.apply()),
         expected(&[("rules", State::Renew)])
     );
-    assert_eq!(computer.mode(RULES_FILE), 0o700);
+    computer.has_mode(RULES_FILE, 0o700);
 }
 
 #[test]

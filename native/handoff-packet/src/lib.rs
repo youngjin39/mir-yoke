@@ -1,8 +1,9 @@
 //! Native lifecycle hooks; unknown external JSON fields are accepted like Python.
 // Unsafe platform boundaries are isolated in account_home (Unix account lookup),
 // adoption_fs (descriptor-relative mutations), executor_process_unix (owned-child
-// termination), executor_hooks_windows (Windows Job Object assignment), and
-// guard_record_identity (the macOS device identifier call).
+// termination), executor_hooks_windows (Windows Job Object assignment),
+// guard_record_identity (the macOS device identifier call), and private_access (the
+// Windows access list of a folder).
 #![deny(unsafe_code)]
 #![cfg_attr(
     not(test),
@@ -96,6 +97,9 @@ pub mod plugin_declaration;
 pub mod plugin_pre_tool_entry;
 #[forbid(unsafe_code)]
 pub mod power_read;
+// The access list of a private folder has no safe interface.
+#[allow(unsafe_code)]
+mod private_access;
 #[forbid(unsafe_code)]
 pub mod project_path;
 #[forbid(unsafe_code)]
