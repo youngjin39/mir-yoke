@@ -403,19 +403,11 @@ pub fn encode_console_print(
     error: bool,
     first: &mut bool,
 ) -> Result<Vec<u8>> {
-    #[cfg(windows)]
-    let points = text
-        .codepoints
-        .iter()
-        .flat_map(|&p| if p == 10 { vec![13, 10] } else { vec![p] })
-        .collect::<Vec<_>>();
-    #[cfg(not(windows))]
-    let points = &text.codepoints;
     let setting = std::env::var_os("PYTHONIOENCODING")
         .map(|s| os_text(&s))
         .unwrap_or_default();
     let bom = *first && codec_name(setting.split(':').next().unwrap_or(""))? == "utf-8-sig";
-    let bytes = encode_stream(points.as_slice(), error, bom, false)?;
+    let bytes = encode_stream(&text.codepoints, error, bom, false)?;
     *first = false;
     Ok(bytes)
 }

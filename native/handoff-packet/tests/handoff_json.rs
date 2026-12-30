@@ -47,34 +47,26 @@ fn handoff_python_json_admission() {
                 .is_some_and(|depth| depth >= 2997)
         {
             let expected = &capture["boundaries"][0]["first_changed"]["reference"];
+            // Python wrote the record with CR LF.
+            let text = |key: &str| expected[key].as_str().unwrap().replace("\r\n", "\n");
             assert_eq!(
                 (result.status.code(), result.stdout, result.stderr),
                 (
                     Some(expected["code"].as_i64().unwrap() as i32),
-                    expected["stdout"].as_str().unwrap().as_bytes().to_vec(),
-                    expected["stderr"].as_str().unwrap().as_bytes().to_vec()
+                    text("stdout").into_bytes(),
+                    text("stderr").into_bytes()
                 ),
                 "{}",
                 record["name"]
             );
             continue;
         }
-        let native_eol = |bytes: Vec<u8>| {
-            if cfg!(windows) {
-                bytes
-                    .split(|b| *b == b'\n')
-                    .collect::<Vec<_>>()
-                    .join(&b"\r\n"[..])
-            } else {
-                bytes
-            }
-        };
         assert_eq!(
             (result.status.code(), result.stdout, result.stderr),
             (
                 record["code"].as_i64().map(|n| n as i32),
-                native_eol(decode(record["stdout"].as_str().unwrap())),
-                native_eol(decode(record["stderr"].as_str().unwrap()))
+                decode(record["stdout"].as_str().unwrap()),
+                decode(record["stderr"].as_str().unwrap())
             ),
             "{}",
             record["name"]

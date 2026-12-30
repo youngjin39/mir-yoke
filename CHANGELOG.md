@@ -232,8 +232,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - On Windows the programs of Mir end each line of their output with LF, as on the other systems. They wrote CR LF, and
   `$(mir ...)` in Git Bash kept the CR. A path in a message of `mir memory` and `mir context` has `/` there. `mir memory render --apply`
   keeps the line ends of the file and gives a new one LF.
-- On Windows a file is replaced also while a reader has it open, and a rename waits up to a second for a virus scanner or
-  the search index. `~/` in `api_key_settings_path` means the home folder of the account there; before, it was refused.
+- On Windows a file is replaced also while a reader has it open, and a rename that is refused is tried again for up to
+  a second. `~/` in `api_key_settings_path` means the home folder of the account there; before, it was refused.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;
   Codex asks for the approval of the changed hooks once. Claude Code needs Git for Windows for the hooks.
 - `mir init account apply` replaces an entry of a hook that has the same command and only another matcher or time limit. It added a
