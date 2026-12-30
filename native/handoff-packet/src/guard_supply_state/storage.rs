@@ -288,6 +288,9 @@ impl Store {
                 self.check_file(&metadata)?;
                 return Ok(Some(file));
             }
+            // Linux drops the link before it moves the name, so a writer that is
+            // interrupted there leaves a retired file under the name for a moment.
+            thread::sleep(Duration::from_millis(1));
         }
         Err(Error::Busy)
     }

@@ -76,11 +76,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `SHA256SUMS`, shows the plan, waits for a yes and hands over to the capability manager. It needs no Python, uv or
   Rust. `install.sh profile <folder>` applies an account profile afterwards, and `install.sh back` takes the
   installation away. A version tag now publishes these files (`scripts/build-release-archive.sh`).
-- A failure of the guard is recorded again. The record needed two fields of the receipt that no
+- A failure of the guard is recorded again, and now on Linux, too. The record needed two fields of the receipt that no
   installer writes any more, so no installation left one. On macOS the records in `~/.local/state/mir/pre-tool-guard/` begin
   with this release, and with them the line `central guard not working` at the start of a session while a failure of the
   installed release is open. The line ends when `guard-launcher --mir-reprobe` has passed after the failure, or with the
-  next release; the record itself stays open. Its answer names only what a user of Mir Yoke can do.
+  next release; the record itself stays open. Its answer names only what a user of Mir Yoke can do. On Linux the host is named by a digest of `/etc/machine-id`.
 - `mir-init plan <target> --renew` previews, and `mir-init apply <target> --renew --renew-plan <sha256>` carries
   out, the renewal of a project from an earlier Mir Yoke whose Mir copies were changed. The changed copies and
   the hook commands that only call them go or are replaced, after a complete backup in `.mir/renewed/`. What the
@@ -395,6 +395,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- On Linux for arm64 the server `mir-mcp` refused every project with `E_PATH`, and the check of links let one through: both had
+  the open flags of x86-64.
+- The bootstrap gate and the check for the source repository work with a Git before 2.45, as Ubuntu 22.04 and 24.04 have it.
+- The memory store takes a folder of an account whose group is its own, as the umask of Ubuntu makes it. It still refuses one
+  that anybody else can write.
 - The write guard lets a topic branch be rebased on `main` or `origin/main`. It refused each command in which `main` follows the
   words `git rebase`; one with an option before `rebase`, such as `git -C <folder> rebase main`, passed and still passes, on
   every branch. Now a rebase also passes when the whole command is plain (`git fetch origin && git rebase origin/main`,

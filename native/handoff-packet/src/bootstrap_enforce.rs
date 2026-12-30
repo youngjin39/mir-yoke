@@ -139,7 +139,10 @@ fn shell_patch_allowed(command: &str, root: &Path) -> bool {
 
 fn git_output(root: &Path, args: &[&str], safe: bool) -> Option<std::process::Output> {
     let mut command = Command::new("git");
-    command.args(["--no-replace-objects", "--no-lazy-fetch"]);
+    // As a variable: Git before 2.45 refuses the option `--no-lazy-fetch`.
+    command
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .arg("--no-replace-objects");
     if safe {
         command.args([
             "-c",

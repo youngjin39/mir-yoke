@@ -5,7 +5,7 @@ mod digest;
 mod guard_record_identity;
 
 use guard_record_identity::{
-    GuardIdentity, account_token, host_identity, host_token, identity_with,
+    GuardIdentity, account_token, host_identity, host_token, identity_with, machine_id_text,
 };
 use std::time::Duration;
 
@@ -126,6 +126,27 @@ fn guard_tokens_satisfy_token_rule() {
     for uid in [0, 501, u32::MAX] {
         let token = account_token(uid);
         assert!(token_rule(&token), "{token}");
+    }
+}
+
+#[test]
+fn guard_machine_id_becomes_the_same_token_form() {
+    let id = "0123abcd45674890a123456789abcdef";
+    let text = machine_id_text(&format!("{id}\n")).unwrap();
+    assert_eq!(text, OTHER_UUID);
+    assert_eq!(machine_id_text(id), Some(text));
+    for line in [
+        "",
+        "\n",
+        "uninitialized\n",
+        "00000000000000000000000000000000\n",
+        "0123ABCD45674890A123456789ABCDEF\n",
+        "0123abcd45674890a123456789abcdef\n\n",
+        "0123abcd45674890a123456789abcde\n",
+        "0123abcd45674890a123456789abcdeg\n",
+        "0123abcd45674890a123456789abcd\u{e9}\n",
+    ] {
+        assert_eq!(machine_id_text(line), None, "{line:?}");
     }
 }
 

@@ -1,8 +1,9 @@
 //! Native lifecycle hooks; unknown external JSON fields are accepted like Python.
 // Unsafe platform boundaries are isolated in account_home (Unix account lookup),
 // adoption_fs (descriptor-relative mutations), executor_process_unix (owned-child
-// termination), executor_hooks_windows (Windows Job Object assignment), and
-// guard_record_identity (the macOS device identifier call).
+// termination), executor_hooks_windows (Windows Job Object assignment),
+// guard_record_identity (the macOS device identifier call), and own_group (whether a
+// Linux folder has an access list).
 #![deny(unsafe_code)]
 #![cfg_attr(
     not(test),
@@ -154,6 +155,8 @@ pub mod handoff_hook;
 pub mod local_bridge;
 #[forbid(unsafe_code)]
 pub mod ontology_console;
+#[cfg(unix)]
+mod own_group;
 #[forbid(unsafe_code)]
 mod patterns;
 #[forbid(unsafe_code)]

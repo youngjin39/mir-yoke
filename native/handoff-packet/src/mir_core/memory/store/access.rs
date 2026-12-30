@@ -27,7 +27,7 @@ impl MemoryLease {
 
 /// Marks a directory that gives no trusted lease: a lock directory that is absent, not
 /// writable or open to others, or a database directory open to others, as a umask of 002
-/// makes it. An ordinary read goes on without a lease; an upgrade refuses. A linked
+/// makes it where the group is shared. An ordinary read goes on without a lease; an upgrade refuses. A linked
 /// database, a foreign lock file and contention stay unmarked.
 #[derive(Debug)]
 struct Unusable(io::Error);
@@ -116,7 +116,7 @@ mod unix {
         require(
             m.is_dir()
                 && (m.uid() == uid() || m.uid() == 0)
-                && (m.mode() & 0o022 == 0 || m.mode() & 0o1000 != 0)
+                && (m.mode() & 0o1000 != 0 || !crate::own_group::others_may_write(path, &m))
                 && path.canonicalize()?.as_os_str() == path.as_os_str(),
         )?;
         Ok(id(&m))

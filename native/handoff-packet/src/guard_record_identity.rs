@@ -1,6 +1,7 @@
 //! Guard record identity: a host token derived from the device UUID and an account token.
 //! The device UUID itself is never returned, stored or printed; only its domain-separated
-//! SHA-256 leaves this module. Off macOS there is no identity source and nothing is recorded.
+//! SHA-256 leaves this module. Linux has the machine id of the installed system in its place.
+//! On any other system there is no identity source and nothing is recorded.
 
 use std::time::Duration;
 
@@ -103,8 +104,35 @@ fn host_uuid_text(wait: Duration) -> Option<String> {
     ))
 }
 
-/// Off macOS there is no identity source.
-#[cfg(not(target_os = "macos"))]
+/// The machine id of machine-id(5); a system without systemd can hold it only where D-Bus keeps it.
+#[cfg(target_os = "linux")]
+fn host_uuid_text(_wait: Duration) -> Option<String> {
+    ["/etc/machine-id", "/var/lib/dbus/machine-id"]
+        .iter()
+        .find_map(|path| machine_id_text(&std::fs::read_to_string(path).ok()?))
+}
+
+/// The one line of a machine id file, 32 lowercase hex characters, in the 8-4-4-4-12 form.
+/// Nothing for an image that has no id yet, which holds an empty line or `uninitialized`.
+pub fn machine_id_text(line: &str) -> Option<String> {
+    let id = line.strip_suffix('\n').unwrap_or(line);
+    let digit = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+    if id.len() != 32 || !id.bytes().all(digit) || id.bytes().all(|b| b == b'0') {
+        return None;
+    }
+    let part = |range| id.get(range);
+    let parts = [
+        part(0..8)?,
+        part(8..12)?,
+        part(12..16)?,
+        part(16..20)?,
+        part(20..32)?,
+    ];
+    Some(parts.join("-"))
+}
+
+/// Elsewhere there is no identity source.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn host_uuid_text(_wait: Duration) -> Option<String> {
     None
 }
