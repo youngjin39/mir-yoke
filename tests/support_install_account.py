@@ -44,7 +44,8 @@ def save():
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps(state))
     if tool == "codex":
-        text = f'[marketplaces.mir-yoke]\nsource_type = "local"\nsource = {json.dumps(state["source"])}\n' if state["source"] else ""
+        source = ("\\\\?\\" if os.name == "nt" else "") + str(state["source"])  # the form of a resolved path
+        text = f'[marketplaces.mir-yoke]\nsource_type = "local"\nsource = {json.dumps(source)}\n' if state["source"] else ""
         text += "".join(f'[plugins."{name}@mir-yoke"]\nenabled = true\n' for name in state["plugins"])
         (own / "config.toml").write_text(text)
 name = args[2].split("@")[0]

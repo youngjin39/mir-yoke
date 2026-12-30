@@ -126,6 +126,9 @@ mod system {
     /// Such a program and what it starts have a console of their own, which nobody sees.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const PRIVATE: &str = "consumer-bindings.json";
+    /// The interpreter that the evidence of a session names, in a record and here.
+    const PYTHON: &str = "/usr/bin/python3";
+    const OWN_PYTHON: &str = "C:/Python/python.exe";
 
     /// The home of the account is the one of the case here, and no case has a console there.
     /// Every file and folder of a case has the usual mode. The ledger keeps its own one. A program
@@ -220,7 +223,11 @@ mod system {
         let path = Regex::new(r#"<root>([^\s"'|]*)"#).unwrap();
         // Between two quotes the settings of Codex have a string with escapes.
         let paths = |path: &Captures| {
-            let below = path[1].replace('/', "\\");
+            // Claude puts the folder of a package in front of `/mir_mcp.py`.
+            let below = match path[1].strip_suffix("/mir_mcp.py") {
+                Some(folder) => folder.replace('/', "\\") + "/mir_mcp.py",
+                None => path[1].replace('/', "\\"),
+            };
             let whole = format!("{}{below}", root.display());
             match text[..path.get(0).unwrap().start()].ends_with('"') {
                 true => whole.replace('\\', "\\\\"),
@@ -244,6 +251,7 @@ mod system {
                 Value::Object(fields.collect())
             }
             Value::Array(items) => items.iter().map(|item| document(item, root)).collect(),
+            Value::String(held) if held == PYTHON => OWN_PYTHON.into(),
             Value::String(held) => text(held, root).into(),
             _ => value.clone(),
         }
@@ -258,10 +266,9 @@ mod system {
         let whole = format!(r#"(?i){start}{root}((?:{separator}[^\\/"'\s:|,;()\]]+)*{last})"#);
         let below = Regex::new(separator).unwrap();
         let token = |path: &Captures| format!("<root>{}", below.replace_all(&path[1], "/"));
-        Regex::new(&whole)
-            .unwrap()
-            .replace_all(text, token)
-            .into_owned()
+        let text = Regex::new(&whole).unwrap().replace_all(text, token);
+        text.replace(OWN_PYTHON, PYTHON)
+            .replace("core.hooksPath=NUL", "core.hooksPath=/dev/null")
     }
     pub fn copy(from: &Path, to: &Path) {
         fs::create_dir(to).unwrap();
@@ -292,6 +299,8 @@ mod system {
     }
     /// A program of a package ends with `.exe`.
     pub fn place(root: &Path, relative: &str, entry: &Value) -> PathBuf {
+        // No name has a `<` there.
+        let relative = &relative.replace("<random>", "0123456789abcdef");
         let path = root.join(relative.replace('/', "\\"));
         let folder = entry.as_str().is_some_and(|text| text.starts_with("dir "));
         if !folder && is_program(relative) {
@@ -351,8 +360,11 @@ mod system {
         status.code().unwrap()
     }
     pub fn left_out(_: &str, case: &Value) -> Option<&'static str> {
-        let edits = case["edit"].as_object().into_iter().flatten();
-        let scripts = edits.filter(|row| row.1.to_string().contains("#!/"));
+        let edits = || case["edit"].as_object().into_iter().flatten();
+        if edits().any(|row| row.1["mode"] == "666" || row.1 == "dir 555") {
+            return Some("the case is about a mode that Windows does not have");
+        }
+        let scripts = edits().filter(|row| row.1.to_string().contains("#!/"));
         for (path, script) in scripts {
             if path == "other/git" {
                 return Some("Windows starts no script in the place of `git.exe`");

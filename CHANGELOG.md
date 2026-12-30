@@ -261,6 +261,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - On Windows a program that runs from the package folder of the account does not stop an update. The folder of before gets
   another name first, and what is left of it goes with a later apply. A folder that cannot move, because somebody works in
   it, stays as it was, and the command says so.
+- On Windows `mir capability` takes the folder of the packages that Codex keeps as `\\?\C:\...` for the same folder as
+  `C:\...`. Before, an apply ended with "does not have those of before", and a session inside the packages was not
+  seen. A detached project whose row names a folder in use is refused there, as on macOS and Linux.
 - On Windows a Ctrl-C during `--apply` waits until the files are in order, as on macOS and Linux.
 - `install.sh` runs on Windows, in the Bash of Git for Windows, with the same plan, the same yes and the same way back. No
   Python and no `.ps1` file takes part. The folder of the programs comes at the end of the PATH of the account, and the plan names

@@ -71,7 +71,7 @@ fn checked(observation: &Value, expected: &Expected) -> Option<bool> {
         && is("session_id", expected.session)
         && cwd.is_absolute()
         && cwd.is_dir()
-        && !cwd.canonicalize().ok()?.starts_with(expected.provider)
+        && !crate::supply::plain(cwd.canonicalize().ok()?).starts_with(expected.provider)
         && any("platform", PLATFORMS)
         && interpreter(field("interpreter"))
         && backend(field("backend"), expected)

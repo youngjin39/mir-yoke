@@ -467,9 +467,11 @@ impl Wait {
     }
 }
 
+/// The one spelling of a path, to compare it with others. Codex on Windows writes `\\?\C:\a` into its
+/// settings, and `resolve` keeps such a start.
 pub fn place(host: &mut impl Host, path: &Path) -> Result<PathBuf, Error> {
     let path = host.expanduser(path)?;
-    host.resolve(&path)
+    host.resolve(&path).map(crate::supply::plain)
 }
 /// A configuration that cannot be read counts as none.
 fn settings(codex: &Path) -> Result<Option<serde_json::Value>, Error> {
@@ -521,7 +523,7 @@ pub fn consumer_approvals(config: &Config, approvals: &Value) -> Value {
     object(rows)
 }
 /// The project as the registry names it.
-fn key_of(project: &Path) -> String {
+pub fn key_of(project: &Path) -> String {
     let name = project.to_string_lossy();
     let key = windows_rules::key(&name).filter(|_| cfg!(windows));
     key.unwrap_or_else(|| name.into())

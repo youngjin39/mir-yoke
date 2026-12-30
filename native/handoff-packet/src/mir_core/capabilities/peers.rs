@@ -5,7 +5,7 @@ use super::disk::Disk;
 use super::enrollment::{State, locked};
 use super::files::{hex, read_json, refused, rows, same, set, text};
 use super::older::form;
-use super::reader::{Reader, found, identity};
+use super::reader::{Reader, found, identity, key_of};
 use super::runtime::{LIMIT, OWN_LIST};
 use super::system::{Opened, identified, reached};
 use super::windows_rules;
@@ -97,8 +97,10 @@ impl Reader {
             return Err(refused("invalid detached consumer binding"));
         }
         let path = Path::new(root);
-        let mut anchors = self.anchors().into_iter();
-        if !plain(root) || anchors.any(|a| path.starts_with(&a) || a.starts_with(path)) {
+        // The name of a row has small letters on Windows, and `Path` compares letter by letter.
+        let anchors = self.anchors().map(|anchor| key_of(&anchor));
+        let mut anchors = anchors.iter().map(Path::new);
+        if !plain(root) || anchors.any(|a| path.starts_with(a) || a.starts_with(path)) {
             return Err(invalid());
         }
         Ok(())

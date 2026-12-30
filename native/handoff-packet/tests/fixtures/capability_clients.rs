@@ -276,7 +276,7 @@ fn client(name: String, mut words: Vec<String>) -> io::Result<()> {
     };
     let mut client = Client {
         market: lines(&state.join("marketplace"))?.into_iter().next(),
-        cache: config.join("plugins/cache/mir-yoke"),
+        cache: ["plugins", "cache", "mir-yoke"].iter().fold(config, |path, part| path.join(part)),
         name,
         state,
     };

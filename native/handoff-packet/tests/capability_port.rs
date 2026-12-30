@@ -466,8 +466,8 @@ fn a_home_that_moves_is_not_written() {
             format!("ERROR: {message}\n"),
             "{outcome}"
         );
-        let state = &remote().states["synced"]["cap/active.json"];
-        assert_eq!(outcome["changes"]["moved/active.json"], *state, "{message}");
+        let state = case_system::case(&remote().states["synced"]["cap/active.json"]);
+        assert_eq!(outcome["changes"]["moved/active.json"], state, "{message}");
         // The guard stays with the home that it belongs to.
         assert_eq!(
             outcome["changes"]["moved/.apply.lock"], "dir 755",
@@ -1714,7 +1714,8 @@ fn applied(tree: &Tree, changes: &Value) -> Tree {
 fn tree_digest(root: &Path) -> String {
     let mut input = Vec::new();
     for path in walk(root) {
-        input.extend(path.strip_prefix(root).unwrap().to_str().unwrap().bytes());
+        let name = path.strip_prefix(root).unwrap().to_str().unwrap();
+        input.extend(name.replace('\\', "/").bytes());
         input.push(0);
         if path.is_file() {
             input.extend(fs::read(&path).unwrap());
