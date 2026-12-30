@@ -4,6 +4,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The file without a line and the folder without a hook, for a Git that this program starts. Git
+/// takes `/dev/null` for a file on Windows, too, but what stands below it is on the disk there, in a
+/// folder that every account may make.
+pub const NOTHING: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 /// One spelling for `/p`, `/p/`, `/p//`, `//p` and `/p/./`; every program cleans the path where
 /// it receives it. A Windows path stays as written.
 pub fn clean(project: impl AsRef<Path>) -> PathBuf {

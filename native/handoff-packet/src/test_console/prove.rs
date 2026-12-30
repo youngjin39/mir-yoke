@@ -12,6 +12,7 @@ use crate::{
     digest::sha256,
     executor_process_unix::interruption,
     executor_verifier::{is_secret, secret_patterns},
+    project_path::NOTHING,
 };
 use serde_json::{Value, json};
 use std::{
@@ -94,7 +95,7 @@ fn plan(
     let apply = |option: &str| {
         let env = [
             ("GIT_CEILING_DIRECTORIES", bench.as_path()),
-            ("GIT_CONFIG_GLOBAL", Path::new("/dev/null")),
+            ("GIT_CONFIG_GLOBAL", Path::new(NOTHING)),
             ("GIT_CONFIG_NOSYSTEM", Path::new("1")),
             ("XDG_CONFIG_HOME", bench.as_path()),
         ];

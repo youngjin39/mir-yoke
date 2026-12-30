@@ -1,4 +1,4 @@
-//! `mir capability` on macOS and Linux, and the same step of `mir bootstrap`.
+//! `mir capability`, and the same step of `mir bootstrap`.
 use super::capability::{Error, Manager};
 use crate::mir_core::capabilities::{apply, attest, files::refused, plan, reader::Request, status};
 use crate::python_json::Value as PyValue;
@@ -40,6 +40,9 @@ impl Manager for Console<'_> {
         let first = args.first().and_then(Value::as_str);
         let server = kwargs.get("mcp").and_then(Value::as_bool);
         let apply = kwargs.get("apply").is_some_and(|apply| *apply == true);
+        if apply && cfg!(windows) {
+            return Err(refused("`--apply` does not run on Windows yet"));
+        }
         let answer = match method {
             "status" => status::read(&request, first, host),
             "check" | "sync" | "update" if !apply => {

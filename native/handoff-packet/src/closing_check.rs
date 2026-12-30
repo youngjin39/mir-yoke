@@ -10,6 +10,7 @@ use crate::global_settings::RELEASE;
 use crate::invocation_log::unplain;
 use crate::mir_cli::check_docs;
 use crate::plugin_pre_tool_entry::read_harness_object;
+use crate::project_path::NOTHING;
 use crate::project_policy::{Family, read_family};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -370,7 +371,7 @@ impl<'a> Git<'a> {
         let mut command = Command::new("git");
         command
             .args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
-            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(["-c", &format!("core.hooksPath={NOTHING}")])
             .args(args)
             .current_dir(self.project)
             .env("GIT_NO_LAZY_FETCH", "1")

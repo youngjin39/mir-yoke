@@ -5,14 +5,12 @@ use super::files::{failed, named, refused};
 use super::native;
 use super::runtime::run;
 use crate::mir_cli::bootstrap::{Error, Host, capability_config::Config};
+use crate::project_path::NOTHING;
 use crate::python_json::python_strip;
 use std::{collections::BTreeSet, fs, path::Path};
 
 /// The record of the native programs that a source may have beside its packages.
 pub const RECORD: &str = ".mir/capability-lock.json";
-/// A file without a line, and a folder without a hook. Below `/dev/null` everybody can make files on
-/// Windows, where it is a folder of the disk.
-const NOTHING: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 const ENVIRONMENT: [(&str, &str); 4] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
     ("GIT_CONFIG_GLOBAL", NOTHING),

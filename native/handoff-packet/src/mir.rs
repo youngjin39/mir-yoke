@@ -64,7 +64,6 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
             restore(String::from_utf8_lossy(&err).into(), &replacements),
         );
     }
-    #[cfg(unix)]
     if argv[0] == "capability" {
         let (args, replacements) = scalar_args(&argv[1..], "");
         let mut host = mir_cli::bootstrap::ProductionHost::default();

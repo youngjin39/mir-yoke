@@ -3,12 +3,17 @@
 //! `tests/fixtures/capability_port/` holds what the Python program did: a start tree, a command,
 //! and its output, program calls and file changes. The rules of the record are in `record.py`.
 //! A red case is a fault of the program or of this runner, never a reason to change the record.
-#![cfg(unix)]
+//!
+//! On Windows the cases run that only read; what a case needs there is in `support/case_system.rs`.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+#[path = "support/case_system.rs"]
+mod case_system;
 #[allow(dead_code)]
 #[path = "../src/digest.rs"]
 mod digest;
 #[path = "support/executable.rs"]
 mod executable;
+#[cfg(unix)]
 #[path = "support/shared_program.rs"]
 mod shared_program;
 
@@ -22,14 +27,13 @@ use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    os::unix::{
-        fs::{MetadataExt, PermissionsExt, symlink},
-        process::ExitStatusExt,
-    },
     path::{Path, PathBuf},
     process::Command,
     sync::{Mutex, OnceLock},
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 type Tree = BTreeMap<String, Value>;
 
@@ -128,6 +132,7 @@ fn previews() {
     }
 }
 /// So is every apply.
+#[cfg(unix)]
 #[test]
 fn applies() {
     for family in ["sync", "update"] {
@@ -137,12 +142,14 @@ fn applies() {
     }
 }
 /// And every command on an enrollment of 0.8.0 or older, up to the move to the forms of today.
+#[cfg(unix)]
 #[test]
 fn older_enrollments() {
     compare("older", &recorded("older"), &Console::with_python(LOUD));
 }
 /// Peers that are gone, names that lead elsewhere, a server that starts by itself. Only a script of
 /// the project that is written in Python needs an interpreter.
+#[cfg(unix)]
 #[test]
 fn applies_on_what_is_seldom_there() {
     let (python, cases): (Vec<_>, Vec<_>) = recorded("applies")
@@ -152,6 +159,7 @@ fn applies_on_what_is_seldom_there() {
     compare("applies", &python, &Console::new());
 }
 /// A published program comes with `curl`, which reads no settings and follows nothing but HTTPS.
+#[cfg(unix)]
 #[test]
 fn a_program_is_fetched_with_curl() {
     let url = "https://example.invalid/native/tool";
@@ -206,6 +214,7 @@ fn a_program_is_fetched_with_curl() {
 }
 /// A failure of the guard is recorded for the release that the receipt names. The console writes the
 /// receipt here, so a field that it renames or leaves out ends this test, not the records.
+#[cfg(unix)]
 #[test]
 fn the_receipt_names_the_release_of_a_guard_failure() {
     use handoff_packet::{
@@ -238,6 +247,7 @@ fn the_receipt_names_the_release_of_a_guard_failure() {
     assert!(facts.expected_package.is_some());
 }
 /// The first writers: the whole of `attest` and `finalize`.
+#[cfg(unix)]
 #[test]
 fn attest_and_finalize() {
     for family in ["attest", "finalize", "writers"] {
@@ -246,6 +256,7 @@ fn attest_and_finalize() {
 }
 /// A fault is told in one line with its cause, before anything is written. The Python program ended
 /// with a traceback, or got along in another way.
+#[cfg(unix)]
 #[test]
 fn a_fault_has_one_line() {
     let console = Console::with_python(LOUD);
@@ -321,6 +332,7 @@ fn marked() -> &'static str {
 }
 /// A home with a generation marker is only read. A write refuses before it asks a program or makes
 /// its guard, whatever the marker says.
+#[cfg(unix)]
 #[test]
 fn a_marked_home_is_only_read() {
     let console = Console::with_python(LOUD);
@@ -384,6 +396,7 @@ fn a_marked_home_is_only_read() {
 }
 /// While one program writes, the other one hears so. The stand-in of Claude, which the first one
 /// asks under its guard, starts the second one.
+#[cfg(unix)]
 #[test]
 fn one_writer_at_a_time() {
     let (native, python) = (Console::new(), Console::python());
@@ -424,6 +437,7 @@ fn one_writer_at_a_time() {
     }
 }
 /// The home leaves its place while a runtime answers: the writer does not follow.
+#[cfg(unix)]
 #[test]
 fn a_home_that_moves_is_not_written() {
     for (change, message) in [
@@ -458,6 +472,7 @@ fn a_home_that_moves_is_not_written() {
 }
 /// The Python program must not start on what a native writer began, so a disk that refuses is a
 /// refusal with the words of the system. The Python program ended with a traceback.
+#[cfg(unix)]
 #[test]
 fn a_disk_that_refuses() {
     let case = json!({"name": "", "remote": "A", "state": "attested",
@@ -470,6 +485,7 @@ fn a_disk_that_refuses() {
 }
 /// The bootstrap activates and finalizes with the same commands. What they warn of and refuse is in
 /// its result.
+#[cfg(unix)]
 #[test]
 fn bootstrap() {
     let mut native = Console::with_python(LOUD);
@@ -540,6 +556,7 @@ fn bootstrapped(console: &Console, more: Value) -> Value {
 /// An interpreter that tells its version, which the receipt names, and nothing else.
 const VERSION: &str = "[ \"$1\" != -I ] || { printf '\\000[\"3.14.0\", true]\\000'; exit 0; }\n";
 /// The whole command, up to its receipt.
+#[cfg(unix)]
 #[test]
 fn a_bootstrap_activates_without_python() {
     let console = Console::with_python(&format!("{VERSION}{LOUD}"));
@@ -557,6 +574,7 @@ fn a_bootstrap_activates_without_python() {
     assert_eq!(outcome["changes"][lock], first["changes"][lock]);
 }
 /// An interrupt during that: the undo is done and the guard is gone before the bootstrap ends.
+#[cfg(unix)]
 #[test]
 fn an_interrupted_bootstrap_takes_the_activation_back() {
     let console = Console::with_python(&format!("{VERSION}{LOUD}"));
@@ -577,6 +595,7 @@ fn an_interrupted_bootstrap_takes_the_activation_back() {
     assert!(!changes.contains_key("project/.mir/bootstrap-receipt.json"));
 }
 /// What `mir capability` refuses is the reason in the receipt of the bootstrap.
+#[cfg(unix)]
 #[test]
 fn a_bootstrap_tells_why_nothing_was_activated() {
     let console = Console::with_python(&format!("{VERSION}{LOUD}"));
@@ -606,6 +625,7 @@ fn a_bootstrap_tells_why_nothing_was_activated() {
     }
 }
 /// Blocks or takes an interrupt on this thread.
+#[cfg(unix)]
 fn interrupts(how: std::ffi::c_int) {
     // SAFETY: the set is initialised before it is used, and the old mask is not asked for.
     unsafe {
@@ -618,6 +638,7 @@ fn interrupts(how: std::ffi::c_int) {
 /// The harness runs a test beside its main thread, also with one test thread. A signal that the
 /// main thread takes can come one step later than the one that it belongs to. So in the program of
 /// a case only the thread of the case takes it, as in the console, which has one.
+#[cfg(unix)]
 extern "C" fn leave_interrupts_to_the_case() {
     if ["MIR_CASE_WORDS", "MIR_CASE_BOOTSTRAP"]
         .iter()
@@ -627,12 +648,14 @@ extern "C" fn leave_interrupts_to_the_case() {
     }
 }
 // SAFETY: both systems call each function of this section once before `main`.
+#[cfg(unix)]
 #[used]
 #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
 #[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__mod_init_func"))]
 static BEFORE_MAIN: extern "C" fn() = leave_interrupts_to_the_case;
 
 /// Not a test of its own: the program of a case of the bootstrap, as `bootstrap.py` for Python.
+#[cfg(unix)]
 #[test]
 fn bootstraps_where_a_case_says() {
     use handoff_packet::mir_cli::bootstrap as b;
@@ -658,6 +681,7 @@ fn bootstraps_where_a_case_says() {
     std::process::exit(0);
 }
 /// Not a test of its own: the program of a case with `stops`.
+#[cfg(unix)]
 #[test]
 fn stops_where_a_case_says() {
     if let Ok(words) = std::env::var("MIR_CASE_WORDS") {
@@ -668,6 +692,7 @@ fn stops_where_a_case_says() {
 /// An interrupt between the two files of `finalize`: the lock is active, the receipt is as before,
 /// the guard is gone and the program ends by the signal. The records `after-a-stop-between-the-
 /// files` hold what the next command says of that.
+#[cfg(unix)]
 #[test]
 fn a_stop_between_the_two_files() {
     let case = json!({"name": "", "remote": "A", "state": "attested", "edit": {},
@@ -684,6 +709,7 @@ fn a_stop_between_the_two_files() {
 }
 /// An apply that stops before any of its changes. The Python program made the same changes in the
 /// same order; what it left, and what the next commands say of it, is in the records.
+#[cfg(unix)]
 #[test]
 fn stops() {
     let native = Console::with_python(LOUD);
@@ -717,6 +743,7 @@ fn full(path: &str) -> String {
 }
 /// Bytes, modes and links are as before, and a file that the apply does not manage is not touched.
 /// The Python program gave its own mode to each file and made a file out of a foreign link.
+#[cfg(unix)]
 #[test]
 fn an_undo_gives_back_what_was_there() {
     let state = &remote().states["active"];
@@ -754,6 +781,7 @@ fn an_undo_gives_back_what_was_there() {
     }
 }
 /// A second fault, inside the undo: each other step is done, and the failed ones are named.
+#[cfg(unix)]
 #[test]
 fn an_undo_that_fails_goes_on() {
     let whole = stopped(json!({}));
@@ -834,6 +862,7 @@ fn an_undo_that_fails_goes_on() {
 }
 /// The running sessions of the account read the provider: a wrong backup does not cost them the new
 /// one. What follows the provider waits; the files of the project go back.
+#[cfg(unix)]
 #[test]
 fn a_backup_that_is_not_the_provider_of_before() {
     let backup = "cap/.active.previous";
@@ -861,6 +890,7 @@ fn a_backup_that_is_not_the_provider_of_before() {
 }
 /// The documents of before name the bytes of before, so the file that did not go back is a changed
 /// target of the next command.
+#[cfg(unix)]
 #[test]
 fn a_file_that_does_not_go_back_is_a_changed_target() {
     let agent = "project/.claude/agents/fixture-main.md";
@@ -886,6 +916,7 @@ fn a_file_that_does_not_go_back_is_a_changed_target() {
     assert_eq!(outcome["stderr"], format!("{told}{agent}\n"));
 }
 /// The lock is written, so the apply is done. An interrupt waits for the end of the cleanup.
+#[cfg(unix)]
 #[test]
 fn a_stop_during_the_cleanup() {
     let whole = stopped(json!({}));
@@ -987,6 +1018,7 @@ fn a_stop_during_the_cleanup() {
 }
 /// Somebody else works in the same folders. A retired file that is not the known one any more is
 /// not removed, and a folder that took the place of another one stays as it is.
+#[cfg(unix)]
 #[test]
 fn somebody_else_changes_something_meanwhile() {
     let retired = ".claude/commands/review.md";
@@ -1035,6 +1067,7 @@ fn somebody_else_changes_something_meanwhile() {
 }
 /// A runtime that waits for the network does not keep the status waiting. The record cannot hold
 /// it: the Python program had no limit.
+#[cfg(unix)]
 #[test]
 fn status_of_a_runtime_that_does_not_answer() {
     let case = json!({"name": "", "remote": "A", "state": "active", "argv": ["status", "--json"],
@@ -1060,12 +1093,12 @@ fn codex_is_asked_for_its_own_marketplace() {
 /// The place of the home without a name differs by system, so no record can hold it.
 #[test]
 fn status_of_the_usual_home() {
-    let cache = if cfg!(target_os = "macos") {
-        "Library/Caches"
-    } else {
-        ".cache"
+    let place = match std::env::consts::OS {
+        "macos" => "Library/Caches/mir",
+        "windows" => "AppData/Local/Mir",
+        _ => ".cache/mir",
     };
-    let guard = format!("user/{cache}/mir/capabilities/.apply.lock");
+    let guard = format!("user/{place}/capabilities/.apply.lock");
     let folders = Path::new(&guard)
         .ancestors()
         .map(|path| path.to_str().unwrap());
@@ -1078,6 +1111,53 @@ fn status_of_the_usual_home() {
     let outcome = Console::with_python(LOUD).run(&case);
     assert_eq!(outcome["stdout"]["json"]["reason"], "busy", "{outcome}");
 }
+/// Below `/dev/null` a Git for Windows looks on the disk, where every account may make the folder. A
+/// hook from there runs with the word that this program gave before, and not with the one of today.
+#[cfg(windows)]
+#[test]
+fn a_hook_below_dev_null_does_not_run() {
+    struct Planted(PathBuf);
+    impl Drop for Planted {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(self.0.join("null"));
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let disk = temp.path().ancestors().last().unwrap();
+    let planted = Planted(disk.join("dev"));
+    let folder = planted.0.join("null");
+    assert!(!folder.exists());
+    fs::create_dir_all(&folder).unwrap();
+    let hook = "#!/bin/sh\necho ran > \"$MIR_CASE_ROOT/hook-ran\"\n";
+    fs::write(folder.join("post-checkout"), hook).unwrap();
+
+    let ran = temp.path().join("hook-ran");
+    let git = |words: &[&str]| {
+        let mut git = Command::new(&remote().git);
+        git.args(["-c", "user.name=a", "-c", "user.email=a@example.invalid"]);
+        git.args(words).current_dir(temp.path());
+        let output = git.env("MIR_CASE_ROOT", temp.path()).output().unwrap();
+        assert!(output.status.success(), "{words:?}: {output:?}");
+    };
+    git(&["init", "--quiet"]);
+    git(&["commit", "--quiet", "--allow-empty", "-m", "a"]);
+    for (nothing, runs) in [
+        ("/dev/null", true),
+        (handoff_packet::project_path::NOTHING, false),
+    ] {
+        let _ = fs::remove_file(&ran);
+        let hooks = format!("core.hooksPath={nothing}");
+        git(&["-c", &hooks, "checkout", "--quiet", "--detach"]);
+        assert_eq!(ran.exists(), runs, "{nothing}");
+    }
+    let case = json!({"name": "", "remote": "A", "state": "clean", "argv": ["check", "--json"],
+        "edit": {}});
+    let outcome = Console::with_python(LOUD).run(&case);
+    assert_eq!(outcome["exit"], 0, "{outcome}");
+    assert_eq!(outcome["changes"], json!({}));
+}
+#[cfg(unix)]
 #[test]
 fn folders_of_a_cloud_service() {
     let folder = |parts: &[&str]| std::iter::once(&"/").chain(parts).collect::<PathBuf>();
@@ -1107,10 +1187,10 @@ fn fixture(name: &str) -> String {
     fs::read_to_string(path.join(name)).unwrap()
 }
 fn target() -> String {
-    let system = if cfg!(target_os = "macos") {
-        "Darwin"
-    } else {
-        "Linux"
+    let system = match std::env::consts::OS {
+        "macos" => "Darwin",
+        "windows" => "Windows",
+        _ => "Linux",
     };
     host_target(system, std::env::consts::ARCH).unwrap()
 }
@@ -1135,7 +1215,11 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
                         return;
                     };
                     let name = format!("{family}/{}", case["name"].as_str().unwrap());
-                    let mut expected = case.clone();
+                    if let Some(why) = case_system::left_out(&name, case) {
+                        println!("{name} did not run: {why}");
+                        continue;
+                    }
+                    let mut expected = case_system::case(case);
                     if let Some((_, exit, stderr)) = DIFFERS.iter().find(|row| row.0 == name) {
                         assert_ne!(
                             (&case["exit"], &case["stderr"]),
@@ -1304,12 +1388,12 @@ impl Remote {
     fn build() -> Self {
         let provider: Value = serde_json::from_str(&fixture("cases/provider.json")).unwrap();
         let home = tempfile::tempdir().unwrap();
-        let path = Command::new("git").arg("--exec-path").output().unwrap();
-        let git = Path::new(String::from_utf8(path.stdout).unwrap().trim()).join("git");
+        let git = case_system::git();
         let run = |cwd: &Path, args: &[&str]| {
             let mut command = Command::new(&git);
             command.args(args).current_dir(cwd).env_clear();
-            command.env("PATH", "/usr/bin:/bin").env("HOME", cwd);
+            command.envs(case_system::environment(cwd, "/usr/bin:/bin"));
+            command.env("HOME", cwd);
             command.env("GIT_CONFIG_NOSYSTEM", "1");
             command.env("GIT_CONFIG_GLOBAL", "/dev/null");
             for (name, value) in provider["identity"].as_object().unwrap() {
@@ -1360,12 +1444,11 @@ impl Remote {
                 let file = tree.join(path);
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
                 if mode == "120000" {
-                    symlink(text, file).unwrap();
+                    case_system::link(&text, &file);
                     continue;
                 }
                 fs::write(&file, &text).unwrap();
-                let bits = if mode == "100755" { 0o755 } else { 0o644 };
-                fs::set_permissions(&file, fs::Permissions::from_mode(bits)).unwrap();
+                case_system::set_mode(&file, &mode[3..]);
                 sources
                     .entry(text)
                     .or_default()
@@ -1376,6 +1459,10 @@ impl Remote {
             }
             run(&tree, &["init", "-q"]);
             run(&tree, &["add", "--all"]);
+            // Windows has no such mode on the disk.
+            for (path, _) in files.iter().filter(|row| row.1["mode"] == "100755") {
+                run(&tree, &["update-index", "--chmod=+x", path]);
+            }
             run(&tree, &["commit", "-q", "-m", name]);
             let commit = run(&tree, &["rev-parse", "HEAD"]).trim().to_owned();
             if let Some(recorded) = provider["commits"][name.as_str()].as_str() {
@@ -1390,11 +1477,7 @@ impl Remote {
             run(&bare, &["fetch", "-q", tree.to_str().unwrap(), &branch]);
             commits.insert(name.clone(), commit);
         }
-        let platform = if cfg!(target_os = "macos") {
-            "macos"
-        } else {
-            "linux"
-        };
+        let platform = std::env::consts::OS;
         let mut tokens: Vec<_> = [
             (commits["hooks"].clone(), "<commit:hooks>"),
             (commits["native"].clone(), "<commit:native>"),
@@ -1424,6 +1507,7 @@ impl Remote {
             }
         }
         let client = home.path().join("client");
+        let client = client.with_extension(std::env::consts::EXE_EXTENSION);
         let compiled = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
             .env("RUSTUP_AUTO_INSTALL", "0")
             .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -1450,7 +1534,7 @@ impl Remote {
         for (value, token) in &self.tokens {
             text = text.replace(token, value);
         }
-        text.replace("<root>", root.to_str().unwrap())
+        case_system::text(&text, root)
     }
 }
 
@@ -1497,10 +1581,6 @@ fn walk(root: &Path) -> Vec<PathBuf> {
         })
         .collect()
 }
-fn mode(path: &Path) -> String {
-    format!("{:o}", fs::symlink_metadata(path).unwrap().mode() & 0o7777)
-}
-
 /// A recorded stand-in knows the list of packages by the words of the Python program. The console
 /// puts the name of the marketplace behind them.
 fn heard(text: &str, now: bool) -> String {
@@ -1513,14 +1593,17 @@ fn heard(text: &str, now: bool) -> String {
 
 /// Replaces the root, random names, new times and bindings; equal values keep one token.
 struct Cleaner {
+    root: PathBuf,
     known: String,
     tokens: Vec<(String, String)>,
 }
 impl Cleaner {
     fn new(root: &Path, known: String) -> Self {
-        let mut tokens = vec![(root.to_str().unwrap().to_owned(), "<root>".to_owned())];
-        tokens.extend(remote().tokens.iter().cloned());
-        Self { known, tokens }
+        Self {
+            root: root.into(),
+            known,
+            tokens: remote().tokens.clone(),
+        }
     }
     fn learn(&mut self, kind: &str, values: impl IntoIterator<Item = String>) {
         for value in values {
@@ -1564,7 +1647,7 @@ impl Cleaner {
         }
     }
     fn clean(&self, text: &str) -> String {
-        let text = &heard(text, false);
+        let mut text = case_system::recorded(&heard(text, false), &self.root);
         static RANDOM: OnceLock<[(Regex, &str); 4]> = OnceLock::new();
         let random = RANDOM.get_or_init(|| {
             [
@@ -1578,7 +1661,6 @@ impl Cleaner {
             ]
             .map(|(pattern, name)| (Regex::new(pattern).unwrap(), name))
         });
-        let mut text = text.to_owned();
         for (pattern, name) in random {
             text = pattern.replace_all(&text, *name).into_owned();
         }
@@ -1592,7 +1674,7 @@ impl Cleaner {
 fn read(root: &Path, cleaner: &Cleaner) -> Tree {
     let mut tree = Tree::new();
     for path in walk(root) {
-        let relative = path.strip_prefix(root).unwrap().to_str().unwrap();
+        let relative = &case_system::name(path.strip_prefix(root).unwrap());
         let first = relative.split('/').next().unwrap();
         if UNRECORDED.contains(&first) || relative == MARKER {
             continue;
@@ -1601,11 +1683,11 @@ fn read(root: &Path, cleaner: &Cleaner) -> Tree {
             let link = fs::read_link(&path).unwrap();
             json!(format!("link {}", cleaner.clean(link.to_str().unwrap())))
         } else if path.is_dir() {
-            json!(format!("dir {}", mode(&path)))
+            json!(format!("dir {}", case_system::mode(&path)))
         } else {
             match fs::read(&path) {
-                Ok(bytes) => content(relative, &mode(&path), bytes, cleaner),
-                Err(_) => json!({"mode": mode(&path), "text": null}),
+                Ok(bytes) => content(relative, &case_system::mode(&path), bytes, cleaner),
+                Err(_) => json!({"mode": case_system::mode(&path), "text": null}),
             }
         };
         tree.insert(cleaner.clean(relative), entry);
@@ -1635,20 +1717,16 @@ fn content(relative: &str, mode: &str, bytes: Vec<u8>, cleaner: &Cleaner) -> Val
     }
 }
 fn write(root: &Path, tree: &Tree) {
-    let set_mode = |path: &Path, mode: &str| {
-        let bits = u32::from_str_radix(mode, 8).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
-    };
     let remote = remote();
-    let mut folders = Vec::new();
+    let (mut folders, mut links) = (Vec::new(), Vec::new());
     for (relative, entry) in tree {
-        let path = root.join(relative);
+        let path = case_system::place(root, relative, entry);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let parts: Vec<_> = entry.as_str().unwrap_or("").splitn(3, ' ').collect();
         let (mode, text) = match parts[..] {
             ["link", ..] => {
                 let link = &entry.as_str().unwrap()[5..];
-                symlink(remote.expand(link, root), path).unwrap();
+                links.push((remote.expand(link, root), path));
                 continue;
             }
             ["dir", mode] => {
@@ -1671,7 +1749,7 @@ fn write(root: &Path, tree: &Tree) {
             _ => {
                 let text = |text: &str| remote.expand(text, root).into_bytes();
                 let body = match entry.get("json") {
-                    Some(value) => text(&dumped(value)),
+                    Some(value) => text(&dumped(&case_system::document(value, root))),
                     None if entry["base64"] == BASE64 => BYTE.to_vec(),
                     None => text(&heard(entry["text"].as_str().unwrap(), true)),
                 };
@@ -1679,10 +1757,14 @@ fn write(root: &Path, tree: &Tree) {
             }
         };
         fs::write(&path, text).unwrap();
-        set_mode(&path, mode);
+        case_system::set_mode(&path, mode);
+    }
+    // Windows has to know what a link leads to.
+    for (to, path) in links {
+        case_system::link(&to, &path);
     }
     for (path, mode) in folders.iter().rev() {
-        set_mode(path, mode);
+        case_system::set_mode(path, mode);
     }
 }
 
@@ -1693,9 +1775,11 @@ fn write_marker(cap: &Path, generation: &Value) {
         .as_str()
         .or(generation.as_str())
         .unwrap();
-    let identity = |path: &Path| match fs::metadata(path) {
-        Ok(info) => json!({"device": info.dev(), "inode": info.ino()}),
-        Err(_) => Value::Null,
+    let identity = |path: &Path| match reader::identity(path) {
+        Some((device, inode)) => {
+            serde_json::from_str(&format!("{{\"device\": {device}, \"inode\": {inode}}}")).unwrap()
+        }
+        None => Value::Null,
     };
     let digest = |name: &str| fs::read(cap.join(name)).ok().map(|bytes| sha256(&bytes));
     let mut record = json!({"schema_version": 1, "home": identity(cap), "epoch": "a".repeat(32)});
@@ -1727,8 +1811,7 @@ fn write_marker(cap: &Path, generation: &Value) {
         fs::hard_link(&marker, cap.with_file_name("bin").join("marker")).unwrap();
     }
     let mode = generation["mode"].as_str().unwrap_or("600");
-    let mode = u32::from_str_radix(mode, 8).unwrap();
-    fs::set_permissions(marker, fs::Permissions::from_mode(mode)).unwrap();
+    case_system::set_mode(&marker, mode);
 }
 
 /// The one JSON document of standard output as data, with the form it was printed in.
@@ -1753,6 +1836,7 @@ struct Console {
     stopping: PathBuf,
 }
 impl Console {
+    #[cfg(unix)]
     fn new() -> Self {
         let python = repository().join(".venv/bin/python");
         assert!(
@@ -1763,12 +1847,14 @@ impl Console {
         Self::with_python(&format!("exec '{}' \"$@\"\n", python.display()))
     }
     /// The Python program in place of the console.
+    #[cfg(unix)]
     fn python() -> Self {
         let python = repository().join(".venv/bin/python");
         let entry = repository().join("tests/fixtures/capability_port/python.py");
         let (python, entry) = (python.display(), entry.display());
         Self::with_program(&format!("exec '{python}' '{entry}' \"$@\"\n"))
     }
+    #[cfg(unix)]
     fn with_program(script: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let program = folder.path().join("mir");
@@ -1776,6 +1862,20 @@ impl Console {
         fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
         Self::in_folder(folder)
     }
+    #[cfg(windows)]
+    fn with_python(_: &str) -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let [program, python] = ["mir.exe", "python.exe"].map(|name| folder.path().join(name));
+        fs::copy(env!("CARGO_BIN_EXE_mir"), &program).unwrap();
+        // It says that it was started, as `LOUD` does.
+        fs::copy(&remote().client, python).unwrap();
+        Self {
+            folder,
+            stopping: program.clone(),
+            program,
+        }
+    }
+    #[cfg(unix)]
     fn with_python(script: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         shared_program::link(env!("CARGO_BIN_EXE_mir"), folder.path().join("mir"));
@@ -1784,6 +1884,7 @@ impl Console {
         fs::set_permissions(python, fs::Permissions::from_mode(0o755)).unwrap();
         Self::in_folder(folder)
     }
+    #[cfg(unix)]
     fn in_folder(folder: tempfile::TempDir) -> Self {
         let (program, stopping) = (folder.path().join("mir"), folder.path().join("stopping"));
         let test = std::env::current_exe().unwrap();
@@ -1811,24 +1912,22 @@ impl Console {
     }
 
     fn run(&self, case: &Value) -> Value {
-        let remote = remote();
+        let (remote, case) = (remote(), &case_system::case(case));
         let temp = tempfile::tempdir().unwrap();
-        let root = &temp.path().canonicalize().unwrap();
+        let root = &case_system::whole(temp.path());
         let text = |key: &str| case[key].as_str();
-        let state = applied(&remote.states[text("state").unwrap()], &case["edit"]);
+        let state = &remote.states[text("state").unwrap()];
+        let state = case_system::case(&json!(applied(state, &case["edit"])));
+        let state = object(&state);
         write(root, &state);
         fs::create_dir(root.join("bin")).unwrap();
         for name in ["git", "claude", "codex"] {
             if strings(&case["without"]).any(|missing| missing == name) {
                 continue;
             }
-            shared_program::link(&remote.client, root.join("bin").join(name));
+            case_system::install(&remote.client, &root.join("bin"), name);
         }
-        let copy = Command::new("/bin/cp")
-            .arg("-R")
-            .args([remote.home.path().join("bare"), root.join("source.git")])
-            .status();
-        assert!(copy.unwrap().success());
+        case_system::copy(&remote.home.path().join("bare"), &root.join("source.git"));
         let main = &remote.commits[text("remote").unwrap()];
         fs::write(root.join("source.git/refs/heads/main"), format!("{main}\n")).unwrap();
         fs::write(root.join("calls.log"), "").unwrap();
@@ -1847,10 +1946,7 @@ impl Console {
         let cwd = root.join(text("cwd").unwrap_or("project"));
         let console = &self.program;
         let run = |program: &Path, argv: &Value, stops: Option<&Value>| {
-            // The record was made with this umask; the program follows the signal of its child.
-            let mut command = Command::new("/bin/sh");
-            command.args(["-c", "umask 022; exec \"$0\" \"$@\""]);
-            command.arg(program);
+            let mut command = case_system::program(program);
             command.arg(text("command").unwrap_or("capability"));
             command.args(strings(argv).map(|word| remote.expand(word, root)));
             command.current_dir(&cwd).env_clear();
@@ -1924,11 +2020,11 @@ impl Console {
         }
         for path in walk(root) {
             if path.is_dir() && !path.is_symlink() {
-                fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+                case_system::set_mode(&path, "755");
             }
         }
         json!({
-            "exit": output.status.code().unwrap_or_else(|| -output.status.signal().unwrap()),
+            "exit": case_system::exit(output.status),
             // A program that is a test here has the first words of the harness in front.
             "stdout": printed(&cleaner.clean(out.trim_start_matches("\nrunning 1 test\n"))),
             "stderr": cleaner.clean(&err),
@@ -1959,7 +2055,7 @@ fn environment(root: &Path, extra: &Value) -> BTreeMap<String, String> {
         // The program finds the account record without HOME, so a case always names its own.
         ("MIR_LOCAL_SOURCE", below("local-source.json")),
         ("TMPDIR", below("tmp")),
-        ("PATH", format!("{}:/usr/bin:/bin", below("bin"))),
+        ("PATH", "<root>/bin:/usr/bin:/bin".into()),
         ("LANG", "C.UTF-8".into()),
         ("HTTPS_PROXY", proxy.clone()),
         ("HTTP_PROXY", proxy),
@@ -1975,15 +2071,21 @@ fn environment(root: &Path, extra: &Value) -> BTreeMap<String, String> {
     .into();
     for (name, value) in extra.as_object().into_iter().flatten() {
         match value.as_str() {
-            Some(text) => environment.insert(name.clone(), remote().expand(text, root)),
+            Some(text) => environment.insert(name.clone(), text.into()),
             None => environment.remove(name),
         };
     }
+    let path = environment.remove("PATH").unwrap_or_default();
+    for value in environment.values_mut() {
+        *value = remote().expand(value, root);
+    }
+    environment.extend(case_system::environment(root, &path));
     environment
 }
 
 /// The native console in this process, with a host that notes each change among the program calls,
 /// as `stops.py` does for the Python program, and stops where the case says.
+#[cfg(unix)]
 mod stop {
     use handoff_packet::mir_cli::{
         bootstrap::{CommandOutput, CommandRequest, Error, Host, ProductionHost},

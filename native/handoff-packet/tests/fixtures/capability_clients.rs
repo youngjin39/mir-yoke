@@ -19,6 +19,10 @@ fn main() {
     if name == "git" {
         git(&words);
     }
+    if name == "python" {
+        eprintln!("Python started");
+        exit(97);
+    }
     if let Err(error) = client(name, words) {
         eprintln!("the stand-in failed: {error}");
         exit(1);

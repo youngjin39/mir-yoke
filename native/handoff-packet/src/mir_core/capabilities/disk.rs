@@ -4,13 +4,13 @@
 use super::files::{private_folder, refused};
 use super::reader::found;
 use super::runtime;
-use super::system::{Access, Interrupt, access, give};
+use super::system::{Access, Interrupt, access, fill};
 use crate::executor_brief_profile::python_os_error_message as told;
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::Value;
 use std::{
     fs,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -95,12 +95,11 @@ impl<H: Host> Disk<'_, H> {
         let write = || {
             fs::create_dir_all(parent)?;
             let file = tempfile::Builder::new();
-            let mut file = { file }
+            let file = { file }
                 .prefix(&format!(".{name}."))
                 .rand_bytes(8)
                 .tempfile_in(parent)?;
-            file.write_all(body)?;
-            give(file.path(), file.as_file(), access)?;
+            fill(file.path(), file.as_file(), body, access)?;
             file.as_file().sync_all()?;
             file.persist(path).map_err(|error| error.error)
         };

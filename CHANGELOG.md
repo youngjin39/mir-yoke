@@ -249,6 +249,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `docs/` or `tasks/`. A document below `docs/_archive/` is never ingested there either.
 - On Windows a link in the place of the file of `api_key_settings_path` is refused, as on the other systems. The key was read
   through it. `mir context sync` on a linked `memory.db` keeps the files of SQLite beside the real database.
+- On Windows `mir capability` answers again: `status`, `check` and every other command without `--apply`. What would
+  write, a command with `--apply`, is refused there with one line. The state lies where the Python program had it, in
+  `%LOCALAPPDATA%\Mir\capabilities`, and what that program wrote is read. Not tried on a computer of a user.
+- On Windows a Git that Mir starts looks for hooks in no folder of the disk. `core.hooksPath=/dev/null` means the folder
+  `\dev\null` of the drive there, which another account may make, and a hook from it would run.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;
   Codex asks for the approval of the changed hooks once. Claude Code needs Git for Windows for the hooks.
 - `mir init account apply` replaces an entry of a hook that has the same command and only another matcher or time limit. It added a

@@ -47,6 +47,18 @@ pub(crate) fn owned(info: &std::fs::Metadata) -> bool {
     crate::guard_record_identity::uids().is_some_and(|(real, _)| info.uid() == real)
 }
 
+/// Is a file private with these rights? The control bits have to say that a list is there and that
+/// nothing comes from the folder above. An entry is its kind, and whether it is for the account, the
+/// system or the administrators.
+#[cfg(any(windows, test))]
+fn private(control: u16, entries: Option<&[(u8, bool)]>) -> bool {
+    const PRESENT_AND_PROTECTED: u16 = 0x0004 | 0x1000;
+    const ALLOWED: u8 = 0;
+    let sound = |&(kind, trusted): &(u8, bool)| kind == ALLOWED && trusted;
+    control & PRESENT_AND_PROTECTED == PRESENT_AND_PROTECTED
+        && entries.is_some_and(|entries| entries.iter().all(sound))
+}
+
 #[cfg(windows)]
 pub(crate) use windows::{close_folder, is_closed, is_own, is_private, make_closed, open_rights};
 
@@ -65,11 +77,12 @@ mod windows {
             ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx,
             Authorization::{GetSecurityInfo, SE_FILE_OBJECT, SetSecurityInfo},
             CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetLengthSid,
-            GetTokenInformation, InitializeAcl, InitializeSecurityDescriptor, IsWellKnownSid,
-            OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
-            PSID, SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
+            GetSecurityDescriptorControl, GetTokenInformation, InitializeAcl,
+            InitializeSecurityDescriptor, IsWellKnownSid, OBJECT_INHERIT_ACE,
+            OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSID,
+            SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
             SetSecurityDescriptorControl, SetSecurityDescriptorDacl, TOKEN_USER, TokenUser,
-            WinBuiltinAdministratorsSid,
+            WinBuiltinAdministratorsSid, WinLocalSystemSid,
         },
         Storage::FileSystem::{
             CreateDirectoryW, FILE_ALL_ACCESS, FILE_FLAG_BACKUP_SEMANTICS,
@@ -181,14 +194,16 @@ mod windows {
     /// The owner may always change the list, so it has to be this account or the administrators,
     /// who own what an elevated account makes.
     pub(crate) fn is_closed(folder: &Path) -> bool {
-        open_rights(folder).is_ok_and(|folder| is_private(&folder))
+        let rights = open_rights(folder).ok().and_then(|folder| rights(&folder));
+        rights.is_some_and(|rights| rights.own && rights.alone)
     }
     /// The file or folder itself, only to ask whose it is and who may open it.
     pub(crate) fn open_rights(path: &Path) -> io::Result<File> {
         open(path, READ_CONTROL)
     }
+    /// An older program let the system and the administrators in as well.
     pub(crate) fn is_private(file: &File) -> bool {
-        rights(file).is_some_and(|rights| rights.own && rights.alone)
+        rights(file).is_some_and(|rights| rights.own && rights.private)
     }
     pub(crate) fn is_own(file: &File) -> bool {
         rights(file).is_some_and(|rights| rights.own)
@@ -199,6 +214,8 @@ mod windows {
         own: bool,
         /// The list has one entry, which lets the account in.
         alone: bool,
+        /// See `private`.
+        private: bool,
     }
     fn rights(file: &File) -> Option<Rights> {
         let account = Account::own().ok()?;
@@ -220,22 +237,40 @@ mod windows {
             return None;
         }
         // SAFETY: owner and list lead into `held`, which lives until the end of the block. An
-        // absent list, which lets everybody in, is not read, and an entry is read only after its
-        // kind was compared.
+        // absent list, which lets everybody in, is not read, and the name in an entry is read only
+        // after its kind was compared.
         unsafe {
             let own = EqualSid(owner, account.name()) != 0
                 || IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0;
-            let mut entry = null_mut();
-            let one = !list.is_null() && (*list).AceCount == 1 && GetAce(list, 0, &mut entry) != 0;
-            let entry: *const ACCESS_ALLOWED_ACE = entry.cast();
-            let alone = one
-                && u32::from((*entry).Header.AceType) == ACCESS_ALLOWED_ACE_TYPE
-                && EqualSid(
-                    (&raw const (*entry).SidStart).cast_mut().cast(),
-                    account.name(),
-                ) != 0;
+            let (mut control, mut revision) = (0, 0);
+            let known = GetSecurityDescriptorControl(held, &mut control, &mut revision) != 0;
+            let (mut entries, mut ours) = (Vec::new(), 0);
+            let count = if list.is_null() { 0 } else { (*list).AceCount };
+            for at in 0..u32::from(count) {
+                let mut entry = null_mut();
+                if GetAce(list, at, &mut entry) == 0 {
+                    break;
+                }
+                let entry: *const ACCESS_ALLOWED_ACE = entry.cast();
+                let kind = (*entry).Header.AceType;
+                let name = (&raw const (*entry).SidStart).cast_mut().cast();
+                let allows = u32::from(kind) == ACCESS_ALLOWED_ACE_TYPE;
+                let account = allows && EqualSid(name, account.name()) != 0;
+                let system = || {
+                    [WinLocalSystemSid, WinBuiltinAdministratorsSid]
+                        .iter()
+                        .any(|known| IsWellKnownSid(name, *known) != 0)
+                };
+                ours += usize::from(account);
+                entries.push((kind, account || allows && system()));
+            }
             LocalFree(held);
-            Some(Rights { own, alone })
+            let whole = known && entries.len() == usize::from(count);
+            Some(Rights {
+                own,
+                alone: whole && entries.len() == 1 && ours == 1,
+                private: whole && private(control, (!list.is_null()).then_some(&entries[..])),
+            })
         }
     }
 
@@ -259,6 +294,83 @@ mod windows {
             assert!(!is_closed(&open));
             close_folder(&open).unwrap();
             assert!(is_closed(&open));
+        }
+
+        /// The lists are made by a tool of Windows, so that this program does not judge its own.
+        #[test]
+        fn a_file_is_private_with_the_account_the_system_and_the_administrators() {
+            let tree = tempfile::tempdir().unwrap();
+            let own = format!("{}:F", std::env::var("USERNAME").unwrap());
+            let [system, administrators] = ["*S-1-5-18:F", "*S-1-5-32-544:F"];
+            for (at, (words, expected, alone)) in [
+                (vec!["/grant:r", &own], true, true),
+                (vec!["/grant:r", &own, "/grant:r", system], true, false),
+                (vec!["/grant:r", &own, system, administrators], true, false),
+                (vec!["/grant:r", &own, "*S-1-1-0:R"], false, false),
+                (vec!["/grant:r", &own, "*S-1-5-32-545:R"], false, false),
+                (
+                    vec!["/grant:r", &own, "/deny", "*S-1-5-32-546:R"],
+                    false,
+                    false,
+                ),
+                (vec![], false, false),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let path = tree.path().join(at.to_string());
+                let file = File::create_new(&path).unwrap();
+                if !words.is_empty() {
+                    let icacls = std::process::Command::new("icacls")
+                        .arg(&path)
+                        .arg("/inheritance:r")
+                        .args(&words)
+                        .output()
+                        .unwrap();
+                    assert!(icacls.status.success(), "{words:?}: {icacls:?}");
+                }
+                drop(file);
+                let file = File::open(&path).unwrap();
+                assert_eq!(
+                    (is_private(&file), is_closed(&path)),
+                    (expected, alone),
+                    "{words:?}"
+                );
+                close_folder(&path).unwrap();
+                assert!(is_private(&file) && is_closed(&path), "{words:?}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::private;
+
+    /// What the Python program answered; `true` is the account, the system or the administrators.
+    #[test]
+    fn a_private_file_is_that_of_python() {
+        let account = [(0, true)];
+        for (control, entries, expected) in [
+            (0x9004, Some(&account[..]), true),
+            (0x1004, Some(&account), true),
+            (0x8004, Some(&account), false),
+            (0x9000, Some(&account), false),
+            (0x0004, Some(&account), false),
+            (0x9004, None, false),
+            (0x9004, Some(&[]), true),
+            (0x9004, Some(&[(0, true), (0, true), (0, true)]), true),
+            (0x9004, Some(&[(0, true), (0, false)]), false),
+            (0x9004, Some(&[(1, false), (0, true)]), false),
+            (0x9004, Some(&[(1, true)]), false),
+            (0x9004, Some(&[(5, true)]), false),
+            (0x9004, Some(&[(9, true)]), false),
+        ] {
+            assert_eq!(
+                private(control, entries),
+                expected,
+                "{control:x} {entries:?}"
+            );
         }
     }
 }

@@ -5,7 +5,11 @@ use super::files::object;
 use crate::adoption_fs;
 use crate::private_access;
 use crate::python_json::{Number, Value};
-use std::{fs, io, path::Path};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
 
 /// The disk and the number of a file or a folder there.
 pub type Identity = (u64, u128);
@@ -119,7 +123,9 @@ mod access {
     pub fn access(_: &Path, info: &fs::Metadata) -> Access {
         info.permissions().mode() & 0o7777
     }
-    pub fn give(_: &Path, file: &fs::File, access: Access) -> io::Result<()> {
+    /// Writes a new file, which only the account can open until it has its access.
+    pub fn fill(_: &Path, mut file: &fs::File, body: &[u8], access: Access) -> io::Result<()> {
+        file.write_all(body)?;
         file.set_permissions(fs::Permissions::from_mode(access))
     }
 }
@@ -132,17 +138,17 @@ mod access {
     pub const NEW: Access = false;
     pub const PRIVATE: Access = true;
     pub fn access(path: &Path, _: &fs::Metadata) -> Access {
-        private_access::is_closed(path)
+        private_access::open_rights(path).is_ok_and(|file| private_access::is_private(&file))
     }
-    pub fn give(path: &Path, _: &fs::File, access: Access) -> io::Result<()> {
+    /// Writes a new file. It has the rights of its folder, so a private one is closed before.
+    pub fn fill(path: &Path, mut file: &fs::File, body: &[u8], access: Access) -> io::Result<()> {
         if access {
-            private_access::close_folder(path)
-        } else {
-            Ok(())
+            private_access::close_folder(path)?;
         }
+        file.write_all(body)
     }
 }
-pub use access::{Access, NEW, PRIVATE, access, give};
+pub use access::{Access, NEW, PRIVATE, access, fill};
 
 /// Ctrl-C while files change hands: it is noted, and acts when they are in order again.
 pub struct Interrupt(#[cfg(unix)] libc::sighandler_t);
@@ -231,7 +237,8 @@ mod tests {
         let held = || access(&path, &path.symlink_metadata().unwrap());
         assert!(!read().is_private());
         assert_ne!(held(), PRIVATE);
-        give(&path, &file, PRIVATE).unwrap();
+        fill(&path, &file, b"text", PRIVATE).unwrap();
+        assert_eq!(read().bytes, b"text");
         assert!(read().is_private());
         assert_eq!(held(), PRIVATE);
         let private = private_folder("a-", tree.path()).unwrap();

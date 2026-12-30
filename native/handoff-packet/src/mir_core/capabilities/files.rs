@@ -80,24 +80,19 @@ pub fn private_folder(prefix: &str, parent: &Path) -> io::Result<tempfile::TempD
     crate::private_access::close_folder(folder.path())?;
     Ok(folder)
 }
-/// Fresh bytes as hexadecimal text. The standard library gives the ones of Windows only as the keys
-/// of a hasher, 128 bits.
-#[cfg(windows)]
-pub fn random(bytes: usize) -> Result<String, Error> {
-    use std::hash::{BuildHasher, Hasher, RandomState};
-    let fresh = |_| format!("{:016x}", RandomState::new().build_hasher().finish());
-    let mut held: String = (0..bytes.div_ceil(8)).map(fresh).collect();
-    held.truncate(2 * bytes);
-    Ok(held)
-}
 /// Fresh bytes of the system as hexadecimal text.
-#[cfg(unix)]
 pub fn random(bytes: usize) -> Result<String, Error> {
-    let source = Path::new("/dev/urandom");
     let mut held = vec![0; bytes];
-    let read =
-        fs::File::open(source).and_then(|mut file| io::Read::read_exact(&mut file, &mut held));
-    read.map_err(|error| failed(source, &error))?;
+    #[cfg(unix)]
+    {
+        let source = Path::new("/dev/urandom");
+        let read =
+            fs::File::open(source).and_then(|mut file| io::Read::read_exact(&mut file, &mut held));
+        read.map_err(|error| failed(source, &error))?;
+    }
+    #[cfg(windows)]
+    getrandom::fill(&mut held)
+        .map_err(|error| fault(format!("the system gives no random bytes: {error}")))?;
     Ok(held.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 

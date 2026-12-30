@@ -1,7 +1,7 @@
 //! Protocol 1 port of the pinned incomplete-bootstrap shell policy.
 //! External payload/manifest objects tolerate unknown fields, as jq does.
 use crate::bootstrap_state::{central_context, linked, logical_directory, read_json, regular};
-use crate::project_path::below;
+use crate::project_path::{NOTHING, below};
 use regex::Regex;
 use serde_json::Value;
 use std::{
@@ -151,11 +151,11 @@ fn git_output(root: &Path, args: &[&str], safe: bool) -> Option<std::process::Ou
     if safe {
         command.args([
             "-c",
-            "core.hooksPath=/dev/null",
+            &format!("core.hooksPath={NOTHING}"),
             "-c",
             "core.fsmonitor=false",
             "-c",
-            "core.attributesFile=/dev/null",
+            &format!("core.attributesFile={NOTHING}"),
         ]);
     }
     command

@@ -5,6 +5,10 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{Duration, Instant};
 
+/// The file without a line and the folder without a hook. On Windows what stands below `/dev/null` is
+/// on the disk, in a folder that every account may make.
+const NOTHING: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 pub enum Query<'a> {
     Head,
     Status,
@@ -351,9 +355,9 @@ pub fn run(io: &mut Guard, query: Query<'_>) -> Result<Option<Value>, &'static s
             "-c",
             "core.untrackedCache=false",
             "-c",
-            "core.hooksPath=/dev/null",
+            &format!("core.hooksPath={NOTHING}"),
             "-c",
-            "core.attributesFile=/dev/null",
+            &format!("core.attributesFile={NOTHING}"),
             "-c",
             "submodule.recurse=false",
             "-C",
@@ -366,8 +370,8 @@ pub fn run(io: &mut Guard, query: Query<'_>) -> Result<Option<Value>, &'static s
         .env_clear()
         .envs([
             ("GIT_CONFIG_NOSYSTEM", "1"),
-            ("GIT_CONFIG_SYSTEM", "/dev/null"),
-            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_CONFIG_SYSTEM", NOTHING),
+            ("GIT_CONFIG_GLOBAL", NOTHING),
             ("GIT_ATTR_NOSYSTEM", "1"),
             ("GIT_TERMINAL_PROMPT", "0"),
         ]);
