@@ -1,7 +1,7 @@
 //! Shipped copies of the local guard: the public index of every published version, and an extra
 //! index the caller may supply in the same row format.
 
-use super::convert::{GENERATED, MAX_BYTES, SCANNED, directory, read_file};
+use super::convert::{GENERATED, MAX_BYTES, SCANNED, directory, display_path, read_file};
 use super::registrations::GUARD;
 use super::{
     Conversion, ConversionNote, ConversionOperation, GUARD_SCRIPT, LOCAL_SETTINGS, Refusal,
@@ -284,12 +284,12 @@ fn callers(
             // A link is not followed: like a file that cannot be read, it may name any helper.
             None => match read_file(root, &path) {
                 Ok(bytes) => bytes,
-                Err(_) => return (stays, Some(path.display().to_string())),
+                Err(_) => return (stays, Some(display_path(&path))),
             },
         };
         if let Some(bytes) = bytes {
             stays.push((
-                path.display().to_string(),
+                display_path(&path),
                 String::from_utf8_lossy(&bytes).into_owned(),
             ));
         }
@@ -313,7 +313,7 @@ impl Walk<'_> {
             Ok(None) => return,
             // A link, a file where a folder belongs on the way, or a folder that cannot be listed.
             Err(refusal) => {
-                let at = refusal.path.unwrap_or_else(|| dir.display().to_string());
+                let at = refusal.path.unwrap_or_else(|| display_path(dir));
                 self.unreadable = Some(at);
                 return;
             }
@@ -323,7 +323,7 @@ impl Walk<'_> {
             let metadata = match fs::symlink_metadata(self.root.join(&path)) {
                 Ok(metadata) => metadata,
                 Err(_) => {
-                    self.unreadable = Some(path.display().to_string());
+                    self.unreadable = Some(display_path(&path));
                     return;
                 }
             };
@@ -333,19 +333,19 @@ impl Walk<'_> {
                     self.visit(&path, depth - 1, kind);
                 } else if executable && !walked(&path) {
                     // Below the depth bound a script may still call a helper.
-                    self.unreadable = Some(path.display().to_string());
+                    self.unreadable = Some(display_path(&path));
                 }
             } else if file_type.is_file() {
                 if wanted(&path, kind) {
                     if self.files.len() == CALLER_LIMIT || metadata.len() > MAX_BYTES {
-                        self.unreadable = Some(path.display().to_string());
+                        self.unreadable = Some(display_path(&path));
                         return;
                     }
                     self.files.push(path);
                 }
             } else if wanted(&path, kind) || (depth > 0 && file_type.is_symlink()) {
                 // A link (to a file, or to a folder the walk would enter) is not followed.
-                self.unreadable = Some(path.display().to_string());
+                self.unreadable = Some(display_path(&path));
             }
             if self.unreadable.is_some() {
                 return;

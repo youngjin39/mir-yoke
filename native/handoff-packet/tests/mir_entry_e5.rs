@@ -3,8 +3,6 @@ use std::{fs, process::Command};
 
 #[path = "support/parent_help.rs"]
 mod parent_help;
-#[path = "support/unify2_s6.rs"]
-mod platform;
 
 #[test]
 fn context_sync_console() {
@@ -57,15 +55,12 @@ fn check_record(i: usize, r: &Value) {
     };
     assert_eq!(
         normalize(out.stdout),
-        platform::expected_text(
-            &parent_help::stdout(r["stdout"].as_str().unwrap()),
-            cfg!(windows)
-        ),
+        parent_help::stdout(r["stdout"].as_str().unwrap()),
         "stdout {i}"
     );
     assert_eq!(
         normalize(out.stderr),
-        platform::expected_text(r["stderr"].as_str().unwrap(), cfg!(windows)),
+        r["stderr"].as_str().unwrap(),
         "stderr {i}"
     );
     if [14, 16].contains(&i) {

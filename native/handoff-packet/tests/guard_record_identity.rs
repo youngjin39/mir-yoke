@@ -150,6 +150,18 @@ fn guard_machine_id_becomes_the_same_token_form() {
     }
 }
 
+/// The one test that reads the real source: a wrong path would leave Linux without any record. It
+/// compares, and prints nothing of the machine.
+#[cfg(target_os = "linux")]
+#[test]
+fn guard_host_of_linux_is_the_machine_id_of_the_system() {
+    let place = ["/etc/machine-id", "/var/lib/dbus/machine-id"]
+        .into_iter()
+        .find_map(|path| machine_id_text(&std::fs::read_to_string(path).ok()?));
+    let host = host_identity(Duration::from_secs(1)).map(|found| found.host_id);
+    assert!(host == place.and_then(|text| host_token(&text)));
+}
+
 /// Only a zero wait is used here: any other wait would read the real device identifier.
 #[test]
 fn guard_host_identity_none_for_zero_wait() {

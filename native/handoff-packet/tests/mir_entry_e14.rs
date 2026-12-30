@@ -1,3 +1,5 @@
+#[path = "support/line_ends.rs"]
+mod line_ends;
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
 #[cfg(windows)]
@@ -162,6 +164,7 @@ fn frozen_bootstrap_adoption_public() {
         serde_json::from_str(include_str!("fixtures/y-e14.json")).unwrap()
     };
     assert_eq!(records.len(), 42);
+    let records = line_ends::streams(records);
     let mut failures = Vec::new();
     let temporary_name = regex::Regex::new(r"\.bootstrap-receipt\.json\.[^']+").unwrap();
     for r in records {

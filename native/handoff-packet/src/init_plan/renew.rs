@@ -247,7 +247,7 @@ impl Created {
                 if pinned.object_identity(true)?.is_none() {
                     return Err(io::Error::other(format!(
                         "{} is not a folder",
-                        relative.display()
+                        super::convert::display_path(relative)
                     )));
                 }
             }

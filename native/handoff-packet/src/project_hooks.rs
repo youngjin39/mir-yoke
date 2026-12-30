@@ -25,6 +25,7 @@ use handoff_packet::plugin_pre_tool_entry::{
     self, Declared, Service, declared, direct_project, plugin_opted_in, plugin_project,
     read_harness_object,
 };
+use handoff_packet::windows_path::shown;
 use std::{
     env,
     ffi::OsString,
@@ -127,7 +128,7 @@ fn run_compact_job(job: &str, plugin_project: Option<PathBuf>) -> ExitCode {
         if session_end {
             stdout.push_str(&format!(
                 "[SessionEnd] Closeout state: {}\n",
-                project.join(checkpoint::HANDOFF).display()
+                shown(project.join(checkpoint::HANDOFF).display())
             ));
         } else if plugin_delivery && !stdout.is_empty() {
             stdout = compact_hook_json(stdout.strip_suffix('\n').unwrap_or(&stdout));
@@ -271,7 +272,7 @@ fn main() -> ExitCode {
             Declared::Unusable => {
                 let line = format!(
                     "[merge-gate] the gate did not run: {} cannot be used\n",
-                    root.join("harness").join("project-hooks.json").display()
+                    shown(root.join("harness").join("project-hooks.json").display())
                 );
                 let _ = io::stderr().write_all(line.as_bytes());
                 ExitCode::SUCCESS

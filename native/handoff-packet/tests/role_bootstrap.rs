@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#[path = "support/venv_python.rs"]
+mod venv_python;
 use handoff_packet::mir_cli::bootstrap::{
     CommandOutput, CommandRequest, Host, compile_adopter_agent_catalog, ensure_authored_files,
     reset_provider_contract_state, validate_surfaces_for_profile,
@@ -563,7 +565,7 @@ impl Report {
 
 fn python(root: &Path, code: &str) -> Value {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = std::process::Command::new(repo.join(".venv/bin/python"))
+    let output = std::process::Command::new(venv_python::venv_python())
         .env("PYTHONPATH", repo.join("src"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .arg("-c")

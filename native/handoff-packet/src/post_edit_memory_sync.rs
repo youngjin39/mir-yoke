@@ -131,11 +131,12 @@ fn resolved(path: &Path, depth: usize) -> io::Result<PathBuf> {
     if depth > 40 {
         return Err(io::Error::other("symlink loop"));
     }
-    let path = if path.is_absolute() {
+    // Every path from outside enters here. Windows knows no folder of the name `\\?\C:`.
+    let path = crate::supply::plain(if path.is_absolute() {
         path.to_owned()
     } else {
         env::current_dir()?.join(path)
-    };
+    });
     let mut result = PathBuf::new();
     for part in path.components() {
         match part {

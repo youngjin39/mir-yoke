@@ -131,11 +131,7 @@ jobs:
           ls -l
       - name: lowest glibc
         if: contains(matrix.target, '-linux-gnu')
-        run: |
-          for f in ../../dist-native/*-${{ matrix.target }}; do
-            printf '%s %s\n' "$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -Vu | tail -1)" "${f##*/}"
-          done | sort -V | tee glibc.out
-          test "$(printf '%s\n' "$(tail -1 glibc.out | cut -d' ' -f1)" 2.34 | sort -V | tail -1)" = 2.34
+        run: bash ../../scripts/check-lowest-glibc.sh 2.34 11 ../../dist-native/*-${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: handoff-packet-${{ matrix.target }}

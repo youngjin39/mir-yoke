@@ -40,7 +40,8 @@ def writer_scope(repo_root):
 
 /// The names of the hooks that ran.
 fn events(home: &Home) -> String {
-    home.read("hook-events").replace(['"', '\n', '\r'], " ")
+    let lines = home.read("hook-events").replace('\r', "");
+    lines.replace(['"', '\n'], " ")
 }
 
 #[test]
@@ -368,7 +369,7 @@ for line in sys.stdin:
     if result is not None:
         print(json.dumps({'id': request['id'], 'result': result}), flush=True)
     if method == 'turn/start':
-        (cwd / 'code.txt').write_text('delegated change\\n')
+        (cwd / 'code.txt').write_bytes(b'delegated change\\n')
         print(json.dumps({'method': 'turn/completed', 'params': {
             'threadId': 'fixture-thread', 'turn': {
                 'id': 'fixture-turn', 'status': 'completed', 'items': [

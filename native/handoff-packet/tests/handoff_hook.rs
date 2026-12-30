@@ -1103,7 +1103,10 @@ fn this_repository_gets_its_pins() {
     let (_, pins) = context.split_once("handoff pins:\n").unwrap();
     let mut pins = serde_json::Deserializer::from_str(pins).into_iter::<Value>();
     let pins = pins.next().unwrap().unwrap();
-    assert_eq!(pins["repository_root"], root.to_str().unwrap());
+    assert_eq!(
+        pins["repository_root"],
+        handoff_packet::windows_path::shown(root.display())
+    );
     assert_eq!(pins["head"].as_str().unwrap().len(), 40);
     assert_eq!(pins["contract_version"], "1.1.0");
     let digest = sha256_bytes(&fs::read(root.join(source)).unwrap());

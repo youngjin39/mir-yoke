@@ -248,6 +248,8 @@ impl Project {
     fn sync(&self, route: &str) -> Value {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_mir"));
         cmd.env_clear()
+            // Windows opens no connection without the folder of the system.
+            .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
             .env("TMPDIR", std::env::temp_dir())
             .env("NO_PROXY", "*")
             .current_dir(self.tmp.path())

@@ -112,6 +112,17 @@ fn unsafe_or_changed_paths_never_register() {
                     fs::rename(&path, &old).unwrap();
                     fs::write(&path, text).unwrap();
                 }
+                // Windows moves no folder while the admission holds the file in it.
+                "replace-parent" | "replace-root" if cfg!(windows) && admitted.is_some() => {
+                    let folder = if case == "replace-root" {
+                        &root
+                    } else {
+                        &parent
+                    };
+                    let error = fs::rename(folder, &old).unwrap_err();
+                    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{case}");
+                    continue;
+                }
                 "replace-parent" => {
                     fs::rename(&parent, &old).unwrap();
                     fs::create_dir(&parent).unwrap();

@@ -1597,7 +1597,7 @@ pub fn handoff_pins(
     }
     let root = resolve(repo)?;
     let mut pins = object! {
-        "repository_root" => s(root.display().to_string()),
+        "repository_root" => s(crate::windows_path::shown(root.display())),
         "head" => Doc::null(),
         "dirty" => Doc::null(),
         "sources" => arr(vec![]),

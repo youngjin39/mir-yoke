@@ -321,6 +321,10 @@ fn replay(name: &str, root: &Path) -> Value {
     let normalize = |b| {
         String::from_utf8(b)
             .unwrap()
+            .replace(
+                &handoff_packet::windows_path::shown(root.display()),
+                "<tmp>",
+            )
             .replace(root.to_str().unwrap(), "<tmp>")
     };
     let mut result = json!({"exit":exit,"stdout":normalize(out),"stderr":normalize(err)});

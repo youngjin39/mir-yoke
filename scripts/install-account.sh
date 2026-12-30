@@ -28,7 +28,7 @@ function hex(s,  i, n) { for (i = 1; i <= 4; i++) n = n * 16 + index("0123456789
 function plain(s,  out, at, c) {
   while ((at = index(s, "\\")) > 0) {
     out = out substr(s, 1, at - 1); c = substr(s, at + 1, 1)
-    if (c != "u") { out = out (c == "n" ? "\n" : c == "t" ? "\t" : c); s = substr(s, at + 2); continue }
+    if (c != "u") { out = out (c == "n" ? "\n" : c == "t" ? "\t" : c == "r" ? "\r" : c == "b" ? "\b" : c == "f" ? "\f" : c); s = substr(s, at + 2); continue }
     c = hex(substr(s, at + 2)); s = substr(s, at + 6)
     if (c >= 55296 && c < 56320) { c = 65536 + (c - 55296) * 1024 + hex(substr(s, 3)) - 56320; s = substr(s, 7) }
     out = out letter(c)
@@ -64,8 +64,8 @@ VERB="${WORDS[0]:-$RELEASE}"
 
 case "$(uname -m)" in arm64 | aarch64) TARGET=aarch64 ;; x86_64) TARGET=x86_64 ;; *) die "there are no programs for $(uname -m)" ;; esac
 case "$(uname -s)" in
-  Darwin) TARGET="$TARGET-apple-darwin"; digest() { shasum -a 256 "$1" | cut -c1-64; } ;;
-  Linux) TARGET="$TARGET-unknown-linux-gnu"; digest() { sha256sum "$1" | cut -c1-64; } ;;
+  Darwin) TARGET="$TARGET-apple-darwin"; digest() { shasum -a 256 "$1" | cut -c1-64; }; mode() { stat -f %Lp "$1"; } ;;
+  Linux) TARGET="$TARGET-unknown-linux-gnu"; digest() { sha256sum "$1" | cut -c1-64; }; mode() { stat -c %a "$1"; } ;;
   *) die "this way is for macOS and Linux; see docs/operations/new-machine-setup.md" ;;
 esac
 : "${HOME:?}"
@@ -113,6 +113,7 @@ clients() {
   if [ "$(uname -s) $(command -v git)" = 'Darwin /usr/bin/git' ]; then xcode-select -p >/dev/null 2>&1 || missing='Git (xcode-select --install)'
   else command -v git >/dev/null || missing=Git; fi
   [ -n "$FROM" ] || command -v curl >/dev/null || missing="${missing:+$missing, }curl"
+  command -v cmp >/dev/null || missing="${missing:+$missing, }cmp (package diffutils)"
   command -v claude >/dev/null || missing="${missing:+$missing, }Claude Code"
   command -v codex >/dev/null || missing="${missing:+$missing, }Codex"
   [ -z "$missing" ] || die "missing on this computer: $missing"
@@ -164,16 +165,40 @@ approval() {                                                            # <folde
 RECORD
 }
 
+# 0 the same, 1 not. A comparison that fails is neither of them, so it ends the run.
+same() {                                                                # <file> <file>
+  local code=0; cmp -s "$1" "$2" || code=$?
+  [ "$code" -le 1 ] || die "$1 cannot be compared with $2"
+  return "$code"
+}
+
 ours() {                                                                # <command>: does the account have it as a release brought it?
   local one
-  for one in "$ROOT/.claude/commands/$1" "$DATA"/backups/*/commands/"$1"; do ! cmp -s "$CLAUDE_HOME/commands/$1" "$one" || return 0; done
+  [ -f "$CLAUDE_HOME/commands/$1" ] || return 1
+  for one in "$ROOT/.claude/commands/$1" "$DATA"/backups/*/commands/"$1"; do
+    [ ! -f "$one" ] || ! same "$CLAUDE_HOME/commands/$1" "$one" || return 0
+  done
   return 1
+}
+
+# Whole or not at all: a full disk leaves what was there. A link stays, and the file that it leads to is replaced.
+put() {                                                                 # <file of the release> <file or link of the person, or nothing yet>
+  local to="$2" next new
+  while [ -L "$to" ]; do
+    next="$(readlink "$to")" || return
+    case "$next" in /*) to="$next" ;; *) to="${to%/*}/$next" ;; esac
+  done
+  new="$(mktemp "${to%/*}/.mir-yoke.XXXXXX")" || return                  # a new name, so no file of a person has it
+  cp "$1" "$new" && if [ -e "$to" ]; then chmod "$(mode "$to")" "$new"; else chmod =rw "$new"; fi && mv -f "$new" "$to" || { rm -f "$new"; return 1; }
 }
 
 # The console writes the lock last, and before it everything goes back. So these two files tell whether it finished.
 finished() {                                                            # <commit> <copy of the account folder of before>
-  local lock=.mir/capability-lock.json
-  [ "$(field "$CAP/active.json" commit)" = "$1" ] && [ -f "$ROOT/$lock" ] && ! cmp -s "$ROOT/$lock" "$2/$lock"
+  local lock=.mir/capability-lock.json code=1
+  [ "$(field "$CAP/active.json" commit)" = "$1" ] && [ -f "$ROOT/$lock" ] || return 1
+  [ ! -f "$2/$lock" ] || { code=0; cmp -s "$ROOT/$lock" "$2/$lock" || code=$?; }
+  [ "$code" -le 1 ] || { trap - EXIT; die "nobody can say whether the installation finished: $ROOT/$lock cannot be compared. What stood in $ROOT before is in $2 ; run this again"; }
+  [ "$code" = 1 ]
 }
 
 install_release() {
@@ -271,9 +296,9 @@ PLAN
   mkdir -p "$CLAUDE_HOME/commands" "${LINK%/*}"
   for own in "$ROOT"/.claude/commands/*.md; do
     named="$CLAUDE_HOME/commands/${own##*/}"
-    if [ ! -e "$named" ] || ours "${own##*/}"; then                            # whole or not at all: a full disk leaves no part
-      cp "$own" "$named.mir-new" && mv -f "$named.mir-new" "$named" || { rm -f "$named.mir-new"; exit 1; }
-    else say "kept: $named is not from Mir Yoke" || true; fi               # the window can be closed
+    if [ -L "$named" ] && [ ! -f "$named" ]; then say "kept: $named is a link that leads to no file" || true          # the window can be closed
+    elif [ ! -e "$named" ] || ours "${own##*/}"; then put "$own" "$named"
+    else say "kept: $named is not from Mir Yoke" || true; fi
   done
   if [ ! -e "$LINK" ] && [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" = "$CONSOLE" ]; then ln -sf "$CONSOLE" "$LINK"
   else say "kept: $LINK is another program; the console is $CONSOLE" || true; fi
@@ -295,6 +320,7 @@ apply_profile() {
 
 take_away() {
   [ -d "$ROOT" ] || die "no installation of this script in $DATA"
+  command -v cmp >/dev/null || die "missing on this computer: cmp (package diffutils); nothing was removed"
   alone
   local name client commit; commit="$(field "$CAP/active.json" commit)"; commit="${commit:-cut-off}"
   cat <<PLAN
@@ -309,6 +335,8 @@ PLAN
   for client in claude codex; do
     command -v "$client" >/dev/null || die "$client is missing, so its plugins cannot leave; nothing was removed"
   done
+  local leave=()
+  for name in "$ROOT"/.claude/commands/*.md; do ! ours "${name##*/}" || leave+=("$CLAUDE_HOME/commands/${name##*/}"); done
   for client in claude codex; do
     for name in "${PLUGINS[@]}"; do
       if [ "$client" = claude ]; then claude plugin uninstall "$name@mir-yoke" --scope user; else codex plugin remove "$name@mir-yoke" --json; fi
@@ -316,9 +344,7 @@ PLAN
     if [ "$client" = claude ]; then claude plugin marketplace remove mir-yoke --scope user; else codex plugin marketplace remove mir-yoke --json; fi >/dev/null 2>&1 </dev/null || true
     ! listed "$client" || die "$client still lists a plugin of mir-yoke; remove it there and run this again"
   done
-  for name in "$ROOT"/.claude/commands/*.md; do
-    ! ours "${name##*/}" || rm "$CLAUDE_HOME/commands/${name##*/}"
-  done
+  [ "${#leave[@]}" = 0 ] || rm "${leave[@]}"
   [ "$(readlink "$LINK")" != "$CONSOLE" ] || rm "$LINK"
   [ ! -f "$POINTER" ] || [ "$(cat "$POINTER")" != "$CAP" ] || rm "$POINTER"
   clear_home

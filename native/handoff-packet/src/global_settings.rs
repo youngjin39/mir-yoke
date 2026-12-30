@@ -508,10 +508,10 @@ mod tests {
         let mir = account.file.ancestors().nth(2).unwrap();
         fs::write(mir, "mine").unwrap();
         let line = account.renew(NEW, &values("old")).unwrap();
-        assert!(
-            line.starts_with(&account.file.display().to_string()),
-            "{line}"
-        );
+        // Windows tells the wrong folder only when the file is written.
+        let shown = account.file.display().to_string();
+        let start = if cfg!(windows) { "cannot write " } else { "" };
+        assert!(line.starts_with(&format!("{start}{shown}")), "{line}");
         assert_eq!(line.lines().count(), 1, "{line}");
         assert_eq!(fs::read_to_string(mir).unwrap(), "mine");
 

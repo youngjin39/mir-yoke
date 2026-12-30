@@ -10,6 +10,13 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+/// Names that Git quotes. Windows has no tab, line end or quotation mark in a name.
+const ODD: [&str; 3] = if cfg!(windows) {
+    ["two  spaces", "quote'path", "caf\u{00e9}"]
+} else {
+    ["tab\tpath", "quote\"path", "caf\u{00e9}"]
+};
+
 pub fn stale_index_check(
     mut changed: impl FnMut(&Path, &str) -> Vec<String>,
     mut parent: impl FnMut(&Path, &str) -> Vec<String>,
@@ -51,7 +58,7 @@ pub fn stale_index_check(
         "tracked-*1 binary\ntracked-*2 -diff\n",
     )
     .unwrap();
-    for name in ["tab\tpath", "quote\"path", "caf\u{00e9}", "unmerged", "old"] {
+    for name in ODD.iter().chain(&["unmerged", "old"]) {
         fs::write(root.join(name), b"original\n").unwrap();
     }
     git(&["add", "."]);
@@ -120,7 +127,7 @@ pub fn stale_index_check(
             }
         );
     }
-    for name in ["tab\tpath", "quote\"path", "caf\u{00e9}"] {
+    for name in ODD {
         fs::write(root.join(name), b"edited\n").unwrap();
     }
     git(&["mv", "old", "new"]);

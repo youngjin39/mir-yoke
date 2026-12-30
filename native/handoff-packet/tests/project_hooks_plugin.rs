@@ -1,4 +1,5 @@
 //! Exercise plugin delivery through the native command on isolated project trees.
+use handoff_packet::windows_path::shown;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -523,7 +524,7 @@ fn direct_pre_compact_follows_linked_handoff_directory() {
         output.stdout,
         format!(
             "[PreCompact] Canonical handoff updated: {}\n",
-            fixture.root.join(HANDOFF).display()
+            shown(fixture.root.join(HANDOFF).display())
         )
         .as_bytes()
     );
@@ -548,7 +549,7 @@ fn plugin_pre_compact_emits_hook_json_on_checkpoint_error_and_success() {
             "# Handoff\n",
             format!(
                 "[PreCompact] Canonical handoff updated: {}",
-                handoff.display()
+                shown(handoff.display())
             ),
             "",
         ),
@@ -601,7 +602,7 @@ fn declaration_only_enables_listed_jobs() {
         output.stdout,
         pre_compact_hook_json(&format!(
             "[PreCompact] Canonical handoff updated: {}",
-            fixture.root.join(HANDOFF).display()
+            shown(fixture.root.join(HANDOFF).display())
         ))
         .as_bytes()
     );
@@ -637,7 +638,7 @@ fn unknown_job_names_do_not_disable_known_jobs() {
         output.stdout,
         pre_compact_hook_json(&format!(
             "[PreCompact] Canonical handoff updated: {}",
-            fixture.root.join(HANDOFF).display()
+            shown(fixture.root.join(HANDOFF).display())
         ))
         .as_bytes()
     );
@@ -1020,7 +1021,7 @@ fn new_plugin_jobs_take_policy_and_writes_from_the_git_root() {
         String::from_utf8(end.stdout).unwrap(),
         format!(
             "[PreCompact] Canonical handoff preserved: {path}\n[SessionEnd] Closeout state: {path}\n",
-            path = handoff.display(),
+            path = shown(handoff.display()),
         )
     );
     assert_eq!(fs::read(handoff).unwrap(), before);

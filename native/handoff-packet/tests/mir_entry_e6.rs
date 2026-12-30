@@ -1,3 +1,5 @@
+#[path = "support/line_ends.rs"]
+mod line_ends;
 use serde_json::Value;
 use std::{
     fs,
@@ -34,7 +36,7 @@ fn records(name: &str) -> Vec<Value> {
             path.display()
         )
     });
-    serde_json::from_str(&text).unwrap()
+    line_ends::streams(serde_json::from_str(&text).unwrap())
 }
 fn provider_binding(only: Option<&str>) {
     let mut records = records("y-e6");

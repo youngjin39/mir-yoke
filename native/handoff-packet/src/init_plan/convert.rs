@@ -1024,7 +1024,7 @@ fn indexed(index: &str, path: &str, digest: &str) -> bool {
         .any(|line| line.split_once('\t') == Some((path, digest)))
 }
 
-fn display_path(path: &Path) -> String {
+pub(super) fn display_path(path: &Path) -> String {
     if path.as_os_str().is_empty() {
         return ".".into();
     }

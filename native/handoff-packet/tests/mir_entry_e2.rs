@@ -1,3 +1,5 @@
+#[path = "support/line_ends.rs"]
+mod line_ends;
 #[path = "support/parent_help.rs"]
 mod parent_help;
 #[cfg(unix)]
@@ -6,25 +8,13 @@ mod shared_program;
 #[cfg(unix)]
 #[path = "support/umask.rs"]
 mod umask;
+#[path = "support/venv_python.rs"]
+mod venv_python;
 use serde_json::Value;
 use std::{fs, process::Command};
 
-#[path = "support/unify2_s6.rs"]
-mod platform;
-
 fn fixture_python() -> std::path::PathBuf {
-    std::env::var_os("Y_E2_PYTHON").map_or_else(
-        || {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.venv")
-                .join(if cfg!(windows) {
-                    "Scripts/python.exe"
-                } else {
-                    "bin/python"
-                })
-        },
-        Into::into,
-    )
+    std::env::var_os("Y_E2_PYTHON").map_or_else(venv_python::venv_python, Into::into)
 }
 
 fn provision_interpreter(source: &std::path::Path, root: &std::path::Path) -> std::path::PathBuf {
@@ -85,10 +75,9 @@ fn fixture_interpreter_starts_with_its_own_prefix_and_stdlib() {
 fn expected_records(windows: bool, exists_message: &str) -> Vec<Value> {
     let mut records: Vec<Value> = serde_json::from_str(include_str!("fixtures/y-e2.json")).unwrap();
     for r in &mut records {
-        for key in ["stdout", "stderr", "manifest"] {
-            if let Some(text) = r[key].as_str() {
-                r[key] = platform::expected_text(text, windows).into();
-            }
+        // A program that runs reads this file, and nobody else: it keeps CR LF on Windows.
+        if windows && let Some(text) = r["manifest"].as_str() {
+            r["manifest"] = text.replace('\n', "\r\n").into();
         }
     }
     if windows {
@@ -107,13 +96,12 @@ fn expected_records(windows: bool, exists_message: &str) -> Vec<Value> {
             {
                 r["exit"] = win["exit"].clone();
                 for key in ["stdout", "stderr"] {
-                    r[key] = unhex(&win[format!("{key}_hex")]).into();
+                    r[key] = line_ends::lf(&unhex(&win[format!("{key}_hex")])).into();
                 }
                 if win["argv"][0] == "migrate" {
-                    r["stderr"] = format!(
-                        "FileExistsError: [WinError 183] {exists_message}: 'helper.py'\r\n"
-                    )
-                    .into();
+                    r["stderr"] =
+                        format!("FileExistsError: [WinError 183] {exists_message}: 'helper.py'\n")
+                            .into();
                 }
             }
         }
@@ -150,9 +138,11 @@ fn windows_manifest_selects_frozen_bytes() {
     let row = &frozen["records"][0];
     let selected = records.iter().find(|r| r["argv"] == row["argv"]).unwrap();
     assert_eq!(selected["exit"], row["exit"]);
-    for key in ["stdout", "stderr", "manifest"] {
-        assert_eq!(selected[key], unhex(&row[format!("{key}_hex")]), "{key}");
+    for key in ["stdout", "stderr"] {
+        let captured = unhex(&row[format!("{key}_hex")]);
+        assert_eq!(selected[key], line_ends::lf(&captured), "{key}");
     }
+    assert_eq!(selected["manifest"], unhex(&row["manifest_hex"]));
     assert_eq!(
         records
             .iter()
@@ -168,20 +158,23 @@ fn windows_manifest_selects_frozen_bytes() {
 fn windows_migrate_selects_os_locale() {
     let frozen: Value = serde_json::from_str(include_str!("fixtures/y-e2-windows.json")).unwrap();
     let row = &frozen["records"][1];
-    let captured = unhex(&row["stderr_hex"]);
+    let captured = line_ends::lf(&unhex(&row["stderr_hex"]));
     let locale = captured
         .strip_prefix("FileExistsError: [WinError 183] ")
         .unwrap()
-        .strip_suffix(": 'helper.py'\r\n")
+        .strip_suffix(": 'helper.py'\n")
         .unwrap();
     for message in [locale, "File already exists", &exists_message()] {
         let records = expected_records(true, message);
         let selected = records.iter().find(|r| r["argv"] == row["argv"]).unwrap();
         assert_eq!(selected["exit"], row["exit"]);
-        assert_eq!(selected["stdout"], unhex(&row["stdout_hex"]));
+        assert_eq!(
+            selected["stdout"],
+            line_ends::lf(&unhex(&row["stdout_hex"]))
+        );
         assert_eq!(
             selected["stderr"],
-            format!("FileExistsError: [WinError 183] {message}: 'helper.py'\r\n")
+            format!("FileExistsError: [WinError 183] {message}: 'helper.py'\n")
         );
         if message == locale {
             assert_eq!(selected["stderr"], captured);

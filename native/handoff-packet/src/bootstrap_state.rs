@@ -95,6 +95,15 @@ fn values(value: &Value) -> Vec<&Value> {
         _ => Vec::new(),
     }
 }
+/// Git as the gate asks it: an object that is not here is missing, and nothing is fetched for it.
+pub(super) fn git() -> Command {
+    let mut command = Command::new("git");
+    // As a variable: Git before 2.45 refuses the option `--no-lazy-fetch`.
+    command
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .arg("--no-replace-objects");
+    command
+}
 pub(crate) fn provider(root: &Path) -> bool {
     let profile = root.join(".mir/repo-profile.toml");
     if !regular(&profile) {
@@ -112,10 +121,8 @@ pub(crate) fn provider(root: &Path) -> bool {
     if !field("slug", "mir-yoke") || !field("repository_type", "public_harness_template") {
         return false;
     }
-    Command::new("git")
-        // As a variable: Git before 2.45 refuses the option `--no-lazy-fetch`.
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .args(["--no-replace-objects", "-C"])
+    git()
+        .arg("-C")
         .arg(root)
         .args(["remote", "get-url", "origin"])
         .stdin(Stdio::null())

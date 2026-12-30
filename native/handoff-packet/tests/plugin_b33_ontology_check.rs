@@ -1033,6 +1033,12 @@ fn real_git_diff_preserves_stale_index_and_content_selection() {
 
 #[test]
 fn real_git_preserves_path_selection() {
+    // Windows has no tab and no line end in a name.
+    let odd = if cfg!(windows) {
+        "caf\u{e9} a"
+    } else {
+        "tab\tline\npath"
+    };
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let git = |args: &[&str]| {
@@ -1046,14 +1052,7 @@ fn real_git_preserves_path_selection() {
     };
     git(&["init", "-q"]);
     git(&["config", "diff.renames", "true"]);
-    for name in [
-        "edit",
-        "deleted",
-        "binary",
-        "tab\tline\npath",
-        "old",
-        "staged-reverted",
-    ] {
+    for name in ["edit", "deleted", "binary", odd, "old", "staged-reverted"] {
         fs::write(root.join(name), b"original\n").unwrap();
     }
     git(&["add", "."]);
@@ -1061,7 +1060,7 @@ fn real_git_preserves_path_selection() {
     fs::write(root.join("staged-reverted"), b"staged\n").unwrap();
     git(&["add", "staged-reverted"]);
     fs::write(root.join("staged-reverted"), b"original\n").unwrap();
-    for name in ["edit", "tab\tline\npath"] {
+    for name in ["edit", odd] {
         fs::write(root.join(name), b"modified\n").unwrap();
     }
     fs::write(root.join("binary"), b"\0binary\xff").unwrap();
@@ -1073,7 +1072,7 @@ fn real_git_preserves_path_selection() {
         "edit",
         "deleted",
         "binary",
-        "tab\tline\npath",
+        odd,
         "old",
         "new",
         "empty-added",

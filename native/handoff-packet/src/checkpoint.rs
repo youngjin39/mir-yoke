@@ -5,6 +5,7 @@ use handoff_packet::{
     invocation_log,
     mir_cli::r#loop::{DONE_STATUSES, parse_step_line},
     project_policy::{Family, read_family, recovery_conflict},
+    windows_path::shown,
 };
 use regex::Regex;
 use std::{
@@ -395,7 +396,7 @@ fn snapshot(project: &Path, deadline: Instant) -> (String, String) {
     if let Some((path, text)) = runner {
         body.push_str(&format!(
             "\n### Runner State\n- Ledger: {}\n",
-            path.strip_prefix(project).unwrap_or(&path).display()
+            shown(path.strip_prefix(project).unwrap_or(&path).display())
         ));
         for line in text.lines().filter(|line| {
             [
@@ -421,7 +422,7 @@ fn snapshot(project: &Path, deadline: Instant) -> (String, String) {
         if let Some(path) = dispatches.first() {
             body.push_str(&format!(
                 "\n### Dispatch Brief\n- Brief: {}\n",
-                path.strip_prefix(project).unwrap_or(path).display()
+                shown(path.strip_prefix(project).unwrap_or(path).display())
             ));
             let value = fs::read(path)
                 .ok()
@@ -482,7 +483,7 @@ fn preserve_handoff(path: &Path) -> String {
         }
         _ => "ERROR: Canonical handoff is not a file",
     };
-    format!("[PreCompact] {state}: {}\n", path.display())
+    format!("[PreCompact] {state}: {}\n", shown(path.display()))
 }
 
 fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (String, String) {
@@ -498,7 +499,7 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
         if write_recovery(project, &relative, &snapshot).is_ok() {
             stdout.push_str(&format!(
                 "[PreCompact] Recovery state written: {}\n",
-                project.join(&relative).display()
+                shown(project.join(&relative).display())
             ));
         } else {
             stdout.push_str("[PreCompact] ERROR: Failed to write recovery state.\n");
@@ -507,7 +508,10 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
     }
     if checkpoint_io!("mkdir", &dir, fs::create_dir_all(&dir)).is_err() {
         return (
-            format!("[PreCompact] ERROR: Cannot create {}\n", dir.display()),
+            format!(
+                "[PreCompact] ERROR: Cannot create {}\n",
+                shown(dir.display())
+            ),
             String::new(),
         );
     }
@@ -522,7 +526,7 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
         Ok(body) if atomic_write(&path, body.as_bytes(), || Ok(())).is_ok() => (
             format!(
                 "[PreCompact] Canonical handoff updated: {}\n",
-                path.display()
+                shown(path.display())
             ),
             stderr,
         ),

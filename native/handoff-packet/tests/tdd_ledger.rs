@@ -182,27 +182,21 @@ fn run(cmd: &mut Command, r: &Value, mode: &str, expand: &impl Fn(&str) -> Strin
         return;
     }
     let mut expected = r["expected"].clone();
-    if cfg!(windows) {
-        if r["id"]
+    if cfg!(windows)
+        && r["id"]
             .as_str()
             .and_then(|id| id.split_once("-metadata-depth-"))
             .and_then(|(_, depth)| depth.parse::<usize>().ok())
             .is_some_and(|depth| depth >= 2997)
-        {
-            let capture: Value =
-                serde_json::from_str(include_str!("fixtures/windows-deep.json")).unwrap();
-            let reference = &capture["boundaries"][1]["first_changed"]["reference"];
-            expected["exit"] = reference["code"].clone();
-            expected["stderr"] = json!(format!(
-                "{}\n",
-                reference["final_exception"].as_str().unwrap()
-            ));
-        }
-        if mode != "tdd-guard" {
-            for field in ["stdout", "stderr"] {
-                expected[field] = json!(expected[field].as_str().unwrap().replace('\n', "\r\n"));
-            }
-        }
+    {
+        let capture: Value =
+            serde_json::from_str(include_str!("fixtures/windows-deep.json")).unwrap();
+        let reference = &capture["boundaries"][1]["first_changed"]["reference"];
+        expected["exit"] = reference["code"].clone();
+        expected["stderr"] = json!(format!(
+            "{}\n",
+            reference["final_exception"].as_str().unwrap()
+        ));
     }
     assert_eq!(observed, expected, "{}", r["id"]);
 }

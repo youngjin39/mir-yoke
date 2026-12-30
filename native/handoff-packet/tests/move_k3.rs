@@ -44,7 +44,10 @@ fn files(root: &Path, held: &mut Vec<fs::File>) -> BTreeMap<String, Vec<u8>> {
         if path.is_file() {
             let mut file = fs::File::open(&path).unwrap();
             let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes).unwrap();
+            // Windows gives nobody the bytes of the index that SQLite holds as its locks.
+            let locked = cfg!(windows) && path.to_str().unwrap().ends_with("-shm");
+            let limit = if locked { 120 } else { u64::MAX };
+            (&mut file).take(limit).read_to_end(&mut bytes).unwrap();
             held.push(file);
             result.insert(
                 path.file_name().unwrap().to_str().unwrap().to_owned(),

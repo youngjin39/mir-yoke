@@ -11,8 +11,10 @@ use tempfile::TempDir;
 
 const CENTRAL: &[u8] =
     include_bytes!("../../../recipes/project-agent-kit/central/harness/project-hooks.json");
+#[cfg(unix)]
 const ACCOUNT_WRAPPER: &[u8] =
     include_bytes!("../../../recipes/project-agent-kit/central/scripts/mir.sh");
+#[cfg(unix)]
 const RENDERER_BYTES: &[u8] =
     include_bytes!("../../../templates/common-harness/scripts/render-hook-configs.py");
 const FORM3: &[u8] = include_bytes!("fixtures/kit-record/form3.json");
@@ -222,7 +224,10 @@ fn assert_saved(before: &Tree, target: &Path, files: &BTreeMap<String, (String, 
     let after = listing(target);
     for (path, content) in before {
         if content != "folder" && after.get(path) != Some(content) {
-            assert!(files.contains_key(path.to_str().unwrap()), "{path:?}");
+            assert!(
+                files.contains_key(&handoff_packet::windows_path::shown(path.display())),
+                "{path:?}"
+            );
         }
     }
 }
@@ -729,6 +734,21 @@ fn kit_project() -> (TempDir, PathBuf) {
     (tree, target)
 }
 
+/// `scripts/mir.sh` looks for the console with the programs of macOS and Linux, so on Windows a
+/// renewal that has to write it is refused.
+#[cfg(windows)]
+#[test]
+fn a_kit_project_gets_no_wrapper_on_windows() {
+    let (tree, target) = kit_project();
+    let before = listing(&target);
+    let found = refusals(&plan(&tree, &["--renew"]));
+    assert_eq!(found, ["console-unavailable scripts/mir.sh -"]);
+    let told = handoff_packet::init_plan::refusal_remedy("console-unavailable");
+    assert!(told.contains("the wrapper for Windows does not exist yet"));
+    assert_eq!(listing(&target), before);
+}
+
+#[cfg(not(windows))]
 #[test]
 fn a_changed_kit_project_is_renewed() {
     for (wrapper, folder) in [(true, true), (false, true), (false, false)] {
@@ -765,7 +785,12 @@ fn a_hook_file_that_the_project_wrote_itself_is_not_deleted() {
     let own = settings("Stop", SECRET);
     write(&target, CLAUDE, &own);
     let found = refusals(&plan(&tree, &["--renew"]));
-    assert_eq!(found, [format!("generated-changed {CLAUDE} -")]);
+    let own_file = format!("generated-changed {CLAUDE} -");
+    if cfg!(windows) {
+        assert_eq!(found, ["console-unavailable scripts/mir.sh -", &own_file]);
+    } else {
+        assert_eq!(found, [own_file]);
+    }
     assert_eq!(read(&target, CLAUDE), own.as_bytes());
 
     // The same holds for a definition that is in no form of Mir Yoke.
@@ -775,6 +800,7 @@ fn a_hook_file_that_the_project_wrote_itself_is_not_deleted() {
     assert_eq!(found, ["declaration-changed - -"]);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn a_kit_project_can_keep_its_changed_compact_scripts() {
     let (tree, target) = kit_project();

@@ -120,7 +120,12 @@ fn replay(name: &str, tmp: &Path) -> Value {
     args.extend(["--db", &db_arg]);
     let mut value = match memory::main(&args, &db) {
         Ok((code, out, err)) => {
-            json!({"exit":code,"stdout":String::from_utf8(out).unwrap().replace(tmp.to_str().unwrap(),"<tmp>"),"stderr":String::from_utf8(err).unwrap().replace(tmp.to_str().unwrap(),"<tmp>")})
+            let root = handoff_packet::windows_path::shown(tmp.display());
+            let observed = |bytes| {
+                let text = String::from_utf8(bytes).unwrap().replace(&root, "<tmp>");
+                text.replace(tmp.to_str().unwrap(), "<tmp>")
+            };
+            json!({"exit":code,"stdout":observed(out),"stderr":observed(err)})
         }
         Err(e) => {
             json!({"exit":null,"stdout":"","stderr":"","error":[e.python_class(),e.to_string()]})

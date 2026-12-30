@@ -1,3 +1,5 @@
+#[path = "support/line_ends.rs"]
+mod line_ends;
 use handoff_packet::mir_core::memory::{external_store::*, store, vector_index};
 use serde_json::Value;
 use std::{
@@ -28,7 +30,7 @@ fn records(name: &str) -> Vec<Value> {
             path.display()
         )
     });
-    serde_json::from_str(&text).unwrap()
+    line_ends::streams(serde_json::from_str(&text).unwrap())
 }
 fn pull() {
     let records = records("y-e8");

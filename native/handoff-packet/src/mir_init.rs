@@ -9,6 +9,7 @@ use handoff_packet::init_plan::{
 use handoff_packet::mir_front::spoken;
 use handoff_packet::plugin_declaration::{PLUGIN_JOBS, SIDE_JOBS};
 use handoff_packet::repo_kind;
+use handoff_packet::windows_path::shown;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -195,7 +196,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> io::Result<ExitCode> {
                     io::stderr(),
                     "{} --guard-index: {}: not a regular file of at most 1 MiB",
                     spoken("mir-init:"),
-                    path.display()
+                    shown(path.display())
                 )?;
                 return usage_error();
             }
@@ -321,7 +322,10 @@ fn apply(
     };
     if result.git() != "root" {
         return apply_error(
-            format_args!("{} is not the root of a Git work tree", given.display()),
+            format_args!(
+                "{} is not the root of a Git work tree",
+                shown(given.display())
+            ),
             1,
         );
     }

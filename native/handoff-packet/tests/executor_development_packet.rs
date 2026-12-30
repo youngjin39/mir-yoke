@@ -55,6 +55,8 @@ fn link(target: &str, path: &Path, _folder: bool) -> std::io::Result<()> {
 }
 #[cfg(windows)]
 fn link(target: &str, path: &Path, folder: bool) -> std::io::Result<()> {
+    // Windows follows no link whose target has `/`.
+    let target = target.replace('/', "\\");
     if folder {
         std::os::windows::fs::symlink_dir(target, path)
     } else {

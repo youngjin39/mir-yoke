@@ -2,6 +2,8 @@
 mod digest;
 #[path = "../src/entry_supply.rs"]
 mod entry_supply;
+#[path = "support/line_ends.rs"]
+mod line_ends;
 #[path = "support/parent_help.rs"]
 mod parent_help;
 use serde_json::Value;
@@ -78,7 +80,7 @@ fn platform_records_preserve_console_bytes() {
 
 #[test]
 fn frozen_relations_and_project_hooks() {
-    let records = records(cfg!(windows));
+    let records = line_ends::streams(records(cfg!(windows)));
     let malformed = entry_supply::hooks_resource(&["check", "--project-root", "."], "{", None);
     assert_eq!(malformed.0, 1);
     assert!(

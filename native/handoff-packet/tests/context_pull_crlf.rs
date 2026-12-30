@@ -1,9 +1,11 @@
+#[path = "support/line_ends.rs"]
+mod line_ends;
 use handoff_packet::mir_core::memory::{external_store::*, store};
 use serde_json::Value;
 use std::{fs, process::Command};
 
 #[test]
-fn crlf_pull_console_matches_python_bytes() {
+fn crlf_pull_console_matches_the_text_of_python() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/y-e8-crlf.json")).unwrap();
     let pull = &fixture["pull"];
     let temp = tempfile::tempdir().unwrap();
@@ -60,7 +62,8 @@ fn crlf_pull_console_matches_python_bytes() {
     } else {
         "stdout"
     };
-    assert_eq!(out.stdout, pull[key].as_str().unwrap().as_bytes());
+    let expected = line_ends::lf(pull[key].as_str().unwrap());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
     assert!(out.stderr.is_empty(), "{out:?}");
 }
 
