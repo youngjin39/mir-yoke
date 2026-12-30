@@ -1735,15 +1735,18 @@ mod unix {
             let project = admitted_project();
             let root = project.path();
             let calls = Cell::new(0);
-            // 80 ms keeps a 20 ms reserve: the launch ends after 60 ms and the
-            // record had to start by 70 ms.
+            // The launch ends when half of the time for the record is gone. The budget is long enough
+            // for a slow disk: with 80 ms the admission alone used it up now and then.
+            let budget = Duration::from_millis(1_600);
+            let start = Instant::now();
             let outcome = supervise_resolving(
                 || admit_project(Some(root.as_os_str()), root),
                 || {
-                    thread::sleep(Duration::from_millis(75));
+                    let end = budget - record_reserve(budget) / 4;
+                    thread::sleep(end.saturating_sub(start.elapsed()));
                     Err(io::ErrorKind::NotFound.into())
                 },
-                Duration::from_millis(80),
+                budget,
                 &calls,
             );
             assert!(
