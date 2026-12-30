@@ -173,7 +173,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/windows.yml",
-      "sha256": "4dca825ec821ce487e0b4282ea5aab85743b7b855d22d9715392a13f2f2f13e6"
+      "sha256": "7314d9d13033711a339cb2ef0da9b812a8d298b856c42b63b84052b640025d66"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "8416929914bb039fa379055b85c03d576586ed964328b582ad8ebbc4706ed7fa"
+      "sha256": "abebd7df8ee5c0d6ad5c163ad7210eda46dba708068140336bf367278166fa99"
     },
     {
       "classification": "reference",
@@ -3395,7 +3395,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "8dba45240fd1bbb0c35462c7b2898b79b117370e4132802d0ac2a29a2de61d68"
+      "sha256": "404469d2d99a4ace445e299be26cd3ddc7fc7d3fa258345e32f0c0de7dd6b3cd"
     },
     {
       "classification": "reference",
@@ -4661,7 +4661,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/capabilities/apply.rs",
-      "sha256": "41f711b266a44a2f5753dbd731e191b9c2aee9b79d93873407e94230885319c3"
+      "sha256": "2fd2264bb630f4a0b1737d33beee5342b0a234024a6acf0dc1548ce4f93a8a1a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5705,7 +5705,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/capability_port.rs",
-      "sha256": "a8104a4d3686927e916a95eba358edc2955394b3120399818d33369d5ca1dad9"
+      "sha256": "ef349dfcebe3b0390e32ae98336ed74f1c5d490a6a2a608f45967da7098c6075"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12209,7 +12209,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/case_system.rs",
-      "sha256": "4c8a5a8f39255f34c823e0093147deb7b569e00f357c9ff166b6d3dd5a8c23ff"
+      "sha256": "1ecc40f0db55db2bdaba25b1c0bb33f8fe9cdda1e974bef04ee7050e786d5170"
     },
     {
       "classification": "template-maintainer-tool",

@@ -221,19 +221,28 @@ mod system {
             _ => name,
         }
     }
+    /// A path of a case is one below the root, or the project `/srv/x`, which nobody has.
     pub fn text(text: &str, root: &Path) -> String {
-        let path = Regex::new(r#"<root>([^\s"'|]*)"#).unwrap();
-        // Between two quotes the settings of Codex have a string with escapes.
+        let path = Regex::new(r#"(<root>|/srv)([^\s"'|]*)"#).unwrap();
         let paths = |path: &Captures| {
-            // Claude puts the folder of a package in front of `/mir_mcp.py`.
-            let below = match path[1].strip_suffix("/mir_mcp.py") {
-                Some(folder) => folder.replace('/', "\\") + "/mir_mcp.py",
-                None => path[1].replace('/', "\\"),
+            let whole = path.get(0).unwrap();
+            let (before, behind) = (&text[..whole.start()], &text[whole.end()..]);
+            // Between two quotes the settings of Codex and a document have a string with escapes.
+            let quoted = before.ends_with('"');
+            let separator = if quoted { r"\\" } else { r"\" };
+            let start = match &path[1] {
+                "/srv" => format!("c:{separator}srv"),
+                _ => root.to_str().unwrap().replace('\\', separator),
             };
-            let whole = format!("{}{below}", root.display());
-            match text[..path.get(0).unwrap().start()].ends_with('"') {
-                true => whole.replace('\\', "\\\\"),
-                false => whole,
+            // Claude puts the folder of a package in front of `/mir_mcp.py`.
+            let below = match path[2].strip_suffix("/mir_mcp.py") {
+                Some(folder) => folder.replace('/', separator) + "/mir_mcp.py",
+                None => path[2].replace('/', separator),
+            };
+            // The name of a project in the registry has small letters.
+            match quoted && behind.starts_with("\":") {
+                true => (start + &below).to_lowercase(),
+                false => start + &below,
             }
         };
         path.replace_all(text, paths).into_owned()
@@ -265,9 +274,13 @@ mod system {
         let start = r"(?:(?:\\\\\\\\|\\\\|//)\?(?:\\\\|\\|/))?";
         // The last separator, but not the one that is the escape of a quote behind the path.
         let last = r"(?:\\\\|/|\\$)?";
-        let whole = format!(r#"(?i){start}{root}((?:{separator}[^\\/"'\s:|,;()\]]+)*{last})"#);
+        let place = format!("(?:{root}|(c:{separator}srv))");
+        let whole = format!(r#"(?i){start}{place}((?:{separator}[^\\/"'\s:|,;()\]]+)*{last})"#);
         let below = Regex::new(separator).unwrap();
-        let token = |path: &Captures| format!("<root>{}", below.replace_all(&path[1], "/"));
+        let token = |path: &Captures| {
+            let start = path.get(1).map_or("<root>", |_| "/srv");
+            format!("{start}{}", below.replace_all(&path[2], "/"))
+        };
         let text = Regex::new(&whole).unwrap().replace_all(text, token);
         text.replace(OWN_PYTHON, PYTHON)
             .replace("core.hooksPath=NUL", "core.hooksPath=/dev/null")

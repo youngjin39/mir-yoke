@@ -267,12 +267,17 @@ impl<'a> Apply<'a> {
         if !released(url, &source["source"]["commit"]) || !program.is_file() {
             return Ok(false);
         }
-        match native::answers(&program, std::time::Duration::from_secs(3)) {
+        // On Windows a scanner may still read the program, and many accounts there have no Python.
+        let (seconds, without) = match cfg!(windows) {
+            true => (15, ": without Python its five tools are missing"),
+            false => (3, ""),
+        };
+        match native::answers(&program, std::time::Duration::from_secs(seconds)) {
             Ok(()) => Ok(true),
             Err(reason) => {
                 host.warn(&format!(
                     "Warning: native mir-mcp start probe failed: {reason}; retaining Python \
-                    launcher"
+                    launcher{without}"
                 ));
                 Ok(false)
             }

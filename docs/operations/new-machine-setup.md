@@ -114,6 +114,7 @@ these there: an update that is stopped (a first installation was), a stop or a f
 whose way back fails, too, a `cmp` that is missing or fails, and programs that do not start. The tests for two runs at once, for what a failed installation
 leaves and for a `back` that cannot remove everything are younger than that run. Nobody has yet used a real client there, installed for the account
 itself or downloaded a published release, so nobody has seen what Windows says to a downloaded program without a signature.
+The MCP server itself answered there in tests; a test that also installs it as a program had not run there when this was written.
 
 ## 1. Look at the system
 

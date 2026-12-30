@@ -50,6 +50,10 @@ const PROGRAM: &str = "with-program";
 /// And one in which it is the console of the account.
 #[cfg(windows)]
 const CONSOLE: &str = "with-console";
+/// And one of the release of a server, whose program is the real one.
+const SERVER: &str = "with-server";
+/// The variable that names that program, the build of the crate beside this one.
+const SERVER_PROGRAM: &str = "MIR_MCP_NATIVE_BINARY";
 
 /// Cases in which the console differs from the record, each with the outcome that it has instead.
 /// - An undo that is not complete names each step that failed.
@@ -128,32 +132,34 @@ const UNRECORDED: [&str; 5] = ["bin", "source.git", "calls.log", "faults", MARKE
 /// The whole status is native: the interpreter of these cases answers nothing.
 #[test]
 fn status() {
-    for family in ["status", "unenrolled", "enrolled"] {
-        compare(family, &recorded(family), &Console::with_python(LOUD));
-    }
+    let console = Console::with_python(LOUD);
+    settle(
+        ["status", "unenrolled", "enrolled"].map(|name| compare(name, &recorded(name), &console)),
+    );
 }
 /// So is every preview.
 #[test]
 fn previews() {
-    for family in ["check", "sync", "update", "previews"] {
+    settle(["check", "sync", "update", "previews"].map(|family| {
         let mut cases = recorded(family);
         cases.retain(|case| strings(&case["argv"]).all(|word| word != "--apply"));
-        compare(family, &cases, &Console::with_python(LOUD));
-    }
+        compare(family, &cases, &Console::with_python(LOUD))
+    }));
 }
 /// So is every apply.
 #[test]
 fn applies() {
-    for family in ["sync", "update"] {
+    settle(["sync", "update"].map(|family| {
         let mut cases = recorded(family);
         cases.retain(|case| strings(&case["argv"]).any(|word| word == "--apply"));
-        compare(family, &cases, &Console::with_python(LOUD));
-    }
+        compare(family, &cases, &Console::with_python(LOUD))
+    }));
 }
 /// And every command on an enrollment of 0.8.0 or older, up to the move to the forms of today.
 #[test]
 fn older_enrollments() {
-    compare("older", &recorded("older"), &Console::with_python(LOUD));
+    let console = Console::with_python(LOUD);
+    settle([compare("older", &recorded("older"), &console)]);
 }
 /// Peers that are gone, names that lead elsewhere, a server that starts by itself. Only a script of
 /// the project that is written in Python needs an interpreter, which Windows has not here.
@@ -162,11 +168,87 @@ fn applies_on_what_is_seldom_there() {
     let (python, cases): (Vec<_>, Vec<_>) = recorded("applies")
         .into_iter()
         .partition(|case| case["name"].as_str().unwrap().contains("python-generator"));
-    compare("applies", &cases, &Console::with_python(LOUD));
-    #[cfg(unix)]
-    compare("applies", &python, &Console::new());
+    settle([
+        compare("applies", &cases, &Console::with_python(LOUD)),
+        #[cfg(unix)]
+        compare("applies", &python, &Console::new()),
+    ]);
     #[cfg(windows)]
     assert_eq!(python.len(), 2);
+}
+/// The real server of a release is installed as a program, and no interpreter stands behind it: it
+/// names its five tools, and its worker answers a call.
+#[test]
+#[ignore = "needs the built server, which MIR_MCP_NATIVE_BINARY names"]
+fn the_server_of_a_release_needs_no_python() {
+    let program = std::env::var_os(SERVER_PROGRAM).expect(SERVER_PROGRAM);
+    let release = tempfile::tempdir().unwrap();
+    let folder = release.path().join("download/native-aaaaaaaaaaaa");
+    fs::create_dir_all(&folder).unwrap();
+    fs::copy(program, folder.join("mir-mcp")).unwrap();
+
+    let mut cases = recorded("applies").into_iter();
+    let mut case = cases.find(|case| case["name"] == "server-that-starts");
+    let case = case.as_mut().unwrap();
+    let edit = case["edit"].as_object_mut().unwrap();
+    edit.retain(|path, _| !path.starts_with("native/"));
+    let copies = "local-source.json";
+    let mut copied = remote().states["clean"][copies].clone();
+    copied["json"]["copies"]["https://example.invalid/native/"] = json!(release.path());
+    edit.insert(copies.into(), copied);
+
+    let package = "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0";
+    let start = format!("bin/mir-mcp{}", std::env::consts::EXE_SUFFIX);
+    let words = "--reference-python python3 --reference-script";
+    let client = json!({"protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "case", "version": "1"}});
+    let call = json!({"name": "ontology_lookup",
+        "arguments": {"target_root": "no/absolute/path", "query": "x"}});
+    let asked = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": client}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": call}),
+    ];
+    let asked = asked.map(|line| format!("'{line}'")).join(" ");
+    case["remote"] = json!(SERVER);
+    case["then"] = json!([
+        format!(
+            "answer=\"$PWD/tmp/answer\"; cd {package}; printf '%s\\n' {asked} | \
+            PATH= {start} {words} ./mir_mcp.py > \"$answer\""
+        ),
+        ["status", "--json"]
+    ]);
+    let outcome = Console::with_python(LOUD).run(case);
+    // A program that does not start in time is a warning, and then the declaration names Python.
+    assert_eq!(outcome["stderr"], "", "{outcome:#}");
+    assert_eq!(outcome["exit"], 0, "{outcome:#}");
+    assert_eq!(outcome["afterwards"][0], json!({"exit": 0, "stderr": ""}));
+    let left = &outcome["afterwards"][1]["changes"];
+    let declared = &left[format!("{package}/.mcp.claude.json")]["json"]["mcpServers"]["mir-mcp"];
+    let root = "${CLAUDE_PLUGIN_ROOT}/";
+    assert_eq!(declared["command"], format!("{root}{start}"), "{left:#}");
+    let args: Vec<_> = strings(&declared["args"]).collect();
+    assert_eq!(args.join(" "), format!("{words} {root}mir_mcp.py"));
+
+    let answers = left["tmp/answer"]["text"].as_str().unwrap().lines();
+    let answers: Vec<Value> = answers.map(|a| serde_json::from_str(a).unwrap()).collect();
+    let [session, tools, called] = &answers[..] else {
+        panic!("{answers:#?}");
+    };
+    assert_eq!(session["result"]["serverInfo"]["name"], "mir-mcp");
+    let tools = tools["result"]["tools"].as_array().unwrap();
+    let tools: Vec<_> = tools.iter().map(|tool| &tool["name"]).collect();
+    let five = [
+        "ontology_validate",
+        "ontology_lookup",
+        "ontology_impact",
+        "handoff_pins",
+        "relations_query",
+    ];
+    assert_eq!(tools, five);
+    let refused = &called["result"]["structuredContent"]["error"]["code"];
+    assert_eq!(*refused, "E_PATH", "{called}");
 }
 /// A published program comes with `curl`, which reads no settings and follows nothing but HTTPS.
 #[cfg(unix)]
@@ -259,9 +341,8 @@ fn the_receipt_names_the_release_of_a_guard_failure() {
 /// The first writers: the whole of `attest` and `finalize`.
 #[test]
 fn attest_and_finalize() {
-    for family in ["attest", "finalize", "writers"] {
-        compare(family, &recorded(family), &Console::with_python(LOUD));
-    }
+    let console = Console::with_python(LOUD);
+    settle(["attest", "finalize", "writers"].map(|name| compare(name, &recorded(name), &console)));
 }
 /// A fault is told in one line with its cause, before anything is written. The Python program ended
 /// with a traceback, or got along in another way.
@@ -499,7 +580,7 @@ fn bootstrap() {
     let (older, cases): (Vec<_>, Vec<_>) = recorded("bootstrap")
         .into_iter()
         .partition(|case| case["name"] == "an-older-form");
-    compare("bootstrap", &cases, &native);
+    settle([compare("bootstrap", &cases, &native)]);
     // The Python program wrote an enrollment without a binding here.
     let outcome = native.run(&older[0]);
     let told = format!("ERROR: {}", older_form(1, UPDATE));
@@ -719,15 +800,23 @@ fn a_stop_between_the_two_files() {
 /// same order; what it left, and what the next commands say of it, is in the records.
 #[test]
 fn stops() {
-    compare("stops", &recorded("stops"), &Console::with_python(LOUD));
+    let native = Console::with_python(LOUD);
+    let native = compare("stops", &recorded("stops"), &native);
     // The Python program goes on from where the native one stopped, too.
     #[cfg(unix)]
-    for family in ["stops", "older"] {
+    let python = |family| {
         let mut killed = recorded(family);
         killed.retain(|case| case["then"].is_array() && case.get("stops").is_some());
         assert!(killed.len() > 10, "{family}");
-        compare(family, &killed, &Console::python());
-    }
+        compare(family, &killed, &Console::python())
+    };
+    settle([
+        native,
+        #[cfg(unix)]
+        python("stops"),
+        #[cfg(unix)]
+        python("older"),
+    ]);
 }
 /// An update to a source with one command less, or another case of it, stopped on the way.
 fn stopped(more: Value) -> Value {
@@ -1351,7 +1440,9 @@ fn dumped(value: &Value) -> String {
 fn recorded(family: &str) -> Vec<Value> {
     serde_json::from_str(&fixture(&format!("cases/{family}.json"))).unwrap()
 }
-fn compare(family: &str, cases: &[Value], console: &Console) {
+/// Says what the cases of one family do otherwise than their records, for `settle`.
+#[must_use]
+fn compare(family: &str, cases: &[Value], console: &Console) -> Vec<String> {
     let next = Mutex::new(cases.iter());
     let failures = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -1371,14 +1462,17 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
             });
         }
     });
-    let failures = failures.into_inner().unwrap();
-    assert!(
-        failures.is_empty(),
-        "{} differences in {} cases\n{}",
-        failures.len(),
-        cases.len(),
-        failures.join("\n")
-    );
+    let mut failures = failures.into_inner().unwrap();
+    if !failures.is_empty() {
+        let (red, all) = (failures.len(), cases.len());
+        failures.insert(0, format!("{red} differences in {all} cases of {family}"));
+    }
+    failures
+}
+/// The one end of a test, so that a red family does not hide the next one.
+fn settle(families: impl IntoIterator<Item = Vec<String>>) {
+    let failures: Vec<_> = families.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// What the program does otherwise than the record in one case.
@@ -1636,17 +1730,21 @@ impl Remote {
             .replace("bin/tool", "bin/project-hooks")
             .replace("mir-core", "mir-lifecycle-hooks");
         guarded[lock] = json!(pins);
+        let server = std::env::var_os(SERVER_PROGRAM).map(|server| {
+            let release = with_program(&revisions["released"], "mir-mcp", Path::new(&server));
+            (SERVER.to_owned(), release)
+        });
         let added = [
             (GUARDED.to_owned(), guarded),
             #[cfg(windows)]
             (
                 PROGRAM.to_owned(),
-                with_program(&revisions["native"], &client),
+                with_program(&revisions["native"], "tool", &client),
             ),
             #[cfg(windows)]
             (CONSOLE.to_owned(), {
                 let mut console = revisions["hooks"].clone();
-                let native = with_program(&revisions["native"], &client);
+                let native = with_program(&revisions["native"], "tool", &client);
                 let pins = native[lock].as_str().unwrap();
                 let pins = pins
                     .replace("\"tool\"", "\"mir\"")
@@ -1655,7 +1753,8 @@ impl Remote {
                 console
             }),
         ];
-        let added = added.iter().map(|(name, changes)| (name, changes));
+        let added = added.iter().chain(&server);
+        let added = added.map(|(name, changes)| (name, changes));
         for (name, changes) in revisions.iter().chain(added) {
             let tree = home.path().join(name);
             let mut files = base.clone();
@@ -1774,12 +1873,11 @@ impl Remote {
 }
 
 /// The revision with a native program, which is this one now.
-#[cfg(windows)]
-fn with_program(native: &Value, program: &Path) -> Value {
+fn with_program(native: &Value, name: &str, program: &Path) -> Value {
     let (mut native, bytes) = (native.clone(), fs::read(program).unwrap());
     let lock = &mut native[".mir/capability-lock.json"];
     let mut pins: Value = serde_json::from_str(lock.as_str().unwrap()).unwrap();
-    let pin = &mut pins["native_artifacts"]["tool"]["targets"]["<target>"];
+    let pin = &mut pins["native_artifacts"][name]["targets"]["<target>"];
     pin["sha256"] = json!(sha256(&bytes));
     pin["size"] = json!(bytes.len());
     *lock = json!(dumped(&pins));
