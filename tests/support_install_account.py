@@ -183,6 +183,8 @@ class Person:
         found = {}
         for path in sorted(self.home.rglob("*")):
             name = path.relative_to(self.home).as_posix()
+            if name.startswith("AppData/Local/Microsoft/Windows/PowerShell/"):
+                continue  # what PowerShell keeps for its own next start
             if path.is_symlink():
                 found[name] = os.readlink(path)
             elif path.is_file() and "mir-yoke/backups/" not in name:
