@@ -1285,6 +1285,8 @@ fn as_told(expected: &mut Value, actual: &mut Value) {
 struct Remote {
     home: tempfile::TempDir,
     git: PathBuf,
+    /// The stand-in for `claude`, `codex` and `git`.
+    client: PathBuf,
     commits: BTreeMap<String, String>,
     /// Content to the names that it has in the revisions, as `<revision>:<path>`.
     sources: BTreeMap<String, Vec<String>>,
@@ -1421,9 +1423,22 @@ impl Remote {
                 states.insert(name.clone(), tree);
             }
         }
+        let client = home.path().join("client");
+        let compiled = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+            .env("RUSTUP_AUTO_INSTALL", "0")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args([
+                "--edition=2024",
+                "tests/fixtures/capability_clients.rs",
+                "-o",
+            ])
+            .arg(&client)
+            .status();
+        assert!(compiled.unwrap().success());
         Self {
             home,
             git,
+            client,
             commits,
             sources,
             tokens,
@@ -1807,14 +1822,7 @@ impl Console {
             if strings(&case["without"]).any(|missing| missing == name) {
                 continue;
             }
-            let script = fixture(if name == "git" {
-                "git.sh"
-            } else {
-                "runtime.sh"
-            });
-            let program = root.join("bin").join(name);
-            executable::write(&program, script).unwrap();
-            fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
+            shared_program::link(&remote.client, root.join("bin").join(name));
         }
         let copy = Command::new("/bin/cp")
             .arg("-R")

@@ -5675,7 +5675,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/capability_port.rs",
-      "sha256": "47c46e1b47cc724c0b98af8247e886aeb7f0c538050cd7c5c16f41f2851f5752"
+      "sha256": "c10114fc9d9ca72672c62c562c5fd8150a9fab9c4d46fca2c48d39b78c93d75e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5994,6 +5994,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/bootstrap-state.json",
       "sha256": "026aa23f8594ce9d3d793677875c17e14d94112865995a0bc83b6510299b0df1"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/capability_clients.rs",
+      "sha256": "9aefd48936ab28fd99c0dc9295df69dcc82846fdf704f57da97dc846d384860d"
     },
     {
       "classification": "template-maintainer-tool",
