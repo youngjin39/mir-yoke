@@ -15047,7 +15047,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_windows.py",
-      "sha256": "d2c5b7dd8a6657ee0c2e1cf4fef9ac301cab7f0c81458d33b183fac596bb2197"
+      "sha256": "da88e3777a8d04ecec18fd8bd4e28fafbe4e4960cc0aac223306bd3005e99156"
     },
     {
       "classification": "template-maintainer-tool",

@@ -137,7 +137,7 @@ def test_the_installation_tells_what_becomes_visible(tmp_path, release, home):
     shown = person.run(release, "--from", release)
     assert shown.returncode == 3, shown.stderr
     assert f"on Windows, home {person.home.as_posix()}" in shown.stdout.splitlines()[0]
-    assert "These commands are found then: mir mir-init" in shown.stdout
+    assert "These commands are found then: mir-init mir " in shown.stdout
     assert path_value() == before
     done = person.install(release)
     assert done.returncode == 0, done.stderr
