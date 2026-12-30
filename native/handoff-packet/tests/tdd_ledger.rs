@@ -247,7 +247,7 @@ fn inherited_git_pipe_times_out(redirect: &str) {
     .unwrap();
 
     let git = root.join("git");
-    fs::write(
+    fake_git::executable::write(
         &git,
         format!(
             r#"#!/bin/sh

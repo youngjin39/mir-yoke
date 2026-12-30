@@ -1,6 +1,6 @@
 #[cfg(unix)]
 #[path = "executable.rs"]
-mod executable;
+pub mod executable;
 use std::{fs, path::Path, process::Command, sync::OnceLock};
 
 pub fn install(tools: &Path, command: &mut Command, changed: &str, mode: &str) {

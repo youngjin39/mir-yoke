@@ -115,7 +115,7 @@ impl DispatchFixture {
         let verifier = provider.with_file_name(VERIFIER);
         if let Some(image) = image {
             // A copy: the product refuses an account program that has a second link.
-            fs::copy(image, &provider).unwrap();
+            executable::copy(image, &provider).unwrap();
         } else {
             let source = fixture.root.join("dispatch-provider.c");
             fs::write(&source, include_str!("../fixtures/account_provider.c")).unwrap();
@@ -129,7 +129,7 @@ impl DispatchFixture {
             assert!(result.status.success(), "{result:?}");
         }
         // A copy for the same reason.
-        fs::copy(&provider, &verifier).unwrap();
+        executable::copy(&provider, &verifier).unwrap();
         fs::create_dir_all(fixture.home.join("provider-home/.codex")).unwrap();
         let mut receipt = fixture.receipt();
         for (name, path) in [("codex", &provider), (VERIFIER, &verifier)] {
@@ -372,7 +372,7 @@ fn enable_legacy_validation(case: &DispatchFixture) {
     let python = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.venv/bin/python");
     let launcher = case.fixture.root.join("python-bridge");
     let quoted = python.to_str().unwrap().replace('\'', "'\\''");
-    fs::write(&launcher, format!("#!/bin/sh\nexec '{quoted}' -B \"$@\"\n")).unwrap();
+    executable::write(&launcher, format!("#!/bin/sh\nexec '{quoted}' -B \"$@\"\n")).unwrap();
     fs::set_permissions(launcher, fs::Permissions::from_mode(0o755)).unwrap();
 }
 

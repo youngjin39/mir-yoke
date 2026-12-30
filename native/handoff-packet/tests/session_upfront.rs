@@ -157,7 +157,7 @@ fn shell_native_availability_and_exit_policy() {
         fs::create_dir_all(&bin).unwrap();
         let native = bin.join("project-hooks");
         if state != "missing" {
-            fs::write(&native, format!("#!/bin/sh\nif [ \"$1\" = --mir-warmup ]; then exit {}; fi\nif [ \"$1\" = capabilities ]; then printf 'mir-project-hooks-session-start-v2\\n'; exit 0; fi\n[ \"$1\" = session-start ] || exit 90\nprintf 'native context\\n'\nexit {status}\n", if state == "warmup-fails" { 1 } else { 0 })).unwrap();
+            frozen::executable::write(&native, format!("#!/bin/sh\nif [ \"$1\" = --mir-warmup ]; then exit {}; fi\nif [ \"$1\" = capabilities ]; then printf 'mir-project-hooks-session-start-v2\\n'; exit 0; fi\n[ \"$1\" = session-start ] || exit 90\nprintf 'native context\\n'\nexit {status}\n", if state == "warmup-fails" { 1 } else { 0 })).unwrap();
             fs::set_permissions(
                 &native,
                 fs::Permissions::from_mode(if state == "not-executable" {

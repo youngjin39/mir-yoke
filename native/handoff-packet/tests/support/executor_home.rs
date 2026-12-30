@@ -11,6 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "executable.rs"]
+mod executable;
 #[path = "python.rs"]
 mod python;
 
@@ -247,7 +249,7 @@ pub fn answer(output: &Output) -> (String, String, i32) {
 
 /// Write a program of a test.
 pub fn script(path: &Path, text: &str) {
-    fs::write(path, text).unwrap();
+    executable::write(path, text).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

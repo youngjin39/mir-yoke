@@ -1,6 +1,12 @@
 #[cfg(unix)]
 use super::*;
 
+// Three test files of this crate include the helper.
+#[cfg(unix)]
+#[allow(clippy::duplicate_mod)]
+#[path = "../tests/support/executable.rs"]
+mod executable;
+
 #[cfg(unix)]
 #[test]
 fn native_hook_numeric_frames_match_pinned_python() {
@@ -14,7 +20,7 @@ fn native_hook_numeric_frames_match_pinned_python() {
         .unwrap_or_else(std::env::temp_dir);
     let root = tempfile::tempdir_in(scratch).unwrap();
     let host = root.path().join("hook.sh");
-    fs::write(&host, fixture["host"].as_str().unwrap()).unwrap();
+    executable::write(&host, fixture["host"].as_str().unwrap()).unwrap();
     fs::set_permissions(&host, fs::Permissions::from_mode(0o700)).unwrap();
     let config = HooksConfig {
         executable: "hook.sh".into(),
@@ -82,7 +88,7 @@ fn native_hook_numeric_responses_match_pinned_python() {
         .unwrap_or_else(std::env::temp_dir);
     let root = tempfile::tempdir_in(scratch).unwrap();
     let host = root.path().join("hook.sh");
-    fs::write(&host, fixture["host"].as_str().unwrap()).unwrap();
+    executable::write(&host, fixture["host"].as_str().unwrap()).unwrap();
     fs::set_permissions(&host, fs::Permissions::from_mode(0o700)).unwrap();
     let config = HooksConfig {
         executable: "hook.sh".into(),

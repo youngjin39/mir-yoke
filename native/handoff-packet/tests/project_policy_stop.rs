@@ -6,6 +6,10 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
+#[cfg(unix)]
+#[path = "support/executable.rs"]
+mod executable;
+
 const POLICY: &str = "harness/project-policy.json";
 const STOP: &str = "stop-audit";
 const FAILURE: &str = "stop-failure-audit";
@@ -422,7 +426,7 @@ fn a_blocked_audit_directory_warns_with_its_path_and_writes_no_record() {
 fn review_adapter(root: &Path) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let adapter = root.join("review-adapter");
-    fs::write(
+    executable::write(
         &adapter,
         "#!/bin/sh\nprintf '%s\\n' started\n: > review-started\n",
     )

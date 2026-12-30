@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
+#[path = "support/executable.rs"]
+mod executable;
+
 const RECORD: &str = ".local/state/mir/capability-home";
 const CONSOLE: &str = "active/plugins/mir-lifecycle-hooks/bin/mir";
 const REFUSAL: &[u8] =
@@ -30,7 +33,8 @@ fn put(path: &Path, bytes: &[u8]) {
 }
 
 fn executable(path: &Path, bytes: &[u8]) {
-    put(path, bytes);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    executable::write(path, bytes).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 

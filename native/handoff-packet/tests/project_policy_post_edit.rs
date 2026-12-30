@@ -7,6 +7,10 @@ use std::{
     process::{Command, Output},
 };
 
+#[cfg(unix)]
+#[path = "support/executable.rs"]
+mod executable;
+
 const CHECK: &str = "post-edit-check";
 const SYNC: &str = "post-edit-memory-sync";
 const POLICY: &str = "harness/project-policy.json";
@@ -247,7 +251,7 @@ mod sync {
         fs::write(root.join("harness_a.toml"), "").unwrap();
         fs::write(root.join(".mir/memory.db"), "synthetic readiness marker").unwrap();
         let cli = base.join("mir-stub");
-        fs::write(&cli, "#!/bin/sh\nprintf 'sync\\n' >> sync-calls.txt\n").unwrap();
+        executable::write(&cli, "#!/bin/sh\nprintf 'sync\\n' >> sync-calls.txt\n").unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
         let digest = Command::new("shasum")
             .args(["-a", "256"])
