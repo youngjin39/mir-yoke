@@ -65,7 +65,12 @@ fn allowed_path(path: &str, root: &Path) -> bool {
         &path
     };
     let normalized = normalized.strip_prefix("./").unwrap_or(normalized);
-    if normalized.split('/').any(|c| c == ".." || c == ".") {
+    // Windows drops a dot or a space behind a name, and a colon opens a stream of the file.
+    let other_name = |c: &str| cfg!(windows) && (c.ends_with(['.', ' ']) || c.contains(':'));
+    if normalized
+        .split('/')
+        .any(|c| c == ".." || c == "." || other_name(c))
+    {
         return false;
     }
     let mut current = root.to_path_buf();
@@ -301,8 +306,12 @@ fn nonempty_env(name: &str, default: &str) -> String {
         .unwrap_or_else(|| default.into())
 }
 
-fn safe_single_command(command: &str, root: &Path) -> bool {
+fn safe_single_command(command: &str, root: &Path, power: bool) -> bool {
     if command.contains(['\n', '\r', ';', '&', '|', '<', '>', '\x60']) || command.contains("$(") {
+        return false;
+    }
+    // In PowerShell a command in an argument runs: `ls (rm a)`.
+    if power && command.contains(['(', '{']) {
         return false;
     }
     let adoption = root.join("config/bootstrap-adoption.json").exists();
@@ -428,10 +437,12 @@ pub fn enforce(payload: &[u8], root: &Path) -> (String, i32) {
     let input = &payload["tool_input"];
     let command = raw(&input["command"], "");
     let adoption = root.join("config/bootstrap-adoption.json").is_file();
+    // On Windows the tool `Bash` of Codex is PowerShell as well.
+    let power = tool == "PowerShell" || cfg!(windows);
     if state == "invalid" && !adoption {
-        if tool == "Bash"
+        if matches!(tool.as_str(), "Bash" | "PowerShell")
             && workdir_allowed(input, root)
-            && safe_single_command(&command, root)
+            && safe_single_command(&command, root, power)
             && uv_project_allowed(&command, root)
         {
             return (String::new(), 0);
@@ -447,12 +458,13 @@ pub fn enforce(payload: &[u8], root: &Path) -> (String, i32) {
         return ("[BootstrapGate BLOCK] bootstrap is invalid; repair the receipt-bound runtime with setup.sh\n".into(), 2);
     }
     let allowed = match tool.as_str() {
-        "Bash" => {
+        "Bash" | "PowerShell" => {
             if !workdir_allowed(input, root) {
                 return ("[BootstrapGate BLOCK] bootstrap command workdir must remain the current project\n".into(), 2);
             }
             shell_patch_allowed(&command, root)
-                || (safe_single_command(&command, root) && uv_project_allowed(&command, root))
+                || (safe_single_command(&command, root, power)
+                    && uv_project_allowed(&command, root))
         }
         "Write" | "Edit" => allowed_path(&first_raw(input, &["file_path", "path"]), root),
         "apply_patch" | "ApplyPatch" => patch_allowed(

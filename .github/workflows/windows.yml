@@ -24,6 +24,7 @@ jobs:
         --test move_b3 --test move_b4 --test move_b6 --test move_b7 --test move_cp --test move_dv --test move_e3
         --test move_g1 --test move_g2 --test move_g6 --test move_h --test move_n --test memory_names
         --test memory_provenance --test context_pull_questions --test embedding_secrets
+        --test bootstrap_central_mode --test plugin_guard_bootstrap_layer --test central_receipt_issue --test init_apply
     defaults:
       run:
         shell: bash

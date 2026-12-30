@@ -38,7 +38,7 @@ pub fn issue_with_console(
     replace_orphan: bool,
     console: Option<&Path>,
 ) -> io::Result<Issue> {
-    let root = fs::canonicalize(root)?;
+    let root = crate::project_path::canonical(root)?;
     if fs::symlink_metadata(root.join(".mir")).is_ok_and(|entry| adoption_fs::reparse(&entry)) {
         return Ok(Issue::NotIssued("linked-mir"));
     }
