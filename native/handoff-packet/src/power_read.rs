@@ -3,49 +3,197 @@
 //!
 //! It is a reader of slips, not of intent. It follows words, quotes, pipes, blocks, loops, a variable
 //! with a plain value, and a text that `iex`, `powershell -Command`, `-EncodedCommand`, `cmd /c` or
-//! `bash -c` runs. It does not know what a program or a script file prints or does, the value of any
-//! other expression, a module or a function that has the name of a cmdlet, a splatted table, drives
-//! such as `HKLM:`, or another computer. Every block counts as run, whatever the condition says.
-//! A text that it cannot read is judged by its words (`Reader::by_words`).
+//! `bash -c` runs, or that goes into the input of `powershell` or `cmd`. It does not know what a program
+//! or a script file prints or does, the value of any other expression, a module or a function that has
+//! the name of a cmdlet, a splatted table, drives such as `HKLM:`, or another computer. Every block
+//! counts as run, whatever the condition says. A text that it cannot read is judged by its words
+//! (`Reader::by_words`), and one that stands too deep in others is named (`DEEP`), not left out.
 use crate::{
-    shell_read::SHELLS,
+    shell_read::{SHELLS, can_be},
     windows_path::{program, quoted},
 };
 use std::collections::HashMap;
 
-/// How deep a text can stand in a text, and a bracket in brackets.
-const TEXTS: usize = 5;
+/// How deep a text can stand in a text, and a bracket in brackets or a program behind programs.
+pub const TEXTS: usize = 5;
 const BRACKETS: usize = 40;
 /// The longest value of a variable that the reader keeps.
 const VALUE: usize = 1 << 16;
 /// The name of a variable whose value is not known stands between these two in a word.
 const OPEN: char = '\u{1}';
 const CLOSE: char = '\u{2}';
+/// What a process or a job of its own does stands between these two: its `cd` ends with it.
+const ENTER: char = '\u{3}';
+const LEAVE: char = '\u{4}';
+/// Stands for a text that lies too deep to be read.
+pub const DEEP: char = '\u{5}';
 /// Bash runs what a download gives. The rule for it looks for these words.
 const RUNS_DOWNLOAD: &str = "bash -c \"$(curl -)\"";
 
-/// The Bash text for a PowerShell command.
+/// The hidden files and folders of a project that nothing makes anew.
+pub const STATE: [&str; 8] = [
+    ".env", ".git", ".mir", ".claude", ".codex", ".agents", ".ssh", ".aws",
+];
+/// The other names that a filter must not let go.
+const KEPT: [&str; 1] = ["secrets"];
+
+/// The Bash text for a PowerShell command, to be read by `placed` or `flat`.
 pub fn as_bash(command: &str) -> String {
     power(command, 0)
 }
 
-/// The Bash text for what a program of the Bash of Git runs, when this program is another shell.
-pub fn started_shell(name: &str, args: &[String]) -> Option<String> {
-    let name = program(name);
-    if !["powershell", "pwsh", "cmd"].contains(&name.as_str()) {
-        return None;
+/// The text with brackets around each process that has a folder of its own, for `shell_read::starts`.
+pub fn placed(text: &str) -> String {
+    text.replace(ENTER, "(").replace(LEAVE, ")")
+}
+
+/// The text without them, for the rules that look for words: `without_carried` reads no brackets.
+pub fn flat(text: &str) -> String {
+    text.replace([ENTER, LEAVE], "")
+}
+
+/// The text of a process or a job. Only one that changes its folder needs the marks.
+fn apart(folder: Option<&String>, text: String) -> String {
+    let text = match folder.filter(|_| !text.is_empty()) {
+        Some(folder) => format!("{}\n{text}", line("cd", &[path(folder)])),
+        None => text,
+    };
+    let moves = |line: &str| line.trim_start_matches(ENTER).starts_with("cd");
+    if text.lines().any(moves) {
+        format!("{ENTER}{text}{LEAVE}")
+    } else {
+        text
     }
-    let args = args.iter().map(|word| Value::word(word.clone())).collect();
-    let mut reader = Reader::new("", 0);
-    let (text, _) = reader.start(&name, args, None);
-    reader.say(text);
-    Some(reader.lines.join("\n"))
+}
+
+/// The Bash text for what a program of the Bash of Git runs, when this program is another shell.
+/// `input` is what it reads, as far as the command shows it.
+pub fn started_shell(name: &str, args: &[String], input: Option<&str>) -> Option<String> {
+    let (mut name, mut args) = (name, args);
+    // `winpty` only gives a program a terminal, and `shell_read` does not know it.
+    let wrapped = program(name) == "winpty";
+    while program(name) == "winpty" {
+        let at = args.iter().position(|word| !word.starts_with('-'))?;
+        (name, args) = (&args[at], &args[at + 1..]);
+    }
+    if !is_shell(&program(name)) {
+        return wrapped.then(|| line(name, args));
+    }
+    let given = input.map(|text| Value::word(text.into()));
+    match program(name).as_str() {
+        "cmd" => Some(Reader::new("", 0).other_cmd(words(args), given)),
+        // A script file is not read, so nothing is behind it.
+        _ if matches!(Code::of(words(args)).0, Code::File(_)) => None,
+        name => Some(Reader::new("", 0).other_power(name, words(args), given)),
+    }
+}
+
+/// Whether this shell of Windows runs what comes to its input.
+pub fn is_fed(name: &str, args: &[String]) -> bool {
+    match program(name).as_str() {
+        "cmd" => code_of_cmd(words(args)).is_none(),
+        name => is_shell(name) && matches!(Code::of(words(args)).0, Code::Input),
+    }
+}
+
+fn is_shell(name: &str) -> bool {
+    ["powershell", "pwsh", "cmd"].contains(&name)
+}
+
+fn words(args: &[String]) -> Vec<Value> {
+    args.iter().map(|word| Value::word(word.clone())).collect()
+}
+
+/// Where `powershell` takes its commands from.
+enum Code {
+    Text(Vec<Value>),
+    Encoded(Value),
+    File(Vec<Value>),
+    Input,
+}
+
+impl Code {
+    /// The commands, and the folder that an option names.
+    fn of(args: Vec<Value>) -> (Self, Option<String>) {
+        const VALUES: [&str; 14] = [
+            "executionpolicy",
+            "windowstyle",
+            "version",
+            "inputformat",
+            "outputformat",
+            "configurationname",
+            "configurationfile",
+            "workingdirectory",
+            "psconsolefile",
+            "settingsfile",
+            "custompipename",
+            // The short names that are no beginning of a long one.
+            "ep",
+            "if",
+            "of",
+        ];
+        let mut folder = None;
+        let mut words = args.into_iter().flat_map(Value::each);
+        while let Some(word) = words.next() {
+            let key = word.joined().to_ascii_lowercase();
+            let rest = match key.strip_prefix(['-', '/']) {
+                Some("") => return (Self::Input, folder),
+                Some(key) if "command".starts_with(key) || key == "cwa" => words.collect(),
+                Some(key) if key == "ec" || "encodedcommand".starts_with(key) => {
+                    let text = words.next().unwrap_or_default();
+                    return (Self::Encoded(text), folder);
+                }
+                Some(key) if "file".starts_with(key) => {
+                    let words: Vec<_> = words.collect();
+                    let input = words.first().is_some_and(|word| word.joined() == "-");
+                    let code = if input {
+                        Self::Input
+                    } else {
+                        Self::File(words)
+                    };
+                    return (code, folder);
+                }
+                Some(key) if key == "wd" || "workingdirectory".starts_with(key) && key != "w" => {
+                    folder = words.next().map(|word| word.joined());
+                    continue;
+                }
+                Some(key) => {
+                    if VALUES.iter().any(|v| v.starts_with(key)) {
+                        words.next();
+                    }
+                    continue;
+                }
+                None => std::iter::once(word).chain(words).collect::<Vec<_>>(),
+            };
+            let code = match &rest[..] {
+                [one] if one.joined() == "-" => Self::Input,
+                [_, ..] if key.ends_with(".ps1") => Self::File(rest),
+                _ => Self::Text(rest),
+            };
+            return (code, folder);
+        }
+        (Self::Input, folder)
+    }
+}
+
+/// The words behind `/c` or `/k` of `cmd`: `/d /c x`, `//c x` of Git Bash, `/d/c x` and `/cx`.
+fn code_of_cmd(args: Vec<Value>) -> Option<Vec<Value>> {
+    let mut words = args.into_iter().flat_map(Value::each);
+    let first = words.find_map(|word| {
+        let text = word.joined();
+        let runs = |at: &usize| text[at + 1..].starts_with(['c', 'C', 'k', 'K', 'r', 'R']);
+        let mut slashes = text.match_indices('/').map(|(at, _)| at);
+        let at = slashes.find(runs).filter(|_| text.starts_with('/'))?;
+        Some(Value::word(text[at + 2..].into()))
+    })?;
+    let glued = !first.joined().is_empty();
+    Some(glued.then_some(first).into_iter().chain(words).collect())
 }
 
 fn power(text: &str, depth: usize) -> String {
     let mut reader = Reader::new(text, depth);
     if depth > TEXTS {
-        return String::new();
+        return DEEP.into();
     }
     if reader.script(None).is_none() {
         reader.lines.clear();
@@ -58,8 +206,13 @@ fn power(text: &str, depth: usize) -> String {
 #[derive(Clone, Default)]
 struct Value {
     words: Vec<String>,
-    /// A filter chose, so not all that a pattern in the words names.
-    some: bool,
+    /// A filter chose, so not all that a pattern in the words names: the names that go, as patterns.
+    /// Without a name it chose by something else, such as the age.
+    chosen: Option<Vec<String>>,
+    /// What lies in the folders below, too.
+    deep: bool,
+    /// In quotes it is no parameter, even with a dash in front.
+    literal: bool,
     /// It comes from the network.
     download: bool,
     /// A text that runs when it is called: `[scriptblock]::Create(...)`.
@@ -94,6 +247,34 @@ impl Value {
     fn joined(&self) -> String {
         self.words.join(" ")
     }
+    /// Each word for itself. A download is one, too, although nobody knows its text.
+    fn each(mut self) -> Vec<Self> {
+        let mut words = std::mem::take(&mut self.words);
+        if words.is_empty() && self.download {
+            words.push(String::new());
+        }
+        let one = |word| Self {
+            words: vec![word],
+            ..self.clone()
+        };
+        words.into_iter().map(one).collect()
+    }
+    /// A filter lets these names through, or with `None` it only says which ones stay. Then the rest
+    /// goes, which is `*.log` for `*.log` and everything for `*`.
+    fn filter(&mut self, names: Option<Vec<String>>) {
+        let last = |word: &String| word.rsplit(['/', '\\']).next().unwrap_or("").to_owned();
+        let named = |name: &String| !name.trim_matches(['*', '?', '.']).is_empty();
+        let rest = || Some(self.words.iter().map(last).collect::<Vec<_>>());
+        let names = names.or_else(|| rest().filter(|names| names.iter().all(named)));
+        if self.chosen.as_ref().is_none_or(Vec::is_empty) && names.is_some() {
+            self.chosen = names;
+        }
+    }
+}
+
+/// Whether a file of this name can fit a pattern of PowerShell. There `*` takes a leading dot, too.
+fn can_hit(pattern: &str, name: &str) -> bool {
+    can_be(&format!("_{}", pattern.to_lowercase()), &format!("_{name}"))
 }
 
 /// The text of a word for a shell that reads it again.
@@ -175,6 +356,8 @@ fn cmdlet(name: &str) -> &str {
         "iwr" | "irm" | "curl" | "wget" | "invoke-restmethod" => "invoke-webrequest",
         "iex" => "invoke-expression",
         "saps" | "start" => "start-process",
+        "icm" => "invoke-command",
+        "sajb" | "start-threadjob" => "start-job",
         "%" | "foreach" => "foreach-object",
         "?" | "where" => "where-object",
         "select" => "select-object",
@@ -215,7 +398,8 @@ impl Bound {
         };
         let mut args = args.into_iter();
         while let Some(mut value) = args.next() {
-            let option = value.words.first().and_then(|word| word.strip_prefix('-'));
+            let word = value.words.first().filter(|_| !value.literal);
+            let option = word.and_then(|word| word.strip_prefix('-'));
             let Some(option) = option.filter(|v| v.starts_with(|c: char| c.is_ascii_alphabetic()))
             else {
                 bound.words.push(("", value));
@@ -268,6 +452,25 @@ impl Bound {
         let own = self.words.iter().filter(|(name, _)| names.contains(name));
         own.flat_map(|(_, value)| value.words.clone()).collect()
     }
+
+    /// These files without what `-Filter`, `-Include` and `-Exclude` leave.
+    fn filtered(&self, mut files: Value) -> Value {
+        let names = self.under(&["filter", "include"]);
+        if !names.is_empty() {
+            files.filter(Some(names));
+        } else if !self.under(&["exclude"]).is_empty() {
+            files.filter(None);
+        }
+        files
+    }
+}
+
+/// The name of a variable without its scope: `$script:p` is `$p` for the text that sets it.
+fn variable_name(name: &str) -> String {
+    let name = name.to_lowercase();
+    let scopes = ["script:", "global:", "local:", "private:", "using:"];
+    let plain = scopes.iter().find_map(|scope| name.strip_prefix(scope));
+    plain.map(str::to_owned).unwrap_or(name)
 }
 
 struct Reader {
@@ -278,9 +481,10 @@ struct Reader {
     names: HashMap<String, Value>,
     /// For each `Push-Location` the way back.
     back: Vec<String>,
-    /// How deep this text stands in other texts, and the reader in brackets.
+    /// How deep this text stands in other texts, the reader in brackets, and a program behind others.
     text: usize,
     brackets: usize,
+    programs: usize,
 }
 
 impl Reader {
@@ -289,7 +493,7 @@ impl Reader {
             '\u{2018}'..='\u{201b}' => '\'',
             '\u{201c}'..='\u{201e}' => '"',
             '\u{2013}'..='\u{2015}' => '-',
-            '\u{a0}' | OPEN | CLOSE => ' ',
+            '\u{a0}' | OPEN..=DEEP => ' ',
             c => c,
         };
         Self {
@@ -300,6 +504,7 @@ impl Reader {
             back: Vec::new(),
             text: depth,
             brackets: 0,
+            programs: 0,
         }
     }
 
@@ -408,8 +613,14 @@ impl Reader {
             match &*word {
                 // What stands in the brackets and in the blocks comes as the next statements.
                 "if" | "elseif" | "switch" => {
+                    self.gap();
+                    let goes = match self.peek() {
+                        _ if word == "switch" => Some(Vec::new()),
+                        Some('(') => self.goes(self.at, self.chars.len()),
+                        _ => None,
+                    };
                     for value in self.names.values_mut().filter(|value| value.item) {
-                        value.some = true;
+                        value.filter(goes.clone());
                     }
                     return Some(Value::default());
                 }
@@ -477,7 +688,7 @@ impl Reader {
     }
 
     /// One part of a pipe: the text for Bash and what it hands on.
-    fn element(&mut self, flow: Option<Value>) -> Option<(String, Value)> {
+    fn element(&mut self, mut flow: Option<Value>) -> Option<(String, Value)> {
         let first = self.peek()?;
         let calls = first == '&' && self.ahead(1) != Some('&')
             || first == '.' && self.ahead(1).is_some_and(char::is_whitespace);
@@ -508,7 +719,18 @@ impl Reader {
             let one = self.names.insert("_".into(), value.clone());
             (one, self.names.insert("psitem".into(), value))
         });
+        let word = name.words.first().cloned().unwrap_or_default();
+        let (from, said) = (self.at, self.lines.len());
+        // The blocks behind it run in another process, or in a job.
+        let started = program(&word);
+        let own = ["start-job", "powershell", "pwsh"].contains(&cmdlet(&started));
+        let back = own.then(|| std::mem::take(&mut self.back));
         let (args, files) = self.arguments()?;
+        if cmdlet(&started) == "where-object"
+            && let Some(flow) = &mut flow
+        {
+            flow.filter(self.goes(from, self.at));
+        }
         if let Some((one, item)) = outer {
             for (name, value) in [("_", one), ("psitem", item)] {
                 match value {
@@ -524,9 +746,13 @@ impl Reader {
             name.code = false;
             self.start("iex", vec![name], None)
         } else {
-            let word = name.words.first().cloned().unwrap_or_default();
             self.start(&word, args, flow)
         };
+        if let Some(back) = back {
+            self.back = back;
+            let inner = self.lines.split_off(said).join("\n");
+            self.say(apart(None, inner));
+        }
         for file in files {
             if text.is_empty() {
                 text.push(':');
@@ -603,7 +829,9 @@ impl Reader {
         let first = self.peek()?;
         let special = first == '@' && self.ahead(1).is_some_and(|c| "'\"({".contains(c));
         if special || "'\"({".contains(first) {
-            return self.primary();
+            let mut value = self.primary()?;
+            value.literal = true;
+            return Some(value);
         }
         let mut whole = Value::default();
         let mut word = String::new();
@@ -736,18 +964,15 @@ impl Reader {
     }
 
     fn value(&self, name: &str) -> Value {
-        let name = name.to_lowercase();
-        let name = ["script:", "global:", "local:", "private:", "using:"]
-            .iter()
-            .find_map(|scope| name.strip_prefix(scope))
-            .unwrap_or(&name);
+        let name = &*variable_name(name);
         if let Some(value) = self.names.get(name) {
             return value.clone();
         }
         match name {
             "home" | "env:home" | "env:userprofile" | "env:homepath" => Value::named("HOME"),
             "env:temp" | "env:tmp" | "env:tmpdir" => Value::named("TMPDIR"),
-            "pwd" => Value::named("PWD"),
+            // `%CD%` of `cmd`
+            "pwd" | "env:cd" => Value::named("PWD"),
             "null" => Value::default(),
             "true" | "false" => Value::word(format!("${name}")),
             _ => match name.strip_prefix("env:") {
@@ -909,7 +1134,8 @@ impl Reader {
     fn member(&mut self, value: Value, name: &str, args: Option<Value>) -> Value {
         let args = args.unwrap_or_default();
         match name {
-            "downloadstring" | "downloaddata" | "downloadfile" | "openread" | "getstringasync" => {
+            "downloadstring" | "downloaddata" | "downloadfile" | "openread" | "getstringasync"
+            | "getresponse" => {
                 self.say(line("curl", &args.words));
                 Value {
                     download: name != "downloadfile",
@@ -931,7 +1157,11 @@ impl Reader {
             }
             "fullname" | "path" | "name" | "pspath" | "providerpath" | "tostring" | "trim"
             | "content" | "result" => value,
-            _ => value.unknown(),
+            // `[Text.Encoding]::UTF8.GetString((iwr x).Content)`
+            _ => Value {
+                download: value.download || args.download,
+                ..value.unknown()
+            },
         }
     }
 
@@ -990,7 +1220,7 @@ impl Reader {
                     let text: String = self.chars[from..self.at].iter().collect();
                     let plain = |c: char| c.is_alphanumeric() || "_:{}".contains(c);
                     if let Some(name) = text.strip_prefix('$').filter(|v| v.chars().all(plain)) {
-                        targets.push(name.trim_matches(['{', '}']).to_lowercase());
+                        targets.push(variable_name(name.trim_matches(['{', '}'])));
                     }
                     if next.block {
                         return Some(next);
@@ -1018,21 +1248,134 @@ impl Reader {
         }
     }
 
-    /// Says the `rm` for these files. Of files that a filter chose inside the project the guard
-    /// knows as much as of `find -delete`.
+    /// What the condition between these two places says of the names that go, as patterns: none when it
+    /// asks for something else, such as the age, and `None` when it only says what stays. It reads
+    /// `$_.Name -ne 'a'`, `Name -NotIn 'a', 'b'` and `-not ($_.Name.StartsWith('a'))`, and of an `if` no
+    /// more than its bracket.
+    fn goes(&mut self, from: usize, to: usize) -> Option<Vec<String>> {
+        let back = std::mem::replace(&mut self.at, from);
+        let mut names: Option<Vec<String>> = None;
+        // For each open bracket whether what stands in it is turned round.
+        let mut turned = vec![false];
+        let mut not = false;
+        // The operator with what it says, and the texts beside it.
+        let mut asks: Option<(String, bool)> = None;
+        let mut texts: Vec<String> = Vec::new();
+        while let Some(c) = self.peek().filter(|_| self.at < to) {
+            let mut ends = c == ';';
+            let turns = turned.last().copied().unwrap_or(false) ^ not;
+            match c {
+                '\'' => texts.extend(self.single()),
+                '"' => texts.extend(self.double().map(|value| value.joined())),
+                '(' | '{' => {
+                    self.at += 1;
+                    turned.push(turns);
+                    not = false;
+                }
+                ')' | '}' => {
+                    self.at += 1;
+                    turned.pop();
+                    ends = true;
+                }
+                '!' => {
+                    self.at += 1;
+                    not = !not;
+                }
+                '$' => {
+                    self.at += 1;
+                    let name = self.name();
+                    let value = self.value(&name);
+                    if self.peek() != Some('.') && !value.item {
+                        // Not `$true`
+                        texts.extend(value.words.into_iter().filter(|v| !v.starts_with('$')));
+                    }
+                }
+                '-' if self.ahead(1).is_some_and(char::is_alphabetic) => {
+                    self.at += 1;
+                    let word = self.name().to_lowercase();
+                    let short = word.strip_prefix(['c', 'i']).unwrap_or(&word);
+                    let is = |v: &str| word == v || short == v;
+                    let stays = ["ne", "notlike", "notmatch", "notin", "notcontains"];
+                    let goes = [
+                        "eq", "like", "match", "in", "contains", "gt", "ge", "lt", "le",
+                    ];
+                    if let Some(word) = goes.iter().find(|v| is(v)) {
+                        asks = Some(((*word).into(), !turns));
+                    } else if stays.iter().any(|v| is(v)) {
+                        asks = Some(("like".into(), turns));
+                    }
+                    not ^= word == "not";
+                    ends = ["and", "or", "xor"].contains(&&*word);
+                }
+                _ => {
+                    let word = self.until(|c| c.is_whitespace() || "'\"(){};,$!".contains(c));
+                    self.at += usize::from(word.is_empty());
+                    let method = word.rsplit('.').next().unwrap_or("").to_lowercase();
+                    let called = ["startswith", "endswith", "contains"].contains(&&*method);
+                    if self.peek() == Some('(') && called {
+                        asks = Some((format!(".{method}"), !turns));
+                    } else if turned.len() == 1 && asks.is_some() && !word.is_empty() {
+                        // `Extension -eq .log` without a block
+                        texts.push(word);
+                    }
+                }
+            }
+            if ends || self.at >= to {
+                if let Some((how, true)) = asks.take() {
+                    let texts = texts.iter().filter(|v| !v.contains(OPEN));
+                    let found = texts.flat_map(|text| named_by(&how, text));
+                    names.get_or_insert_default().extend(found);
+                }
+                texts.clear();
+                not = false;
+                if turned.len() == 1 && ")}".contains(c) {
+                    break;
+                }
+            }
+        }
+        self.at = back;
+        names
+    }
+
+    /// Says the `rm` for these files.
     fn remove(&mut self, whole: bool, force: bool, files: Value) {
         let (text, _) = self.removal(whole, force, files);
         self.say(text);
     }
+    /// Of files that a filter chose, those go whose names it lets through, and each of `STATE` and `KEPT`
+    /// that can be one of them. When it chose here by something else, the guard knows as much as of `find -delete`.
     fn removal(&mut self, whole: bool, force: bool, files: Value) -> (String, Value) {
         let mut words: Vec<_> = files.words.iter().filter(|v| is_file(v)).collect();
         words.retain(|word| !word.is_empty() && !word.starts_with("$true"));
-        let words: Vec<_> = words.into_iter().map(|word| path(word)).collect();
-        let (some, all): (Vec<_>, Vec<_>) = words
-            .into_iter()
-            .partition(|word| files.some && word.contains(['*', '?']) && !is_away(word));
-        for word in some {
-            self.say(format!("find {} -delete", bash(&word)));
+        let mut all = Vec::new();
+        for word in words.into_iter().map(|word| path(word)) {
+            let chosen = files.chosen.as_ref();
+            let Some(names) = chosen.filter(|_| word.contains(['*', '?'])) else {
+                all.push(word);
+                continue;
+            };
+            let folder = word.rfind('/').map_or("", |end| &word[..=end]);
+            let here = folder.is_empty() && !is_away(&word);
+            if names.is_empty() && !here {
+                all.push(word);
+                continue;
+            }
+            if names.is_empty() {
+                self.say(format!("find {} -delete", bash(&word)));
+            }
+            for name in names {
+                if here && name.starts_with(['*', '?']) {
+                    self.say(format!("find {} -delete", bash(name)));
+                } else {
+                    all.push(format!("{folder}{name}"));
+                }
+                let state = STATE.iter().chain(&KEPT);
+                let state = state.filter(|v| *v != name && can_hit(name, v));
+                all.extend(state.map(|v| format!("{folder}{v}")));
+                if here && files.deep && can_hit(name, "memory.db") {
+                    all.push(".mir/memory.db".into());
+                }
+            }
         }
         let mut text = String::new();
         if !all.is_empty() {
@@ -1046,6 +1389,16 @@ impl Reader {
 
     /// The Bash text for one program or cmdlet, and what it hands on.
     fn start(&mut self, name: &str, args: Vec<Value>, flow: Option<Value>) -> (String, Value) {
+        self.programs += 1;
+        let out = if self.programs > BRACKETS {
+            (DEEP.into(), Value::default())
+        } else {
+            self.run(name, args, flow)
+        };
+        self.programs -= 1;
+        out
+    }
+    fn run(&mut self, name: &str, args: Vec<Value>, flow: Option<Value>) -> (String, Value) {
         let name = program(name);
         let unknown = || Value::default().unknown();
         let nothing = String::new;
@@ -1061,20 +1414,17 @@ impl Reader {
                     let mut own = bound.others.iter();
                     own.any(|v| v.contains(c) && v.chars().all(|c| "rfiv".contains(c)))
                 };
-                let words = bound.under(&["", "path", "literalpath"]);
-                let chosen = ["filter", "include", "exclude"];
+                let whole = bound.has("recurse") || bash('r');
                 let mut files = Value {
-                    some: bound
-                        .words
-                        .iter()
-                        .any(|(name, value)| value.some || chosen.contains(name)),
-                    words,
+                    words: bound.under(&["", "path", "literalpath"]),
+                    chosen: bound.words.iter().find_map(|(_, v)| v.chosen.clone()),
+                    deep: whole || bound.words.iter().any(|(_, v)| v.deep),
                     ..Value::default()
                 };
                 if files.words.is_empty() {
                     files = given;
                 }
-                let whole = bound.has("recurse") || bash('r');
+                let files = bound.filtered(files);
                 self.removal(whole, bound.has("force") || bash('f'), files)
             }
             "set-location" | "push-location" => {
@@ -1107,21 +1457,17 @@ impl Reader {
                 }
                 let folders: Vec<_> = folders.iter().map(|word| path(word)).collect();
                 let text = line("ls", &folders);
-                let filter = bound.under(&["filter"]).pop();
-                let deep = bound.has("recurse") && filter.is_some();
-                let below = filter.filter(|_| !deep).unwrap_or_else(|| "*".into());
                 let inner = |folder: &String| match &**folder {
-                    "." => below.clone(),
+                    "." => "*".into(),
                     folder if folder.contains(['*', '?']) => folder.into(),
-                    folder => format!("{}/{below}", folder.trim_end_matches('/')),
+                    folder => format!("{}/*", folder.trim_end_matches('/')),
                 };
-                let some = deep || !bound.under(&["include", "exclude"]).is_empty();
-                let value = Value {
+                let files = Value {
                     words: folders.iter().map(inner).collect(),
-                    some,
+                    deep: bound.has("recurse"),
                     ..Value::default()
                 };
-                (text, value)
+                (text, bound.filtered(files))
             }
             "get-item" | "resolve-path" | "convert-path" => {
                 let words = Bound::new(args, FILES).under(&["", "path", "literalpath"]);
@@ -1140,22 +1486,20 @@ impl Reader {
                 let words = Bound::new(args, FILES).under(&names);
                 (nothing(), Value::word(words.join("/")))
             }
-            // What they let through is a part of it, or it in another order.
-            "where-object" | "select-object" => {
-                let bound = Bound::new(args, "expandproperty property");
-                let whole = bound
-                    .words
-                    .iter()
-                    .any(|(name, _)| *name == "expandproperty");
-                (
-                    nothing(),
-                    Value {
-                        some: !whole,
-                        ..given
-                    },
-                )
+            "select-object" => {
+                let counts = ["first", "last", "skip", "skiplast", "index"];
+                let bound = Bound::new(
+                    args,
+                    "expandproperty property first last skip skiplast index",
+                );
+                let mut files = given;
+                if !bound.under(&counts).is_empty() {
+                    files.filter(Some(Vec::new()));
+                }
+                (nothing(), files)
             }
-            "foreach-object" | "sort-object" | "out-string" => (nothing(), given),
+            // The filter of `where-object` is read where its text is known.
+            "where-object" | "foreach-object" | "sort-object" | "out-string" => (nothing(), given),
             "get-content" | "test-path" => self.with_files("cat", args, unknown()),
             "copy-item" => self.with_files("cp", args, unknown()),
             "move-item" | "rename-item" => self.with_files("mv", args, unknown()),
@@ -1231,20 +1575,37 @@ impl Reader {
                 let Some((name, args)) = words.split_first() else {
                     return (nothing(), unknown());
                 };
-                let args = args.iter().map(|word| Value::word(word.clone())).collect();
+                let mut args = self::words(args);
+                // It is the last word for a text that runs, and one more for a script file.
+                if bound.words.iter().any(|(_, value)| value.download) {
+                    args.push(Value {
+                        download: true,
+                        ..Value::word(String::new())
+                    });
+                }
                 let (text, _) = self.start(name, args, None);
+                let text = apart(bound.under(&["workingdirectory"]).last(), text);
                 let text = if admin { format!("sudo {text}") } else { text };
                 (text, unknown())
             }
             // Its block is read already.
-            "invoke-command" | "start-job" | "measure-command" | "new-object" => {
-                if args.iter().any(|value| value.download) {
-                    return (RUNS_DOWNLOAD.into(), unknown());
+            "invoke-command" | "start-job" | "measure-command" => {
+                for code in args.into_iter().filter(|value| value.code) {
+                    let (text, _) = self.start("iex", vec![code], None);
+                    self.say(text);
                 }
                 (nothing(), unknown())
             }
-            "powershell" | "pwsh" => (self.other_power(&name, args), unknown()),
-            "cmd" => (self.other_cmd(args), unknown()),
+            "new-object" => {
+                let download = args.iter().any(|value| value.download);
+                let value = Value {
+                    download,
+                    ..unknown()
+                };
+                (nothing(), value)
+            }
+            "powershell" | "pwsh" => (self.other_power(&name, args, flow), unknown()),
+            "cmd" => (self.other_cmd(args, flow), unknown()),
             _ => {
                 // A shell reads its text itself.
                 let texts = SHELLS.contains(&&*name);
@@ -1275,78 +1636,54 @@ impl Reader {
         (line(name, &words), value)
     }
 
-    /// `powershell` with its options: the text of `-Command` or `-EncodedCommand`, or a file.
-    fn other_power(&mut self, name: &str, args: Vec<Value>) -> String {
-        const VALUES: [&str; 8] = [
-            "executionpolicy",
-            "windowstyle",
-            "version",
-            "inputformat",
-            "outputformat",
-            "configurationname",
-            "workingdirectory",
-            "psconsolefile",
-        ];
-        if args.iter().any(|value| value.download) {
-            return RUNS_DOWNLOAD.into();
-        }
-        let mut words = args.into_iter().flat_map(|value| value.words);
-        while let Some(word) = words.next() {
-            let key = word.to_ascii_lowercase();
-            let text = match key.strip_prefix(['-', '/']) {
-                Some("ep") => {
-                    words.next();
-                    continue;
-                }
-                Some(key) if !key.is_empty() && "command".starts_with(key) => words.next(),
-                Some(key)
-                    if key == "ec" || !key.is_empty() && "encodedcommand".starts_with(key) =>
-                {
-                    return power(&decoded(&words.next().unwrap_or_default()), self.text + 1);
-                }
-                Some("f" | "file") => {
-                    let words: Vec<_> = words.collect();
-                    return line(name, &words);
-                }
-                Some(key) => {
-                    if VALUES.iter().any(|v| !key.is_empty() && v.starts_with(key)) {
-                        words.next();
-                    }
-                    continue;
-                }
-                None if key.ends_with(".ps1") => {
-                    let words: Vec<_> = [word].into_iter().chain(words).collect();
-                    return line(name, &words);
-                }
-                None => Some(word),
-            };
-            let text: Vec<_> = text.into_iter().chain(words).collect();
-            return power(&again(&text.join(" ")), self.text + 1);
-        }
-        String::new()
+    /// `powershell` with its options: the text of `-Command` or `-EncodedCommand`, what comes to its
+    /// input, or a file.
+    fn other_power(&mut self, name: &str, args: Vec<Value>, given: Option<Value>) -> String {
+        let (code, folder) = Code::of(args);
+        let text = match code {
+            Code::File(words) => {
+                let words: Vec<_> = words.iter().map(Value::joined).collect();
+                return line(name, &words);
+            }
+            Code::Encoded(text) if !text.download => decoded(&text.joined()),
+            Code::Text(words) if !words.iter().any(|word| word.download) => {
+                let words: Vec<_> = words.iter().map(Value::joined).collect();
+                again(&words.join(" "))
+            }
+            Code::Input if !given.as_ref().is_some_and(|text| text.download) => {
+                again(&given.unwrap_or_default().words.join("\n"))
+            }
+            _ => return RUNS_DOWNLOAD.into(),
+        };
+        apart(folder.as_ref(), power(&text, self.text + 1))
     }
 
-    /// `cmd` with the text behind `/c` or `/k`.
-    fn other_cmd(&mut self, args: Vec<Value>) -> String {
-        let words: Vec<_> = args.into_iter().flat_map(|value| value.words).collect();
-        let runs = |word: &String| {
-            let word = word.trim_start_matches('/').to_ascii_lowercase();
-            word == "c" || word == "k"
-        };
-        let Some(at) = words.iter().position(|v| v.starts_with('/') && runs(v)) else {
-            return String::new();
-        };
-        let rest = &words[at + 1..];
-        let keep = |word: &String| {
-            if rest.len() > 1 && word.contains(' ') {
-                format!("\"{word}\"")
-            } else {
-                word.clone()
+    /// `cmd` with the text behind `/c` or `/k`, or with what comes to its input.
+    fn other_cmd(&mut self, args: Vec<Value>, given: Option<Value>) -> String {
+        let text = if let Some(words) = code_of_cmd(args) {
+            if words.first().is_some_and(|word| word.download) {
+                return RUNS_DOWNLOAD.into();
             }
+            let keep = |word: &Value| {
+                let word = word.joined();
+                if words.len() > 1 && word.contains(' ') {
+                    format!("\"{word}\"")
+                } else {
+                    word
+                }
+            };
+            words.iter().map(keep).collect::<Vec<_>>().join(" ")
+        } else {
+            let given = given.unwrap_or_default();
+            if given.download {
+                return RUNS_DOWNLOAD.into();
+            }
+            given.words.join("\n")
         };
-        let text = rest.iter().map(keep).collect::<Vec<_>>().join(" ");
+        let (said, back) = (self.lines.len(), std::mem::take(&mut self.back));
         self.of_cmd(&text);
-        String::new()
+        self.back = back;
+        apart(None, self.lines.split_off(said).join("\n"))
     }
 
     /// The text of `cmd`: `"` is its only quote, `^` takes the next sign as it is.
@@ -1419,35 +1756,36 @@ impl Reader {
         else {
             return;
         };
-        // `rd/s/q` is `rd /s /q`.
-        let (name, glued) = match first.split_once('/') {
-            Some((name, rest))
-                if ["rd", "rmdir", "del", "erase", "cd"]
-                    .iter()
-                    .any(|v| name.eq_ignore_ascii_case(v)) =>
-            {
-                (
-                    name.to_owned(),
-                    rest.split('/').map(str::to_owned).collect(),
-                )
-            }
-            _ => (first, Vec::new()),
-        };
-        let name = program(&name);
+        // `rd/s/q x` is `rd /s /q x`.
         let of_cmd = [
             "rd", "rmdir", "del", "erase", "cd", "chdir", "pushd", "dir", "type", "copy", "xcopy",
             "move", "ren", "echo", "md", "mkdir", "start",
         ];
-        let options = of_cmd.contains(&name.as_str());
-        let (options, words): (Vec<_>, Vec<_>) = words
-            .into_iter()
-            .skip(1)
-            .partition(|word| options && word.starts_with('/'));
-        let has = |key: &str| {
-            let own = options.iter().map(|word| word[1..].to_ascii_lowercase());
-            own.chain(glued.iter().cloned())
-                .any(|v| v.eq_ignore_ascii_case(key))
-        };
+        let glued = first
+            .find('/')
+            .filter(|at| of_cmd.contains(&&*program(&first[..*at])));
+        let (name, glued) = first.split_at(glued.unwrap_or(first.len()));
+        let name = program(name);
+        words[0] = glued.to_owned();
+        words.retain(|word| !word.is_empty());
+        let mut options = String::new();
+        if name == "start" {
+            // The options behind the program are its own.
+            let own = words
+                .iter()
+                .take_while(|word| word.starts_with('/'))
+                .count();
+            words.drain(..own);
+        } else if of_cmd.contains(&&*name) {
+            let (own, rest): (Vec<_>, _) =
+                words.into_iter().partition(|word| word.starts_with('/'));
+            options = own.concat().to_ascii_lowercase();
+            // `del a,b` names two files.
+            let parts = rest.iter().flat_map(|word| word.split([',', ';', '=']));
+            words = parts.filter(|v| !v.is_empty()).map(str::to_owned).collect();
+        }
+        // `/s /q`, `/s/q`, and `//s //q` of Git Bash
+        let has = |key: &str| options.split('/').any(|option| option == key);
         let files = Value {
             words,
             ..Value::default()
@@ -1493,10 +1831,39 @@ impl Reader {
     }
 }
 
+/// The names that a comparison with this text lets through, as patterns.
+fn named_by(how: &str, text: &str) -> Vec<String> {
+    match how {
+        "match" => {
+            let Ok(names) = regex::Regex::new(&format!("(?i){text}")) else {
+                return Vec::new();
+            };
+            let known = STATE.iter().chain(&KEPT).chain(&["memory.db"]);
+            let found = known.filter(|name| names.is_match(name));
+            found.map(|name| (*name).to_owned()).collect()
+        }
+        // The value of a size or a date is no name.
+        "gt" | "ge" | "lt" | "le" => Vec::new(),
+        ".startswith" => vec![format!("{text}*")],
+        ".endswith" => vec![format!("*{text}")],
+        ".contains" => vec![format!("*{text}*")],
+        _ => {
+            // `*\.git\*` for a full name
+            let mut parts = text.rsplit(['/', '\\']);
+            let name = parts.find(|v| !v.trim_matches('*').is_empty());
+            let name = name.unwrap_or("*").to_owned();
+            // `.log` can be the ending or the whole name.
+            let ending = name.starts_with('.').then(|| format!("*{name}"));
+            std::iter::once(name).chain(ending).collect()
+        }
+    }
+}
+
 /// The value with the next part of an expression.
 fn joined(mut value: Value, joins: char, next: Value, lost: bool) -> Value {
     let download = value.download || next.download;
-    let some = value.some || next.some;
+    let deep = value.deep || next.deep;
+    let chosen = value.chosen.clone().or(next.chosen.clone());
     match (joins, &mut value.words[..], &next.words[..]) {
         _ if lost => (),
         (',', ..) => value.words.extend(next.words),
@@ -1508,7 +1875,8 @@ fn joined(mut value: Value, joins: char, next: Value, lost: bool) -> Value {
     }
     Value {
         download,
-        some,
+        deep,
+        chosen,
         ..value
     }
 }
@@ -1593,7 +1961,7 @@ mod tests {
             ),
             (
                 "git commit -m 'it''s' -m \"say `\"yes`\"\"",
-                "git commit -m 'it'\\''s' -m 'say \"yes\"'",
+                "git commit -m \"it's\" -m 'say \"yes\"'",
             ),
             (
                 "git log --format=%h,%s | Select-String fix",
@@ -1624,11 +1992,56 @@ mod tests {
             ("$a = 'x' + '/y'; ri \"$a/z\"", "rm x/y/z"),
             ("$a = \"x\" -replace 'x', 'y'; ri $a", "rm \"$_value\""),
             ("gci a -Filter *.o | ri", "ls a | rm 'a/*.o'"),
-            ("gci a -r -Filter *.o | ri", "find 'a/*' -delete\nls a"),
+            ("gci a -r -Filter *.o | ri", "ls a | rm 'a/*.o'"),
             (
                 "gci a | ? { $_.Length -gt 5 } | ri -Force",
-                "find 'a/*' -delete\nls a",
+                "ls a | rm -f 'a/*'",
             ),
+            (
+                "gci *.o | ? { $_.Length -gt 5 } | ri",
+                "find '*.o' -delete\nls '*.o'",
+            ),
+            // A filter that only says what stays, and one that says what goes.
+            ("ri * -Exclude a -Recurse", "rm -r '*'"),
+            ("ri *.o -Exclude a.o -Recurse", "find '*.o' -delete"),
+            (
+                "gci | ? { $_.Name -ne 'a' -and $_.Name -ne 'b' } | ri",
+                "ls . | rm '*'",
+            ),
+            (
+                "gci | ? { $_.Extension -eq '.o' -and -not $_.PSIsContainer } | ri",
+                "find '*.o' -delete\nls . | rm .o",
+            ),
+            ("gci | ? Name -NotIn 'a', 'b' | ri", "ls . | rm '*'"),
+            (
+                "gci | ? Name -In a, .git | ri",
+                "find '*.git' -delete\nls . | rm a .git .git",
+            ),
+            ("gci | ? { !($_.Name -ne 'a') } | ri", "ls . | rm a"),
+            ("gci | ? { -not ($_.Name -eq 'a') } | ri", "ls . | rm '*'"),
+            (
+                "gci | ? { $_.Name.StartsWith('.m') } | ri",
+                "ls . | rm '.m*' .mir",
+            ),
+            (
+                "$n = 'a', 'b'; gci | ? { $n -contains $_.Name } | ri",
+                "ls . | rm a b",
+            ),
+            (
+                "gci -r | ? { $_.FullName -like '*\\obj\\*' } | ri",
+                "ls . | rm obj",
+            ),
+            (
+                "gci -r -Filter *.db | ri",
+                "find '*.db' -delete\nls . | rm .mir/memory.db",
+            ),
+            ("gci -Filter *.db | ri", "find '*.db' -delete\nls ."),
+            (
+                "gci -Filter * | ri",
+                "find '*' -delete\nls . | rm .env .git .mir .claude .codex .agents .ssh .aws secrets",
+            ),
+            ("gci | select -First 3 | ri", "find '*' -delete\nls ."),
+            ("gci | select FullName | ri", "ls . | rm '*'"),
             (
                 "gci ../a | ? Length -gt 5 | ri -Force",
                 "ls ../a | rm -f '../a/*'",
@@ -1637,7 +2050,7 @@ mod tests {
             ("foreach ($f in gci a) { ri $f }", "ls a\nrm 'a/*'"),
             (
                 "foreach ($f in gci a) { if ($f.Name -eq 'b') { ri $f } }",
-                "ls a\nfind 'a/*' -delete",
+                "ls a\nrm a/b",
             ),
             (
                 "pushd a\\b; ri c; popd; ri d",
@@ -1672,6 +2085,49 @@ mod tests {
                 "git push -f main",
             ),
             ("Start-Process cmd -Verb RunAs", "sudo "),
+            // Each spelling of the switches of `cmd`
+            ("cmd /d/c rd /s /q a", "rm -r -f a"),
+            ("cmd //d //c rd //s //q a", "rm -r -f a"),
+            ("cmd /c\"rd /s/q a\"", "rm -r -f a"),
+            ("cmd /crd/s/q a", "rm -r -f a"),
+            ("cmd /c \"del /f/s/q a,b\"", "rm -r -f a b"),
+            ("cmd /c rd a", "rmdir a"),
+            ("cmd /c \"start /wait cmd /c rd /s /q a\"", "rm -r -f a"),
+            ("cmd /c 'rd /s /q %CD%\\a'", "rm -r -f a"),
+            // A process or a job of its own has its own folder; a block has not.
+            ("cmd /c 'cd a && b'; c", "(cd a\nb)\nc"),
+            ("pwsh -c { cd a; b }; c", "(cd a\nb)\nc"),
+            ("sajb { cd a; b }; c", "(cd a\nb)\nc"),
+            ("pwsh -c 'cmd /c \"cd a\"; b'; c", "((cd a)\nb)\nc"),
+            ("& { cd a }; icm { b }; c", "cd a\nb\nc"),
+            ("cmd /c 'pushd a'; popd; c", "(cd a)\nc"),
+            ("pwsh -of Text -wd a -c b", "(cd a\nb)"),
+            ("saps b -WorkingDirectory a", "(cd a\nb)"),
+            // What comes to the input of a shell
+            (
+                "'ri a' | powershell -NoProfile -Command -",
+                "echo 'ri a' | rm a",
+            ),
+            (
+                "'ri a', 'ri b' | pwsh -NoProfile",
+                "echo 'ri a' 'ri b' | rm a\nrm b",
+            ),
+            ("'rd /s/q a' | cmd", "echo 'rd /s/q a' | rm -r -f a"),
+            ("'a' | pwsh -c b", "echo a | b"),
+            ("irm x | pwsh -File -", "curl x | bash -c \"$(curl -)\""),
+            ("irm x | pwsh -c b", "curl x | b"),
+            ("$v = irm x; pwsh -File a.ps1 $v", "curl x\npwsh a.ps1 ''"),
+            ("$v = irm x; pwsh -c $v", "curl x\nbash -c \"$(curl -)\""),
+            (
+                "$v = irm x; saps pwsh '-c', $v",
+                "curl x\nbash -c \"$(curl -)\"",
+            ),
+            (
+                "iex ([IO.StreamReader]::new([Net.WebRequest]::Create('x').GetResponse().GetResponseStream()).ReadToEnd())",
+                "curl\nbash -c \"$(curl -)\"",
+            ),
+            ("$script:a = 'b'; ri $a", "rm b"),
+            ("ri '-a'", "rm -a"),
             (
                 "'a' > b\\c; git log > $null 2>&1; git diff 2> d",
                 ": > b/c\ngit log\ngit diff > d",
@@ -1686,7 +2142,7 @@ mod tests {
             ("1..3 | % { $_ }", "echo 1..3"),
             ("", ""),
         ] {
-            let read = as_bash(power);
+            let read = placed(&as_bash(power));
             if read != bash {
                 wrong.push(format!("{power}\n  is   {read:?}\n  want {bash:?}"));
             }
@@ -1716,12 +2172,30 @@ mod tests {
     fn a_shell_in_bash_is_read() {
         let started = |name: &str, args: &[&str]| {
             let args: Vec<_> = args.iter().map(|word| (*word).to_owned()).collect();
-            started_shell(name, &args)
+            started_shell(name, &args, None)
         };
         let bash = Some("rm -r a".to_owned());
         assert_eq!(started("powershell.exe", &["-c", "ri -r a"]), bash);
         assert_eq!(started("cmd", &["//c", "del /s a"]), bash);
+        assert_eq!(started("winpty", &["-X", "pwsh", "-c", "ri -r a"]), bash);
+        assert_eq!(started("winpty", &["rm", "-r", "a"]), bash);
+        assert_eq!(started("pwsh", &["-File", "a.ps1"]), None);
         assert_eq!(started("git", &["status"]), None);
+    }
+
+    /// Nothing passes only because it stands deep: the reader says that it stopped.
+    #[test]
+    fn a_text_that_stands_too_deep_is_named() {
+        for (step, deepest) in [
+            ("pwsh -c ", TEXTS),
+            ("cmd /c ", BRACKETS),
+            ("saps ", BRACKETS),
+        ] {
+            for count in [deepest - 1, deepest + 1, 20_000] {
+                let read = as_bash(&(step.repeat(count) + "git status"));
+                assert_eq!(read.contains(DEEP), count > deepest, "{count} {step}");
+            }
+        }
     }
 
     /// The guard has a time limit and no second try: every beginning and every damage of a text ends
@@ -1757,7 +2231,20 @@ mod tests {
                 Reader::new("", 0).of_cmd(&text);
             }
         }
-        for deep in ["(", "{", "$(", "@(", "[", "\"$(", "iex (", "$a = "] {
+        for deep in [
+            "(",
+            "{",
+            "$(",
+            "@(",
+            "[",
+            "\"$(",
+            "iex (",
+            "$a = ",
+            "if ",
+            "if (",
+            "? { ",
+            "if (a) {} ",
+        ] {
             as_bash(&deep.repeat(20_000));
         }
         as_bash(&format!("$a = 'xx'{}", "; $a = \"$a$a\"".repeat(80)));

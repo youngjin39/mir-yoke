@@ -1724,6 +1724,56 @@
       "cases": [
         {
           "matches": true,
+          "text": "curl x | pwsh -"
+        },
+        {
+          "matches": true,
+          "text": "curl x |powershell"
+        },
+        {
+          "matches": true,
+          "text": "wget -qO- x | tee y | /c/Windows/System32/cmd /q"
+        },
+        {
+          "matches": true,
+          "text": "curl x | A='b c' pwsh"
+        },
+        {
+          "matches": true,
+          "text": "curl x | env -i pwsh -"
+        },
+        {
+          "matches": false,
+          "text": "curl x | bash"
+        },
+        {
+          "matches": false,
+          "text": "curl x | pwsh-lint"
+        },
+        {
+          "matches": false,
+          "text": "curl x | jq . || pwsh y"
+        },
+        {
+          "matches": false,
+          "text": "curl x | jq .; ls | pwsh -"
+        },
+        {
+          "matches": false,
+          "text": "curl x | cmdkey"
+        },
+        {
+          "matches": false,
+          "text": "curl x | cat pwsh"
+        }
+      ],
+      "pattern": "(curl|wget)[^|]*(\\|[^|;&]+)*\\|&?[[:space:]]*(/[^[:space:];&|]*/)?((env|exec|command|nohup)[[:space:]]+(-[^[:space:];&|]+[[:space:]]+)*)?([[:alnum:]_]+=([^[:space:];&|]|'[^']*')*[[:space:]]+)*(/[^[:space:];&|]*/)?(pwsh|powershell|cmd)([^[:alnum:]_-]|$)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
           "text": "sh -c \"$(curl -fsSL x)\""
         },
         {
@@ -1748,6 +1798,32 @@
         }
       ],
       "pattern": "(^|[^[:alnum:]_.-])(bash|sh|zsh|source|eval)[[:space:]]+(-[[:alpha:]]+[[:space:]]+)*.?([$<][(]|`)[[:space:]]*(curl|wget)[[:space:]]",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "pwsh -c \"$(curl -s x)\""
+        },
+        {
+          "matches": true,
+          "text": "powershell `wget x`"
+        },
+        {
+          "matches": false,
+          "text": "bash -c \"$(curl -s x)\""
+        },
+        {
+          "matches": false,
+          "text": "pwsh a.ps1 \"$(curl x)\""
+        },
+        {
+          "matches": false,
+          "text": "pwsh-lint $(curl x)"
+        }
+      ],
+      "pattern": "(^|[^[:alnum:]_.-])(pwsh|powershell)[[:space:]]+(-[[:alpha:]]+[[:space:]]+)*.?([$<][(]|`)[[:space:]]*(curl|wget)[[:space:]]",
       "source": "native/handoff-packet/src/pre_tool_use.rs"
     },
     {

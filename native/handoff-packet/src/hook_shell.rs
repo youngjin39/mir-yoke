@@ -1,8 +1,8 @@
 //! Which shell reads the text of a tool call. Client, tool and system decide it, never the text.
 use crate::{
-    power_read,
+    power_read::{self, DEEP, TEXTS, flat, placed},
     shell_read::starts,
-    windows_path::{Places, spelled, without_endings},
+    windows_path::{Places, Trace, quoted, spelled, without_endings},
 };
 use std::path::{Path, PathBuf};
 
@@ -55,22 +55,57 @@ pub struct Reading {
 /// A command as the rules see it.
 #[derive(Debug, Default)]
 pub struct Text {
-    /// What Bash would have to run to do the same.
+    /// What Bash would have to run to do the same, for the rules that look for words in it.
     pub bash: String,
-    /// On Windows the starts of it with one spelling of each path (`windows_path::spelled`).
-    pub spelled: Vec<String>,
+    /// The same for the rules that look at each start of a program: with brackets around a shell that
+    /// has a folder of its own, and on Windows also with one spelling of each path.
+    pub forms: Vec<String>,
     /// What the rows of a project are matched against: the text as it is written, and behind the
     /// text of another shell its form for Bash.
     pub written: String,
+    /// A shell of Windows runs what comes to its input, and the text does not show what that is.
+    pub fed: bool,
+    /// A text stands so deep in others that it was not read.
+    pub too_deep: bool,
 }
 
 impl Text {
     /// Every form in which a rule for the words of a program looks at the command.
     pub fn forms(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(&self.bash)
-            .chain(&self.spelled)
-            .map(String::as_str)
+        self.forms.iter().map(String::as_str)
     }
+}
+
+/// What the shells of Windows in a Bash text run: for the rules for words, and for the rules for starts
+/// with each text in the folder in which its shell starts. Empty when there is no such shell.
+fn started(bash: &str) -> (String, String) {
+    let mut words = String::new();
+    let mut trace = Trace::default();
+    let mut said = None;
+    let _ = starts(bash, 0, |start, moves| {
+        if start.name == "cd" {
+            let to: Vec<_> = start.args.iter().map(|word| quoted(word)).collect();
+            *moves = trace.line(*moves, &format!("cd {}", to.join(" ")), true);
+        }
+        // `echo 'x' | powershell -`: the start in front says what goes in.
+        let input = start.stdin.or(said.as_deref());
+        if let Some(text) = power_read::started_shell(start.name, start.args, input) {
+            words.push_str(&flat(&text));
+            words.push('\n');
+            trace.line(*moves, &text, false);
+        }
+        said = match start.name {
+            "echo" => Some(start.args.join(" ")),
+            "printf" => Some(start.args.join(" ").replace("\\n", "\n")),
+            _ => None,
+        };
+        false
+    });
+    let text = trace.text();
+    if words.is_empty() {
+        return Default::default();
+    }
+    (words, text)
 }
 
 impl Reading {
@@ -88,35 +123,48 @@ impl Reading {
 
     /// `None` for a tool that runs no command.
     pub fn text(&self, tool: &str, command: &str) -> Option<Text> {
-        let shell = shell_of(tool, self.system, self.codex)?;
-        let (bash, written) = match shell {
+        let windows = self.system == System::Windows;
+        let (mut read, written) = match shell_of(tool, self.system, self.codex)? {
             Shell::Bash => (command.to_owned(), command.to_owned()),
             Shell::PowerShell => {
-                let bash = power_read::as_bash(command);
-                let written = format!("{command}\n{bash}");
-                (bash, written)
+                let read = power_read::as_bash(command);
+                let written = format!("{command}\n{}", flat(&read));
+                (read, written)
             }
         };
-        if self.system == System::Unix {
-            return Some(Text {
-                bash,
-                spelled: Vec::new(),
-                written,
-            });
+        if windows {
+            read = without_endings(&read);
         }
-        let mut bash = without_endings(&bash);
-        let mut inner = Vec::new();
-        let _ = starts(&bash, (), |start, ()| {
-            inner.extend(power_read::started_shell(start.name, start.args));
-            false
+        let (mut bash, mut first) = (flat(&read), placed(&read));
+        let fed = starts(&first, (), |start, ()| {
+            (windows || start.name != "cmd")
+                && start.stdin.is_none()
+                && power_read::is_fed(start.name, start.args)
         });
-        for text in inner {
-            bash = format!("{bash}\n{text}");
+        let mut too_deep = read.contains(DEEP);
+        if windows {
+            // A shell of Windows can start Bash, and this one a shell of Windows again.
+            let mut inner = started(&first);
+            let mut depth = 0;
+            while !inner.0.is_empty() && !too_deep {
+                too_deep = depth == TEXTS || inner.1.contains(DEEP);
+                depth += 1;
+                let text = placed(&inner.1);
+                bash = format!("{bash}\n{}", inner.0);
+                first = format!("({text})\n{first}");
+                inner = started(&text);
+            }
+        }
+        let mut forms = vec![first];
+        if windows {
+            forms.extend(spelled(&forms[0], &self.places));
         }
         Some(Text {
-            spelled: spelled(&bash, &self.places).into(),
             bash,
+            forms,
             written,
+            fed: fed == Some(true),
+            too_deep,
         })
     }
 }
@@ -220,6 +268,63 @@ mod tests {
             let text = reading.text("PowerShell", command).unwrap();
             let found = text.forms().any(|v| runs(v, Search::Removal) == Some(true));
             assert_eq!(found, refused, "{command}: {text:?}");
+        }
+    }
+
+    /// Each shell of Windows works in the folder in which it starts, also behind a `cd` that has ended.
+    #[test]
+    fn a_shell_in_git_bash_is_read_in_its_folder() {
+        let reading = |system| Reading {
+            system,
+            codex: false,
+            places: Places::default(),
+        };
+        let text = |command: &str| reading(System::Windows).text("Bash", command).unwrap();
+        for (command, inner) in [
+            ("cd a && pwsh -c 'ri b'; cd ..", "(cd a\nrm b\ncd ..\n)\n"),
+            (
+                "(cd a); pwsh -c 'cd b; ri c'",
+                "((cd a\n)\n(cd b\nrm c)\n)\n",
+            ),
+            ("pwsh - <<'E'\nri a\nE", "(rm a\n)\n"),
+            ("cmd <<< 'rd /s/q a'", "(rm -r -f a\n)\n"),
+            ("cat <<E | cmd.exe\ndel a\nE", "(rm a\n)\n"),
+            ("printf 'cd b\\ndel a\\n' | cmd", "((cd b\nrm a)\n)\n"),
+            (
+                "cmd //c \"bash -c \\\"cmd //c del a\\\"\"",
+                "(rm a\n)\n(bash -c 'cmd //c del a'\n)\n",
+            ),
+            ("pwsh -File a.ps1; pwsh -c a <<< 'ri b'", "(a\n)\n"),
+            ("ls; echo 'ri a'", ""),
+        ] {
+            let read = text(command);
+            let form = read.forms().next().unwrap();
+            let found = form.strip_suffix(&*without_endings(command));
+            assert_eq!(found, Some(inner), "{command}: {read:?}");
+            assert!(!read.too_deep, "{command}");
+        }
+        let nested = |steps: usize| {
+            (0..steps).fold("ls".to_owned(), |text, _| {
+                let text = format!("bash -c '{}'", text.replace('\'', "''"));
+                format!("pwsh -c {}", quoted(&text))
+            })
+        };
+        assert!(!text(&nested(TEXTS)).too_deep);
+        assert!(text(&nested(TEXTS + 1)).too_deep);
+        for (command, unix, windows) in [
+            ("curl x | pwsh -", true, true),
+            ("curl x | powershell -NoProfile -Command -", true, true),
+            ("curl x | cmd", false, true),
+            ("curl x | pwsh -c a", false, false),
+            ("curl x | pwsh a.ps1", false, false),
+            ("pwsh - <<< a", false, false),
+        ] {
+            let fed = |system| reading(system).text("Bash", command).unwrap().fed;
+            assert_eq!(
+                (fed(System::Unix), fed(System::Windows)),
+                (unix, windows),
+                "{command}"
+            );
         }
     }
 

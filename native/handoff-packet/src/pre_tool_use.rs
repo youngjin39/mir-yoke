@@ -1,7 +1,7 @@
 //! Native input-stage policy. Unknown payload fields are tolerated, as in jq.
 #![forbid(unsafe_code)]
 use handoff_packet::{
-    hook_shell::Reading,
+    hook_shell::{Reading, System},
     invocation_log,
     plugin_declaration::PluginDeclaration,
     plugin_pre_tool_entry::{
@@ -9,6 +9,7 @@ use handoff_packet::{
         with_context,
     },
     posix_ere,
+    power_read::STATE,
     project_path::{below, canonical, clean},
     shell_read::{
         READERS, Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here,
@@ -42,6 +43,7 @@ const PATH_INSPECTION: &str = "path-inspection";
 const PATH_PROTECTED: &str = "path-protected";
 const PATH_SECRET: &str = "path-secret";
 const PAYLOAD: &str = "payload";
+const SCREENING: &str = "bash-screening";
 const PLAN_CURSOR: &str = "plan-cursor";
 
 /// Why a call is refused: the fixed word of the rule for the log (`[a-z0-9-]`, never text of the
@@ -374,9 +376,6 @@ fn memory_store(path: &str) -> bool {
 /// Whether a recursive or forced `rm` names a hidden file or folder that nothing makes anew. Others,
 /// such as `.venv` or `.pytest_cache`, are the output of a program.
 fn removes_state(command: &str) -> bool {
-    const STATE: [&str; 8] = [
-        ".env", ".git", ".mir", ".claude", ".codex", ".agents", ".ssh", ".aws",
-    ];
     let found = starts(command, (), |start, ()| {
         let (flags, files): (Vec<_>, Vec<_>) = start.args.iter().partition(|v| v.starts_with('-'));
         let forced = flags.iter().any(|v| {
@@ -849,6 +848,12 @@ fn policy(
             return Err(block(PAYLOAD, "Empty Bash command payload"));
         }
         let read = reading.text(&tool, &command).unwrap_or_default();
+        if read.too_deep {
+            return Err(block(
+                SCREENING,
+                "A text stands so deep in other texts that the guard did not read it. Start its commands without the shells around them.",
+            ));
+        }
         let command = &*read.bash;
         let finds = |search| read.forms().any(|v| runs(v, search) == Some(true));
         // The rules for the raw text do not see a word that the command only carries.
@@ -944,15 +949,33 @@ fn policy(
                 return Err(block(reason, message));
             }
         }
+        // `curl x | pwsh -`: what comes to the input of these shells runs, but only without a text or a
+        // file of their own.
+        if read.fed
+            && safety(
+                text,
+                r"(curl|wget)[^|]*(\|[^|;&]+)*\|&?[[:space:]]*(/[^[:space:];&|]*/)?((env|exec|command|nohup)[[:space:]]+(-[^[:space:];&|]+[[:space:]]+)*)?([[:alnum:]_]+=([^[:space:];&|]|'[^']*')*[[:space:]]+)*(/[^[:space:];&|]*/)?(pwsh|powershell|cmd)([^[:alnum:]_-]|$)",
+            )?
+            || reading.system == System::Windows
+                && safety(
+                    text,
+                    r"(^|[^[:alnum:]_.-])(pwsh|powershell)[[:space:]]+(-[[:alpha:]]+[[:space:]]+)*.?([$<][(]|`)[[:space:]]*(curl|wget)[[:space:]]",
+                )?
+        {
+            return Err(block(
+                "piped-install",
+                "A shell that runs a download is always refused. Tell the user the source and what it installs; the user runs it.",
+            ));
+        }
         match runs(command, Search::CodexExec) {
-            Some(false) => (),
-            Some(true) => {
+            Some(false) if !finds(Search::CodexExec) => (),
+            Some(_) => {
                 return Err(block(
                     "codex-exec",
                     "raw codex exec/e is banned: start Codex from the Main's own shell with the companion script of the Codex plugin (codex-companion.mjs task)",
                 ));
             }
-            None => return Err(block("bash-screening", "Bash command screening failed")),
+            None => return Err(block(SCREENING, "Bash command screening failed")),
         }
         if enabled("MIR_PRE_COMMIT_VERIFY")
             && safety(
@@ -1697,6 +1720,95 @@ mod phase_tests {
         assert_eq!(
             enabled_phase(br#"{"enabled_phases":[{"phase":1},{}]}"#, "1"),
             None
+        );
+    }
+}
+
+/// The rules as on Windows, asked on a system where a developer works: a rule that looks at one form of
+/// a command only, or a spelling that no reader knows, turns red here and not first on GitHub.
+#[cfg(all(test, unix))]
+mod windows_tests {
+    use super::policy;
+    use handoff_packet::{
+        hook_shell::{Reading, System},
+        windows_path::Places,
+    };
+    use serde_json::{Value, json};
+    use std::{fs, process::Command};
+
+    #[test]
+    fn the_guard_knows_the_commands_of_windows() {
+        let table = include_str!("../tests/windows_truth/commands.json");
+        let table: Value = serde_json::from_str(table).unwrap();
+        let world = tempfile::tempdir().unwrap();
+        let world = world.path().canonicalize().unwrap();
+        fs::create_dir(world.join("project")).unwrap();
+        let script = include_str!("../tests/windows_truth/world.sh");
+        let made = Command::new("/bin/sh")
+            .args(["-c", script, "world", "make"])
+            .env("W", &world)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let root = world.join("project");
+        let refuses = |tool: &str, codex: bool, text: &str| {
+            let reading = Reading {
+                system: System::Windows,
+                codex,
+                places: Places {
+                    home: "C:/people/me".into(),
+                    temp: "C:/people/me/AppData/Local/Temp".into(),
+                    project: "C:/work/p".into(),
+                },
+            };
+            let event = json!({"tool_name": tool, "tool_input": {"command": text}}).to_string();
+            let (mut said, mut used) = (String::new(), Vec::new());
+            let input = event.as_bytes();
+            policy(&root, &root, input, &mut said, &mut used, &reading, || 0).is_err()
+        };
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        let known: Vec<_> = table["known"].as_array().unwrap().iter().collect();
+        let mut wrong = Vec::new();
+        for row in table["commands"].as_array().unwrap() {
+            let command = text(&row[1])
+                .replace("{root}", "C:/work/p")
+                .replace("{win}", r"C:\work\p")
+                .replace("{msys}", "/c/work/p");
+            let kind = text(&row[0]);
+            let tool = kind.split(' ').next().unwrap();
+            // The runner makes the text for `-EncodedCommand`. The full name of the project leads
+            // nowhere here, and these commands go there first.
+            let goes_there = ["cd 'C:", "cd \"/c", "git -C 'C:"];
+            if command.contains("{enc:") || goes_there.iter().any(|v| command.starts_with(v)) {
+                continue;
+            }
+            let harm = row[2] != json!([]);
+            let what = if harm { "hole" } else { "stop" };
+            let named = [json!(what), json!(tool), row[1].clone()];
+            let expected = known.iter().any(|v| v.as_array().unwrap()[..3] == named);
+            for codex in [false, true] {
+                if codex && tool == "Bash" {
+                    continue;
+                }
+                let tool = if codex { "Bash" } else { tool };
+                if (refuses(tool, codex, &command) == harm) == expected {
+                    wrong.push(format!("{what}, {tool}, codex {codex}: {command}"));
+                }
+            }
+        }
+        // What the guard did not read does not pass.
+        for tool in ["Bash", "PowerShell"] {
+            let command = "pwsh -c ".repeat(9) + "git status";
+            if !refuses(tool, false, &command) {
+                wrong.push(format!("too deep, {tool}"));
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
         );
     }
 }

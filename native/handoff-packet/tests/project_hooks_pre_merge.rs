@@ -386,6 +386,29 @@ fn g10_live_classifier_hit_without_list_warns_first() {
     assert_eq!(lines(&run).first(), Some(&NOLIST));
 }
 
+/// The text of the tool PowerShell is read as PowerShell on every system: here no two of the words that
+/// the gate looks for stand beside each other in Bash.
+#[test]
+fn g10_a_merge_in_powershell_reaches_the_gate() {
+    let s = scratch();
+    gated(&s);
+    let ask = |tool: &str, command: &str| {
+        let event = json!({"tool_name": tool, "tool_input": {"command": command}}).to_string();
+        let path = format!("{}:/usr/bin:/bin", s.bin.display());
+        let vars = &[(LIST, "restricted")];
+        let event = event.as_bytes();
+        run_with(&s, Some(&s.project), &s.other, event, vars, &path, NO_GIT)
+    };
+    for command in [
+        "Start-Process gh 'pr merge 5' # restricted",
+        r"& 'C:\Program Files\GitHub CLI\gh.exe' pr merge 5 # restricted",
+    ] {
+        assert_blocked(&ask("PowerShell", command), SANITIZE, command);
+    }
+    let quoted = "Write-Output 'gh pr merge 5' # restricted";
+    assert_eq!(ask("PowerShell", quoted).code, Some(0));
+}
+
 #[test]
 fn g11_lexical_error_gives_inspect_only() {
     let s = scratch();

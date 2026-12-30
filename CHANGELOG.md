@@ -221,6 +221,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The guard works on Windows. It checked no call there. It has the time limit of the other systems, ends all that its
   worker started, and holds the rules of a Mac for commands of Git Bash, PowerShell and `cmd` and for every name of a
   file: `C:\a`, `/c/a`, a short name, another letter case, `%USERPROFILE%`. A call that it could not check says so.
+  It reads every spelling of the switches of `cmd` (`/s/q`, `//s //q`), ends the `cd` of a shell in a shell or of a job
+  with it, reads a heredoc, a here-string or a text that goes into `powershell`, `pwsh` or `cmd`, and counts a removal
+  whose filter only says what stays as one of the whole folder. A text that stands too deep in others is refused.
   Tried on a Windows machine of GitHub, not in a session of a client. See
   [the commands on Windows](docs/operations/mir-init.md#the-commands-on-windows).
 - The bootstrap gate runs on Windows: a project that is not set up is stopped there as on a Mac, and a converted
@@ -233,6 +236,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
+- `curl ... | pwsh -` is refused on macOS and Linux, too, like `curl ... | bash`. Only a `pwsh` or `powershell` that takes
+  its commands from the pipe counts: with a script file or a `-Command` of its own it passes as before.
 - On Windows commands of `mir memory` lock the database, as on the other systems: a writer waits for a reader and the
   other way round, and `mir migrate up` is no longer refused for want of a lock. The lock is a file in the temporary folder of the
   account. Whether other accounts may write to the folder of the database is not checked there.

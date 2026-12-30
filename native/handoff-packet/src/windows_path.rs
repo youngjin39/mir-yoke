@@ -62,13 +62,15 @@ impl Places {
     /// What a variable stands for, whose name is in small letters.
     fn of(&self, name: &str) -> Option<String> {
         Some(match name {
-            "home" | "userprofile" => self.home.clone(),
+            "home" | "userprofile" | "homepath" => self.home.clone(),
+            "onedrive" | "onedriveconsumer" => format!("{}/OneDrive", self.home),
             "temp" | "tmp" | "tmpdir" => self.temp.clone(),
             "localappdata" => format!("{}/AppData/Local", self.home),
             "appdata" => format!("{}/AppData/Roaming", self.home),
             "systemdrive" | "homedrive" => "C:".into(),
             "systemroot" | "windir" => "C:/Windows".into(),
-            "programfiles" => "C:/Program Files".into(),
+            "public" => format!("{}/Public", self.home.rsplit_once('/')?.0),
+            "programfiles" | "programw6432" => "C:/Program Files".into(),
             "programfiles(x86)" => "C:/Program Files (x86)".into(),
             "programdata" | "allusersprofile" => "C:/ProgramData".into(),
             _ => return None,
@@ -156,8 +158,10 @@ pub fn absolute(word: &str, places: &Places) -> Option<String> {
         return below(places.home.clone(), rest);
     }
     if let Some((name, rest)) = variable(word) {
-        // `%HOMEDRIVE%%HOMEPATH%` is the home folder in two halves.
-        if let Some((_, rest)) = variable(rest).filter(|(second, _)| second == "homepath") {
+        // `%HOMEDRIVE%%HOMEPATH%` is the home folder in two halves. The reader of PowerShell gives the
+        // second one as `$HOME`.
+        let half = |(second, _): &(String, &str)| ["homepath", "home"].contains(&&**second);
+        if let Some((_, rest)) = variable(rest).filter(half) {
             return below(places.home.clone(), rest);
         }
         return below(places.of(&name)?, rest);
@@ -221,7 +225,8 @@ pub fn program(name: &str) -> String {
 
 /// The text with `git` for `git.exe`, for the rules that look for words in it.
 pub fn without_endings(command: &str) -> String {
-    let named = r"(?i)\b(git|gh|curl|wget|codex|bash|sh|rm|sudo|python|python3)\.exe\b";
+    let named =
+        r"(?i)\b(git|gh|curl|wget|codex|bash|sh|rm|sudo|python|python3|powershell|pwsh|cmd)\.exe\b";
     regex::Regex::new(named).map_or_else(
         |_| command.into(),
         |named| {
@@ -231,13 +236,52 @@ pub fn without_endings(command: &str) -> String {
     )
 }
 
-/// A word in the text of Bash.
+/// A word in the text of Bash. `'it'\''s'` is one, too, but `without_carried` does not read that form
+/// and would take the words of a message for commands.
 pub fn quoted(word: &str) -> String {
     let bare = |c: char| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c);
     if !word.is_empty() && word.chars().all(bare) {
         return word.to_owned();
     }
-    format!("'{}'", word.replace('\'', r"'\''"))
+    if !word.contains('\'') {
+        return format!("'{word}'");
+    }
+    let mut out = String::from("\"");
+    for c in word.chars() {
+        out.extend("\"\\$`".contains(c).then_some('\\'));
+        out.push(c);
+    }
+    out + "\""
+}
+
+/// A text that is made from the starts of another one, as `starts` shows them. A start does not tell
+/// whether a bracket or a shell around it has ended. So the state of `starts` counts the `cd` that hold
+/// for it, and where one holds no longer, brackets go around it and what came behind it.
+#[derive(Default)]
+pub struct Trace {
+    text: String,
+    /// The place of each `cd` that holds.
+    moves: Vec<usize>,
+}
+
+impl Trace {
+    /// Adds a line behind `moves` folder changes, and gives how many hold after it.
+    pub fn line(&mut self, moves: usize, line: &str, moving: bool) -> usize {
+        if let Some(from) = self.moves.get(moves).copied() {
+            self.text.insert(from, '(');
+            self.text.push_str(")\n");
+            self.moves.truncate(moves);
+        }
+        if moving {
+            self.moves.push(self.text.len());
+        }
+        self.text.push_str(line);
+        self.text.push('\n');
+        self.moves.len()
+    }
+    pub fn text(self) -> String {
+        self.text
+    }
 }
 
 /// The starts of a Bash text once more, each with the plain name of its program and with each path
@@ -247,14 +291,17 @@ pub fn quoted(word: &str) -> String {
 /// the project as the project names it: `rm -rf C:/work/p/build` is `rm -rf build`. The names
 /// behind `rm` are in small letters, as the rules have them.
 pub fn spelled(command: &str, places: &Places) -> [String; 2] {
-    let mut texts = [String::new(), String::new()];
-    let _ = starts(command, (), |start, ()| {
+    let mut texts = [Trace::default(), Trace::default()];
+    let _ = starts(command, 0, |start, moves| {
         let code = SHELLS.contains(&start.name) || start.name == "eval";
         let name = program(start.name);
+        let before = *moves;
         for (rooted, text) in texts.iter_mut().enumerate() {
-            text.push_str(&quoted(&name));
+            let mut line = quoted(&name);
             for word in start.args {
-                let word = if code {
+                // A redirection into `nul` writes nothing, but `rm nul` means a file of this name.
+                let file = name == "rm" && word.eq_ignore_ascii_case("nul");
+                let word = if code || file {
                     word.clone()
                 } else {
                     spelled_word(word, places, rooted == 1)
@@ -263,20 +310,20 @@ pub fn spelled(command: &str, places: &Places) -> [String; 2] {
                     .then(|| places.in_project(&absolute(&word, places)?))
                     .flatten();
                 let word = inside.unwrap_or(word);
-                // Windows finds `.ENV` as `.env`.
-                let word = if name == "rm" {
-                    word.to_lowercase()
-                } else {
-                    word
+                // Windows finds `.ENV` as `.env`, and `.env.` too.
+                let word = match name == "rm" {
+                    true if word.contains("${") => word.to_lowercase(),
+                    true => plain(&word).to_lowercase(),
+                    false => word,
                 };
-                text.push(' ');
-                text.push_str(&quoted(&word));
+                line.push(' ');
+                line.push_str(&quoted(&word));
             }
-            text.push('\n');
+            *moves = text.line(before, &line, name == "cd");
         }
         false
     });
-    texts
+    texts.map(Trace::text)
 }
 
 fn spelled_word(word: &str, places: &Places, rooted: bool) -> String {
@@ -298,13 +345,17 @@ fn spelled_word(word: &str, places: &Places, rooted: bool) -> String {
     if !rooted {
         return path;
     }
-    // A name that only the run knows, below the temporary folder: the rules of Bash let it go by the
-    // variable in front.
+    // A name that only the run knows, or a pattern with a name, below the temporary folder: the rules of
+    // Bash let it go by the variable in front.
     if let Some((name, rest)) = variable(word)
         && ["temp", "tmp", "tmpdir"].contains(&&*name)
-        && rest.contains('$')
+        && rest.contains(['$', '*', '?'])
     {
-        return format!("$TMPDIR{}", plain(rest));
+        let rest = plain(rest);
+        let first = rest.trim_start_matches('/').split('/').next();
+        if first.is_some_and(|v| v.contains(|c: char| c.is_alphanumeric() || c == '$')) {
+            return format!("$TMPDIR{rest}");
+        }
     }
     let mut parts: Vec<_> = path.split('/').collect();
     let drive = parts[0].strip_suffix(':').map(str::to_ascii_lowercase);
@@ -368,6 +419,9 @@ mod tests {
             (r"%HOMEDRIVE%%HOMEPATH%\a", Some("C:/People/me/a")),
             (r"$env:USERPROFILE\a", Some("C:/People/me/a")),
             (r"${env:USERPROFILE}\a", Some("C:/People/me/a")),
+            (r"$HOMEDRIVE$HOME\a", Some("C:/People/me/a")),
+            (r"$env:OneDrive\a", Some("C:/People/me/OneDrive/a")),
+            (r"$env:PUBLIC\a", Some("C:/People/Public/a")),
             ("$USERPROFILE/a", Some("C:/People/me/a")),
             (r"$env:LOCALAPPDATA\a", Some("C:/People/me/AppData/Local/a")),
             (r"$env:SystemDrive\a", Some("C:/a")),
@@ -476,6 +530,16 @@ mod tests {
                 r#"rm -rf "$TMPDIR/$_value" "$TEMP/$x/../../y""#,
                 "rm -rf 'c:/people/me/appdata/local/temp/$_value' 'c:/people/me/appdata/local/temp/$x/../../y'\n",
                 "rm -rf '$tmpdir/$_value' '$tmpdir/$x/../../y'\n",
+            ),
+            (
+                r#"rm -f nul .env. '.mir/memory.db::$DATA' "$TEMP/x/"* "$TEMP/"*"#,
+                "rm -f nul .env .mir/memory.db 'c:/people/me/appdata/local/temp/x/*' 'c:/people/me/appdata/local/temp/*'\n",
+                "rm -f nul .env .mir/memory.db '$tmpdir/x/*' '/c/people/me/appdata/local/tmp/*'\n",
+            ),
+            (
+                "(cd a && ls; (cd b)); cd c; x $(cd d; y) \"it's $5\"",
+                "(cd a\nls\ncd b\n)\ncd c\n(cd d\ny\n)\nx _ \"it's \\$5\"\n",
+                "(cd a\nls\ncd b\n)\ncd c\n(cd d\ny\n)\nx _ \"it's \\$5\"\n",
             ),
             (
                 r"bash -c 'rm -rf C:/x'",
