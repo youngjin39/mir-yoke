@@ -78,7 +78,7 @@ const REMEDIES: &[(&str, &str)] = &[
     ),
     (
         "console-unavailable",
-        "The new wrapper needs the `mir` console of the account, and this computer has none. Activate it first: docs/operations/global-plugin-migration.md, step 3.",
+        "The new wrapper needs the `mir` console of the account, and this computer has none. Install Mir Yoke for the account first: docs/operations/new-machine-setup.md, \"One command\".",
     ),
     (
         "console-differs",

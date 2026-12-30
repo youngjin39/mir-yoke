@@ -2,7 +2,7 @@
 title: Account Plugins - Inventory, Activation, Approval, Rollback
 keywords: [plugin, capability, collision, activation, approval, rollback]
 created: 2026-08-07
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 
 # Account plugins: inventory, activation, approval, rollback
@@ -18,8 +18,10 @@ another repository.
 | `mir-lifecycle-hooks` | the four common hooks, the project jobs, `mir-init` and the console | yes, for each release |
 | `mir-mcp` | five read-only tools over stdio | yes, for each release |
 
-macOS is the main lane. Linux and WSL have their own homes and receipts. On native Windows use the
-[Windows guide](windows-wsl-reference-adaptation.md).
+Most accounts do not need this guide: [one command](new-machine-setup.md#one-command) installs, renews and takes back
+everything on macOS, Linux, WSL and Windows, without a checkout and without Python. The steps here are for an account whose
+packages a repository of its own manages. They need uv and a reviewed checkout, and were run on macOS only. Use one way for
+an account, not both.
 
 ## 1. Establish the host inventory
 
@@ -27,9 +29,11 @@ Start from a list of the repositories that this account opens. Read each one; th
 nothing, and the repository needs no Mir file:
 
 ```bash
-uv run --project /absolute/path/to/mir-yoke mir capability status \
-  --project-root /absolute/repository --json
+mir capability status --project-root /absolute/repository --json
 ```
+
+On a computer without an installed `mir` the same command runs from the checkout, as
+`uv run --project /absolute/path/to/mir-yoke mir capability status ...`.
 
 Record every path under `collisions`, and note uncommitted changes in `.claude/skills` or
 `.agents/skills`. A repository that is missing from the list is an open risk. Activate nothing before
@@ -150,7 +154,7 @@ The object has the key `mir-mcp` with these fields:
 | `client`, `client_version`, `session_id`, `session_cwd` | runtime, its version, the exported session ID, the absolute folder of the session |
 | `platform`, `interpreter` | `macos`, `linux`, `wsl` or `windows`; `{executable,version}` with an absolute path and Python 3.11 or newer |
 | `backend` | `{kind:"python"}`, or `{kind:"native",target:"<host-triple>",artifact_sha256:"<sha256>"}`. A native value must match the lock, `bin/native-artifacts.json` and the bytes. It says which program ran, not which one is there. |
-| `launcher` | Claude Code: `{command:"python3",args:["-I","-B","-u","<installed-root>/mir_mcp.py"],env:{}}`. Codex: `{command:"python3",args:["-I","-B","-u","./mir_mcp.py"],cwd:"<installed-root>",env:{}}`. |
+| `launcher` | What the installed `.mcp.claude.json` or `.mcp.codex.json` declares, with `env` and the full paths. After an install that pinned the program of the system the command is `<installed-root>/bin/mir-mcp`. Without such a program, Claude Code: `{command:"python3",args:["-I","-B","-u","<installed-root>/mir_mcp.py"],env:{}}`. Codex: `{command:"python3",args:["-I","-B","-u","./mir_mcp.py"],cwd:"<installed-root>",env:{}}`. |
 | `protocol_version` | `2026-07-28` or `2025-11-25` |
 | `tools` | ordered `{name,raw_name}` for `ontology_validate`, `ontology_lookup`, `ontology_impact`, `handoff_pins`, `relations_query` |
 | `safe_calls` | the same five names, each `{arguments,result_sha256,is_error:false,ok:true}` from one bounded successful call; `ok` comes from the structured result |

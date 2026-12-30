@@ -50,7 +50,7 @@ A passed check means only that the words are in place: it proves no truth, no su
 
 ## Delivery boundary
 
-The hooks run native programs whose digests are pinned; on Windows the launcher needs Python 3. When a program is
+The hooks run native programs whose digests are pinned, on every system without Python. When a program is
 missing, invalid or switched off with `MIR_NATIVE_HOOKS=0`, SessionStart and UserPromptSubmit stay silent, and PreToolUse
 and Stop write one line on stderr and let the call pass. Without a transcript or a retry flag the check warns and
 skips. Report that as a gap, not as a pass. The project jobs are silent until the repository declares them in

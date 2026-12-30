@@ -23,8 +23,8 @@ Read what you need here over the web or from a copy outside the folder. Never cl
    plugin, and use its name in the commands below.
    Without either one, or when it knows no `guide`, this computer has no current Mir Yoke. Say so, let the
    user choose, and write nothing before the answer:
-   - *Install it for the account.* [One command](#install) shows its plan and then installs;
-     elsewhere follow the [setup guide](docs/operations/new-machine-setup.md). Then start again here.
+   - *Install it for the account.* [One command](#install) shows its plan and then installs, on every
+     [system](#systems). Then start again here.
    - *Without an install.* Run `git init .` where there is no repository, and go to step 3. The project gets
      the texts of [`starter/`](starter/) and no hook, and nothing updates them later.
 2. **Do what the guide says under "Next".** For an empty folder that is `git init .` and
@@ -132,31 +132,29 @@ specification or a sub-agent. Nothing updates it later.
 | Part | Content |
 |---|---|
 | `mir-core`, `mir-code`, `mir-content` | Skills for both CLIs: design, verification and governance; code, tests and Rust; knowledge and writing. |
-| `mir-lifecycle-hooks` | The common session hooks, the nine jobs a project can take, the guard, the session start, the merge gate and the closing check after a large change, with the programs that run them, among them `mir-init` and, on macOS and Linux, the `mir` console. |
+| `mir-lifecycle-hooks` | The common session hooks, the nine jobs a project can take, the guard, the session start, the merge gate and the closing check after a large change, with the programs that run them, among them `mir-init` and the `mir` console. |
 | `mir-mcp` | Five read-only tools over stdio for the project map, handoff pins and declared relations. A repository kind switches it on for a project. |
 | Commands for Claude Code | Five short commands. Codex reaches the same work through the skills. |
 
 A project keeps its own roles. Yoke supplies none.
-
-On Windows the `mir` console is the Python package of this repository:
-
-```bash
-uv tool install --force --link-mode copy \
-  "git+https://github.com/youngjin39/mir-yoke.git@v0.18.0"
-mir --help
-```
 
 An installed console grants no authority. A command that writes needs a named project and a named
 operation.
 
 ## Systems
 
-macOS comes first: it is where releases are built, installed and proven. Linux has the same command and
-programs; it was tried on Ubuntu 24.04 (arm64), and nobody has tried it on x86-64 or in WSL. Linux and WSL
-are separate lanes with their own homes and evidence. Native Windows x64 has builds of the hooks, `mir-init` and
-`mir-mcp`, and needs Git for Windows; a project in the central form is not proven there, and automated bootstrap is not
-supported there.
-The [Windows and WSL guide](docs/operations/windows-wsl-reference-adaptation.md) has the details.
+macOS, Linux, WSL and Windows x64 get the same command and the same programs, and each keeps its own homes and
+evidence.
+
+| System | What was tried |
+|---|---|
+| macOS | It comes first: releases are built, installed and proven here. |
+| Linux | Ubuntu 24.04 (arm64) with both real clients, not signed in. On x86-64 only the tests ran. |
+| WSL | Nothing. What the guide says about it follows from the code. |
+| Windows | Only tests on a machine of GitHub, with throwaway homes and stand-ins for both clients. |
+
+The setup guide has [the exact list](docs/operations/new-machine-setup.md#what-was-tried), the
+[Windows and WSL guide](docs/operations/windows-wsl-reference-adaptation.md) what is different there.
 
 An owner with several computers keeps the global settings of both clients in a private profile folder, and
 `mir-init account` brings them to each computer: [the same settings everywhere](docs/operations/account-profile.md).

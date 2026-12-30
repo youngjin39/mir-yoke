@@ -20,7 +20,8 @@ What a new release asks of a computer, of a project and of a maintainer. The
 | `mir executor resume` is gone. | Start Codex again in the worktree of the task. `status`, `result` and `cancel` still read an old job. |
 | `mir executor sweep` is gone. | Look for jobs that never ended with `bin/mir executor list-jobs --status running` of the installed plugin `mir-lifecycle-hooks`. Remove an old worktree with `git worktree remove <folder>`. |
 | The Python executor `tools/mir_executor/` and `tools/executor_sync.py` left the package and the wheel. | A project that still holds its own copy keeps it, and it runs as before; no release renews it. Without a copy, use the executor of the account, `bin/mir executor` of the installed plugin `mir-lifecycle-hooks`, or start Codex directly. `mir executor` outside an account, and on Windows, ends with exit 127. A program that imported `tools.mir_executor` from the wheel has to stop doing so. |
-| On macOS and Linux the Python package starts its pinned native console for `mir capability` and `mir bootstrap`. | On Linux the console needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9); on an older one `mir capability` ends with an error of the system. With musl, such as on Alpine, nothing changes: the installer in Python goes on, and no native program is placed. Elsewhere nothing. The first command of a release fetches about 7 MB over HTTPS into `~/Library/Caches/mir/console/`, on Linux into `~/.cache/mir/console/`; a folder there of a release that you no longer use can go. Without a connection, let the [record of local copies](docs/decisions/adr-80-release-runtime-isolation-and-adopter-ownership.md) name the files of the release. |
+| The native `mir` stands on every system. One command installs it with the packages: `install.sh` of a release. | A computer needs no Python, uv or checkout for it any more: see [One command](docs/operations/new-machine-setup.md#one-command). An account that got its packages in another way is refused; renew it that way. When the Python package stood on the PATH before, `mir` can still be that one: `uv tool uninstall mir-harness` takes it away. |
+| The Python package starts its pinned native console for `mir capability` and `mir bootstrap`, on each system that it pins one for. | On Linux the console needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9); on an older one `mir capability` ends with an error of the system. With musl, such as on Alpine, nothing changes: the installer in Python goes on, and no native program is placed. The first command of a release fetches about 7 MB over HTTPS into `~/Library/Caches/mir/console/`, on Linux and Windows into `~/.cache/mir/console/`; a folder there of a release that you no longer use can go. Without a connection, let the [record of local copies](docs/decisions/adr-80-release-runtime-isolation-and-adopter-ownership.md) name the files of the release. |
 | Thirteen shell hooks of `.claude/hooks/` left the package. | Nothing, unless your project registered one of them itself: see [Shell hooks that left the package](#shell-hooks-that-left-the-package). |
 
 ### Shell hooks that left the package
@@ -143,7 +144,7 @@ commit stays local.
 ### Published native files
 
 The workflow `native-artifacts` uploads by default. With `publish=true` it creates the prerelease
-`native-<first 12 characters of the source commit>` and its tag. A full publication has 59 files for
+`native-<first 12 characters of the source commit>` and its tag. A full publication has 60 files for
 five targets; a Mac cohort has 24 for the two macOS targets.
 
 ```sh
@@ -172,12 +173,13 @@ offline review, put the API answer in `assets/release.json` beside the files and
 `--directory assets` in place of `--repo` and `--tag`.
 
 Set `.source.commit` in `.mir/capability-lock.json` to the same full commit, and check the pins of the console
-before you commit. After a Mac cohort leave the two Linux targets out:
+before you commit. After a Mac cohort leave Linux and Windows out:
 
 ```sh
 lock_source=$(jq -er '.source.commit' .mir/capability-lock.json) || exit 1
 test "$lock_source" = "$SOURCE_SHA" || exit 1
-for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu \
+    x86_64-pc-windows-msvc; do
   jq -e --arg target "$target" --arg commit "$lock_source" \
     -f config/cli-native-pin.jq config/cli-native-artifacts.json || exit 1
 done

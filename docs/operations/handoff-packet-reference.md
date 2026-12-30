@@ -416,16 +416,14 @@ establish fresh live-host delivery or activation.
 
 ## Delivery boundary
 
-Lifecycle event logic runs only in admitted native binaries. The Windows launcher
-still requires Python. Missing or disabled native availability is silent for
+Lifecycle event logic runs only in admitted native binaries, on every system without Python. Missing or disabled native availability is silent for
 common SessionStart/UserPromptSubmit and reports PreToolUse and Stop unavailability
 with bounded stderr diagnostics and exit 0.
 
 The source prepares round-i exclusions, code-mode accounting, retry feedback,
 quoted-command handling, namespace checks and file-write guards.
 Lifecycle Python event implementations are retired. Admission verifies lock-pinned
-native bytes. POSIX launches only `bin/<name>`; Windows launches only
-`bin/<name>.exe` through a launch-only Python shim, which still needs Python.
+native bytes. POSIX launches only `bin/<name>`, Windows only `bin/<name>.exe`.
 The repository pin runner also retains its Python requirement.
 
 Missing, invalid or unlaunchable binaries, or `MIR_NATIVE_HOOKS=0`, leave common SessionStart

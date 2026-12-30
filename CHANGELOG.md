@@ -72,13 +72,13 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   removal of `secrets`. A folder below, such as `"$PWD/build"`, passes as before.
 - Two rows of the shipped deny list hold in every project that has no row of the same id: a recursive `chmod 777` and a `dd` to a device.
   A mistake in a project's own `.ai-harness/deny-list.yaml` no longer refuses the edit that repairs it.
-- One command installs Mir Yoke for an account on macOS or Linux: `install.sh` of a release. It downloads one archive, compares it with
+- One command installs Mir Yoke for an account on macOS, Linux or Windows: `install.sh` of a release. It downloads one archive, compares it with
   `SHA256SUMS`, shows the plan, waits for a yes and hands over to the capability manager. It needs no Python, uv or
   Rust. `install.sh profile <folder>` applies an account profile afterwards, and `install.sh back` takes the
   installation away. A version tag now publishes these files (`scripts/build-release-archive.sh`).
 - Linux has what a Mac has: a native `mir` for x86-64 and arm64, an archive of each release, and the same `install.sh` with
   plan, yes, `back` and `profile`. The programs need glibc 2.34 or newer. In WSL a client of Windows on the PATH is refused.
-  Tried on Ubuntu 24.04 (arm64) with both real clients and no sign-in; x86-64 and WSL were not tried.
+  Tried on Ubuntu 24.04 (arm64) with both real clients and no sign-in. On x86-64 only tests ran, and WSL was not tried.
 - A failure of the guard is recorded again, and now on Linux, too. The record needed two fields of the receipt that no
   installer writes any more, so no installation left one. On macOS the records in `~/.local/state/mir/pre-tool-guard/` begin
   with this release, and with them the line `central guard not working` at the start of a session while a failure of the
@@ -324,14 +324,14 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   page now says only what an agent has to do.
 - The hook log of a project has a limit: above 4 MiB it becomes `hook-invocations.1.jsonl`, which replaces
   the older one, and a new log begins.
-- The native console answers `mir capability` without Python on macOS and Linux, also for a project
+- The native console answers `mir capability` without Python, also for a project
   that release 0.8.0 or an older one enrolled.
 - On macOS `mir capability` and `mir bootstrap` of the Python package (`uv run mir`, `uv tool install`)
   install with the native console that the package pins, whatever console the account has. They take
   it from the kept file, from the local copy of the release or over HTTPS, and check its size, its
   SHA-256 and its kind of program at every start. A console that fails a check is one line and exit 1.
-  A package whose pin is from 0.18.0 or before still installs with Python, and so does the package on
-  Linux and Windows.
+  A package whose pin is from 0.18.0 or before still installs with Python, and so does a package without
+  a pin for the system.
 - `mir bootstrap` activates and finalizes the capabilities of a project with the same commands. It
   asks Python only for its version.
 - `mir capability` and `mir bootstrap` do not write a capability home that has the generation marker
@@ -441,6 +441,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   install, and the Project Agent Kit the way to a full foundation. Decisions that hold the same rule are
   merged, and replaced decisions, guides, examples and records are in `docs/_archive/`. Nothing that an
   install delivers has changed.
+- The guides tell one way for macOS, Linux, WSL and Windows: one command for the computer, `mir init guide` for a project.
+  They sent Windows to the Python package, to a checkout, or to an agent that adapts parts by hand, and asked for Python and
+  uv where nothing needs them. [What was tried](docs/operations/new-machine-setup.md#what-was-tried) says for each system what
+  was seen and what was not. The guide of `mir init` names that command, too, when an account has no `mir`.
 - The capability manager has one way to apply. The Python route behind an explicit host approval
   client, which nothing started, is in `docs/_archive/before-mir-central/` with its tests.
 - The specification of August 2026 and the six old rule texts of `.ai-harness/` are in `docs/_archive/`.

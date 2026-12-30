@@ -13,10 +13,10 @@ curl -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/inst
 bash install.sh
 ```
 
-For macOS, for Linux on arm64 or x86-64, WSL included, and for [Windows](#on-windows). It needs Git (on a Mac `xcode-select --install`), Claude
-Code and Codex, signed in, and on Linux curl. It needs no Python, uv or Rust, because every program of a release is
-built. The script covers sections 2 and 3 and the restart line of
-section 6; the other sections hold as they are.
+For macOS, for Linux on arm64 or x86-64, WSL included, and for [Windows](#on-windows), where the second line is another
+one. It needs Git (on a Mac `xcode-select --install`, on Windows Git for Windows), Claude
+Code and Codex, signed in, and on Linux curl. It needs no checkout of Mir Yoke and no Python, uv or Rust, because every
+program of a release is built. The script covers sections 2 and 3; go on with sections 4 to 7.
 
 | Step | What happens |
 | --- | --- |
@@ -46,8 +46,9 @@ section 6; the other sections hold as they are.
 - With a Git before 2.45, as Ubuntu 22.04 and 24.04 have it, one command cannot run in a project that is not set up yet:
   the bootstrap gate lets `git worktree add` pass only with `--no-lazy-fetch`, which such a Git does not know. A project that
   still registers `.claude/hooks/_lib/bootstrap-gate.sh` needs Git 2.45 for that whole gate.
-- A file that you write by hand gets mode 0664 there. `mir` refuses such a `~/.local/state/mir/local-source.json`: give it
-  mode 0644 with `chmod g-w`.
+- A file that you write by hand gets mode 0664 there. `mir` refuses such a `~/.local/state/mir/local-source.json`, the
+  [record of local copies](../decisions/adr-80-release-runtime-isolation-and-adopter-ownership.md): give it mode 0644 with
+  `chmod g-w`.
 
 ### In WSL
 
@@ -84,7 +85,10 @@ curl.exe -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/
   8,191 characters, or has an unusual kind, stays as it is, and the script shows the folder to add by hand.
 - An update and `back` work while a program of Mir Yoke runs. Its file goes with a later update, or the script tells you which folder to delete.
 - When you close the window while the script works, the installation is cut off. Run the same command again.
-- `mir bootstrap` refuses on Windows. Connect a project with `mir init` instead.
+- `mir bootstrap` refuses on Windows. [Connect a project](#7-the-first-project) with `mir init` instead.
+- The [record of local copies](../decisions/adr-80-release-runtime-isolation-and-adopter-ownership.md) names files on the disk
+  in place of a download. On macOS and Linux `mir` refuses one that belongs to somebody else or that others can write. On
+  Windows nobody checks that. What it names is still compared with the pinned digests before it is used.
 - The programs are not signed. Windows can ask before it starts them, and a company can forbid them.
 
 ### What was tried
@@ -92,22 +96,32 @@ curl.exe -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/
 On macOS: a release in a folder (`--from <folder>`), throwaway homes and stand-ins for both clients. On Ubuntu 24.04
 (arm64): the same, and a release built there with the real Claude Code 2.1.358 and Codex 0.180.0, without a sign-in: plan,
 installation, update and `back`, with what `plugin list` of both says after each. The programs started with the glibc of
-Ubuntu 22.04. Not tried: x86-64, whose need of glibc the release build checks, WSL, a session of a signed-in client on Linux, and a download from a published release there.
-On Windows nobody has run it yet; its tests with throwaway homes run on a machine of GitHub.
+Ubuntu 22.04. On x86-64 only the tests with stand-ins ran, on a machine of GitHub; the release build checks which glibc
+its programs need. Not tried on Linux: WSL, a session of a signed-in client, and a download from a published release.
+
+On Windows (x64) only tests ran, on a machine of GitHub, with throwaway homes, stand-ins for both clients and `--trial`,
+which leaves the PATH of the account alone: plan, installation, update, `back`, Ctrl-C, and a program that runs meanwhile. In the
+last run that was read, 27 of the 32 tests for Windows passed. The other five stopped at a wrong expectation of the test
+itself, among them the one that compares the whole home before and after; they were repaired and had not run again when
+this was written. Nobody has yet used a real client there, installed for the account
+itself or downloaded a published release, so nobody has seen what Windows says to a downloaded program without a signature.
 
 ## 1. Look at the system
 
 | System | Needed | What to expect |
 | --- | --- | --- |
-| macOS | Git, Python 3.12 or newer, uv, Bash, Claude Code, and Codex with plugin support | The first platform: releases are built, installed and proven here. |
-| Linux | The same tools for the Linux user | A lane of its own. The [one command](#one-command) was tried on Ubuntu 24.04; the commands below were not. |
-| WSL | The same tools inside WSL | A Linux lane with its own homes, caches, trust and receipts, never those of Windows. The commands below were not run by the maintainer there. |
-| Native Windows | Git for Windows, the native Claude Code and Codex | The [one command](#on-windows). For a project see [section 7](#7-native-windows). |
+| macOS | Git, Claude Code, and Codex with plugin support | The first platform: releases are built, installed and proven here. |
+| Linux | The same and curl, for the Linux user | A lane of its own, with its own homes, caches, trust and receipts. |
+| WSL | As on Linux, inside WSL | [Another Linux](#in-wsl). It never uses the homes of Windows. |
+| Windows | Git for Windows, Claude Code and Codex for Windows | [The same script](#on-windows), without WSL. |
+
+Python 3.12 or newer, uv and Rust are needed only for the [commands by hand](#3-install-user-scope-capabilities-in-both-clis)
+in section 3. Those were run on macOS alone.
 
 Get the tools from their official installers and sign in to each one itself. Copy no credential into
 Mir Yoke.
 
-| What | macOS, Linux, WSL | Native Windows |
+| What | macOS, Linux, WSL | Windows |
 | --- | --- | --- |
 | Instructions of Claude Code | `~/.claude/CLAUDE.md` | `$HOME\.claude\CLAUDE.md` |
 | Settings of Claude Code | `~/.claude/settings.json` | `$HOME\.claude\settings.json` |
@@ -139,10 +153,9 @@ evidence. For global instructions and settings, `mir-init account plan` makes th
 
 ## 3. Install user-scope capabilities in both CLIs
 
-Work from a reviewed checkout of Mir Yoke at a fixed commit.
-
 The [one command](#one-command) does this section. The steps below are for an account that a repository of its own
-manages.
+manages, on macOS, Linux or WSL. They start from a reviewed checkout of Mir Yoke at a fixed commit. On Windows use the
+one command.
 
 The capability manager pins the release, checks every program against
 [the lock](../../.mir/capability-lock.json), places it in the capability home, and registers the
@@ -207,8 +220,7 @@ python3 scripts/install_user_runtime_agents.py \
 
 The last command writes nothing and prints JSON. Repeat it with `--apply` after the review and the
 backup. It refuses links and files that somebody else changed, removes only unchanged files that its
-own receipt names, and keeps the rest. Codex reaches the same work through the skills. Windows uses the
-Python form of the installer.
+own receipt names, and keeps the rest. Codex reaches the same work through the skills.
 
 ## 4. Merge global rules and settings
 
@@ -274,21 +286,23 @@ claude mcp list
 codex mcp list --json
 ```
 
-Then record the observations of a managed install:
-[Restart and prove activation](global-plugin-migration.md#4-restart-and-prove-activation). Now
-`mir init guide <project>` works for the first project. Where no `mir` is on PATH, the program is `bin/mir-init` in
-`active/plugins/mir-lifecycle-hooks/` below the capability home.
+After the steps by hand of section 3, record the observations, too:
+[Restart and prove activation](global-plugin-migration.md#4-restart-and-prove-activation).
 
-## 7. Native Windows
+## 7. The first project
 
-`setup.ps1` ends with status 1 and installs nothing, and Windows has no ready receipt.
+It is the same on every system. In the folder of the project:
 
-1. Read the versions of the native CLIs, their homes, instructions, settings and MCP bindings.
-2. Show the merged plan and the backups, and wait for the agreement.
-3. Adapt only what is needed, with the [Windows guide](windows-wsl-reference-adaptation.md). The Bash
-   commands above prove nothing about Windows.
-4. Give both CLIs the same MCP bindings, and check discovery, hooks and connections there.
-5. Report what was adapted, left out and not tested. With WSL, use the Linux lane and its own homes.
+```bash
+mir init guide .
+```
+
+It writes nothing, says which of [the three cases](three-cases.md) the folder is and what stops it, and prints the next
+commands. On Windows any shell will do. A project needs no `setup.sh`, no `setup.ps1` and no `mir bootstrap`: those belong
+to the older way, and on Windows they only refuse. Where no `mir` is on PATH, the program is `bin/mir-init`, on Windows
+`bin\mir-init.exe`, in `active/plugins/mir-lifecycle-hooks/` below the capability home.
+
+What a project meets on Windows says the [Windows guide](windows-wsl-reference-adaptation.md).
 
 ## For an agent that forms a project
 

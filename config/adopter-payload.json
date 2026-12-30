@@ -233,7 +233,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "ARCHITECTURE.md",
-      "sha256": "e6044f4320cb6b1acbd9621069fc2d30912db35f95e35cc00de21fbd21a8c119"
+      "sha256": "3e3b5f22977be877fe18008f17340f95005db44c1e487c56c79f525f47836925"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "e7afbc713fc45a5c40b98df8969f7a30c1d803cabb72e186b30868e3c4acebc3"
+      "sha256": "7484bb6cb280ecaf5714e332335fc08f94db7e015ea6ea803c1d7b7077a3b895"
     },
     {
       "classification": "reference",
@@ -269,13 +269,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "MIGRATION.md",
-      "sha256": "6c19d5f08cc0bed8b05b9cf9d5c8b6b7950c635fa02f367d51989a89deab2de4"
+      "sha256": "0fb7825dea2753dc5c6528584e44f1a2331add1b7ec2ccbbdd0266d4deb70153"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "README.md",
-      "sha256": "a50b47c6b13ec0a9cc27780b1ae0fa5f763b3d3c5aab79cf9e3f6a70b5be83c3"
+      "sha256": "2af1dd84b6893a5886c51a66b2089277df00b86c8f781487f5f5e065763e4d0c"
     },
     {
       "classification": "reference",
@@ -3191,25 +3191,25 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/central-init/components-and-data.md",
-      "sha256": "57c451ad7447caabc2cfff5277dc9449bc9a36a7ecf2886d2694f570c2905a9f"
+      "sha256": "d398cdb4299c7321bd60b96a61145ac3bbe5c363f459571d0926ec0732934afd"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/central-init/domain-model.md",
-      "sha256": "23e0bcf2d5dd94d4dd17a896bffe550b215abd340006aaf39449dd44a6f96c61"
+      "sha256": "8dd693482c0366e09b7afd584ff1f025eaa3768b10eec9ce2af9acfc0f3c970f"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/central-init/flows-and-invariants.md",
-      "sha256": "0614ff03cd1a948f335a6bd65616ab68e5c7e09c15685d080290416ebce63c25"
+      "sha256": "fab9eb50f7fb2e2390e6d2ef9c4a86efaddcf8b33695027cb85df9c423f840f7"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/central-init/scenarios.md",
-      "sha256": "65d9537ffa1b8da1c2d30ae278c0d5939efa35205a9f007908270a1ee10f2467"
+      "sha256": "392e541748360366639da231c50f6d4fcb8f04b639d4bb18e231b916b91dffe9"
     },
     {
       "classification": "reference",
@@ -3347,7 +3347,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/account-profile.md",
-      "sha256": "cb95bc9b70346b82d7e8ba57a207400da96a18da7fabad3a65b1c052db477729"
+      "sha256": "90adcd93c8b3c5baa3ec65b39e1b60c0f6bda2197b13e2d487363f2e8eba1054"
     },
     {
       "classification": "reference",
@@ -3359,13 +3359,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/global-plugin-migration.md",
-      "sha256": "66e0e7017eb85f88c9ca6474e1c1aea08e5ff5b63b9750a77974b740701454ba"
+      "sha256": "3a81b98b40174ed31c73627ec0a0d16a5d85e69d29e6a75066c96511fb71d1ed"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/handoff-packet-reference.md",
-      "sha256": "7a4093482297fd93e4de43b1c90b9ff386c9836cdf3689b6741f598cf6db9e37"
+      "sha256": "9b40bed0aaa5baa6489bb6cdac3357f171644e40c6719c7ce14b8b787e7143db"
     },
     {
       "classification": "reference",
@@ -3389,13 +3389,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "f9cc94d035384ebf9f3c0154fa5b710ecaecf57f45d639a0f78a4bfb1c3c152e"
+      "sha256": "182cdc48ea76807639eb728104bd607bdaa56cc9e09c5095f9c4f7079144db1f"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "11a208eeb5cbd9a07eeb3c58074ae64968dfe8ff80ddb71240c52a2fec29bf4b"
+      "sha256": "6ab7f4057f2b7f57af0c7ac48076aae861508fa13de3ea7faf857f03b05b0a4b"
     },
     {
       "classification": "reference",
@@ -3419,13 +3419,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/three-cases.md",
-      "sha256": "18ef4c78d9329618f4b86aa29ccaab0de463ef2eb01c49919063108d93971059"
+      "sha256": "40fe184d10b716f0becd098b78090ee08ddfd68ba46ff1d01eda882128afaca4"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/windows-wsl-reference-adaptation.md",
-      "sha256": "607f758102688860fb128ba1b512c7a11c617a43b3586b075c20f14f174a0a13"
+      "sha256": "beb9874653ceae124d881760c0c76dc2b8a946204db1f0281be45ff85aac07ea"
     },
     {
       "classification": "reference",
@@ -3497,7 +3497,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/README.md",
-      "sha256": "48eef3fce5a898ff9b93d8ec6fd03a492eb89e6be49cbb375bceee9a0c067b67"
+      "sha256": "692ed2857688920e09878ca8076a60e64d13e0d9aa488d1442ec0ea390efc8a7"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4259,7 +4259,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan/guide.rs",
-      "sha256": "bd698563a3409e916ca03a150415def211f489e8c79bf71d68863809be3218a9"
+      "sha256": "c0961ea9971d7b2ca24063ddf918259fc5967d5aa4eae7c431838372c774bf4f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13091,7 +13091,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-lifecycle-hooks/skills/runtime-continuity/references/handoff-packet.md",
-      "sha256": "571d6b4a748a520b65fc8aae46bfaf71b2f2f9434802089747a3b8667b45fd92"
+      "sha256": "6da3f51657585a7a21e7b9f082c71e7a8ad89a27b8c5223d52a7f62b79a1af77"
     },
     {
       "classification": "optional-consumer-tool",

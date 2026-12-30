@@ -372,4 +372,4 @@ receipt writer plans with this host's console (`fn plan_conversion_for_host`) [b
 | Kind members without a reader | `label`, `capability_profile` and `mcp_tools_off` are validated and read by nothing in the init path (section 3.3). | `src/repo_kind.rs` |
 | Leaving the central form | No path removes a declaration, kind record or central receipt; the material does not describe leaving. | whole init path |
 | Writer of the account release | The material read does not describe what writes `active.json` and the capability home. | `src/central_receipt.rs`, `src/account_console.rs` |
-| Windows | The account console does not resolve off Unix, so no central receipt names a console there, and the launcher does nothing off Unix; Windows behaviour is [open], settled by a check on Windows. | `fn resolve`, `src/account_console.rs`; `fn supervise`, `src/guard_launcher.rs` |
+| Windows | The account console resolves to `mir.exe` there and the launcher runs the worker [built]. Behaviour in a session of a client on Windows is [open], settled by a check on Windows. | `fn resolve`, `src/account_console.rs`; `fn supervise`, `src/guard_launcher.rs` |

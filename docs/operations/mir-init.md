@@ -12,13 +12,15 @@ the plugins, MCP), [one account file](#global-settings) holds the global setting
 Since Mir Yoke 0.15.0 the `mir-lifecycle-hooks` plugin ships `mir-init` as a release binary for
 every supported target (`mir-init.exe` on Windows). After the account install it is `bin/mir-init`
 in the installed plugin, for example `active/plugins/mir-lifecycle-hooks/bin/mir-init` under the
-capability home. A source build, shown below, gives the same command. On macOS and Linux the console on PATH has
+capability home. A source build, shown below, gives the same command. The console on PATH has
 it as `mir init`, with the same arguments, output and exit codes; the commands that it prints then start
 with `mir init`.
 
 ## Build and run
 
-Prepare your target using the three-case instructions below before running either plan command.
+With an [installed release](new-machine-setup.md#one-command) there is nothing to build: run `mir init plan <target>`, on
+Windows in any shell. A build is for work on the program itself. Prepare your target using the three-case
+instructions below before running either plan command.
 
 ```bash
 cd native/handoff-packet
@@ -77,8 +79,8 @@ Claude Code and Codex from a profile folder. It has [a guide of its own](account
 
 ## The three cases and what to do next
 
-Run the examples from `native/handoff-packet` in your Mir Yoke checkout, or replace
-`target/release/mir-init` with the installed binary. Replace
+The examples name a source build in `native/handoff-packet`. With an installed release write `mir init`
+in place of `target/release/mir-init`. Replace
 `/path/to/target` with the target's absolute path. For `empty`, create a Git root in its own
 directory.
 

@@ -11,7 +11,7 @@ This crate holds the hook programs, the console and `mir-init`. The MCP server i
 | `guard-launcher` | runs the project guard under a time limit |
 | `delegation-gate` | admits or refuses a sub-agent call by the delegation mode |
 | `mir-init` | plans, applies and reverses the declaration of a repository |
-| `mir` | the console on macOS |
+| `mir` | the console of the account |
 | `executor-query` | the commands of `mir executor` |
 | `bootstrap-gate` | state of the bootstrap receipt |
 | `runtime-verify` | attestation of the installed release |
@@ -22,7 +22,7 @@ This crate holds the hook programs, the console and `mir-init`. The MCP server i
 The capability manager checks the size and the SHA-256 of a program against
 `.mir/capability-lock.json` before it places it. `MIR_CAPABILITY_NATIVE_ARTIFACTS=0` turns placement
 off, and `MIR_NATIVE_HOOKS=0` turns the hook programs off. macOS and Linux start only `bin/<name>`.
-Windows starts only `bin/<name>.exe`, through a small Python program that holds no event logic.
+Windows starts only `bin/<name>.exe`, Claude Code in the Bash of Git and Codex with `cmd`.
 
 A common hook whose program is missing, invalid or turned off answers like this:
 
@@ -61,7 +61,7 @@ lets Cargo fetch unless `MIR_HANDOFF_CARGO_OFFLINE=1` is set.
 - `patterns.rs` and `python_text.rs` hold the word classes and case rules of Python 3.14 with
   Unicode 16.0. Look-around uses `fancy-regex`, everything else `regex`. Backtracking stops at 64 Mi
   steps.
-- Output is UTF-8, with CRLF on Windows and LF elsewhere. `.gitattributes` keeps the fixtures from
+- Output is UTF-8 with LF on every system. `.gitattributes` keeps the fixtures from
   being converted. The tests compare bytes and exit codes.
 - Files under `tests/fixtures/` are records of the former Python programs. They are not edited to make
   a test pass.
@@ -121,7 +121,7 @@ Python reference; a result after admission is final.
 
 ## Release
 
-The release workflow publishes 57 files: ten programs for five targets (`mir-mcp` is one of them), `mir`
-for the two macOS targets, and five checksum lists. See
+The release workflow publishes 60 files: eleven programs for five targets, the console `mir` and `mir-mcp` among
+them, and five checksum lists. See
 [the release procedure](../../MIGRATION.md#published-native-files). A digest is not reused after signing
 or packaging changed the bytes, and a build proves no installed host.
