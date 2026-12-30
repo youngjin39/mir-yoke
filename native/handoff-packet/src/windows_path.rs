@@ -3,7 +3,7 @@
 //! drops a dot or a space behind a name. A short name (`PROGRA~1`) and a link are known only to the
 //! file system: `canonical` asks it.
 pub use crate::project_path::canonical;
-use crate::shell_read::{SHELLS, starts};
+use crate::shell_read::{SHELLS, Stop, starts};
 use std::{
     env,
     fmt::Display,
@@ -290,9 +290,9 @@ impl Trace {
 /// path holds, and the folder `Temp` as `tmp`, which such a rule lets go. There `rm` has a path of
 /// the project as the project names it: `rm -rf C:/work/p/build` is `rm -rf build`. The names
 /// behind `rm` are in small letters, as the rules have them.
-pub fn spelled(command: &str, places: &Places) -> [String; 2] {
+pub fn spelled(command: &str, places: &Places) -> Result<[String; 2], Stop> {
     let mut texts = [Trace::default(), Trace::default()];
-    let _ = starts(command, 0, |start, moves| {
+    starts(command, 0, |start, moves| {
         let code = SHELLS.contains(&start.name) || start.name == "eval";
         let name = program(start.name);
         let before = *moves;
@@ -322,8 +322,8 @@ pub fn spelled(command: &str, places: &Places) -> [String; 2] {
             *moves = text.line(before, &line, name == "cd");
         }
         false
-    });
-    texts.map(Trace::text)
+    })?;
+    Ok(texts.map(Trace::text))
 }
 
 fn spelled_word(word: &str, places: &Places, rooted: bool) -> String {
@@ -548,7 +548,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                spelled(command, &places()),
+                spelled(command, &places()).unwrap(),
                 [placed.to_owned(), rooted.to_owned()],
                 "{command}"
             );

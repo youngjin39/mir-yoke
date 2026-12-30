@@ -9,9 +9,10 @@ enum Token {
 }
 
 /// `Ok(true)` when Bash would run `gh pr merge` or when three consecutive words are exactly `gh`,
-/// `pr`, `merge`; `Err(())` when the command has an unterminated quote or a trailing lone backslash.
+/// `pr`, `merge`; `Err(())` when the command has an unterminated quote or a trailing lone backslash, or
+/// when the reader stopped before its end.
 pub fn pr_merge_hit(command: &str) -> Result<bool, ()> {
-    let read = runs(command, Search::Merge).ok_or(());
+    let read = runs(command, Search::Merge).map_err(|_| ())?.ok_or(());
     if read == Ok(true) {
         return read;
     }

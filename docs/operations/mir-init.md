@@ -477,7 +477,8 @@ which the reader makes at most four times the command and 256 KiB itself. A comm
 
 The guard reads slips, not intent. A block counts as run, whatever else its condition says. As in Bash, a write over a file
 passes, and so does a plain removal without `-Recurse` or `-Force`, except of the memory database. A text that the
-reader cannot follow is judged by its words, and one that stands too deep in other texts is refused. It does not see:
+reader cannot follow is judged by its words, and one that stands too deep in other texts,
+or in more than 12 quoted substitutions, is refused. It does not see:
 
 - what a script file or a program does, the registry, or another computer, also not the one of `wsl`;
 - the value of another expression, of a splatted table, or of a variable that `Set-Variable`, or `set` and `for` of
