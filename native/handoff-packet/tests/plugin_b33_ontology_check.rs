@@ -53,6 +53,21 @@ fn setup(root: &Path) -> (Doc, Doc) {
     }
     (c, m)
 }
+/// The root as `repository_root` has it: `/` on every system, and on Windows without the start
+/// that `canonicalize` puts before the folder of a test.
+fn shown(root: &str) -> String {
+    root.strip_prefix(r"\\?\")
+        .unwrap_or(root)
+        .replace('\\', "/")
+}
+#[test]
+fn the_root_of_windows_is_known_in_the_form_that_the_program_shows() {
+    let expected = "C:/Temp/.tmpOai8v6";
+    for root in [r"\\?\C:\Temp\.tmpOai8v6", r"C:\Temp\.tmpOai8v6"] {
+        assert_eq!(shown(root), expected);
+    }
+    assert_eq!(shown("/tmp/a"), "/tmp/a");
+}
 fn clean(v: Value, root: &Path) -> Value {
     match v {
         Value::String(s) => {
@@ -61,8 +76,7 @@ fn clean(v: Value, root: &Path) -> Value {
                 // Handoff stdout contains JSON inside a string; replace its escaped root first.
                 .replace(&root.to_str().unwrap().replace('\\', "\\\\"), "<tmp>")
                 .replace(root.to_str().unwrap(), "<tmp>")
-                // `repository_root` has `/` on every system.
-                .replace(&root.to_str().unwrap().replace('\\', "/"), "<tmp>")
+                .replace(&shown(root.to_str().unwrap()), "<tmp>")
                 .replace(&parent.replace('\\', "\\\\"), "<parent>")
                 .replace(parent, "<parent>");
             let chars = s.chars().collect::<Vec<_>>();
