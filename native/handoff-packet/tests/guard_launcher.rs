@@ -371,7 +371,6 @@ fn fixture_runner() {
             fs::write("failure", format!("{:?}", failure.class)).unwrap();
             (0, Vec::new(), Vec::new())
         }
-        Outcome::Unsupported => panic!("Unix fixture run is unsupported"),
     };
     // -1 (no child at all) once every worker and writer has been reaped; a
     // child pid or 0 means one is still live or a zombie.

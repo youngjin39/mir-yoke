@@ -94,7 +94,7 @@ Conventions:
 | published | published versions of the guard script (public guard index); published guard registration forms; the plugin's own registrations | "published version" for bytes, "published registration" for command forms, "plugin registration" for the hooks file. |
 | state | conversion state (`convertible`, `converted`, `refused`); managed state; kind state (`to-write`, `recorded`, `unreadable`); receipt `status`; bootstrap gate state (`missing`, `invalid`, `ready`, others) | Always qualified by its owner. |
 | gate | bootstrap gate; pre-merge gate (side job); the stop review gate (`MIR_REVIEW_GATE`) | Always qualified. |
-| launcher | the `guard-launcher` binary; the Windows hook launcher `hooks/windows_hook.py` that every `commandWindows` entry calls | "launcher" alone means `guard-launcher`; the other is "Windows hook launcher". |
+| launcher | the `guard-launcher` binary; `mir-mcp-launch`, which starts the MCP server | "launcher" alone means `guard-launcher`. |
 | delivery | declaration member `delivery` (`plugin`); Kit record `common_harness.delivery`; `provider.console_delivery` (`account`, `project`); "duplicate delivery" | Qualified by the member name. |
 | runtime | the session CLI (`claude`, `codex`); the folder `.mir/runtime/`; the plugin skill `runtime-continuity` | "runtime" alone means the session CLI. |
 | attention note | Not a code name. The code has two types: the attention entry (about current files, `Attention`) and the note (attached to the conversion, `ConversionNote`), both in `src/init_plan.rs`. | The two are kept apart. |
@@ -104,7 +104,6 @@ Conventions:
 | Use | Never | Meaning |
 |---|---|---|
 | launcher | (for anything else) | the `guard-launcher` binary |
-| the Windows hook launcher | "the launcher", "Windows launcher" | the Python file `windows_hook.py` that every `commandWindows` entry calls |
 | the caller's extra index | "extra guard index" | the guard digest index the calling control plane supplies with `--guard-index` |
 | the central receipt | other names | the receipt of a converted project; the mode value `central_form` is named only where the `mode` field is described |
 | the bootstrap gate | "receipt gate" | the check that reads the receipt; the code also calls it the receipt gate (`src/init_plan/receipt.rs`) |

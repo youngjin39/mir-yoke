@@ -112,11 +112,27 @@ def _native_hook_command(name: str, event: str) -> str:
     )
 
 
-def _windows_hook_command(name: str, event: str) -> str:
-    # Codex substitutes the placeholder before passing this to the user's shell.
+def _windows_hook_command(name: str, event: str, words: str = "") -> str:
+    # Codex puts the plugin folder in and gives the text to cmd.exe; it means what the text above
+    # means. Only Codex starts it, and the programs learn that from the variable.
+    base = '"${CLAUDE_PLUGIN_ROOT}\\bin\\' + f'{name}.exe"'
+    unavailable = ""
+    if words == " plugin session-start":
+        unavailable = (
+            f'(if not "%MIR_NATIVE_HOOKS%"=="0" echo [mir] {base} does not start: in this session '
+            "the guard, the handoff and the project hooks are off. Tell the user; the plugin has "
+            "to be installed again.)& "
+        )
+    elif name == "handoff-packet" and event in {"PreToolUse", "Stop"}:
+        unavailable = (
+            f">&2 echo mir-lifecycle-hooks: native {name} unavailable for {event}& "
+        )
     return (
-        'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
-        f'{name} {event} ; exit $LASTEXITCODE'
+        'set "MIR_HOOK_CLIENT=codex"& '
+        f'(if not "%MIR_NATIVE_HOOKS%"=="0" if exist {base} '
+        f"({base} --mir-warmup <nul >nul 2>&1 && ({base}{words}& (if not errorlevel 64 exit)& "
+        "(if errorlevel 128 exit)& (if errorlevel 65 if not errorlevel 126 exit))))& "
+        f"{unavailable}exit 0"
     )
 
 
@@ -136,7 +152,7 @@ def _project_hook(event: str, timeout: int) -> dict[str, str | int]:
     return {
         "type": "command",
         "command": command,
-        "commandWindows": _windows_hook_command("project-hooks", event),
+        "commandWindows": _windows_hook_command("project-hooks", event, f" plugin {event}"),
         "timeout": timeout,
     }
 
@@ -199,7 +215,7 @@ _HOOKS_SCHEMA = {
                             'exec "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher" PreToolUse )',
                         ),
                         "commandWindows": _windows_hook_command(
-                            "guard-launcher", "PreToolUse"
+                            "guard-launcher", "PreToolUse", " PreToolUse"
                         ),
                         "timeout": 8,
                         # Codex refuses a tool call when it cannot run the guard.
@@ -207,7 +223,7 @@ _HOOKS_SCHEMA = {
                     },
                 ]
             },
-            {"matcher": "^Bash$", "hooks": [_project_hook("pre-merge-gate", 90)]},
+            {"matcher": "^(Bash|PowerShell)$", "hooks": [_project_hook("pre-merge-gate", 90)]},
         ],
         "Stop": [
             {
@@ -233,7 +249,7 @@ _HOOKS_SCHEMA = {
         "StopFailure": [{"hooks": [_project_hook("stop-failure-audit", 30)]}],
         "PostToolUse": [
             {
-                "matcher": "^(Bash|apply_patch|Edit|Write)$",
+                "matcher": "^(Bash|PowerShell|apply_patch|Edit|Write)$",
                 "hooks": [
                     _project_hook("post-edit-check", 30),
                     _project_hook("post-edit-memory-sync", 30),
@@ -242,8 +258,6 @@ _HOOKS_SCHEMA = {
         ],
     }
 }
-# ADR-90: exact reviewed launch-only Windows glue; native artifacts have lock pins.
-_WINDOWS_LAUNCHER_SHA256 = "f6d33de1efbe7729a6acc2ef1e7aed1cc6112e554d0684e49b0b803793314ed5"
 _ACTIVE_PACKAGE_CREDENTIAL_PATTERNS = (
     re.compile(rb"https?://[^\s/@]+@", re.IGNORECASE),
     re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
@@ -999,18 +1013,13 @@ def _validate_plugin(plugin_root: Path, expected_name: str, *, package_kind: str
         raise CapabilityError(f"Codex skills path drift for {expected_name}")
     if package_kind == "skills-hooks":
         hook_entries = {path.name for path in (plugin_root / "hooks").iterdir()}
-        if hook_entries != {"hooks.json", "windows_hook.py"}:
+        if hook_entries != {"hooks.json"}:
             raise CapabilityError(f"shared hook content rejected in {expected_name}")
         if any("hooks" in manifest for manifest in manifests):
             raise CapabilityError(f"shared hook path drift for {expected_name}")
         hooks = _read_json(plugin_root / "hooks" / "hooks.json")
         if hooks != _HOOKS_SCHEMA:
             raise CapabilityError(f"shared hook schema drift for {expected_name}")
-        launcher = plugin_root / "hooks" / "windows_hook.py"
-        if launcher.is_symlink() or not launcher.is_file():
-            raise CapabilityError(f"Windows hook launcher is missing or linked: {expected_name}")
-        if hashlib.sha256(launcher.read_bytes()).hexdigest() != _WINDOWS_LAUNCHER_SHA256:
-            raise CapabilityError("Windows hook launcher is not the reviewed read-only launcher")
         scripts = plugin_root / "skills" / "runtime-continuity" / "scripts"
         if scripts.is_symlink() or (scripts.exists() and any(scripts.iterdir())):
             raise CapabilityError("shared handoff scripts rejected; native handlers only")

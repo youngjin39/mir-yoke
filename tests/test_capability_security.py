@@ -600,36 +600,10 @@ def test_r19_schema4_rejects_hook_event_inventory_drift(tmp_path: Path, hooks: l
 def test_r19_retired_python_hook_handlers_are_absent() -> None:
     plugin = ROOT / "plugins/mir-lifecycle-hooks"
     assert {path.name for path in (plugin / "hooks").iterdir()} == {
-        "hooks.json", "windows_hook.py",
+        "hooks.json",
     }
     scripts = plugin / "skills/runtime-continuity/scripts"
     assert not scripts.exists() or not any(scripts.iterdir())
-
-
-def test_r19_windows_launcher_has_an_exact_reviewed_digest() -> None:
-    from mir.core.capabilities.manager import _WINDOWS_LAUNCHER_SHA256
-
-    launcher = ROOT / "plugins/mir-lifecycle-hooks/hooks/windows_hook.py"
-    assert hashlib.sha256(launcher.read_bytes()).hexdigest() == _WINDOWS_LAUNCHER_SHA256
-
-
-@pytest.mark.parametrize("mutation", ["missing", "linked", "modified"])
-def test_r19_active_package_rejects_unreviewed_windows_launcher(tmp_path, mutation):
-    plugin = tmp_path / "mir-lifecycle-hooks"
-    shutil.copytree(ROOT / "plugins/mir-lifecycle-hooks", plugin)
-    launcher = plugin / "hooks/windows_hook.py"
-    if mutation == "missing":
-        launcher.unlink()
-    elif mutation == "linked":
-        original = launcher.read_bytes()
-        launcher.unlink()
-        sibling = tmp_path / "launcher.py"
-        sibling.write_bytes(original)
-        launcher.symlink_to(sibling)
-    else:
-        launcher.write_bytes(launcher.read_bytes() + b"\n# unreviewed change\n")
-    with pytest.raises(CapabilityError, match="shared hook content|Windows hook launcher"):
-        _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")
 
 
 def registration_drifts(tmp_path: Path, changes: dict) -> dict:

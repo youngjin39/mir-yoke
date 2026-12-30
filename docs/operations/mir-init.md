@@ -375,7 +375,7 @@ project's declaration serves the job.
 The plugin's hooks file registers `stop-audit` on `Stop`, `stop-failure-audit` on `StopFailure`
 (Claude Code only), `prompt-submit` on `UserPromptSubmit`, `session-end` on `SessionEnd`, and
 `post-edit-check` and `post-edit-memory-sync` on `PostToolUse` with matcher
-`^(Bash|apply_patch|Edit|Write)$`. Codex 0.172.0 has no `StopFailure` event, and the configured
+`^(Bash|PowerShell|apply_patch|Edit|Write)$`. Codex 0.172.0 has no `StopFailure` event, and the configured
 3-second `SessionEnd` timeout is Codex's maximum, while Claude Code allows 1.5 seconds total for
 a plugin's `SessionEnd` hooks.
 The `post-edit-memory-sync` form does nothing in a project that has no `harness_a.toml`.
@@ -386,7 +386,7 @@ The plugin's hooks file registers `guard-launcher
 PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `project-hooks` worker
 (see [When Codex cannot run the guard](#when-codex-cannot-run-the-guard)),
 `session-start` on `SessionStart` without a matcher, beside the common continuity handler,
-`pre-merge-gate` on `PreToolUse` with matcher `^Bash$`, and `closing-check` on `Stop`, beside
+`pre-merge-gate` on `PreToolUse` with matcher `^(Bash|PowerShell)$`, and `closing-check` on `Stop`, beside
 `stop-audit` (see [The check at the end of large work](#the-check-at-the-end-of-large-work)).
 `session-start` prints the read-only project memory index in a Codex session and refreshes the
 [bootstrap receipt](#bootstrap-receipt); `pre-merge-gate` runs the merge gate of family
@@ -398,12 +398,42 @@ The plugin hands a finding of `post-edit-check` or `post-edit-memory-sync` and a
 the model as `additionalContext` of the hook answer. The person sees the two kinds of findings as
 `systemMessage` too. A refusal of the guard reaches the model on standard error with exit 2.
 
-On Windows every registration runs `hooks/windows_hook.py`, which admits the same binary and
-event pairs as the hooks file. When a native binary is missing, disabled or fails its warm-up,
-it prints `mir-lifecycle-hooks: native <binary> unavailable for <event>` on standard error for
-the `PreToolUse` and `Stop` pairs, nothing for the others, and exits 0. Off unix the guard
-launcher itself exits 0 without evaluating the call, so the plugin guard does not check any
-call on Windows; this is a current limit.
+On Windows Claude Code starts the same `command` in the Bash of Git for Windows, which the plugin needs
+there, and Codex starts `commandWindows` with `cmd`. This second text starts `bin/<binary>.exe` itself and
+keeps the meaning of the first: a missing, switched-off or broken program lets the call pass, with one line for
+`handoff-packet` on `PreToolUse` and `Stop` and one at the start of a session. It does not tell a link from a
+file. A program that crashes gives its status to Codex; the Bash of Git makes 127 of it, and the hook steps aside.
+[The commands on Windows](#the-commands-on-windows) says how the guard reads a command there.
+
+On every system `session-start` says so when `guard-launcher` does not start. On Windows no record of a failed
+guard exists yet: a call that the guard could not check says it itself.
+
+### The commands on Windows
+
+The rules of the guard are those for Bash. Client and tool decide how a command is read, never its text:
+
+| Tool | Read as |
+|---|---|
+| `Bash` of Claude Code | Bash, on Windows the one of Git |
+| `PowerShell` of Claude Code | PowerShell, on every system |
+| `Bash` of Codex on Windows | PowerShell |
+
+A reader makes the Bash text that starts the same programs out of the text of PowerShell, and the rules look at that. It
+follows quotes, here-strings, `;`, `|`, `&&`, `||`, blocks, loops, functions, aliases, shortened parameters, a variable
+with a plain value, `iex`, `Start-Process`, `powershell -Command`, `-EncodedCommand`, `cmd /c` and `bash -c`. On Windows
+it also reads these shells when Git Bash starts them. A pattern of a project's `.ai-harness/deny-list.yaml` is
+looked for in the text as it is written and in its form for Bash.
+
+The guard reads slips, not intent. It does not see what a script file or a program does, the value of another
+expression, a splatted table, a cmdlet of another name that deletes, the registry, or another computer. A block
+counts as run, whatever its condition says. As in Bash, a write over a file passes, and so does a plain
+removal without `-Recurse` or `-Force`, except of the memory database. A text that the reader cannot follow is judged
+by its words.
+
+A path counts under every name that Windows has for it: `C:\a`, `C:/a`, `/c/a`, `\\?\C:\a`, a short name such
+as `PROGRA~1`, another letter case, `~`, `$HOME`, `%USERPROFILE%` and `$env:USERPROFILE`.
+A forced removal inside the project may name its target as `C:\a\build`. In the form `/c/a/build` it is refused, as an
+absolute path is on macOS.
 
 ### The check at the end of large work
 

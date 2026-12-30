@@ -143,8 +143,9 @@ operation.
 ## Systems
 
 macOS comes first: it is where releases are built, installed and proven. Linux has the same command and
-programs; it was tried on Ubuntu 24.04 (arm64), and nobody has tried it on x86-64 or in WSL. Each has its own homes and evidence. Native Windows x64 has builds of the hooks, `mir-init` and
-`mir-mcp`; a project in the central form is not proven there, and automated bootstrap is not
+programs; it was tried on Ubuntu 24.04 (arm64), and nobody has tried it on x86-64 or in WSL. Linux and WSL
+are separate lanes with their own homes and evidence. Native Windows x64 has builds of the hooks, `mir-init` and
+`mir-mcp`, and needs Git for Windows; a project in the central form is not proven there, and automated bootstrap is not
 supported there.
 The [Windows and WSL guide](docs/operations/windows-wsl-reference-adaptation.md) has the details.
 

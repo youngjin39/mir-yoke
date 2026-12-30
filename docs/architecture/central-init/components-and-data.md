@@ -2,7 +2,7 @@
 
 This document lists the parts the central init path is built from: the native binaries that the init tool, the guard,
 the bootstrap gate and the plugin jobs use, the source modules behind them and how they call each other, the plugin hook
-registrations with the Windows hook launcher, every file these parts read or write with its limits and fields, and what
+registrations with their form for Windows, every file these parts read or write with its limits and fields, and what
 a release ships and checks. It does not describe sequences, states, refusal handling or the cross-unit invariants and
 seams (see `flows-and-invariants.md`), the meaning of terms and entities (see `domain-model.md`), or behaviour scenarios
 (see `scenarios.md`).
@@ -86,26 +86,26 @@ tag): the `use` lines and named functions of the file in the first column.
 ### 3.1 Registrations in `plugins/mir-lifecycle-hooks/hooks/hooks.json`
 
 Seventeen commands, each in the guarded form of section 3.2 with a `commandWindows` of the form
-`python3 "${CLAUDE_PLUGIN_ROOT}\hooks\windows_hook.py" <binary> <second argument> ; exit $LASTEXITCODE`: the fourteen
+of section 3.4: the fourteen
 below and the three side-job commands of section 3.3. [built] hooks.json. The manager compares an installed hooks file
 with its hook schema table, which holds the same seventeen commands, the guard included. [built]
 the repository file `src/mir/core/capabilities/manager.py` `_HOOKS_SCHEMA`
 
-| Event | Matcher | Binary and arguments | Timeout (s) | Windows second argument | Tag |
-|---|---|---|---|---|---|
-| `SessionStart` | none | `runtime-continuity` | 2 | `SessionStart` | [built] hooks.json |
-| `SessionStart` | `^compact$` | `project-hooks plugin compact-resume` | 30 | `compact-resume` | [built] hooks.json |
-| `UserPromptSubmit` | none | `handoff-packet` | 8 | `UserPromptSubmit` | [built] hooks.json |
-| `UserPromptSubmit` | none | `project-hooks plugin prompt-submit` | 30 | `prompt-submit` | [built] hooks.json |
-| `PreToolUse` | none | `handoff-packet` | 8 | `PreToolUse` | [built] hooks.json |
-| `PreToolUse` | none | `guard-launcher PreToolUse` | 8 | `PreToolUse` (binary `guard-launcher`) | [built] hooks.json |
-| `Stop` | none | `handoff-packet` | 8 | `Stop` | [built] hooks.json |
-| `Stop` | none | `project-hooks plugin stop-audit` | 30 | `stop-audit` | [built] hooks.json |
-| `PreCompact` | none | `project-hooks plugin pre-compact` | 60 | `pre-compact` | [built] hooks.json |
-| `PostCompact` | none | `project-hooks plugin post-compact` | 60 | `post-compact` | [built] hooks.json |
-| `SessionEnd` | none | `project-hooks plugin session-end` | 3 | `session-end` | [built] hooks.json |
-| `StopFailure` | none | `project-hooks plugin stop-failure-audit` | 30 | `stop-failure-audit` | [built] hooks.json |
-| `PostToolUse` | `^(Bash\|apply_patch\|Edit\|Write)$` | two commands: `project-hooks plugin post-edit-check`, then `project-hooks plugin post-edit-memory-sync` | 30 each | `post-edit-check`, `post-edit-memory-sync` | [built] hooks.json |
+| Event | Matcher | Binary and arguments | Timeout (s) | Tag |
+|---|---|---|---|---|
+| `SessionStart` | none | `runtime-continuity` | 2 | [built] hooks.json |
+| `SessionStart` | `^compact$` | `project-hooks plugin compact-resume` | 30 | [built] hooks.json |
+| `UserPromptSubmit` | none | `handoff-packet` | 8 | [built] hooks.json |
+| `UserPromptSubmit` | none | `project-hooks plugin prompt-submit` | 30 | [built] hooks.json |
+| `PreToolUse` | none | `handoff-packet` | 8 | [built] hooks.json |
+| `PreToolUse` | none | `guard-launcher PreToolUse` | 8 | [built] hooks.json |
+| `Stop` | none | `handoff-packet` | 8 | [built] hooks.json |
+| `Stop` | none | `project-hooks plugin stop-audit` | 30 | [built] hooks.json |
+| `PreCompact` | none | `project-hooks plugin pre-compact` | 60 | [built] hooks.json |
+| `PostCompact` | none | `project-hooks plugin post-compact` | 60 | [built] hooks.json |
+| `SessionEnd` | none | `project-hooks plugin session-end` | 3 | [built] hooks.json |
+| `StopFailure` | none | `project-hooks plugin stop-failure-audit` | 30 | [built] hooks.json |
+| `PostToolUse` | `^(Bash\|PowerShell\|apply_patch\|Edit\|Write)$` | two commands: `project-hooks plugin post-edit-check`, then `project-hooks plugin post-edit-memory-sync` | 30 each | [built] hooks.json |
 
 ### 3.2 POSIX command form
 
@@ -113,7 +113,7 @@ the repository file `src/mir/core/capabilities/manager.py` `_HOOKS_SCHEMA`
 where `BIN` is `"${CLAUDE_PLUGIN_ROOT}/bin/<binary>"`. The `handoff-packet` registrations for `PreToolUse` and `Stop`
 print `mir-lifecycle-hooks: native handoff-packet unavailable for <event>` on stderr before `exit 0`. [built] hooks.json
 So when `guard-launcher` is absent, not executable, a link, fails its warmup or returns 64, 126 or 127, the call is
-allowed without a line; the Windows hook launcher prints a line in the same case (section 3.4). No init code checks
+allowed without a line; the start of the session says it (`src/guard_start.rs`). No init code checks
 that the launcher is in place before a local guard registration is removed. [built] `src/init_plan.rs`
 `fn plan_with_options`. What happens when the launcher cannot run is [open], decided by the owner; the choices, in this
 order: (1) the conversion refuses when the launcher is not placed, and afterwards the wrapper allows with one visible
@@ -122,42 +122,28 @@ silently, as today, and records only what it can.
 
 ### 3.3 Side-job registrations
 
-| Event | Matcher | Binary and arguments | Timeout (s) | Windows command | Tag |
-|---|---|---|---|---|---|
-| `SessionStart` | none (second command of the first group) | `project-hooks plugin session-start` | 30 | same form as all others, second argument `session-start` | [built] hooks.json; `tests/plugin_side_job_registration.rs` `registers_session_start_side_job_once` |
-| `PreToolUse` | `^Bash$` (own group) | `project-hooks plugin pre-merge-gate` | 90 | same form as all others, second argument `pre-merge-gate` | [built] hooks.json; `tests/plugin_side_job_registration.rs` `registers_pre_merge_gate_for_bash_only` |
-| `Stop` | none (third command of the group) | `project-hooks plugin closing-check` | 30 | same form as all others, second argument `closing-check` | [built] hooks.json; `tests/plugin_hook_commands.rs` `every_registered_command_has_the_one_form` |
+| Event | Matcher | Binary and arguments | Timeout (s) | Tag |
+|---|---|---|---|---|
+| `SessionStart` | none (second command of the first group) | `project-hooks plugin session-start` | 30 | [built] hooks.json; `tests/plugin_side_job_registration.rs` `registers_session_start_side_job_once` |
+| `PreToolUse` | `^(Bash\|PowerShell)$` (own group) | `project-hooks plugin pre-merge-gate` | 90 | [built] hooks.json; `tests/plugin_side_job_registration.rs` `registers_pre_merge_gate_for_the_two_shells_only` |
+| `Stop` | none (third command of the group) | `project-hooks plugin closing-check` | 30 | [built] hooks.json; `tests/plugin_hook_commands.rs` `every_registered_command_has_the_one_form` |
 
 The guard's registration is in section 3.1 (test `tests/plugin_guard_registration.rs` `registers_one_silent_guard_command`).
 A release never calls a side job served unless its hooks file registers it, checked at release. [planned] No script
 checks that today. [built] `scripts/verify_release_readiness.py` `fn _probe_hooks` (runs registered commands only)
 
-### 3.4 Windows hook launcher admission list
+### 3.4 Windows command form
 
-The Windows hook launcher `plugins/mir-lifecycle-hooks/hooks/windows_hook.py` takes two arguments (or five with
-`; exit $LASTEXITCODE`) and only these pairs, else exits 1 unrun. It runs `bin/<binary>.exe` after a `--mir-warmup`
-probe, with `plugin <job>` for `project-hooks` and no argument otherwise. A missing or linked binary,
-`MIR_NATIVE_HOOKS=0`, a failed probe or a status 64, 126 or 127 returns 0, with the line
-`mir-lifecycle-hooks: native <binary> unavailable for <event>` when the second argument is `PreToolUse` or `Stop`
-(so a missing `guard-launcher` prints it, a missing `project-hooks` for a side job does not).
-[built] `windows_hook.py` `EVENTS`, `fn main`, `fn unavailable`; the repository's top-level `tests/` folder,
-`test_lifecycle_windows_launcher.py` `test_every_registered_windows_command_is_admitted`,
-`test_launcher_absent_uses_event_class`
+Codex on Windows takes `commandWindows` in place of `command` and starts it as `%COMSPEC% /C "<text>"`; Claude Code
+starts `command` in Git Bash. The text does what the POSIX one does, with `bin\<binary>.exe`: the switch
+`MIR_NATIVE_HOOKS`, the `--mir-warmup` probe, the statuses 64, 126 and 127 that fall through, and the same line for
+`handoff-packet` on `PreToolUse` and `Stop` and for `session-start`. It does not tell a link from a file. It sets
+`MIR_HOOK_CLIENT=codex`, by which the guard knows that the tool `Bash` holds PowerShell (`src/hook_shell.rs`).
+[built] hooks.json; `manager.py` `_windows_hook_command`; `tests/plugin_hook_commands.rs`
+`every_registered_command_has_the_one_form`, and on a Windows machine of GitHub `mod windows_clients`
 
-| Binary | Admitted second arguments | Tag |
-|---|---|---|
-| `runtime-continuity` | `SessionStart` | [built] `EVENTS` |
-| `handoff-packet` | `UserPromptSubmit`, `PreToolUse`, `Stop` | [built] `EVENTS` |
-| `project-hooks` | the nine plugin jobs, `session-start`, `pre-merge-gate`, `closing-check` | [built] `EVENTS` |
-| `guard-launcher` | `PreToolUse` (run with no argument) | [built] `EVENTS`, `fn main` |
-
-The Windows hook launcher's digest is pinned in the repository file `src/mir/core/capabilities/manager.py`
-`_WINDOWS_LAUNCHER_SHA256`, re-pinned to the current file, and checked by the repository's top-level test file
-`test_capability_security.py`. [built] The hook-freeze fixture `native/handoff-packet/tests/fixtures/w1/manifest.json`
-records a different digest of the same file (top-level test `test_w1_hook_freeze.py`). [built] Whether that record
-is re-pinned or a frozen reference copy is kept is [open], decided by the maintainers after a test run: re-pin when the
-recorded cases reproduce, else a frozen reference copy. The adopter payload and the capability lock, with a
-`guard-launcher` pin, are regenerated when the change lands. [planned] Windows behaviour is to be verified on Windows.
+The adopter payload and the capability lock, with a
+`guard-launcher` pin, are regenerated when the change lands. [planned] Windows behaviour in a session of a client is to be verified on Windows.
 [planned] The guard's hook timeout is 8 s against a launcher budget of 7.5 s: [open] (live
 check measures; keep or widen either). The plugin registers the guard only on `PreToolUse`, no `PermissionRequest`.
 [built] hooks.json. Whether it should is [open] (owner: serve `PermissionRequest`, or keep a local guard where a project

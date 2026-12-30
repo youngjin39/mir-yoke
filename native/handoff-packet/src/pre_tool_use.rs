@@ -1,6 +1,7 @@
 //! Native input-stage policy. Unknown payload fields are tolerated, as in jq.
 #![forbid(unsafe_code)]
 use handoff_packet::{
+    hook_shell::Reading,
     invocation_log,
     plugin_declaration::PluginDeclaration,
     plugin_pre_tool_entry::{
@@ -13,6 +14,7 @@ use handoff_packet::{
         READERS, Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here,
         reaches, rebases_topic, runs, starts, without_carried, without_json_tool,
     },
+    windows_path,
 };
 use serde_json::Value;
 use std::{
@@ -84,6 +86,31 @@ const SHIPPED: &str = include_str!("../../../.ai-harness/deny-list.yaml");
 /// The shipped rows that hold in every project that has no row of the same id.
 const EVERYWHERE: [&str; 2] = ["chmod-777-recursive", "dd-of-device"];
 const PROTECTED: [&str; 3] = ["main", "master", "release"];
+/// The variable with the home folder of the account.
+const HOME: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+/// The folders of the system. A tool that is no `Edit` or `Write` is stopped only there.
+const SYSTEM: &[&str] = if cfg!(windows) {
+    &["c:/windows/", "c:/program files", "c:/programdata/"]
+} else {
+    &[
+        "/etc/",
+        "/System/",
+        "/Library/",
+        "/usr/",
+        "/bin/",
+        "/sbin/",
+        "/var/",
+        "/private/",
+    ]
+};
+/// The part of a path below the project, with `/` between the names as the rows write it.
+fn with_slashes(relative: &str) -> String {
+    if cfg!(windows) {
+        relative.replace('\\', "/")
+    } else {
+        relative.to_owned()
+    }
+}
 /// The rows of one list: id, pattern, severity, reason.
 fn rows(list: &str) -> Vec<[String; 4]> {
     let mut rows: Vec<[String; 4]> = Vec::new();
@@ -221,6 +248,9 @@ fn deny(root: &Path, raw: &str, text: &str, label: &str, output: &mut String) ->
     Ok(())
 }
 fn expand(path: &str) -> PathBuf {
+    if cfg!(windows) {
+        return windows_path::expand(path);
+    }
     if path == "~" || path.starts_with("~/") {
         if let Some(home) = env::var_os("HOME") {
             let mut expanded = home;
@@ -329,6 +359,9 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
             }
         }
         Ok(result)
+    }
+    if cfg!(windows) {
+        return windows_path::resolve(path);
     }
     inner(path, 0)
 }
@@ -469,7 +502,7 @@ fn root_gate(root: &Path, path: &str) -> Result<Gate, ()> {
             "patch targets git internal state",
         )));
     }
-    if memory_store(&relative.to_string_lossy().to_ascii_lowercase()) {
+    if memory_store(&with_slashes(&relative.to_string_lossy()).to_ascii_lowercase()) {
         return Ok(Err(block(PATH_PROTECTED, STORE)));
     }
     Ok(
@@ -503,11 +536,19 @@ fn names_below<'a>(path: &'a Path, base: &Path) -> Option<Vec<&'a str>> {
 fn memory_file(path: &Path, projects: &Path) -> bool {
     names_below(path, projects).is_some_and(|rest| rest.len() > 2 && rest[1] == "memory")
 }
-/// A file inside a `scratchpad` folder of the Claude temp tree.
+/// A file inside a `scratchpad` folder of the Claude temp tree. On Windows this tree lies in the
+/// temporary folder of the account, whose name needs no number of a user.
 fn scratchpad_file(path: &Path) -> bool {
-    ["/private/tmp", "/tmp"].iter().any(|base| {
-        names_below(path, Path::new(base)).is_some_and(|rest| {
-            rest.first().is_some_and(|name| name.starts_with("claude-"))
+    let (bases, tree) = if cfg!(windows) {
+        let temp = env::temp_dir();
+        let real = resolve(&temp).unwrap_or_else(|_| temp.clone());
+        (vec![temp, real], "claude")
+    } else {
+        (vec!["/private/tmp".into(), "/tmp".into()], "claude-")
+    };
+    bases.iter().any(|base| {
+        names_below(path, base).is_some_and(|rest| {
+            rest.first().is_some_and(|name| name.starts_with(tree))
                 && rest[1..]
                     .iter()
                     .position(|name| *name == "scratchpad")
@@ -538,7 +579,7 @@ fn claude_config() -> Option<PathBuf> {
     let set = |key: &str| env::var_os(key).filter(|value| !value.is_empty());
     set("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
-        .or_else(|| set("HOME").map(|home| Path::new(&home).join(".claude")))
+        .or_else(|| set(HOME).map(|home| Path::new(&home).join(".claude")))
 }
 fn path_guard(
     root: &Path,
@@ -564,6 +605,13 @@ fn screen_path(
     if path.is_empty() {
         return Ok(());
     }
+    let plain;
+    let path = if cfg!(windows) {
+        plain = windows_path::plain(path);
+        &*plain
+    } else {
+        path
+    };
     if matches!(tool, "apply_patch" | "ApplyPatch") {
         root_gate(root, path)
             .map_err(|()| block(PATH_INSPECTION, "patch path safety inspection failed"))??;
@@ -573,7 +621,8 @@ fn screen_path(
         let named = expand(path);
         let relative = |base: &Path, target: &Path| {
             let below = target.strip_prefix(base).ok()?.to_str()?;
-            (!below.is_empty() && below != path).then(|| below.to_owned())
+            let below = with_slashes(below);
+            (!below.is_empty() && below != path).then_some(below)
         };
         let below = relative(root, &named).or_else(|| {
             let base = resolve(root).ok()?;
@@ -592,24 +641,20 @@ fn screen_path(
         .and_then(|p| p.to_str())
         .map(|p| if p.is_empty() { "." } else { p })
         .unwrap_or("");
+    let relative = &*with_slashes(relative);
     let surface = exact
         && resolved.strip_prefix(&resolved_root).is_err()
         && matches!(tool, "Edit" | "Write")
         && sanctioned_surface(&expand(path), &resolved, config);
     if relative.is_empty()
         && !surface
-        && [
-            "/etc/",
-            "/System/",
-            "/Library/",
-            "/usr/",
-            "/bin/",
-            "/sbin/",
-            "/var/",
-            "/private/",
-        ]
-        .iter()
-        .any(|p| path.starts_with(p))
+        && SYSTEM.iter().any(|p| {
+            if cfg!(windows) {
+                path.to_ascii_lowercase().starts_with(p)
+            } else {
+                path.starts_with(p)
+            }
+        })
     {
         return Err(block(
             PATH_EXTERNAL,
@@ -741,6 +786,7 @@ fn policy(
     input: &[u8],
     output: &mut String,
     used: &mut Vec<String>,
+    reading: &Reading,
     verify: impl FnOnce() -> u8,
 ) -> Gate {
     let (documents, tool) = tool_documents_and_name(input).ok_or_else(|| {
@@ -775,8 +821,10 @@ fn policy(
                     "ADR-60 R5: a sub-agent/codex context must not edit the main control-plane cursor tasks/plan.md via apply_patch — the control_plane main owns it (report your result via your final message + the JobRegistry, never plan.md)",
                 ));
             }
-        } else if tool == "Bash" {
-            let command = without_quiet(&tin_extract(&["command"]).unwrap_or_default());
+        } else if let Some(text) =
+            reading.text(&tool, &tin_extract(&["command"]).unwrap_or_default())
+        {
+            let command = without_quiet(&with_slashes(&text.bash));
             if safety(&command, r"tasks/plan\.md")?
                 && safety(
                     &command,
@@ -790,7 +838,7 @@ fn policy(
             }
         }
     }
-    if tool == "Bash" {
+    if reading.text(&tool, "").is_some() {
         let command = tin_extract(&["command"]).ok_or_else(|| {
             block(
                 PAYLOAD,
@@ -800,14 +848,17 @@ fn policy(
         if command.is_empty() {
             return Err(block(PAYLOAD, "Empty Bash command payload"));
         }
+        let read = reading.text(&tool, &command).unwrap_or_default();
+        let command = &*read.bash;
+        let finds = |search| read.forms().any(|v| runs(v, search) == Some(true));
         // The rules for the raw text do not see a word that the command only carries.
-        let text = without_carried(&command).unwrap_or_else(|| command.clone());
+        let text = without_carried(command).unwrap_or_else(|| command.to_owned());
         let text = &*without_json_tool(&text);
         if safety(
             text,
             r"(^|[^[:alnum:]_.-])rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.\.?([^[:alnum:]_.-]|$)|\.[^[:space:]]*[*?[{]|\.(env|git|mir|claude|codex|agents|ssh|aws))",
-        )? || runs(&command, Search::Removal) == Some(true)
-            || removes_state(&command)
+        )? || finds(Search::Removal)
+            || read.forms().any(removes_state)
         {
             return Err(block(
                 "rm-target",
@@ -817,19 +868,19 @@ fn policy(
         // The folder of the session: another work tree, or a folder in one.
         let folder = root.join(expand(&cwd));
         let folder = if folder.is_dir() { &*folder } else { root };
-        if removes_memory(root, folder, &command) {
+        if read.forms().any(|v| removes_memory(root, folder, v)) {
             return Err(block(
                 PATH_PROTECTED,
                 "This `rm` deletes the memory database .mir/memory.db, which Git ignores and no commit holds. Its removal is the user's to run.",
             ));
         }
-        if cleans_memory(root, folder, &command) {
+        if read.forms().any(|v| cleans_memory(root, folder, v)) {
             return Err(block(
                 PATH_PROTECTED,
                 "This `git clean` deletes the memory database .mir/memory.db, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir`, or name the folders to clean.",
             ));
         }
-        if cleans_env(folder, &command) {
+        if read.forms().any(|v| cleans_env(folder, v)) {
             return Err(block(
                 PATH_PROTECTED,
                 "This `git clean` deletes an .env file, which Git ignores and no commit holds. Keep it with `git clean -fdx -e .mir -e '.env*' -e secrets`, or name the folders to clean.",
@@ -842,8 +893,10 @@ fn policy(
         )? && safety(
             text,
             &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|\"']|$)"),
-        )? || forces_protected(folder, &command, |v| {
-            v.rsplit('/').next().is_some_and(|v| PROTECTED.contains(&v))
+        )? || read.forms().any(|v| {
+            forces_protected(folder, v, |v| {
+                v.rsplit('/').next().is_some_and(|v| PROTECTED.contains(&v))
+            })
         }) {
             return Err(block(
                 "force-push",
@@ -853,7 +906,7 @@ fn policy(
         if safety(
             text,
             r"git[[:space:]]+rebase[[:space:]]+([^;&|]*[[:space:]/])?main([^[:alnum:]_-]|$)",
-        )? && !rebases_topic(folder, &command)
+        )? && !rebases_topic(folder, command)
         {
             return Err(block(
                 "history-rewrite",
@@ -887,13 +940,11 @@ fn policy(
                 "This command needs administrator rights: ask the user to run it.",
             ),
         ] {
-            if safety(text, pattern)?
-                || reason == "bypass-flag" && runs(&command, Search::NoVerify) == Some(true)
-            {
+            if safety(text, pattern)? || reason == "bypass-flag" && finds(Search::NoVerify) {
                 return Err(block(reason, message));
             }
         }
-        match runs(&command, Search::CodexExec) {
+        match runs(command, Search::CodexExec) {
             Some(false) => (),
             Some(true) => {
                 return Err(block(
@@ -905,7 +956,7 @@ fn policy(
         }
         if enabled("MIR_PRE_COMMIT_VERIFY")
             && safety(
-                &command,
+                command,
                 r"(^|[[:space:]])git[[:space:]]+commit([[:space:]]|$)",
             )?
         {
@@ -917,7 +968,7 @@ fn policy(
                 ));
             }
         }
-        deny(root, &command, text, "bash", output)?;
+        deny(root, &read.written, text, "bash", output)?;
     }
     if matches!(tool.as_str(), "Write" | "Edit" | "NotebookEdit") {
         let path=tin_extract(&["file_path","path","notebook_path"]).ok_or_else(|| block(PAYLOAD, "Malformed PreToolUse payload for filter: .tool_input.file_path // .tool_input.path // .tool_input.notebook_path"))?;
@@ -968,8 +1019,12 @@ fn policy(
         {
             Some(Value::Object(mapping)) => {
                 let pwd = clean(env::var("PWD").unwrap_or_default());
-                let relative =
-                    below(&pwd.to_string_lossy(), &path).filter(|_| !pwd.as_os_str().is_empty());
+                let on_windows = windows_path::below(&root.to_string_lossy(), &path);
+                let relative = if cfg!(windows) {
+                    on_windows.as_deref()
+                } else {
+                    below(&pwd.to_string_lossy(), &path).filter(|_| !pwd.as_os_str().is_empty())
+                };
                 // serde_json's default map is sorted; recover insertion order from raw pairs below.
                 let ordered = fs::read(root.join("config/bluebrick-paths.json"))
                     .ok()
@@ -1196,7 +1251,8 @@ pub fn run_for_project(
         );
         return rules_with_news(root, default_cwd, &input, "policy ", &news, verify);
     }
-    if code != 0 {
+    // This gate does not know Windows yet and gives 64 for every folder; the rules hold without it.
+    if code != 0 && !(cfg!(windows) && code == 64) {
         let _ = io::stderr().write_all(message.as_bytes());
         if code != 2 {
             let refusal = block(BOOTSTRAP_GATE, "bootstrap gate enforcement failed");
@@ -1315,7 +1371,17 @@ fn rules(
     let started = Instant::now();
     let mut output = String::new();
     let mut used = Vec::new();
-    let (code, reason) = match policy(root, default_cwd, input, &mut output, &mut used, verify) {
+    let mut reading = Reading::here();
+    reading.places.project = root.to_string_lossy().into_owned();
+    let (code, reason) = match policy(
+        root,
+        default_cwd,
+        input,
+        &mut output,
+        &mut used,
+        &reading,
+        verify,
+    ) {
         Ok(()) => (0, None),
         Err(refusal) => {
             output.push_str(&refusal.message);

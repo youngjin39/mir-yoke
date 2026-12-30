@@ -2,6 +2,7 @@
 //! sanitizer (step 4), TDD closure (step 5), consistency or document check (step 6) and
 //! review notice (step 7) of the merge gate.
 use crate::{pre_merge_checks, pre_merge_classify};
+use handoff_packet::hook_shell::Reading;
 use handoff_packet::plugin_pre_tool_entry::{direct_project, read_event, read_harness_object};
 use handoff_packet::project_policy::{Family, read_family};
 use serde_json::Value;
@@ -104,7 +105,8 @@ pub fn run_for(root: &Path) -> u8 {
     let Some(tool) = event.get("tool_name").and_then(Value::as_str) else {
         return refuse(PAYLOAD);
     };
-    if tool != "Bash" {
+    let reading = Reading::here();
+    if reading.text(tool, "").is_none() {
         return 0;
     }
     let Some(command) = event["tool_input"].get("command").and_then(Value::as_str) else {
@@ -113,7 +115,8 @@ pub fn run_for(root: &Path) -> u8 {
     if command.trim().is_empty() {
         return 0;
     }
-    match pre_merge_classify::pr_merge_hit(command) {
+    let read = reading.text(tool, command).unwrap_or_default();
+    match pre_merge_classify::pr_merge_hit(&read.bash) {
         Err(()) => return refuse(INSPECT),
         Ok(false) => return 0,
         Ok(true) => {}

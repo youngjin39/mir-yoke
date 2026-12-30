@@ -17,6 +17,8 @@ from e02a_binary import link_program
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "native/handoff-packet/tests/fixtures/w1"
 ARCHIVE = ROOT / "docs/_archive/before-mir-central"
+# The Python launcher of the hooks on Windows, which nothing starts any more.
+WINDOWS = "plugins/mir-lifecycle-hooks/hooks/windows_hook.py"
 # Hooks that left the package with the bytes that the manifest pins.
 ARCHIVED_HOOKS = frozenset(
     f".claude/hooks/{name}.sh"
@@ -67,7 +69,7 @@ TOOLS = (
 
 
 def reference_source(relative: str) -> Path:
-    if relative in ARCHIVED_HOOKS:
+    if relative in ARCHIVED_HOOKS or relative == WINDOWS:
         return ARCHIVE / relative
     # The Kit's copy had the same bytes until its line about the working tree became constant.
     if relative == "templates/common-harness/.claude/hooks/pre-compact.sh":

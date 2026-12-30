@@ -77,8 +77,8 @@ Every hook runs a native program that the capability lock pins by SHA-256. There
 fallback. A missing, invalid or turned-off program lets the call pass, and `PreToolUse` and `Stop` say so
 in one line on stderr. Blocking every tool because an install is broken was rejected.
 
-Windows starts the program through `hooks/windows_hook.py`, which holds no event logic and accepts only
-exact pairs of program and event. The ontology runners that some projects copied need Python 3.11 and warn
+Windows starts the same program without a launcher: Claude Code with the text for POSIX in Git Bash, Codex with
+`commandWindows`. (Until 2026-12-30 a Python file, `hooks/windows_hook.py`, stood between.) The ontology runners that some projects copied need Python 3.11 and warn
 below it.
 
 ### 2.4 Project jobs for repositories that opt in

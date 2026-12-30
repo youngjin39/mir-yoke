@@ -209,7 +209,7 @@ def test_guide_names_new_plugin_forms_and_registration_status() -> None:
         "Claude Code allows 1.5 seconds total for a plugin's `SessionEnd` hooks",
         "registers `guard-launcher PreToolUse` on `PreToolUse` without a matcher",
         "`session-start` on `SessionStart` without a matcher",
-        "`pre-merge-gate` on `PreToolUse` with matcher `^Bash$`",
+        "`pre-merge-gate` on `PreToolUse` with matcher `^(Bash|PowerShell)$`",
     ):
         assert expected in registration, expected
     assert "registers none of them" not in registration

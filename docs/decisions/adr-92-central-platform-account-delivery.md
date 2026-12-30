@@ -229,8 +229,7 @@ observations do not establish live execution of every optional job [E2, E6].
 - **E3.** [The native gate](../../native/handoff-packet/src/project_hooks.rs) resolves and checks
   the [declaration](../../native/handoff-packet/src/plugin_declaration.rs) before dispatch. [The plugin fixtures](../../native/handoff-packet/tests/project_hooks_plugin.rs)
   cover silence, shape and size, symlinks, job selection, and unknown job names.
-- **E4.** [The hook registrations](../../plugins/mir-lifecycle-hooks/hooks/hooks.json) and
-  [the Windows launcher](../../plugins/mir-lifecycle-hooks/hooks/windows_hook.py) define the
+- **E4.** [The hook registrations](../../plugins/mir-lifecycle-hooks/hooks/hooks.json) define the
   launch paths. [The native source](../../native/handoff-packet/src/project_hooks.rs) includes
   `mir-project-hooks-plugin-v2` in `capabilities`. [The native pins](../../.mir/capability-lock.json)
   name a `project-hooks` binary for macOS and Linux on two processor families each and for
@@ -252,9 +251,10 @@ observations do not establish live execution of every optional job [E2, E6].
   routes `plan` to [the read-only planner](../../native/handoff-packet/src/init_plan.rs) and
   `apply` to the executor for the [conversion routes](../../native/handoff-packet/src/init_plan/convert.rs).
   [Guard copies](../operations/mir-init.md#guard-copies) describes both indexes.
-- **E8.** [The Windows launcher tests](../../tests/test_lifecycle_windows_launcher.py) include
-  POSIX fixtures for dispatch and stream forwarding. Native Windows behavior for these events
-  remains open. The guard launcher exits 0 without evaluating calls off Unix.
+- **E8.** [The hook commands](../../native/handoff-packet/tests/plugin_hook_commands.rs) are started on Windows as
+  each client does it, and [the guard](../../native/handoff-packet/tests/windows_truth.rs) is asked there about
+  commands that really ran. Both run on [a machine of GitHub](../../.github/workflows/windows.yml); a session of a
+  client on Windows remains open.
 - **E9.** [The native pins](../../.mir/capability-lock.json) bind the macOS console to the
   lifecycle plugin. [The migration guide](../operations/global-plugin-migration.md#3-activate-one-pinned-provider)
   describes publication of the account lookup record. [The account wrapper](../../recipes/project-agent-kit/central/scripts/mir.sh)

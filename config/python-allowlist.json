@@ -47,9 +47,6 @@
     "plugins/mir-core/skills/selective-relations/scripts": [
       "relations_query.py"
     ],
-    "plugins/mir-lifecycle-hooks/hooks": [
-      "windows_hook.py"
-    ],
     "plugins/mir-mcp": [
       "mir_mcp.py"
     ],
@@ -215,7 +212,6 @@
       "test_hook_state_contract.py",
       "test_installed_cli.py",
       "test_intent_store.py",
-      "test_lifecycle_windows_launcher.py",
       "test_line_endings.py",
       "test_link_integrity.py",
       "test_loop_cli.py",

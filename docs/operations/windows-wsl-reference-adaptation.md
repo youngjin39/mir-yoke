@@ -2,7 +2,7 @@
 title: Windows and WSL
 keywords: [windows, wsl, agent, plugin, hook, portability]
 created: 2026-09-04
-updated: 2026-12-25
+updated: 2026-12-30
 type: operations
 ---
 
@@ -28,10 +28,13 @@ trusts no hook, selects nothing for a project and allows no change in it.
 
 - The release has Windows builds of the hook programs, `mir-init` and `mir-mcp`. The `mir` console there
   is the Python package.
-- The lifecycle plugin starts each hook through `hooks/windows_hook.py` with `python3` and
-  `${CLAUDE_PLUGIN_ROOT}`. It runs only `bin/<name>.exe` and holds no event logic.
-- **The guard of the plugin checks no call on Windows.** Keep a guard of the project there.
-  `.claude/hooks/pre-tool-use.sh` and its helpers stay in the package for this reason, as a source for it.
+- The lifecycle plugin starts `bin/<name>.exe` itself. It needs Git for Windows: Claude Code starts its hooks in Git
+  Bash, and the guard runs the checks of a project there. Codex starts them with `cmd`. No hook needs Python.
+- The guard of the plugin reads the commands of Git Bash, PowerShell and `cmd` and the paths of the file tools, with the
+  rules of a Mac: [the commands on Windows](mir-init.md#the-commands-on-windows). The bootstrap gate, which stops a
+  project that is not set up, does not run there yet.
+- The hooks and the guard were tried on a Windows machine of GitHub, with events made by a test. Nobody has seen
+  them in a session of Claude Code or Codex on Windows.
 - `mir test` has no `run`, `show` or `prove` there. The [`mir-init` guide](mir-init.md) names the limits.
 - Automated bootstrap is not supported: `setup.ps1` ends with status 1 before it does anything.
 - No converted project has been observed on Windows.
@@ -91,4 +94,5 @@ record exactly what was adapted, omitted, and tested.
 
 Treat WSL as a Linux host. Clone Mir Yoke inside the WSL file system, use the homes of Claude Code and
 Codex in WSL, and set a `MIR_CAPABILITY_HOME` of its own. Its cache, trust decisions and receipts stay
-apart from Windows. A failure there says nothing about macOS.
+apart from Windows. A failure there says nothing about macOS. What the installation does there and what it
+refuses stands [with the one command](new-machine-setup.md#in-wsl).

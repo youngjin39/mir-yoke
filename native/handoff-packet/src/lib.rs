@@ -2,8 +2,8 @@
 // Unsafe platform boundaries are isolated in account_home (Unix account lookup),
 // adoption_fs (descriptor-relative mutations), executor_process_unix (owned-child
 // termination), executor_hooks_windows (Windows Job Object assignment),
-// guard_record_identity (the macOS device identifier call), and own_group (whether a
-// Linux folder has an access list).
+// guard_record_identity (the macOS device identifier call), own_group (whether a Linux
+// folder has an access list), and private_access (the Windows access list of a folder).
 #![deny(unsafe_code)]
 #![cfg_attr(
     not(test),
@@ -86,7 +86,11 @@ pub mod guard_record_writer;
 #[cfg(unix)]
 #[forbid(unsafe_code)]
 pub mod guard_reprobe;
+#[forbid(unsafe_code)]
+pub mod guard_start;
 pub mod guard_supply_state;
+#[forbid(unsafe_code)]
+pub mod hook_shell;
 #[forbid(unsafe_code)]
 pub mod init_plan;
 #[forbid(unsafe_code)]
@@ -94,6 +98,11 @@ pub mod invocation_log;
 #[forbid(unsafe_code)]
 pub mod plugin_declaration;
 pub mod plugin_pre_tool_entry;
+#[forbid(unsafe_code)]
+pub mod power_read;
+// The access list of a private folder has no safe interface.
+#[allow(unsafe_code)]
+mod private_access;
 #[forbid(unsafe_code)]
 pub mod project_path;
 #[forbid(unsafe_code)]
@@ -817,3 +826,5 @@ pub mod posix_ere;
 pub mod post_edit_memory_sync;
 
 pub mod readonly_index;
+#[forbid(unsafe_code)]
+pub mod windows_path;

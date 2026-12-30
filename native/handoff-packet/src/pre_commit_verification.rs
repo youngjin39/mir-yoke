@@ -33,7 +33,7 @@ fn step(project: &Path, label: &str, command: &str) -> bool {
         return true;
     }
     eprintln!("[PreCommitVerification] {label}: {command}");
-    if Command::new("/bin/bash")
+    if Command::new(handoff_packet::hook_shell::bash())
         .args(["-lc", command])
         .current_dir(project)
         .status()
