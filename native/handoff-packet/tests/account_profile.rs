@@ -336,7 +336,12 @@ fn a_fresh_home_gets_everything_and_a_second_run_writes_nothing() {
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let units = report["units"].as_array().unwrap();
     assert!(units.len() > 10);
-    assert!(units.iter().all(|unit| unit["state"] == "same"), "{report}");
+    // The hook of the profile is a shell script for the other systems.
+    let expected = |unit: &Value| {
+        let elsewhere = cfg!(windows) && unit["id"] == "hook-session-note";
+        unit["state"] == if elsewhere { "skipped" } else { "same" }
+    };
+    assert!(units.iter().all(expected), "{report}");
     let digest = report["plan"].as_str().unwrap();
     let output = computer.run(&["apply", "profile", "--plan", digest]);
     assert_eq!(output.stdout, b"nothing to write\n", "{output:?}");

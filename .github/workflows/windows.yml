@@ -88,13 +88,16 @@ jobs:
         run: cargo test --locked --no-run --test windows_truth --test account_profile --test memory_lock_windows
       - name: Every command in a throwaway world, private files and the lock
         run: |
-          New-Item -ItemType Directory C:\mir-truth | Out-Null
+          New-Item -ItemType Directory C:\mir-truth\tmp | Out-Null
           foreach ($name in "windows_truth", "account_profile", "memory_lock_windows") {
             $test = Get-ChildItem "native/handoff-packet/target/debug/deps/$name-*.exe" | Select-Object -First 1
             Copy-Item $test.FullName "C:\mir-truth\$name.exe"
           }
           Set-Content C:\mir-truth\run.cmd @'
           set GITHUB_ACTIONS=true
+          rem A program that another account starts keeps the temporary folder of that account.
+          set TEMP=C:\mir-truth\tmp
+          set TMP=C:\mir-truth\tmp
           C:\mir-truth\account_profile.exe only_the_account_itself > C:\mir-truth\log.txt 2>&1
           C:\mir-truth\memory_lock_windows.exe two_processes >> C:\mir-truth\log.txt 2>&1
           C:\mir-truth\memory_lock_windows.exe commands_and_upgrades >> C:\mir-truth\log.txt 2>&1
