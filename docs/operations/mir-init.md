@@ -420,18 +420,43 @@ The rules of the guard are those for Bash. Client and tool decide how a command 
 
 A reader makes the Bash text that starts the same programs out of the text of PowerShell, and the rules look at that. It
 follows quotes, here-strings, `;`, `|`, `&&`, `||`, blocks, loops, functions, aliases, shortened parameters, a variable
-with a plain value, `iex`, `Start-Process`, `powershell -Command`, `-EncodedCommand`, `cmd /c` and `bash -c`. On Windows
-it also reads these shells when Git Bash starts them. A pattern of a project's `.ai-harness/deny-list.yaml` is
-looked for in the text as it is written and in its form for Bash.
+with a plain value, `iex`, `Start-Process`, `powershell -Command`, `-EncodedCommand`, `cmd /c` and `bash -c`, and a
+text that goes into the input of `powershell`, `pwsh` or `cmd`. On Windows it also reads these shells when Git Bash
+starts them, with a heredoc, too. A shell in a shell and a job of `Start-Job` have a folder of their own: their `cd`
+ends with them. A pattern of a project's `.ai-harness/deny-list.yaml` is looked for in the text as it is written and in
+its form for Bash.
 
-The guard reads slips, not intent. It does not see what a script file or a program does, the value of another
-expression, a splatted table, a cmdlet of another name that deletes, the registry, or another computer. A block
-counts as run, whatever its condition says. As in Bash, a write over a file passes, and so does a plain
-removal without `-Recurse` or `-Force`, except of the memory database. A text that the reader cannot follow is judged
-by its words.
+A download that goes into the input of `powershell`, `pwsh` or `cmd` is refused like `curl ... | bash`; for `powershell`
+and `pwsh` this holds on every system. As an argument of a script file, or as `$input` of a `-Command`, it passes.
+
+A forced removal of what a filter left is judged by the filter. One that only says what stays, such as `-Exclude docs`
+or `? { $_.Name -ne 'docs' }`, counts as the removal of the whole folder. One that says what goes, such as
+`-Filter *.tmp`, passes, unless a name that it lets through can be `.git`, `.env`, `.mir`, `secrets` or another of the
+names that are always kept.
+
+The guard reads slips, not intent. A block counts as run, whatever its condition says. As in Bash, a write over a file
+passes, and so does a plain removal without `-Recurse` or `-Force`, except of the memory database. A text that the
+reader cannot follow is judged by its words, and one that stands too deep in other texts is refused. It does not see:
+
+- what a script file or a program does, the registry, or another computer, also not the one of `wsl`;
+- the value of another expression, of a splatted table, or of a variable that `Set-Variable`, or `set` and `for` of
+  `cmd`, gives;
+- a removal by another way than a cmdlet of that kind and `[IO.File]::Delete`: `% Delete`, `& (Get-Command ri)`, the
+  objects of `New-Object`;
+- what a filter lets go that chose by size, age or number (`Select-Object -First 9`), by a value that the text does not
+  show, or by two tests with `-or` of which one only says what stays;
+- a text that a pipe of PowerShell brings to `bash`, and the content of a file that goes to any shell;
+- `pushd` of Git Bash, and there the words behind `$(cygpath ...)`;
+- a forced removal of a plain name after a `cd` to a folder outside the project, and the way back of `cd -`, as on macOS;
+- rare spellings of `cmd`, such as a redirection in front of its command or `=` in place of a space, and a text of
+  PowerShell that begins with a byte order mark;
+- `rebase`, `reset` and `filter-branch` of a Git with a quoted full name, as on macOS;
+- a text that takes longer than the time limit, such as one that repeats a long variable a thousand times. On Windows
+  the call then says that it was not checked.
 
 A path counts under every name that Windows has for it: `C:\a`, `C:/a`, `/c/a`, `\\?\C:\a`, a short name such
-as `PROGRA~1`, another letter case, `~`, `$HOME`, `%USERPROFILE%` and `$env:USERPROFILE`.
+as `PROGRA~1`, another letter case, a dot at its end, `~`, `$HOME`, `%USERPROFILE%`, `$env:USERPROFILE` and
+`%HOMEDRIVE%%HOMEPATH%`.
 A forced removal inside the project may name its target as `C:\a\build`. In the form `/c/a/build` it is refused, as an
 absolute path is on macOS.
 

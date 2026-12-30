@@ -2,7 +2,7 @@
 //! sanitizer (step 4), TDD closure (step 5), consistency or document check (step 6) and
 //! review notice (step 7) of the merge gate.
 use crate::{pre_merge_checks, pre_merge_classify};
-use handoff_packet::hook_shell::Reading;
+use handoff_packet::hook_shell::{Reading, Text};
 use handoff_packet::plugin_pre_tool_entry::{direct_project, read_event, read_harness_object};
 use handoff_packet::project_policy::{Family, read_family};
 use serde_json::Value;
@@ -66,6 +66,15 @@ fn restricted(command: &str, list: &str) -> bool {
         .any(|entry| subject.contains(entry))
 }
 
+/// Whether the command merges, under every name that it gives `gh`. `Err` when it cannot be read.
+fn merges(read: &Text) -> Result<bool, ()> {
+    if read.too_deep {
+        return Err(());
+    }
+    let hit = pre_merge_classify::pr_merge_hit;
+    Ok(hit(&read.bash)? || read.forms().any(|form| hit(form) == Ok(true)))
+}
+
 fn say(line: &str) {
     let _ = io::stderr().write_all(line.as_bytes());
 }
@@ -116,7 +125,7 @@ pub fn run_for(root: &Path) -> u8 {
         return 0;
     }
     let read = reading.text(tool, command).unwrap_or_default();
-    match pre_merge_classify::pr_merge_hit(&read.bash) {
+    match merges(&read) {
         Err(()) => return refuse(INSPECT),
         Ok(false) => return 0,
         Ok(true) => {}
@@ -156,6 +165,58 @@ pub fn run_for(root: &Path) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use handoff_packet::{
+        hook_shell::{Reading, System},
+        windows_path::Places,
+    };
+
+    /// The text of PowerShell is no Bash, and `gh` has more names on Windows.
+    #[test]
+    fn a_merge_is_seen_under_every_name_of_gh() {
+        for (system, tool, command, merges) in [
+            (
+                System::Unix,
+                "PowerShell",
+                "Start-Process gh 'pr merge 5'",
+                true,
+            ),
+            (
+                System::Unix,
+                "PowerShell",
+                "Write-Output 'gh pr merge 5'",
+                false,
+            ),
+            (
+                System::Windows,
+                "Bash",
+                r"'C:\Program Files\GitHub CLI\gh.exe' pr merge 5",
+                true,
+            ),
+            (System::Windows, "Bash", "GH pr merge 5", true),
+            (
+                System::Windows,
+                "Bash",
+                "powershell -c 'gh pr merge 5'",
+                true,
+            ),
+            (
+                System::Windows,
+                "Bash",
+                "'C:/Program Files/GitHub CLI/gh.exe' pr view 5",
+                false,
+            ),
+        ] {
+            let places = Places::default();
+            let reading = Reading {
+                system,
+                codex: false,
+                places,
+            };
+            let read = reading.text(tool, command).unwrap();
+            assert_eq!(super::merges(&read), Ok(merges), "{command}");
+        }
+    }
+
     #[test]
     fn subject_drops_nul_characters_and_trailing_lfs_only() {
         assert_eq!(super::subject("a\0b\nc\r\n\n\0\n"), "ab\nc\r");
