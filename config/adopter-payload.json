@@ -5705,7 +5705,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/capability_port.rs",
-      "sha256": "0a0cc3569dd33397ca6aba26899eb93a760e31be1a7f8c034089fe9f6bb11f0b"
+      "sha256": "d6f9af64998da1d151e716302f9d0577e99cc8df4b8ab17377bf6d6d16c18bb5"
     },
     {
       "classification": "template-maintainer-tool",

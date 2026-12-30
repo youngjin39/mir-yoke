@@ -1440,7 +1440,27 @@ fn differences(family: &str, case: &Value, console: &Console) -> Vec<String> {
 /// The files and folders that a case begins with.
 fn start_of(case: &Value) -> Tree {
     let state = &remote().states[case["state"].as_str().unwrap()];
-    object(&case_system::case(&json!(applied(state, &case["edit"]))))
+    let mut start = object(&case_system::case(&json!(applied(state, &case["edit"]))));
+    // A preview or an apply asks for the digests of 0.8.0; these three know only the ones of today.
+    let today = ["status", "attest", "finalize"].contains(&case["argv"][0].as_str().unwrap());
+    let receipt = start.get("cap/active.json");
+    if !today && receipt.is_some_and(|receipt| receipt["json"]["schema_version"] == 1) {
+        start.values_mut().for_each(first_digests);
+    }
+    start
+}
+/// Gives a document of 0.8.0 the digests that it had on this system.
+fn first_digests(value: &mut Value) {
+    match value {
+        Value::Object(fields) => fields.values_mut().for_each(first_digests),
+        Value::Array(items) => items.iter_mut().for_each(first_digests),
+        Value::String(text) => {
+            if let Some((_, first)) = remote().first.iter().find(|row| row.0 == *text) {
+                text.clone_from(first);
+            }
+        }
+        _ => (),
+    }
 }
 /// Where the system has no such modes, a change of a mode alone is no change.
 fn changes_here(case: &Value, expected: &mut Value) {
@@ -1540,6 +1560,8 @@ struct Remote {
     /// The values that depend on the host or on the living hook table, and their tokens.
     tokens: Vec<(String, String)>,
     states: BTreeMap<String, Tree>,
+    /// The digests that 0.8.0 took otherwise on Windows, behind the recorded ones.
+    first: Vec<(String, String)>,
 }
 
 fn remote() -> &'static Remote {
@@ -1589,6 +1611,7 @@ impl Remote {
         let base = provider["revisions"]["A"].as_object().unwrap();
         let (mut commits, mut sources) = (BTreeMap::new(), BTreeMap::<String, Vec<String>>::new());
         let (mut hooks, mut of_this_host) = (String::new(), Vec::new());
+        let mut first = Vec::new();
         let revisions = provider["revisions"].as_object().unwrap();
         // The records know no release that has the guard and its program.
         let mut guarded = revisions["hooks"].clone();
@@ -1649,6 +1672,17 @@ impl Remote {
                     .entry(text)
                     .or_default()
                     .push(format!("{name}:{path}"));
+            }
+            // 0.8.0 took the names in the order of the system. On Windows no name is before
+            // another one for its capital letters. The records have the digests of macOS.
+            for package in fs::read_dir(tree.join("plugins")).into_iter().flatten() {
+                let package = package.unwrap().path();
+                let (paths, mut names) = (walk(&package), walk(&package));
+                let small = |part: &std::ffi::OsStr| part.to_str().unwrap().to_lowercase();
+                names.sort_by_cached_key(|path| path.iter().map(small).collect::<Vec<_>>());
+                if cfg!(windows) && names != paths {
+                    first.push((digest_of(&package, &paths), digest_of(&package, &names)));
+                }
             }
             if name == "hooks" {
                 hooks = tree_digest(&tree.join("plugins/mir-lifecycle-hooks"));
@@ -1713,6 +1747,7 @@ impl Remote {
             sources,
             tokens,
             states,
+            first,
         }
     }
     fn expand(&self, text: &str, root: &Path) -> String {
@@ -1747,13 +1782,16 @@ fn applied(tree: &Tree, changes: &Value) -> Tree {
 }
 /// Every name below the folder, files with their bytes.
 fn tree_digest(root: &Path) -> String {
+    digest_of(root, &walk(root))
+}
+fn digest_of(root: &Path, paths: &[PathBuf]) -> String {
     let mut input = Vec::new();
-    for path in walk(root) {
+    for path in paths {
         let name = path.strip_prefix(root).unwrap().to_str().unwrap();
         input.extend(name.replace('\\', "/").bytes());
         input.push(0);
         if path.is_file() {
-            input.extend(fs::read(&path).unwrap());
+            input.extend(fs::read(path).unwrap());
         }
         input.push(0);
     }
