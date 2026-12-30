@@ -4703,7 +4703,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/capabilities/install.rs",
-      "sha256": "42d18f446649fb63e27dc52fe1573776e677c1f2ed002da7c9f2e97abe185221"
+      "sha256": "048238dcc30c8f6c578e6b9f16fbe3b69f9d84a17de1127e11397263692a49b6"
     },
     {
       "classification": "template-maintainer-tool",
