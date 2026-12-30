@@ -48,7 +48,7 @@ def test_the_reader_of_json_gives_values_keys_and_rows(tmp_path):
     script = tmp_path / "field.sh"
     script.write_text(f'{reader}\nfield "$1" "$2"\n', encoding="utf-8", newline="\n")
     for form in ({"indent": 2}, {"indent": 2, "ensure_ascii": False}, {}):
-        file.write_text(json.dumps(data, **form), encoding="utf-8")
+        file.write_text(json.dumps(data, **form), encoding="utf-8", newline="\n")
         for key, lines in wanted.items():
             done = subprocess.run([BASH, "-eu", script, file, key], capture_output=True, check=True)
             assert done.stdout.decode().split("\n") == [*(lines or [""] * (key == "nothing")), ""]
