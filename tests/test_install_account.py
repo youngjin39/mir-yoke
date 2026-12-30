@@ -44,13 +44,13 @@ def test_the_reader_of_json_gives_values_keys_and_rows(tmp_path):
         "text": ["two", "lines"], "signs": ["a\rb\bc\fd\te/"], "empty": [], "commit": ["abc"],
         "late": [], "absent": [],
     }
+    # From a file: Git Bash halves the backslashes of an argument from a program of Windows.
+    script = tmp_path / "field.sh"
+    script.write_text(f'{reader}\nfield "$1" "$2"\n', encoding="utf-8", newline="\n")
     for form in ({"indent": 2}, {"indent": 2, "ensure_ascii": False}, {}):
         file.write_text(json.dumps(data, **form), encoding="utf-8")
         for key, lines in wanted.items():
-            script = f'{reader}\nfield "$1" "$2"'
-            done = subprocess.run(
-                [BASH, "-euc", script, "-", file, key], capture_output=True, check=True,
-            )  # fmt: skip
+            done = subprocess.run([BASH, "-eu", script, file, key], capture_output=True, check=True)
             assert done.stdout.decode().split("\n") == [*(lines or [""] * (key == "nothing")), ""]
             assert done.stderr == b""
 
