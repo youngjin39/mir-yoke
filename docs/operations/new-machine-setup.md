@@ -105,6 +105,7 @@ Ctrl-C, and a program that runs meanwhile. In the last run that was read, 31 of 
 them the one that compares the whole home before and after. The other one expected no record of the console in a throwaway home; it was repaired and had not run again when
 this was written. Nobody has yet used a real client there, installed for the account
 itself or downloaded a published release, so nobody has seen what Windows says to a downloaded program without a signature.
+The MCP server itself answered there in tests; a test that also installs it as a program had not run there when this was written.
 
 ## 1. Look at the system
 

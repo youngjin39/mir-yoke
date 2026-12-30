@@ -263,6 +263,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   derives the files of an older project runs with the Bash of Git for Windows, never with the one of WSL. Checked with the
   recorded cases of macOS and stand-ins for the two clients; not tried with the real ones or on a computer of a user.
   A place in a receipt that Windows cannot name, such as one with `<`, counts as not there, and no home can lie there.
+  The program of the MCP server has 15 seconds for its first answer there, 3 on the other systems. When it gives none, the
+  launcher in Python stays, and the warning says that the five tools are missing without Python.
 - On Windows a program that runs from the package folder of the account does not stop an update. The folder of before gets
   another name first, and what is left of it goes with a later apply. A folder that cannot move, because somebody works in
   it, stays as it was, and the command says so.

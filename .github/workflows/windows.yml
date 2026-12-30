@@ -85,6 +85,13 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: native/mir-mcp
         run: "cargo test --locked git::"
+      - name: The MCP server that the account installer places, without Python
+        if: ${{ !cancelled() }}
+        env:
+          MIR_MCP_NATIVE_BINARY: ${{ github.workspace }}/native/mir-mcp/target/debug/mir-mcp.exe
+        run: |
+          (cd ../mir-mcp && cargo build --locked)
+          cargo test --locked --test capability_port the_server_of_a_release -- --ignored
 
   installation:
     name: the installation (Windows)
