@@ -177,7 +177,7 @@ comparison and digest.
 | Operation | What it would do |
 |---|---|
 | `mkdir` | For opt-in, create `harness` if it is missing. This operation has no digest. |
-| `write` | For opt-in, write `harness/project-hooks.json` when absent, then any edited hook documents, then `.gitignore` with the line `.mir/` and a final LF when absent. For a Kit project, replace a known Kit wrapper at `scripts/mir.sh`, preserving its mode, then write the form 5 Kit record and place the central declaration where the stock declaration is present or the path is missing. The new wrapper uses a nonempty `MIR_CAPABILITY_HOME` or `.local/state/mir/capability-home` under the Darwin or Linux account home. It returns status 127 when the console is unavailable. The digest covers the new bytes. A Kit project that keeps its compact scripts has its own four writes, described [below](#a-kit-project-that-keeps-its-compact-scripts). |
+| `write` | For opt-in, write `harness/project-hooks.json` when absent, then any edited hook documents, then `.gitignore` with the line `.mir/` and a final LF when absent. For a Kit project, replace a known Kit wrapper at `scripts/mir.sh`, preserving its mode, then write the form 5 Kit record and place the central declaration where the stock declaration is present or the path is missing. The new wrapper uses a nonempty `MIR_CAPABILITY_HOME` or `.local/state/mir/capability-home` under the account home of macOS, Linux or Windows. It returns status 127 when the console is unavailable. The digest covers the new bytes. A Kit project that keeps its compact scripts has its own four writes, described [below](#a-kit-project-that-keeps-its-compact-scripts). |
 | `delete` | For opt-in, remove shipped scripts for served jobs. For a Kit project, remove the six shipped lifecycle copies and the two generated registrations when their exact bytes match a known version for that path. On every route a served guard's copy and helpers follow; see [Guard copies](#guard-copies). The digest covers the present bytes. |
 | `prune` | Remove `.claude/hooks/_lib`, `.claude/hooks`, `.codex` and `.claude` in that order when they exist and every entry will have been removed by an earlier operation. |
 
@@ -189,7 +189,7 @@ comparison and digest.
 | `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. It is not reported while a Kit project that keeps its compact scripts, planned with the three compact jobs, still holds a shipped Kit definition at that path. |
 | `duplicate-delivery` | The planned declaration would activate a second registration for the reported event: a local registration would remain for a job the declaration serves. The check includes `.claude/settings.local.json` for both routes. A project that already holds its declaration reports the same finding as attention. |
 | `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path, or the Kit wrapper is missing or unrecognized. Forms 3 and 4 also accept the stock wrapper rendered with the record's revision, matching the shebang and executable lines. Blank lines and comments may vary. The rendered file must be UTF-8 with LF endings and a final LF, and no line may end with a backslash. For opt-in, the detail identifies the served job, and the code also covers paths that cannot be read as regular files. |
-| `console-unavailable` | The account console must resolve before replacing `scripts/mir.sh`. Follow [managed provider activation](global-plugin-migration.md#3-activate-one-pinned-provider) for this account, then run `mir-init plan` again. If activation is unavailable, leave the stock Kit conversion pending. On Windows every such plan is refused: `scripts/mir.sh` finds the console on macOS and Linux only, and the wrapper for Windows does not exist yet. |
+| `console-unavailable` | The account console must resolve before replacing `scripts/mir.sh`. Follow [managed provider activation](global-plugin-migration.md#3-activate-one-pinned-provider) for this account, then run `mir-init plan` again. If activation is unavailable, leave the stock Kit conversion pending. |
 | `renderer-changed` | A Kit project that keeps its compact scripts has a `scripts/render-hook-configs.py` that is missing, cannot be read as a regular file, or differs from every shipped version. The tool never runs a project's generator, so it cannot prove what a changed renderer writes. Restore a shipped version, then run `mir-init plan` again. |
 | `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
 | `registration-unproved` | The indicated hook document contains a registration the planner cannot prove safe to remove for the reported job. |
@@ -270,6 +270,34 @@ matching generated compact registrations from `.claude/settings.json` and `.code
 except in a Kit project that keeps its compact scripts, which keeps them.
 In a Kit project a registration in `.claude/settings.local.json` for a served job also refuses
 conversion, with a `central` and with a `declared` declaration.
+
+### The console wrapper on Windows
+
+`scripts/mir.sh` is one script for every system. On Windows it runs in the Bash of Git, asks Windows for the
+folder of the account and starts `mir.exe` of the installed release. It takes no `mir` from the `PATH`. From
+PowerShell a person runs `mir` itself.
+
+On Windows `plan` and `apply` do two more things in a project that has a wrapper of the account; `--keep-wrapper`
+and a script of the project's own stop both:
+
+- `write scripts/mir.sh`: an earlier wrapper does not know Windows, and Git for Windows usually gives a clone
+  CR LF, with which Bash cannot run it. Both are replaced. On macOS and Linux the earlier wrapper does the same
+  as the present one, so it counts as present there and no plan names it.
+- `write .gitattributes`: the line `scripts/mir.sh text eol=lf` is added at the end when no rule of the project
+  says which line ends this path gets. A rule that says something else than LF, such as `eol=crlf` or the older
+  `crlf`, stays, and the plan prints `note: wrapper-line-ends .gitattributes`. The reader knows `.gitattributes`
+  and `scripts/.gitattributes`, and it starts no Git.
+
+Neither step has to do with the jobs of the account: a project without them is `converted` for its receipt.
+Commit both files. Git does not write a file anew because its rule changed, so a clone that was there before
+keeps CR LF after a pull. There `mir-init apply` repairs it, or by hand
+`rm scripts/mir.sh && git checkout -- scripts/mir.sh`. A new clone gets LF at once.
+A project with `harness/project-agent-kit.json` needs LF in that file, too, else the plan is refused with
+`record (format)`.
+
+Which texts count as present, on which systems and why is in
+[`present-copies.json`](../../native/handoff-packet/data/present-copies.json). A release delivers it, so that
+another program can ask it.
 
 ### Keeping a job under project control
 

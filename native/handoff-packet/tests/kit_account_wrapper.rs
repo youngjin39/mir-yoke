@@ -15,9 +15,13 @@ const REFUSAL: &[u8] =
 const SENTINEL: &[u8] = b"#!/bin/sh\npwd -P\nprintf '<%s>\\n' \"$@\"\nexit 42\n";
 const DECOY: &[u8] = b"#!/bin/sh\nprintf 'decoy\\n' > decoy-ran\nexit 43\n";
 
-fn wrapper() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../recipes/project-agent-kit/central/scripts/mir.sh")
+/// The wrapper before the one that also runs on Windows, and the present one.
+fn wrappers() -> [PathBuf; 2] {
+    [
+        "tests/fixtures/kit-record/account-wrapper-1.sh",
+        "../../recipes/project-agent-kit/central/scripts/mir.sh",
+    ]
+    .map(|path| Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
 }
 
 fn put(path: &Path, bytes: &[u8]) {
@@ -80,8 +84,16 @@ impl Fixture {
         command
     }
 
+    /// The present wrapper; the earlier one must give the same answer.
     fn run(&self, override_home: Option<&OsStr>, path_decoy: bool) -> Output {
-        let source = fs::read_to_string(wrapper()).expect("read the account wrapper");
+        let [earlier, present] =
+            wrappers().map(|wrapper| self.run_one(&wrapper, override_home, path_decoy));
+        assert_eq!(earlier, present);
+        present
+    }
+
+    fn run_one(&self, wrapper: &Path, override_home: Option<&OsStr>, path_decoy: bool) -> Output {
+        let source = fs::read_to_string(wrapper).expect("read the account wrapper");
         let start = source.find("account_home() {\n").unwrap();
         let end = start + source[start..].find("\n}\n").unwrap() + "\n}\n".len();
         let mut source = source;
@@ -274,12 +286,88 @@ fixture_command() {
 alias command=fixture_command
 . "$FIXTURE_WRAPPER"
 "#;
-    let output = fixture
-        .command()
+    for wrapper in wrappers() {
+        let output = fixture
+            .command()
+            .arg(assignment("FIXTURE_ACCOUNT=", fixture.account.as_os_str()))
+            .arg(assignment("FIXTURE_WRAPPER=", wrapper.as_os_str()))
+            .args(["/bin/sh", "-c", driver])
+            .output()
+            .unwrap();
+        fixture.refuses(output);
+    }
+}
+
+/// Git Bash with its two programs replaced: `C:` is the folder of the fixture. What Windows itself
+/// does stands in `kit_account_wrapper_windows.rs`.
+fn in_git_bash(fixture: &Fixture, system: &str, override_home: Option<&str>) -> Output {
+    let driver = r#"
+fixture_command() {
+    case "$1:$2:$3:$4" in
+        -p:uname:-s:) printf '%s\n' "$FIXTURE_SYSTEM" ;;
+        -p:cygpath:-u:-F) [ "$5" = 40 ] && printf '%s\n' "$FIXTURE_ACCOUNT" ;;
+        -p:cygpath:-u:C:*) printf '%s%s\n' "$FIXTURE_DRIVE" "$(printf '%s' "${4#C:}" | tr '\\' /)" ;;
+        -p:cygpath:*) return 1 ;;
+        *) command "$@" ;;
+    esac
+}
+alias command=fixture_command
+. "$FIXTURE_WRAPPER"
+"#;
+    let [_, present] = wrappers();
+    let mut command = fixture.command();
+    command
+        .arg(assignment("FIXTURE_SYSTEM=", OsStr::new(system)))
         .arg(assignment("FIXTURE_ACCOUNT=", fixture.account.as_os_str()))
-        .arg(assignment("FIXTURE_WRAPPER=", wrapper().as_os_str()))
-        .args(["/bin/sh", "-c", driver])
+        .arg(assignment(
+            "FIXTURE_DRIVE=",
+            fixture.external.parent().unwrap().as_os_str(),
+        ))
+        .arg(assignment("FIXTURE_WRAPPER=", present.as_os_str()));
+    if let Some(home) = override_home {
+        command.arg(assignment("MIR_CAPABILITY_HOME=", OsStr::new(home)));
+    }
+    command
+        .args(["/bin/sh", "-c", driver, "mir.sh"])
+        .args(["context", "pull", "two words", "", "*"])
         .output()
-        .unwrap();
-    fixture.refuses(output);
+        .unwrap()
+}
+
+#[test]
+fn git_bash_starts_the_program_of_windows_below_a_drive() {
+    let fixture = Fixture::new();
+    let console = fixture.external.join(CONSOLE);
+    // Only the program with the name that Windows needs is the console there.
+    executable(&console, DECOY);
+    let home = r"C:\external operator's console";
+    put(&fixture.record(), format!("{home}\n").as_bytes());
+    for system in ["MINGW64_NT-10.0-26100", "MSYS_NT-10.0-26100"] {
+        fixture.refuses(in_git_bash(&fixture, system, None));
+    }
+    executable(&console.with_extension("exe"), SENTINEL);
+    for system in ["MINGW64_NT-10.0-26100", "MSYS_NT-10.0-26100"] {
+        fixture.resolves(in_git_bash(&fixture, system, None));
+        fixture.resolves(in_git_bash(&fixture, system, Some(home)));
+    }
+    for other in [
+        r"C:\",
+        r"C:external operator's console",
+        r"C:/external operator's console",
+        r"C:\external operator's console\",
+        r"C:\\external operator's console",
+        r"C:\.\external operator's console",
+        r"C:\path\..\external operator's console",
+        r"\\?\C:\external operator's console",
+        r"\\server\share",
+        r"external operator's console",
+        fixture.external.to_str().unwrap(),
+    ] {
+        fixture.refuses(in_git_bash(&fixture, "MINGW64_NT-10.0-26100", Some(other)));
+        put(&fixture.record(), format!("{other}\n").as_bytes());
+        fixture.refuses(in_git_bash(&fixture, "MINGW64_NT-10.0-26100", None));
+    }
+    // A system that the wrapper does not know has no account to ask.
+    put(&fixture.record(), format!("{home}\n").as_bytes());
+    fixture.refuses(in_git_bash(&fixture, "Plan9", None));
 }

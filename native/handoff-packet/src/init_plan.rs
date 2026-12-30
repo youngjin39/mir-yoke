@@ -20,6 +20,7 @@ mod registrations;
 mod renew;
 mod simple_call;
 mod tests_contract;
+mod wrapper;
 pub use apply::{ApplyError, apply_conversion};
 use convert::{ADOPTION_SCRIPTS, CENTRAL, GENERATED, read_bounded, read_file};
 pub use guide::{blocked_meaning, refusal_remedy};
@@ -67,6 +68,8 @@ pub struct InitPlan {
     // The operator's confirmation that the project keeps its own console wrapper.
     #[serde(skip)]
     keep_wrapper: bool,
+    #[serde(skip)]
+    wrapper_for_windows: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -290,6 +293,7 @@ impl InitPlan {
             renew: None,
             knowledge: None,
             keep_wrapper: false,
+            wrapper_for_windows: false,
         }
     }
 }
@@ -400,6 +404,8 @@ pub struct PlanOptions<'a> {
     pub extra_index: &'a [u8],
     /// Confirms that a partial Kit keeps the project's own console wrapper.
     pub keep_wrapper: bool,
+    /// Also gives the project the wrapper that runs in Git Bash, and the line ends that it needs.
+    pub wrapper_for_windows: bool,
     /// With a kind, also plans its plugin switches where a declaration already exists.
     pub switch_plugins: bool,
     /// Also takes changed Mir copies and their registrations in any simple spelling.
@@ -418,6 +424,7 @@ pub fn plan_with_options(
         console_available,
         extra_index,
         keep_wrapper,
+        wrapper_for_windows,
         switch_plugins,
         renew,
     } = *options;
@@ -526,6 +533,7 @@ pub fn plan_with_options(
         return plan;
     }
     plan.keep_wrapper = keep_wrapper;
+    plan.wrapper_for_windows = wrapper_for_windows;
     let mut declaration = read_file(target, Path::new(DECLARATION));
     let record = read_file(target, Path::new(KIT));
     let kit_marker_present = plan.channels.iter().any(|channel| channel.marker == KIT);

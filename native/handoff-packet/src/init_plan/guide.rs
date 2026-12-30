@@ -78,11 +78,7 @@ const REMEDIES: &[(&str, &str)] = &[
     ),
     (
         "console-unavailable",
-        if cfg!(windows) {
-            "The new wrapper is a script that finds the `mir` console on macOS and Linux only, and the wrapper for Windows does not exist yet. Renew or convert the project on one of those systems."
-        } else {
-            "The new wrapper needs the `mir` console of the account, and this computer has none. Activate it first: docs/operations/global-plugin-migration.md, step 3."
-        },
+        "The new wrapper needs the `mir` console of the account, and this computer has none. Activate it first: docs/operations/global-plugin-migration.md, step 3.",
     ),
     (
         "console-differs",
@@ -220,6 +216,10 @@ const NOTES: &[(&str, &str)] = &[
     (
         "ignore-missing",
         "has no line `.mir/`, so files of a session would show up in Git",
+    ),
+    (
+        "wrapper-line-ends",
+        "has a rule that keeps Bash from getting scripts/mir.sh with LF, and with CR LF it does not run",
     ),
 ];
 

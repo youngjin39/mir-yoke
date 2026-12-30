@@ -41,7 +41,10 @@ impl Package {
         let a = console_captures::current(a);
         let wrapper =
             include_bytes!("../../../../recipes/project-agent-kit/central/scripts/mir.sh");
-        assert_eq!(j2["wrapper_sha256"], sha256_bytes(wrapper));
+        // The record is of the wrapper before the one that also runs on Windows; the present one
+        // must give the same answers.
+        let recorded = include_bytes!("../fixtures/kit-record/account-wrapper-1.sh");
+        assert_eq!(j2["wrapper_sha256"], sha256_bytes(recorded));
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().canonicalize().unwrap();
         let mir = home.join("cap/active/plugins/mir-lifecycle-hooks/bin/mir");

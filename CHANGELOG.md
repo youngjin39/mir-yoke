@@ -448,6 +448,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- `scripts/mir.sh` of a project runs in the Bash of Git on Windows and starts the console of the account there. On
+  Windows `mir init` renews an earlier copy and adds `scripts/mir.sh text eol=lf` to `.gitattributes` when no rule of
+  the project says otherwise; `--renew` no longer refuses. On macOS and Linux nothing changes, and the earlier copy
+  counts as present. `native/handoff-packet/data/present-copies.json` says which texts count, and where.
 - On Windows `mir init`, the handoff pins and the messages about the handoff write a path of a project with `/`, as on every
   other system, and never with `\\?\` in front. `mir init` names the caller of a kept helper by the path that Git knows.
 - On Windows an edit of a document is indexed when the client gives the project with `\\?\` in front. It failed with

@@ -11,10 +11,8 @@ use tempfile::TempDir;
 
 const CENTRAL: &[u8] =
     include_bytes!("../../../recipes/project-agent-kit/central/harness/project-hooks.json");
-#[cfg(unix)]
 const ACCOUNT_WRAPPER: &[u8] =
     include_bytes!("../../../recipes/project-agent-kit/central/scripts/mir.sh");
-#[cfg(unix)]
 const RENDERER_BYTES: &[u8] =
     include_bytes!("../../../templates/common-harness/scripts/render-hook-configs.py");
 const FORM3: &[u8] = include_bytes!("fixtures/kit-record/form3.json");
@@ -61,8 +59,9 @@ fn read(root: &Path, path: &str) -> Vec<u8> {
 fn project() -> (TempDir, PathBuf) {
     let tree = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let console = "capabilities/active/plugins/mir-lifecycle-hooks/bin/mir";
-    write(tree.path(), console, "#!/bin/sh\nexit 0\n");
-    mode(&tree.path().join(console), 0o755);
+    let console = format!("{console}{}", std::env::consts::EXE_SUFFIX);
+    write(tree.path(), &console, "#!/bin/sh\nexit 0\n");
+    mode(&tree.path().join(&console), 0o755);
     let target = tree.path().join("target");
     write(&target, ".git/keep", "");
     write(&target, "HARNESS.md", "");
@@ -122,7 +121,10 @@ fn hash(bytes: &[u8]) -> String {
 fn run(tree: &TempDir, args: &[impl AsRef<OsStr>]) -> Output {
     let output = Command::new(env!("CARGO_BIN_EXE_mir-init"))
         .current_dir(tree.path())
-        .env("MIR_CAPABILITY_HOME", tree.path().join("capabilities"))
+        .env(
+            "MIR_CAPABILITY_HOME",
+            handoff_packet::supply::plain(tree.path().join("capabilities")),
+        )
         .args(args)
         .output()
         .unwrap();
@@ -734,21 +736,6 @@ fn kit_project() -> (TempDir, PathBuf) {
     (tree, target)
 }
 
-/// `scripts/mir.sh` looks for the console with the programs of macOS and Linux, so on Windows a
-/// renewal that has to write it is refused.
-#[cfg(windows)]
-#[test]
-fn a_kit_project_gets_no_wrapper_on_windows() {
-    let (tree, target) = kit_project();
-    let before = listing(&target);
-    let found = refusals(&plan(&tree, &["--renew"]));
-    assert_eq!(found, ["console-unavailable scripts/mir.sh -"]);
-    let told = handoff_packet::init_plan::refusal_remedy("console-unavailable");
-    assert!(told.contains("the wrapper for Windows does not exist yet"));
-    assert_eq!(listing(&target), before);
-}
-
-#[cfg(not(windows))]
 #[test]
 fn a_changed_kit_project_is_renewed() {
     for (wrapper, folder) in [(true, true), (false, true), (false, false)] {
@@ -774,6 +761,10 @@ fn a_changed_kit_project_is_renewed() {
         }
         assert_eq!(files[CLAUDE], ("deleted".into(), json!(false)));
         assert_eq!(read(&target, WRAPPER), ACCOUNT_WRAPPER);
+        // Only a renewal on Windows says which line ends the wrapper needs.
+        let rule = fs::read_to_string(target.join(".gitattributes")).ok();
+        let wanted = cfg!(windows).then_some("scripts/mir.sh text eol=lf\n");
+        assert_eq!(rule.as_deref(), wanted);
         assert_eq!(read(&target, DECLARATION), CENTRAL);
         assert!(!target.join(".claude/hooks").exists());
     }
@@ -785,12 +776,7 @@ fn a_hook_file_that_the_project_wrote_itself_is_not_deleted() {
     let own = settings("Stop", SECRET);
     write(&target, CLAUDE, &own);
     let found = refusals(&plan(&tree, &["--renew"]));
-    let own_file = format!("generated-changed {CLAUDE} -");
-    if cfg!(windows) {
-        assert_eq!(found, ["console-unavailable scripts/mir.sh -", &own_file]);
-    } else {
-        assert_eq!(found, [own_file]);
-    }
+    assert_eq!(found, [format!("generated-changed {CLAUDE} -")]);
     assert_eq!(read(&target, CLAUDE), own.as_bytes());
 
     // The same holds for a definition that is in no form of Mir Yoke.
@@ -800,7 +786,6 @@ fn a_hook_file_that_the_project_wrote_itself_is_not_deleted() {
     assert_eq!(found, ["declaration-changed - -"]);
 }
 
-#[cfg(not(windows))]
 #[test]
 fn a_kit_project_can_keep_its_changed_compact_scripts() {
     let (tree, target) = kit_project();

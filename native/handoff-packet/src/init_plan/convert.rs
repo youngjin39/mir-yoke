@@ -2,6 +2,7 @@ use super::guard_copy;
 use super::kit_record::{Form, KitRecord, RecordRefusal};
 use super::registrations::{self, Edit, GUARD, JOBS, Job, SIDE};
 use super::renew::{self, Renewal};
+use super::wrapper;
 use super::{
     Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, InitPlan, KIT,
     KIT_DIGESTS, LOCAL_SETTINGS, ManagedCopy, PRE_MERGE_SCRIPT, Refusal, SESSION_START_SCRIPT,
@@ -167,6 +168,9 @@ pub(super) fn convert(
     // The legacy definition a Kit plan moves away or replaces is not a declaration that differs.
     if except_differs && !moves_legacy {
         result.refuse(Refusal::at("except-differs", Path::new(DECLARATION)));
+    }
+    if plan.wrapper_for_windows && !result.notes.iter().any(|note| note.kind == "wrapper-kept") {
+        wrapper::settle_for_windows(root, &mut result);
     }
     if !result.refusals.is_empty() {
         result.state = "refused";
@@ -846,7 +850,7 @@ fn console_differs() -> Refusal {
     Refusal::at("console-differs", Path::new(WRAPPER))
 }
 
-/// `None` when the account's wrapper is in place, else the pre-image of its write.
+/// `None` when a wrapper of the account is in place, else the pre-image of its write.
 fn kit_wrapper_preimage(
     root: &Path,
     revision_record: Option<&[u8]>,
@@ -855,11 +859,13 @@ fn kit_wrapper_preimage(
 ) -> Result<Option<Option<String>>, Refusal> {
     let path = Path::new(WRAPPER);
     let bytes = read_file(root, path)?;
-    if bytes.as_deref() == Some(ACCOUNT_WRAPPER) {
+    // An earlier one stays: `wrapper::settle_for_windows` renews it where it does not run.
+    if (bytes.as_deref()).is_some_and(|bytes| wrapper::is_account(bytes, cfg!(windows))) {
         return Ok(None);
     }
     let digest = bytes.as_deref().map(sha256);
     let shipped = bytes.is_some_and(|bytes| {
+        let bytes = wrapper::text(&bytes, cfg!(windows));
         indexed(KIT_DIGESTS, WRAPPER, &sha256(&bytes))
             || revision_record.is_some_and(|record| matches_rendered_wrapper(&bytes, record))
     });
@@ -953,7 +959,7 @@ impl Conversion {
             .is_some_and(|renewal| renewal.side.contains(&job))
     }
 
-    fn add_wrapper(&mut self, root: &Path, preimage: Option<String>) {
+    pub(super) fn add_wrapper(&mut self, root: &Path, preimage: Option<String>) {
         if let Ok(None) = check_path(root, Path::new("scripts"), true) {
             self.add_operation("mkdir", "scripts", None);
         }
@@ -990,14 +996,19 @@ impl Conversion {
         });
     }
 
-    fn checked<T>(&mut self, result: Checked<T>) -> Option<T> {
+    pub(super) fn checked<T>(&mut self, result: Checked<T>) -> Option<T> {
         result.unwrap_or_else(|refusal| {
             self.refuse(refusal);
             None
         })
     }
 
-    fn add_write(&mut self, path: &'static str, bytes: Vec<u8>, preimage: Option<String>) {
+    pub(super) fn add_write(
+        &mut self,
+        path: &'static str,
+        bytes: Vec<u8>,
+        preimage: Option<String>,
+    ) {
         self.operations.push(ConversionOperation {
             op: "write",
             path,
