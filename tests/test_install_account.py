@@ -355,11 +355,15 @@ def test_a_stop_after_the_last_file_of_the_console_does_not_go_back(person, rele
 
 
 def fails(person: Person, names: tuple, when: str) -> list[Path]:
-    """Puts programs before those of the system. Words like `when` make them fail."""
+    """Puts programs before those of the system. Words like `when` make them fail. `cp` empties the
+    file first, as it does on a full disk."""
     programs = [person.home.parent / "tools" / name for name in names]
     for program in programs:
         program.write_text(f"""#!/bin/bash
-case "$*" in {when}) echo "{program.name}: No space left on device" >&2; exit 1 ;; esac
+case "$*" in {when})
+  [ {program.name} != cp ] || : > "${{!#}}"
+  echo "{program.name}: No space left on device" >&2; exit 1 ;;
+esac
 PATH=/usr/bin:/bin exec {program.name} "$@"
 """)
         program.chmod(0o755)
@@ -399,19 +403,33 @@ def test_what_is_left_after_the_console_is_finished_or_said(person, release):
     assert len(names) == 5
     # A failure there: the new release is in force, and the same command finishes the rest.
     changed, old = commands / "review-code.md", (commands / "review-code.md").read_text()
-    (commands / names[0]).unlink()
-    (program,) = fails(person, ("cp",), "*/.claude/commands/*.md*")
+    (commands / names[-1]).unlink()
+    (program,) = fails(person, ("cp",), "*/.claude/commands/review-code.md*")
     ended = person.install(newer)
     assert ended.returncode == 1
     assert "Mir Yoke v9.3.0 is in force in both clients" in ended.stderr
     assert "Run this again" in ended.stderr
-    assert not (commands / names[0]).exists() and changed.read_text() == old
+    assert changed.read_text() == old
+    assert sorted(path.name for path in commands.iterdir()) == names[:-1]
     program.unlink()
     ended = person.install(newer)
     assert ended.returncode == 0, ended.stderr
     assert "is in force in both clients" not in ended.stderr and "kept: " not in ended.stdout
     assert sorted(path.name for path in commands.iterdir()) == names
     assert changed.read_text() == old + "\nOne more line.\n"
+
+
+def test_a_stop_after_the_last_step_is_no_failure(person, release):
+    words = ["--from", release]
+    value = person.run(release, *words).stdout.split()[-1]
+    strikes(person, "rm", "/mir-yoke.")  # the folder for the work goes last
+    ended = subprocess.run(
+        person.command(release, *words, "--agreed", value), env=person.environment,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, start_new_session=True,
+    )  # fmt: skip
+    assert (person.home / "struck").exists()
+    assert ended.returncode == 0 and "Installed: Mir Yoke v9.0.0" in ended.stdout, ended.stderr
+    assert not list(Path(person.environment["TMPDIR"]).glob("mir-yoke.*"))
 
 
 def damage(folder: Path) -> None:

@@ -271,12 +271,13 @@ PLAN
   mkdir -p "$CLAUDE_HOME/commands" "${LINK%/*}"
   for own in "$ROOT"/.claude/commands/*.md; do
     named="$CLAUDE_HOME/commands/${own##*/}"
-    if [ ! -e "$named" ] || ours "${own##*/}"; then cp "$own" "$named"
+    if [ ! -e "$named" ] || ours "${own##*/}"; then                            # whole or not at all: a full disk leaves no part
+      cp "$own" "$named.mir-new" && mv -f "$named.mir-new" "$named" || { rm -f "$named.mir-new"; exit 1; }
     else say "kept: $named is not from Mir Yoke" || true; fi               # the window can be closed
   done
   if [ ! -e "$LINK" ] && [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" = "$CONSOLE" ]; then ln -sf "$CONSOLE" "$LINK"
   else say "kept: $LINK is another program; the console is $CONSOLE" || true; fi
-  trap 'rm -rf "$WORK"' EXIT; trap - INT
+  trap - EXIT; rm -rf "$WORK" || true                                    # Ctrl-C stays off: what is done is no failure
   say "" "Installed: Mir Yoke $TAG. Now open a new session in each client, look at the hooks that it shows, and trust them there."
   case ":$PATH:" in *":${LINK%/*}:"*) ;; *) say "Add ${LINK%/*} to your PATH, so that \`mir\` is found." ;; esac
   say "Your own global settings: bash $0 profile <folder>. A project: mir init guide <folder>"
