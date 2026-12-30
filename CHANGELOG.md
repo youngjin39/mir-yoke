@@ -237,9 +237,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
-- A command that is too long to be read is refused on every system: above 1 MiB with its variables and the texts in it, or
-  when it hands more than four times its length to shells and pipes. Before, the guard used up its time or its memory, and
-  the command passed unchecked. So is one with more than 13 substitutions in quotes in each other: `"$(... "$(...)")"`.
+- A command that is too long to be read is refused on every system: above 1 MiB and 64 KiB with its variables and the
+  texts in it, or when it hands more than four times its length to shells and pipes. Before, the guard used up its time or
+  its memory, and the command passed unchecked. So is one with more than 13 substitutions in quotes in each other: `"$(... "$(...)")"`.
 - `curl ... | pwsh -` is refused on macOS and Linux, too, like `curl ... | bash`. Only a `pwsh` or `powershell` that takes
   its commands from the pipe counts: with a script file or a `-Command` of its own it passes as before.
 - On Windows commands of `mir memory` lock the database, as on the other systems: a writer waits for a reader and the

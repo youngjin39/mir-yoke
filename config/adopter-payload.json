@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "28fe24468f5a624c4652ecd557afcf98b30a028db1085e071712be10ffd564a4"
+      "sha256": "768da74f48ef1ca90dd1f5081a58c3bb63056a93338d3aab1d1c58201ed54485"
     },
     {
       "classification": "reference",
@@ -3389,7 +3389,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "7a2e0b92905b99088acb6ed1f98fbbc66381f473a35982f342f02d922c671c31"
+      "sha256": "e80e890d6a28c6cec2a8a408ce08eda46d529921d267ff9e679fae911a8831f0"
     },
     {
       "classification": "reference",
@@ -4229,7 +4229,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/hook_shell.rs",
-      "sha256": "ba2acd9af56c5fd3ca1bc1619299b5d4f3a20d52af6b2c845d82c1e7355d76bc"
+      "sha256": "2382deef4c4a297313f9cf63744298ce894702a92a84ec767e2fb57f656b4d02"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5231,7 +5231,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/power_read.rs",
-      "sha256": "3768643de489c75e69d928b0140ede8d2c0239b5b0bc5960caec30a73a16b9a2"
+      "sha256": "a7a08a41973c2d0120ff97e74988696b181afd5abec925947854cd8839a3888e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11087,7 +11087,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_memory.rs",
-      "sha256": "2edbd25a4bf2997a92066b83964719ea1d4c895edf779a9dac1612773bd91746"
+      "sha256": "641450c54ec11ede0e39e13cd151361414dadb2bf8520b10875dc6dd50b31bb2"
     },
     {
       "classification": "template-maintainer-tool",

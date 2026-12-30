@@ -35,9 +35,10 @@ pub const STATE: [&str; 8] = [
 /// The other names that a filter must not let go.
 const KEPT: [&str; 1] = ["secrets"];
 
-/// The longest command with all that the reader makes out of it. No system starts a program with more:
-/// macOS takes 1 MiB with the environment, Linux 128 KiB in one word, Windows 32,767 signs.
-pub const LONGEST: usize = 1 << 20;
+/// The longest command with all that the reader makes out of it: 1 MiB, and 64 KiB for the rest of a command
+/// with a word of that size. No system starts a program with more than 1 MiB: macOS takes that much with the
+/// environment, Linux 128 KiB in one word, Windows 32,767 signs.
+pub const LONGEST: usize = (1 << 20) + (1 << 16);
 
 /// How many bytes of text the reader may still make out of one command, counted before it makes them:
 /// each use of a variable, each text in a text, and each name that a filter lets go. All texts of a
@@ -2526,7 +2527,7 @@ mod tests {
             ),
             // A long text that stands there once is no harm, but no system starts one of this length.
             (format!("sc a '{}'", long.repeat(16)), false),
-            (format!("sc a '{}'", long.repeat(18)), true),
+            (format!("sc a '{}'", long.repeat(19)), true),
         ] {
             let (is_spent, size) = made(&command);
             let start: String = command.chars().take(8).collect();

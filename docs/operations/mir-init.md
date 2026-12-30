@@ -472,8 +472,9 @@ always kept. The condition of an `if` and a case of `switch` hold in their block
 behind `if ($_.Name -eq 'docs') { continue }` and in `else` the contrary holds. `del` of `cmd` takes files only, so
 `del /s /q *.pyc` is judged as such a filter; its `/q` counts as force.
 
-A command may be long, but not without end: with the values of its variables and the texts in it, it may have 1 MiB, of
-which the reader makes at most four times the command and 256 KiB itself. A command beyond that is refused and says why.
+A command may be long, but not without end: with the values of its variables and the texts in it, it may have 1 MiB and
+64 KiB, of which the reader makes at most four times the command and 256 KiB itself. A command beyond that is refused and
+says why.
 
 The guard reads slips, not intent. A block counts as run, whatever else its condition says. As in Bash, a write over a file
 passes, and so does a plain removal without `-Recurse` or `-Force`, except of the memory database. A text that the
