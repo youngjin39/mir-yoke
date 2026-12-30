@@ -12497,7 +12497,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/windows_truth/commands.json",
-      "sha256": "f71df3213cbaa9ea75fc330431765417ea64a8930358e9963d06f54de5248889"
+      "sha256": "519b8f99cf40d81f1e3523b69dc7d08c65cdbfbbff425fdfa404816e17e8b664"
     },
     {
       "classification": "template-maintainer-tool",
