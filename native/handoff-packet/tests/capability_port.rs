@@ -1348,70 +1348,11 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
                     let Some(case) = next.lock().unwrap().next() else {
                         return;
                     };
-                    let name = format!("{family}/{}", case["name"].as_str().unwrap());
-                    if let Some(why) = case_system::left_out(&name, case) {
-                        println!("{name} did not run: {why}");
-                        continue;
-                    }
-                    let mut expected = case_system::case(case);
-                    changes_here(case, &mut expected);
-                    if let Some((_, exit, stderr)) = DIFFERS.iter().find(|row| row.0 == name) {
-                        assert_ne!(
-                            (&case["exit"], &case["stderr"]),
-                            (&json!(exit), &json!(stderr))
-                        );
-                        expected["exit"] = json!(exit);
-                        expected["stderr"] = json!(stderr);
-                    }
-                    // What refused to derive the files refuses in the undo as well.
-                    let told = expected["stderr"].as_str().unwrap().to_owned();
-                    let cause = told.strip_prefix(
-                        "ERROR: capability apply failed and local rollback \
-                        was incomplete: ",
-                    );
-                    if let Some(cause) = cause.filter(|cause| cause.contains("deriv")) {
-                        expected["stderr"] = json!(format!("{told}- the derived files: {cause}"));
-                    }
-                    if family == "older" && cause.is_some() {
-                        expected["stderr"] = json!(format!("{told}{NOT_BACK}"));
-                    }
-                    let mut actual = console.run(case);
-                    if let Some((_, form, way)) = OF_AN_OLDER_FORM.iter().find(|r| r.0 == name) {
-                        unwritten(&older_form(*form, way), &mut expected, &actual);
-                    }
-                    // The recorded program could write a home with a marker.
-                    if name == "check/marker-drift" {
-                        unwritten(marked(), &mut expected, &actual);
-                    }
-                    // An interrupt ends the program by its signal and without a word.
-                    if case["stderr"] == "<traceback>\nKeyboardInterrupt\n" {
-                        assert_eq!(case["exit"], -2, "{name}");
-                        expected["stderr"] = json!("");
-                    }
-                    if told.contains("local rollback was") {
-                        modes_of_before(case, &mut expected, &actual);
-                    }
-                    if case.get("stops").is_some() {
-                        as_told(&mut expected, &mut actual);
-                    }
-                    let mut keys = vec!["exit", "stdout", "stderr", "calls", "changes"];
-                    keys.extend(expected.get("afterwards").map(|_| "afterwards"));
-                    for key in keys {
-                        if actual[key] != expected[key] {
-                            let shown = |value: &Value| format!("{value:#}");
-                            let (held, now) = (shown(&expected[key]), shown(&actual[key]));
-                            let differs = |a: &str, b: &str| {
-                                let lines: BTreeSet<_> = b.lines().collect();
-                                let lines = a.lines().filter(|line| !lines.contains(line));
-                                lines.collect::<Vec<_>>().join("\n")
-                            };
-                            failures.lock().unwrap().push(format!(
-                                "{name}: {key}\n--- only recorded\n{}\n--- only now\n{}",
-                                differs(&held, &now),
-                                differs(&now, &held)
-                            ));
-                        }
-                    }
+                    // A panic is one of the failures and hides no other case.
+                    let one = || differences(family, case, console);
+                    let one = std::panic::catch_unwind(std::panic::AssertUnwindSafe(one));
+                    let ended = |_| vec![format!("{family}/{}: a panic, see above", case["name"])];
+                    failures.lock().unwrap().extend(one.unwrap_or_else(ended));
                 }
             });
         }
@@ -1424,6 +1365,76 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
         cases.len(),
         failures.join("\n")
     );
+}
+
+/// What the program does otherwise than the record in one case.
+fn differences(family: &str, case: &Value, console: &Console) -> Vec<String> {
+    let name = format!("{family}/{}", case["name"].as_str().unwrap());
+    if let Some(why) = case_system::left_out(&name, case) {
+        println!("{name} did not run: {why}");
+        return Vec::new();
+    }
+    let mut expected = case_system::case(case);
+    changes_here(case, &mut expected);
+    if let Some((_, exit, stderr)) = DIFFERS.iter().find(|row| row.0 == name) {
+        assert_ne!(
+            (&case["exit"], &case["stderr"]),
+            (&json!(exit), &json!(stderr))
+        );
+        expected["exit"] = json!(exit);
+        expected["stderr"] = json!(stderr);
+    }
+    // What refused to derive the files refuses in the undo as well.
+    let told = expected["stderr"].as_str().unwrap().to_owned();
+    let cause = told.strip_prefix(
+        "ERROR: capability apply failed and local rollback \
+        was incomplete: ",
+    );
+    if let Some(cause) = cause.filter(|cause| cause.contains("deriv")) {
+        expected["stderr"] = json!(format!("{told}- the derived files: {cause}"));
+    }
+    if family == "older" && cause.is_some() {
+        expected["stderr"] = json!(format!("{told}{NOT_BACK}"));
+    }
+    let mut actual = console.run(case);
+    if let Some((_, form, way)) = OF_AN_OLDER_FORM.iter().find(|r| r.0 == name) {
+        unwritten(&older_form(*form, way), &mut expected, &actual);
+    }
+    // The recorded program could write a home with a marker.
+    if name == "check/marker-drift" {
+        unwritten(marked(), &mut expected, &actual);
+    }
+    // An interrupt ends the program by its signal and without a word.
+    if case["stderr"] == "<traceback>\nKeyboardInterrupt\n" {
+        assert_eq!(case["exit"], -2, "{name}");
+        expected["stderr"] = json!("");
+    }
+    if told.contains("local rollback was") {
+        modes_of_before(case, &mut expected, &actual);
+    }
+    if case.get("stops").is_some() {
+        as_told(&mut expected, &mut actual);
+    }
+    let mut failures = Vec::new();
+    let mut keys = vec!["exit", "stdout", "stderr", "calls", "changes"];
+    keys.extend(expected.get("afterwards").map(|_| "afterwards"));
+    for key in keys {
+        if actual[key] != expected[key] {
+            let shown = |value: &Value| format!("{value:#}");
+            let (held, now) = (shown(&expected[key]), shown(&actual[key]));
+            let differs = |a: &str, b: &str| {
+                let lines: BTreeSet<_> = b.lines().collect();
+                let lines = a.lines().filter(|line| !lines.contains(line));
+                lines.collect::<Vec<_>>().join("\n")
+            };
+            failures.push(format!(
+                "{name}: {key}\n--- only recorded\n{}\n--- only now\n{}",
+                differs(&held, &now),
+                differs(&now, &held)
+            ));
+        }
+    }
+    failures
 }
 
 /// The files and folders that a case begins with.
