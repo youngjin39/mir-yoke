@@ -178,6 +178,11 @@ fn every_recorded_answer_is_given_or_refused() {
                 unknown += 1;
                 continue;
             }
+            // `~` is the folder of the account on Windows, whatever HOME says.
+            if cfg!(windows) && name == "test_overlay_path_and_account_home[tilde]" {
+                assert!(actual.1.contains("account-home\\empty.json;"), "{actual:?}");
+                continue;
+            }
             if actual != expected {
                 wrong.push(format!("{name}#{index}: {actual:?} is not {expected:?}"));
             }

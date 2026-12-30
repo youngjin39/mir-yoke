@@ -131,13 +131,8 @@ fn frozen_memory_console() {
             .unwrap();
         let stdout = case["stdout"].as_str().unwrap().replace(
             "<cwd>/.mir/memory.db",
-            root.join(".mir/memory.db").to_str().unwrap(),
+            &handoff_packet::windows_path::shown(root.join(".mir/memory.db").display()),
         );
-        let stdout = if cfg!(windows) {
-            stdout.replace("nested/out.md", "nested\\out.md")
-        } else {
-            stdout
-        };
         // D-013: preserve the error without Python stack frames.
         let stderr = match name.as_str() {
             "query.no-schema" => "OperationalError: no such table: facts_fts\n",
@@ -171,7 +166,14 @@ fn frozen_memory_console() {
                 continue;
             }
             if key.ends_with(".md") {
-                files[key] = value.clone();
+                let text = value.as_str().unwrap();
+                // A file that is written again keeps its line ends on Windows.
+                let before = files[key].as_str().unwrap_or_default();
+                files[key] = if cfg!(windows) && before.contains("\r\n") {
+                    text.replace('\n', "\r\n").into()
+                } else {
+                    text.into()
+                };
             } else {
                 expected[key] = value.clone();
             }

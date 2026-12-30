@@ -18,7 +18,7 @@ if '-p' in sys.argv:
     words = dict(zip(sys.argv, sys.argv[1:]))
     asked({'backend': 'claude', 'agent': words.get('--agent'), 'model': words.get('--model'),
            'effort': words.get('--effort')})
-    Path('code.txt').write_text('delegated change\n')
+    Path('code.txt').write_bytes(b'delegated change\n')
     print('offline dispatch complete')
     sys.exit()
 for line in sys.stdin:
@@ -39,7 +39,7 @@ for line in sys.stdin:
                'brief': brief.read_text(encoding='utf-8') if brief.exists() else None})
         code = Path(thread['cwd']) / 'code.txt'
         if thread.get('sandbox') != 'read-only' and code.exists():
-            code.write_text('delegated change\n')
+            code.write_bytes(b'delegated change\n')
         send({'id': request['id'], 'result': {'turn': {'id': 'fixture-turn'}}})
         send({'method': 'turn/completed', 'params': {'threadId': 'fixture-thread',
               'turn': {'id': 'fixture-turn', 'status': 'completed', 'items': [

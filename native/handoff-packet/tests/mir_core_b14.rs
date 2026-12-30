@@ -202,6 +202,10 @@ fn normalize(v: Value, root: &Path) -> Value {
                 spellings.dedup();
                 spellings.iter().fold(s, |s, root| s.replace(root, "<tmp>"))
             };
+            let s = s.replace(
+                &handoff_packet::windows_path::shown(root.display()),
+                "<tmp>",
+            );
             json!(s.replace(root.to_str().unwrap(), "<tmp>"))
         }
         Value::Array(a) => json!(
@@ -515,6 +519,15 @@ fn observe_paths(name: &str, mut value: Value) -> Value {
     {
         value["value"]["command"]["stderr"] =
             json!(text.replace("--db <tmp>\\.mir\\db\n", "--db <tmp>/.mir/db\n"));
+    }
+    // The console names the missing database with `/` on every system.
+    if name == "gc.missing"
+        && let Some(text) = value["value"]["command"]["stdout"].as_str()
+    {
+        value["value"]["command"]["stdout"] = json!(text.replace(
+            "no memory.db at <tmp>\\.mir\\db",
+            "no memory.db at <tmp>/.mir/db"
+        ));
     }
     // Python 6b8796fa:src/mir/cli/memory.py:434 interpolates db_path;
     // :237 prints that error. Match only the missing text record's synthetic path.

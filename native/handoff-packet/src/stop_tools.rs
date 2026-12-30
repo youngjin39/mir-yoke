@@ -612,6 +612,7 @@ pub(crate) fn verification_defects(
                     let mut found = false;
                     for command in &commands {
                         if command.contains(root_string)
+                            || command.contains(&crate::windows_path::shown(root_string))
                             || has(r"\bmapping\s+--handoff\b", command, false)?
                         {
                             found = true;

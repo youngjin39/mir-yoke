@@ -1,3 +1,4 @@
+use handoff_packet::windows_path::shown;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -75,7 +76,7 @@ fn hook_json(message: &str) -> String {
 fn preserved(root: &Path) -> String {
     format!(
         "[PreCompact] Canonical handoff preserved: {}",
-        root.join(HANDOFF).display()
+        shown(root.join(HANDOFF).display())
     )
 }
 
@@ -87,7 +88,10 @@ fn seed_handoff(root: &Path) -> SystemTime {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     }
-    fs::File::open(&path)
+    // Windows changes the time of a file only through a handle that may write.
+    fs::File::options()
+        .write(true)
+        .open(&path)
         .unwrap()
         .set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(123456))
         .unwrap();
@@ -150,7 +154,7 @@ fn pre_compact_never_creates_a_missing_handoff_in_either_form() {
         );
         let absent = format!(
             "[PreCompact] Canonical handoff absent: {}",
-            root.join(HANDOFF).display()
+            shown(root.join(HANDOFF).display())
         );
         assert_eq!(
             invoke(root, "pre-compact", plugin),
@@ -179,7 +183,7 @@ fn recovery_file_gets_only_the_generated_block_and_is_replaced_in_place() {
         let message = format!(
             "{}\n[PreCompact] Recovery state written: {}",
             preserved(root),
-            root.join(RECOVERY).display()
+            shown(root.join(RECOVERY).display())
         );
         for item in ["first item", "updated item"] {
             write(root, "tasks/plan.md", format!("- [ ] {item}\n"));
@@ -251,7 +255,7 @@ fn session_end_selects_its_own_family_and_keeps_closeout_and_telemetry() {
         format!(
             "{}\n[SessionEnd] Closeout state: {}\n",
             preserved(root),
-            root.join(HANDOFF).display()
+            shown(root.join(HANDOFF).display())
         )
     );
     let telemetry = fs::read_to_string(root.join(TELEMETRY)).unwrap();
@@ -645,8 +649,8 @@ fn recovery_is_still_written_when_the_canonical_directory_is_blocked() {
         invoke(root, "pre-compact", false),
         format!(
             "[PreCompact] Canonical handoff absent: {}\n[PreCompact] Recovery state written: {}\n",
-            root.join(HANDOFF).display(),
-            root.join(RECOVERY).display()
+            shown(root.join(HANDOFF).display()),
+            shown(root.join(RECOVERY).display())
         )
     );
     assert!(
@@ -674,7 +678,7 @@ fn preserve_does_not_call_a_directory_a_preserved_handoff() {
         assert!(
             output.starts_with(&format!(
                 "[PreCompact] ERROR: Canonical handoff is not a file: {}\n",
-                root.join(HANDOFF).display()
+                shown(root.join(HANDOFF).display())
             )),
             "{output}"
         );

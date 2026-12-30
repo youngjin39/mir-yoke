@@ -2399,7 +2399,8 @@ fn a_source_handle_keeps_the_stated_absence() {
         timeout: None,
         vec_loading: VecLoading::Bundled,
     };
-    let connection = connect(std::path::Path::new(":memory:"), options).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let connection = connect(&folder.path().join("memory.db"), options).unwrap();
     let store = ExternalStore::for_reading(&connection, &String::new).unwrap();
     assert!(store.vector_absence().is_some());
     let source = store.for_source("another source");

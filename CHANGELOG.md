@@ -436,6 +436,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- On Windows `mir init`, the handoff pins and the messages about the handoff write a path of a project with `/`, as on every
+  other system, and never with `\\?\` in front. `mir init` names the caller of a kept helper by the path that Git knows.
+- On Windows an edit of a document is indexed when the client gives the project with `\\?\` in front. It failed with
+  "Incorrect function".
 - On Linux for arm64 the server `mir-mcp` refused every project with `E_PATH`, and the check of links let one through: both had
   the open flags of x86-64.
 - The bootstrap gate and the check for the source repository work with a Git before 2.45, as Ubuntu 22.04 and 24.04 have it.

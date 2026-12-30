@@ -1,6 +1,9 @@
 #[cfg(unix)]
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/line_ends.rs"]
+mod line_ends;
+#[cfg(not(windows))]
 use serde_json::Value;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
@@ -23,7 +26,7 @@ fn frozen_bootstrap_process_entry() {
     } else {
         include_str!("fixtures/y-e15.json").to_owned()
     };
-    let records: Vec<Value> = serde_json::from_str(&text).unwrap();
+    let records = line_ends::streams(serde_json::from_str(&text).unwrap());
     for r in records.iter().filter(|r| r["mode"] == "public") {
         let temp = scratch();
         let root = temp.path().canonicalize().unwrap();

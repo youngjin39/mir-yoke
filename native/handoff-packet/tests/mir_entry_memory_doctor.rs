@@ -49,7 +49,7 @@ impl Project {
     }
 
     fn db(&self) -> PathBuf {
-        self.root.join(".mir/db")
+        self.root.join(".mir").join("db")
     }
 
     fn run(&self, args: &[&str], cwd: &Path) -> Output {

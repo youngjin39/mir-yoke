@@ -78,7 +78,11 @@ const REMEDIES: &[(&str, &str)] = &[
     ),
     (
         "console-unavailable",
-        "The new wrapper needs the `mir` console of the account, and this computer has none. Activate it first: docs/operations/global-plugin-migration.md, step 3.",
+        if cfg!(windows) {
+            "The new wrapper is a script that finds the `mir` console on macOS and Linux only, and the wrapper for Windows does not exist yet. Renew or convert the project on one of those systems."
+        } else {
+            "The new wrapper needs the `mir` console of the account, and this computer has none. Activate it first: docs/operations/global-plugin-migration.md, step 3."
+        },
     ),
     (
         "console-differs",

@@ -9,7 +9,8 @@ pub fn clean_paths(value: &mut Value, tmp: &Path) {
             let root = tmp.to_str().unwrap();
             *s = s
                 .replace(&root.replace('\\', "\\\\"), "<tmp>")
-                .replace(root, "<tmp>");
+                .replace(root, "<tmp>")
+                .replace(&handoff_packet::windows_path::shown(root), "<tmp>");
             if s.contains("<tmp>") {
                 *s = s.replace("\\\\", "/").replace('\\', "/");
             }

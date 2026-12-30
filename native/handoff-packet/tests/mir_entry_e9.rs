@@ -1,3 +1,5 @@
+#[path = "support/line_ends.rs"]
+mod line_ends;
 #[path = "support/parent_help.rs"]
 mod parent_help;
 use serde_json::Value;
@@ -34,7 +36,8 @@ fn frozen_context_parser_and_removed_cwd() {
             capture["reference_pin"],
             "5f8f69f94e09b64c5e4d07d329ed17797c35e6cb"
         );
-        let captured = capture["records"].as_array().unwrap();
+        let captured = capture["records"].as_array().unwrap().clone();
+        let captured = line_ends::streams(captured);
         records = captured.iter().map(parent_help::current).collect();
         assert_eq!(records.len(), 213);
     }
@@ -60,19 +63,14 @@ fn frozen_context_parser_and_removed_cwd() {
     ];
     let (mut helps, mut refused) = (0, 0);
     for record in &mut records {
-        let [stdout, stderr] = ["stdout", "stderr"].map(|key| record[key].as_str().unwrap());
+        let stdout = record["stdout"].as_str().unwrap();
         let told = stdout.replace("results (default: 8)", "results, 1 to 50 (default: 8)");
         helps += usize::from(told != stdout);
-        let end = if format!("{stdout}{stderr}").ends_with("\r\n") {
-            "\r\n"
-        } else {
-            "\n"
-        };
         let argv = record["argv"].as_array().unwrap().iter();
         let k = argv.skip_while(|a| *a != "--k").nth(1);
         let k = k.and_then(Value::as_str).filter(|k| outside.contains(k));
-        let line = k
-            .map(|k| format!("context pull refused: --k is {k}, it must be between 1 and 50{end}"));
+        let line =
+            k.map(|k| format!("context pull refused: --k is {k}, it must be between 1 and 50\n"));
         record["stdout"] = told.into();
         if let Some(line) = line {
             refused += 1;
