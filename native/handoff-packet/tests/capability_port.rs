@@ -506,7 +506,9 @@ fn bootstrap() {
     assert_eq!(outcome["changes"], json!({}));
     assert_eq!(outcome["stderr"], "");
 }
-/// A project with every surface that `mir bootstrap` asks for, and the files of the provider.
+/// A project with every surface that `mir bootstrap` asks for, and the files of the provider. The
+/// command refuses on Windows, because `setup.sh`, which makes its environment, does not run there.
+#[cfg(unix)]
 fn bootstrapped(console: &Console, more: Value) -> Value {
     let mut edit = Map::new();
     for path in [
@@ -558,8 +560,10 @@ fn bootstrapped(console: &Console, more: Value) -> Value {
     console.run(&case)
 }
 /// An interpreter that tells its version, which the receipt names, and nothing else.
+#[cfg(unix)]
 const VERSION: &str = "[ \"$1\" != -I ] || { printf '\\000[\"3.14.0\", true]\\000'; exit 0; }\n";
 /// The whole command, up to its receipt.
+#[cfg(unix)]
 #[test]
 fn a_bootstrap_activates_without_python() {
     let console = Console::with_python(&format!("{VERSION}{LOUD}"));
@@ -577,6 +581,7 @@ fn a_bootstrap_activates_without_python() {
     assert_eq!(outcome["changes"][lock], first["changes"][lock]);
 }
 /// An interrupt during that: the undo is done and the guard is gone before the bootstrap ends.
+#[cfg(unix)]
 #[test]
 fn an_interrupted_bootstrap_takes_the_activation_back() {
     let console = Console::with_python(&format!("{VERSION}{LOUD}"));
@@ -2102,7 +2107,9 @@ impl Console {
             fs::read(root.join(MARKER)).unwrap()
         });
         let start = read(root, &Cleaner::new(root, String::new()));
-        let paths = start.keys().chain(state.keys());
+        // There a program stands in the place of the script.
+        let same = |path: &&String| !(cfg!(windows) && *path == "native/tool");
+        let paths = start.keys().chain(state.keys()).filter(same);
         let wrong: BTreeMap<_, _> = paths
             .map(|path| (path, [start.get(path), state.get(path)]))
             .filter(|(_, [made, wanted])| made != wanted)

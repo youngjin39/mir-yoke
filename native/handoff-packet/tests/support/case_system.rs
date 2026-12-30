@@ -187,18 +187,17 @@ mod system {
             icacls(path, &others);
         }
     }
-    /// The access list as a tool of Windows shows it: one line for each entry, with an `(I)` when it
-    /// comes from the folder above. The provider is no private folder.
+    /// The access list as a tool of Windows shows it: one line for each entry. With one entry the
+    /// path is closed. The provider is no private folder.
     pub fn mode(path: &Path) -> String {
-        if path.is_dir() {
-            let own = path.ends_with("cap/active") && !icacls(path, &[]).contains("(I)");
-            return if own { "700" } else { "755" }.into();
-        }
-        if !path.ends_with(PRIVATE) {
-            return "644".into();
-        }
-        let entries = icacls(path, &[]).matches(":(").count();
-        if entries == 1 { "600" } else { "644" }.into()
+        let closed = || icacls(path, &[]).matches(":(").count() == 1;
+        let mode = match path.is_dir() {
+            true if path.ends_with("cap/active") && closed() => "700",
+            true => "755",
+            false if path.ends_with(PRIVATE) && closed() => "600",
+            false => "644",
+        };
+        mode.into()
     }
     pub fn link(to: &str, path: &Path) {
         let to = to.replace('/', "\\");

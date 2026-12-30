@@ -329,7 +329,10 @@ mod windows {
                 drop(File::create_new(&path).unwrap());
                 let before = icacls(&path, &[]);
                 if !words.is_empty() {
-                    icacls(&path, &[&["/inheritance:r"][..], &words].concat());
+                    // Some machines give a new file entries of its own for these two.
+                    icacls(&path, &["/inheritance:r", "/grant:r", &own]);
+                    icacls(&path, &["/remove:g", "*S-1-5-18", "*S-1-5-32-544"]);
+                    icacls(&path, &words);
                 }
                 let file = File::open(&path).unwrap();
                 let answer = (is_private(&file), is_closed(&path));
