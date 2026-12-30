@@ -271,7 +271,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   script looks at what was installed instead. A release brings the archive of Windows once its lock pins the console there.
 - The Python package starts the console that it pins on Windows, too.
 - `mir bootstrap` still refuses on Windows, and its message names `install.sh` and `mir init guide <folder>` first.
-- On Windows an apply records where the `mir` of the account is, and the memory sync after an edit finds it there.
+- On Windows an apply records where the `mir` of the account is, and the wrapper of a project and the memory sync after an
+  edit find it there. Until this entry it never did: the question whose the folder is failed there each time. Checked with
+  the types and lints of Windows only; the test for it has not run there yet.
+- When a script that derives the files of a project fails, `mir capability` and `mir bootstrap` do not give the line of Git
+  Bash about a missing `/tmp` as the reason. It could stand in the place of the reason of the script.
 - On Windows a Git that Mir starts looks for hooks in no folder of the disk. `core.hooksPath=/dev/null` means the folder
   `\dev\null` of the drive there, which another account may make. With a script in it a checkout ended with 1.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;
@@ -469,7 +473,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir run-python` ends its lines with LF on Windows, as the other programs do, and so does the script that it runs.
 - On Windows `mir init`, the handoff pins and the messages about the handoff write a path of a project with `/`, as on every
   other system, and never with `\\?\` in front. `mir init` names the caller of a kept helper by the path that Git knows.
-  `mir bootstrap` does the same in its messages about an invalid JSON or TOML file.
+  `mir bootstrap` does the same in its messages about an invalid JSON or TOML file, and `mir capability` in the one about a
+  link in the place of an `AGENTS.md`.
 - On Windows an edit of a document is indexed when the client gives the project with `\\?\` in front. It failed with
   "Incorrect function".
 - On Linux for arm64 the server `mir-mcp` refused every project with `E_PATH`, and the check of links let one through: both had

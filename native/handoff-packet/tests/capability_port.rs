@@ -1351,7 +1351,8 @@ fn compare(family: &str, cases: &[Value], console: &Console) {
                     // A panic is one of the failures and hides no other case.
                     let one = || differences(family, case, console);
                     let one = std::panic::catch_unwind(std::panic::AssertUnwindSafe(one));
-                    let ended = |_| vec![format!("{family}/{}: a panic, see above", case["name"])];
+                    let name = case["name"].as_str().unwrap();
+                    let ended = |_| vec![format!("{family}/{name}: a panic, see above")];
                     failures.lock().unwrap().extend(one.unwrap_or_else(ended));
                 }
             });
