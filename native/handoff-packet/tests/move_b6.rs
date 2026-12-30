@@ -4,7 +4,7 @@
 #[allow(dead_code)]
 mod memory_readers;
 
-use handoff_packet::mir_core::memory::store::MemoryMode;
+use handoff_packet::mir_core::memory::store::{MemoryLock, MemoryMode};
 use memory_readers::{Case, mode, repository, symlink};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
@@ -14,7 +14,8 @@ use std::{
     net::TcpListener,
     path::Path,
     process::{Child, Command},
-    sync::mpsc::channel,
+    sync::mpsc::{RecvTimeoutError, Sender, channel},
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
@@ -236,21 +237,62 @@ fn long_sync(count: usize) -> (Case, Child) {
     (t, child)
 }
 
+/// Asks for the lease until the sender is gone, and tells the longest time without an answer. Only
+/// the sync takes it for itself, so that is how long one of its writes lasted. A flush of a page in
+/// the same time tells whether the disk was slow.
+fn watch(t: &Case) -> (Sender<()>, JoinHandle<String>) {
+    let (db, locks) = (t.db.clone(), t.locks.clone());
+    let (end, ended) = channel();
+    let watch = std::thread::spawn(move || {
+        let (mut longest, mut told) = (Duration::ZERO, "no time at all".to_owned());
+        let (mut since, mut flush) = (Instant::now(), None);
+        while ended.recv_timeout(Duration::from_millis(20)) == Err(RecvTimeoutError::Timeout) {
+            let lease = MemoryLock::open(&db, &locks, MemoryMode::Read);
+            let Err(why) = lease.and_then(|lease| lease.acquire(Duration::ZERO)) else {
+                (since, flush) = (Instant::now(), None);
+                continue;
+            };
+            if flush.is_none() && since.elapsed() > Duration::from_secs(1) {
+                let start = Instant::now();
+                let mut page = fs::File::create(locks.join("page")).unwrap();
+                page.write_all(&[0; 4096]).unwrap();
+                page.sync_all().unwrap();
+                flush = Some(start.elapsed());
+            }
+            if since.elapsed() > longest {
+                longest = since.elapsed();
+                told = format!("{longest:?} ({:?}), flush of a page: {flush:?}", why.kind());
+            }
+        }
+        told
+    });
+    (end, watch)
+}
+
 #[test]
 fn readers_answer_during_a_sync_of_2000_documents() {
     let (t, mut child) = long_sync(2000);
     let query = json!(["memory", "query", "apple"]);
     let rows = "  #1  fruit  lesson  apple\n  #2  fruit  lesson  old apple\n";
+    let (end, watch) = watch(&t);
     let mut during = 0;
     while child.try_wait().unwrap().is_none() {
         let started = documents(&t.db) > 0;
         let readers = [(); 4].map(|()| t.mir(&query).spawn().unwrap());
+        let start = Instant::now();
         for reader in readers {
             let answer = t.outcome(reader.wait_with_output().unwrap());
-            assert_eq!(answer, json!([0, rows, ""]));
+            if answer != json!([0, rows, ""]) {
+                let (waited, syncs) = (start.elapsed(), child.try_wait().unwrap().is_none());
+                drop(end);
+                let held = watch.join().unwrap();
+                panic!("{answer} after {waited:?}; sync runs: {syncs}, held the lease for {held}");
+            }
         }
         during += usize::from(started && documents(&t.db) < 2000);
     }
+    drop(end);
+    watch.join().unwrap();
     let line = "notes: inserted=2000 reindexed=0 unchanged=0 deleted=0\n";
     let out = t.outcome(child.wait_with_output().unwrap());
     assert_eq!(out, json!([0, line, ""]));
@@ -260,24 +302,28 @@ fn readers_answer_during_a_sync_of_2000_documents() {
 
 #[test]
 fn one_lost_lease_ends_the_sync() {
-    let (t, child) = long_sync(2000);
+    let (t, mut child) = long_sync(2000);
+    // With another connection the last one of the sync writes nothing into the database, so the
+    // time below is one of waiting and not of the disk.
+    let other = Connection::open_with_flags(&t.db, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let mut reader = None;
     until("no lease between two documents", || {
         let started = documents(&t.db) > 0;
         reader = started.then(|| t.lock(MemoryMode::Read).ok()).flatten();
         reader.is_some()
     });
-    let (indexed, start) = (documents(&t.db), Instant::now());
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(8));
-        drop(reader);
-    });
+    let count = "SELECT count(*) FROM external_documents";
+    let count = || other.query_row(count, [], |r| r.get::<_, i64>(0)).unwrap();
+    let (indexed, start) = (count(), Instant::now());
+    // One wait lasts five seconds, and two last ten.
+    while child.try_wait().unwrap().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(9), "a second wait");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let out = t.outcome(child.wait_with_output().unwrap());
-    let waited = start.elapsed();
-    release.join().unwrap();
     assert_eq!(out, fixture()["refusals"]["locked"]["line"]);
-    assert!(waited < Duration::from_secs(8), "{waited:?}");
-    assert_eq!(documents(&t.db), indexed);
+    assert_eq!(count(), indexed);
+    drop(reader);
 }
 
 /// Answers each request with what `answer` makes of its number, starting at 1. The

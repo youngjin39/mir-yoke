@@ -260,7 +260,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - On Windows an apply records where the `mir` of the account is, and the memory sync after an edit finds it there. `mir init`
   still gives no project the shell wrapper of the account console there: that script does not know Windows yet.
 - On Windows a Git that Mir starts looks for hooks in no folder of the disk. `core.hooksPath=/dev/null` means the folder
-  `\dev\null` of the drive there, which another account may make, and a hook from it would run.
+  `\dev\null` of the drive there, which another account may make. With a script in it a checkout ended with 1.
 - On Windows Codex starts each hook of the plugin without Python. `hooks/windows_hook.py` is gone. A project does nothing;
   Codex asks for the approval of the changed hooks once. Claude Code needs Git for Windows for the hooks.
 - `mir init account apply` replaces an entry of a hook that has the same command and only another matcher or time limit. It added a

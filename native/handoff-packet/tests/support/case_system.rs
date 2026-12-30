@@ -180,10 +180,11 @@ mod system {
     pub fn set_mode(path: &Path, mode: &str) {
         if mode == "600" {
             let account = std::env::var("USERNAME").unwrap();
-            icacls(
-                path,
-                &["/inheritance:r", "/grant:r", &format!("{account}:F")],
-            );
+            let own = format!("{account}:F");
+            // Entries of the file itself stay without the last words.
+            let others = ["/remove:g", "*S-1-5-18", "*S-1-5-32-544"];
+            icacls(path, &["/inheritance:r", "/grant:r", &own]);
+            icacls(path, &others);
         }
     }
     /// The access list as a tool of Windows shows it: one line for each entry, with an `(I)` when it
@@ -253,7 +254,9 @@ mod system {
         let root = root.to_str().unwrap().split('\\').map(regex::escape);
         let root = root.collect::<Vec<_>>().join(separator);
         let start = r"(?:(?:\\\\\\\\|\\\\|//)\?(?:\\\\|\\|/))?";
-        let whole = format!(r#"(?i){start}{root}((?:{separator}[^\\/"'\s:|,;()\]]+)*)"#);
+        // The last separator, but not the one that is the escape of a quote behind the path.
+        let last = r"(?:\\\\|/|\\$)?";
+        let whole = format!(r#"(?i){start}{root}((?:{separator}[^\\/"'\s:|,;()\]]+)*{last})"#);
         let below = Regex::new(separator).unwrap();
         let token = |path: &Captures| format!("<root>{}", below.replace_all(&path[1], "/"));
         Regex::new(&whole)

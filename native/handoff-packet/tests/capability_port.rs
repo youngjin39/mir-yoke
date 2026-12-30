@@ -1216,8 +1216,10 @@ fn a_project_has_one_row_in_every_spelling() {
     assert_eq!(rows.unwrap().len(), 1, "{usual:#}");
     assert_eq!(changes("PROJECT"), usual);
 }
-/// Below `/dev/null` a Git for Windows looks on the disk, where every account may make the folder. A
-/// hook from there runs with the word that this program gave before, and not with the one of today.
+/// Below `/dev/null` a Git for Windows looks on the disk, where every account may make the folder.
+/// With the word that this program gave before, it finds a script there, which its shell then takes
+/// for one below the device: the command ends with 1. A program needs no shell. With the word of
+/// today neither is found.
 #[cfg(windows)]
 #[test]
 fn a_hook_below_dev_null_does_not_run() {
@@ -1234,28 +1236,48 @@ fn a_hook_below_dev_null_does_not_run() {
     let folder = planted.0.join("null");
     assert!(!folder.exists());
     fs::create_dir_all(&folder).unwrap();
-    let hook = "#!/bin/sh\necho ran > \"$MIR_CASE_ROOT/hook-ran\"\n";
+    let hook = "#!/bin/sh\necho ran > hook-ran\n";
     fs::write(folder.join("post-checkout"), hook).unwrap();
+    let source = temp.path().join("hook.rs");
+    fs::write(
+        &source,
+        "fn main() { std::fs::write(\"hook-ran\", \"\").unwrap() }",
+    )
+    .unwrap();
+    let program = temp.path().join("hook.exe");
+    let built = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+        .args([source.as_path(), Path::new("-o"), &program])
+        .status();
+    assert!(built.unwrap().success());
 
     let ran = temp.path().join("hook-ran");
     let git = |words: &[&str]| {
         let mut git = Command::new(&remote().git);
         git.args(["-c", "user.name=a", "-c", "user.email=a@example.invalid"]);
         git.args(words).current_dir(temp.path());
-        let output = git.env("MIR_CASE_ROOT", temp.path()).output().unwrap();
-        assert!(output.status.success(), "{words:?}: {output:?}");
+        let output = git.output().unwrap();
+        let told = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code().unwrap(), told)
     };
-    git(&["init", "--quiet"]);
-    git(&["commit", "--quiet", "--allow-empty", "-m", "a"]);
-    for (nothing, runs) in [
-        ("/dev/null", true),
-        (handoff_packet::project_path::NOTHING, false),
-    ] {
-        let _ = fs::remove_file(&ran);
-        let hooks = format!("core.hooksPath={nothing}");
-        git(&["-c", &hooks, "checkout", "--quiet", "--detach"]);
-        assert_eq!(ran.exists(), runs, "{nothing}");
+    assert_eq!(git(&["init", "--quiet"]).0, 0);
+    let first = ["commit", "--quiet", "--allow-empty", "-m", "a"];
+    assert_eq!(git(&first).0, 0);
+    let mut seen = Vec::new();
+    for hook in ["script", "program"] {
+        if hook == "program" {
+            fs::remove_file(folder.join("post-checkout")).unwrap();
+            fs::copy(&program, folder.join("post-checkout.exe")).unwrap();
+        }
+        for nothing in ["/dev/null", handoff_packet::project_path::NOTHING] {
+            let _ = fs::remove_file(&ran);
+            let hooks = format!("core.hooksPath={nothing}");
+            let (code, told) = git(&["-c", &hooks, "checkout", "--quiet", "--detach"]);
+            seen.push((hook, nothing, code, ran.exists(), told));
+        }
     }
+    let short: Vec<_> = seen.iter().map(|row| (row.2, row.3)).collect();
+    let expected = [(1, false), (0, false), (0, true), (0, false)];
+    assert_eq!(short, expected, "{seen:#?}");
     let case = json!({"name": "", "remote": "A", "state": "clean", "argv": ["check", "--json"],
         "edit": {}});
     let outcome = Console::with_python(LOUD).run(&case);
@@ -2080,7 +2102,12 @@ impl Console {
             fs::read(root.join(MARKER)).unwrap()
         });
         let start = read(root, &Cleaner::new(root, String::new()));
-        assert_eq!(start, state, "the start tree of {}", case["name"]);
+        let paths = start.keys().chain(state.keys());
+        let wrong: BTreeMap<_, _> = paths
+            .map(|path| (path, [start.get(path), state.get(path)]))
+            .filter(|(_, [made, wanted])| made != wanted)
+            .collect();
+        assert!(wrong.is_empty(), "start of {}: {wrong:#?}", case["name"]);
 
         let cwd = root.join(text("cwd").unwrap_or("project"));
         let console = &self.program;

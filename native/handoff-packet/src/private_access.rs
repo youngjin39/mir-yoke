@@ -302,6 +302,13 @@ mod windows {
             let tree = tempfile::tempdir().unwrap();
             let own = format!("{}:F", std::env::var("USERNAME").unwrap());
             let [system, administrators] = ["*S-1-5-18:F", "*S-1-5-32-544:F"];
+            let icacls = |path: &Path, words: &[&str]| {
+                let mut icacls = std::process::Command::new("icacls");
+                let output = icacls.arg(path).args(words).output().unwrap();
+                assert!(output.status.success(), "{words:?}: {output:?}");
+                String::from_utf8_lossy(&output.stdout).into_owned()
+            };
+            let mut wrong = String::new();
             for (at, (words, expected, alone)) in [
                 (vec!["/grant:r", &own], true, true),
                 (vec!["/grant:r", &own, "/grant:r", system], true, false),
@@ -319,26 +326,21 @@ mod windows {
             .enumerate()
             {
                 let path = tree.path().join(at.to_string());
-                let file = File::create_new(&path).unwrap();
+                drop(File::create_new(&path).unwrap());
+                let before = icacls(&path, &[]);
                 if !words.is_empty() {
-                    let icacls = std::process::Command::new("icacls")
-                        .arg(&path)
-                        .arg("/inheritance:r")
-                        .args(&words)
-                        .output()
-                        .unwrap();
-                    assert!(icacls.status.success(), "{words:?}: {icacls:?}");
+                    icacls(&path, &[&["/inheritance:r"][..], &words].concat());
                 }
-                drop(file);
                 let file = File::open(&path).unwrap();
-                assert_eq!(
-                    (is_private(&file), is_closed(&path)),
-                    (expected, alone),
-                    "{words:?}"
-                );
+                let answer = (is_private(&file), is_closed(&path));
+                if answer != (expected, alone) {
+                    let after = icacls(&path, &[]);
+                    wrong += &format!("{words:?}: {answer:?}\nbefore: {before}after: {after}");
+                }
                 close_folder(&path).unwrap();
                 assert!(is_private(&file) && is_closed(&path), "{words:?}");
             }
+            assert!(wrong.is_empty(), "{wrong}");
         }
     }
 }
