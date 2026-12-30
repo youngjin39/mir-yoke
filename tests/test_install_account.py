@@ -281,6 +281,33 @@ def test_an_installation_that_is_stopped_leaves_the_earlier_approval(
     assert approval(person) == before
 
 
+@pytest.mark.parametrize("first", [False, True])
+def test_a_stop_after_the_last_file_of_the_console_does_not_go_back(person, release, first):
+    newer = publish(release.parent, "v9.2.0")
+    if not first:
+        assert person.install(release).returncode == 0
+    lock = person.home / ".local/share/mir-yoke/account/.mir/capability-lock.json"
+    before = lock.read_bytes() if lock.exists() else b""
+    value = person.run(newer, "v9.2.0", "--from", newer).stdout.split()[-1]
+    running = subprocess.Popen(
+        person.command(newer, "v9.2.0", "--from", newer, "--agreed", value),
+        env=person.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, start_new_session=True, text=True,
+    )  # fmt: skip
+    while running.poll() is None:
+        if lock.exists() and lock.read_bytes() != before:
+            os.killpg(running.pid, signal.SIGINT)
+            break
+    told = running.communicate(timeout=60)[0]
+    assert running.returncode == 0, told
+    assert "Installed: Mir Yoke v9.2.0" in told and "install: not installed" not in told
+    assert "had written its last file" in told
+    assert approval(person)[0]["release"] == "v9.2.0"
+    assert (person.home / ".local/bin/mir").is_symlink()
+    done = person.install(newer)
+    assert done.returncode == 0, done.stderr
+
+
 def fails(person: Person, names: tuple, when: str) -> list[Path]:
     """Puts programs before those of the system. Words like `when` make them fail."""
     programs = [person.home.parent / "tools" / name for name in names]
@@ -310,7 +337,7 @@ def test_a_way_back_that_fails_keeps_the_only_copy_and_says_where(person, releas
 
 
 def test_what_is_left_after_the_console_is_finished_or_said(person, release):
-    newer = publish(release.parent, "v9.2.0")
+    newer = publish(release.parent, "v9.3.0", command="\nOne more line.\n")
     # Ctrl-C in the last steps: they take a moment and are done to the end.
     strikes(person, "cp", "/.claude/commands/")
     words = ["--from", release]
@@ -325,18 +352,20 @@ def test_what_is_left_after_the_console_is_finished_or_said(person, release):
     names = sorted(path.name for path in commands.iterdir())
     assert len(names) == 5
     # A failure there: the new release is in force, and the same command finishes the rest.
-    shutil.rmtree(commands)
-    (program,) = fails(person, ("cp",), "*/.claude/commands/*")
+    changed, old = commands / "review-code.md", (commands / "review-code.md").read_text()
+    (commands / names[0]).unlink()
+    (program,) = fails(person, ("cp",), "*/.claude/commands/*.md*")
     ended = person.install(newer)
     assert ended.returncode == 1
-    assert "Mir Yoke v9.2.0 is in force in both clients" in ended.stderr
+    assert "Mir Yoke v9.3.0 is in force in both clients" in ended.stderr
     assert "Run this again" in ended.stderr
-    assert not any(commands.iterdir())
+    assert not (commands / names[0]).exists() and changed.read_text() == old
     program.unlink()
     ended = person.install(newer)
     assert ended.returncode == 0, ended.stderr
-    assert "is in force in both clients" not in ended.stderr
+    assert "is in force in both clients" not in ended.stderr and "kept: " not in ended.stdout
     assert sorted(path.name for path in commands.iterdir()) == names
+    assert changed.read_text() == old + "\nOne more line.\n"
 
 
 def damage(folder: Path) -> None:

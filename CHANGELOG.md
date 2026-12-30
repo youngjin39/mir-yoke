@@ -406,7 +406,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - Ctrl-C during `install.sh` puts the approvals of the installation before back until the console has finished, also when it
   comes twice or while they are written. The file named the packages of the release that was not installed. After that nothing
   goes back: the last steps are done to the end, and a failure there says that the new release is in force and that the same
-  command finishes it. When the approvals cannot be put back, their only copy stays and the script names its place.
+  command finishes it. The lock, the last file of the console, tells whether it finished, so a Ctrl-C right after it does not take
+  back an installation that is in force. A command of an earlier release is known by a copy beside those of the settings, so
+  that a second run renews it. When the approvals cannot be put back, their only copy stays and the script names its place.
 - `mir bootstrap` no longer reports `.claude/settings.json has no active hooks` for a project whose valid
   `harness/project-hooks.json` says `"delivery": "plugin"`: there an empty `hooks` and a missing one are both right.
 - The write guard judges a forced push by the branch of the folder in which the session works: another work tree, or a folder

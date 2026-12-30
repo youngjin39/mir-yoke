@@ -122,6 +122,18 @@ approval() {                                                            # <folde
 RECORD
 }
 
+ours() {                                                                # <command>: does the account have it as a release brought it?
+  local one
+  for one in "$ROOT/.claude/commands/$1" "$DATA"/backups/*/commands/"$1"; do ! cmp -s "$CLAUDE_HOME/commands/$1" "$one" || return 0; done
+  return 1
+}
+
+# The console writes the lock last, and before it everything goes back. So these two files tell whether it finished.
+finished() {                                                            # <commit> <copy of the account folder of before>
+  local lock=.mir/capability-lock.json
+  [ "$(field "$CAP/active.json" commit)" = "$1" ] && [ -f "$ROOT/$lock" ] && ! cmp -s "$ROOT/$lock" "$2/$lock"
+}
+
 install_release() {
   TAG="$1"; clients
   [ ! -s "$POINTER" ] || [ "$(cat "$POINTER")" = "$CAP" ] || die "this account has an installation in $(cat "$POINTER"); renew it the way it was made"
@@ -187,16 +199,23 @@ PLAN
   cat "$WORK/plan.txt"
   agree "$got"; at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-  # 3. The installation. The console takes everything back when it fails or is stopped.
-  local backup own old="$WORK/old"
+  # 3. The installation. The console takes everything back when it fails or is stopped before its last file.
+  local backup own old="$WORK/old" stopped='' over=''
   backup="$DATA/backups/$(date -u +%Y%m%dT%H%M%SZ)"; (umask 077; mkdir -p "$backup" "$DATA")
   for own in "$CLAUDE_HOME/settings.json" "$CODEX/config.toml"; do [ ! -f "$own" ] || cp -p "$own" "$backup/"; done
+  [ ! -d "$ROOT/.claude/commands" ] || cp -Rp "$ROOT/.claude/commands" "$backup/"
   trap '' HUP TERM                                                       # a closed window does not cut it off; Ctrl-C takes it back
   ! cut_off || clear_home
   mkdir -p "$old"; [ ! -d "$ROOT" ] || cp -Rp "$ROOT/." "$old/"
-  local stopped=''; trap 'stopped=1' INT                                   # then the folder below goes back, too
-  if ! account_folder "$ROOT" || ! approval "$ROOT" "$got" "$commit" "$at" || [ -n "$stopped" ] ||
-    ! "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then
+  trap 'stopped=1' INT                                                    # then the folder below goes back, too
+  if account_folder "$ROOT" && approval "$ROOT" "$got" "$commit" "$at" && [ -z "$stopped" ]; then
+    if "$program" capability update --mcp --apply --project-root "$ROOT" --capability-home "$CAP" --json > "$WORK/done.json"; then over=1
+    else
+      trap '' INT                                                         # stopped after its last file: there is nothing to take back
+      ! finished "$commit" "$old" || { over=1; say "install: the console had written its last file, so nothing is taken back" >&2 || true; }
+    fi
+  fi
+  if [ -z "$over" ]; then
     trap '' INT; trap - EXIT                                             # a second Ctrl-C does not cut the way back off,
     rm -rf "$ROOT" && { [ ! -f "$old/.mir/capability-lock.json" ] || mv "$old" "$ROOT"; } ||   # and the only copy stays until it is back
       die "not installed, and $ROOT could not be put back. What stood there before is in $old ; put that folder in its place, then run this again"
@@ -208,8 +227,8 @@ PLAN
   mkdir -p "$CLAUDE_HOME/commands" "${LINK%/*}"
   for own in "$ROOT"/.claude/commands/*.md; do
     named="$CLAUDE_HOME/commands/${own##*/}"
-    if [ ! -e "$named" ] || cmp -s "$named" "$old/.claude/commands/${own##*/}"; then cp "$own" "$named"
-    elif ! cmp -s "$named" "$own"; then say "kept: $named is not from Mir Yoke" || true; fi         # the window can be closed
+    if [ ! -e "$named" ] || ours "${own##*/}"; then cp "$own" "$named"
+    else say "kept: $named is not from Mir Yoke" || true; fi               # the window can be closed
   done
   if [ ! -e "$LINK" ] && [ ! -L "$LINK" ] || [ "$(readlink "$LINK")" = "$CONSOLE" ]; then ln -sf "$CONSOLE" "$LINK"
   else say "kept: $LINK is another program; the console is $CONSOLE" || true; fi
@@ -238,7 +257,7 @@ Take Mir Yoke ($commit) away from the account $(id -un):
   the five plugins and their marketplace, from both clients
   the unchanged commands in $CLAUDE_HOME/commands, $LINK and $POINTER
   $CAP and $ROOT
-What stays: copies of your settings files in $DATA/backups, and each project with its files. Its Mir hooks no longer run.
+What stays: copies of your settings files and of earlier commands in $DATA/backups, and each project with its files. Its Mir hooks no longer run.
 PLAN
   [ ! -f "$HOME/.local/state/mir/account-profile/receipt.json" ] || say "The settings of a profile stay, too. To take them back, do that first: mir init account restore"
   agree "$commit"
@@ -253,7 +272,7 @@ PLAN
     ! listed "$client" || die "$client still lists a plugin of mir-yoke; remove it there and run this again"
   done
   for name in "$ROOT"/.claude/commands/*.md; do
-    ! cmp -s "$name" "$CLAUDE_HOME/commands/${name##*/}" || rm "$CLAUDE_HOME/commands/${name##*/}"
+    ! ours "${name##*/}" || rm "$CLAUDE_HOME/commands/${name##*/}"
   done
   [ "$(readlink "$LINK")" != "$CONSOLE" ] || rm "$LINK"
   [ ! -f "$POINTER" ] || [ "$(cat "$POINTER")" != "$CAP" ] || rm "$POINTER"
