@@ -243,7 +243,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   with more than 13 substitutions in quotes in each other: `"$(... "$(...)")"`.
 - A download into `bash`, `sh`, `zsh`, `powershell` or `pwsh`, or into a `python` that runs its input, is refused on every
   system also when the pipe goes over several lines: `curl ... \` with `| bash` on the next line. The guard looked at each
-  line for itself before, and such a command passed.
+  line for itself before, and such a command passed. Every other rule of the guard for the words of a command now takes a
+  line that ends with a backslash and the next one as one, too: `git reset --hard \` with `origin/main` behind it.
 - `curl ... | pwsh -` is refused on macOS and Linux, too, like `curl ... | bash`. Only a `pwsh` or `powershell` that takes
   its commands from the pipe counts: with a script file or a `-Command` of its own it passes as before.
 - On Windows commands of `mir memory` lock the database, as on the other systems: a writer waits for a reader and the
