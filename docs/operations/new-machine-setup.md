@@ -27,7 +27,7 @@ section 6; the other sections hold as they are.
 | Way back | `bash install.sh back` takes away what was installed. The script of the release before goes back to that release. |
 
 - Everything lies in `~/.local/share/mir-yoke`, or the packages in the folder that `MIR_CAPABILITY_HOME` names. Copies
-  of `settings.json` and `config.toml` as they were lie in its folder `backups`.
+  of `settings.json`, `config.toml` and the five commands as they were lie in its folder `backups`.
 - After a kill or a power failure run the same command again: it says so in the plan and starts afresh.
 - An account that got its packages in another way is refused. Renew it that way.
 - `bash install.sh profile <folder>` runs `plan` and `apply` of `mir init account` for a [profile](account-profile.md), with
