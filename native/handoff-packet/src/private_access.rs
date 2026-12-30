@@ -28,8 +28,27 @@ pub(crate) fn is_closed(folder: &Path) -> bool {
         .is_ok_and(|found| found.mode() & 0o077 == 0)
 }
 
+/// Whether only the account of its owner may open the file.
+#[cfg(unix)]
+pub(crate) fn is_private(file: &std::fs::File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    file.metadata()
+        .is_ok_and(|info| info.mode() & 0o7777 == 0o600)
+}
+
+/// Whether the file belongs to this account.
+#[cfg(unix)]
+pub(crate) fn is_own(file: &std::fs::File) -> bool {
+    file.metadata().is_ok_and(|info| owned(&info))
+}
+#[cfg(unix)]
+pub(crate) fn owned(info: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    crate::guard_record_identity::uids().is_some_and(|(real, _)| info.uid() == real)
+}
+
 #[cfg(windows)]
-pub(crate) use windows::{close_folder, is_closed, make_closed};
+pub(crate) use windows::{close_folder, is_closed, is_own, is_private, make_closed, open_rights};
 
 #[cfg(windows)]
 mod windows {
@@ -162,14 +181,32 @@ mod windows {
     /// The owner may always change the list, so it has to be this account or the administrators,
     /// who own what an elevated account makes.
     pub(crate) fn is_closed(folder: &Path) -> bool {
-        let (Ok(folder), Ok(account)) = (open(folder, READ_CONTROL), Account::own()) else {
-            return false;
-        };
+        open_rights(folder).is_ok_and(|folder| is_private(&folder))
+    }
+    /// The file or folder itself, only to ask whose it is and who may open it.
+    pub(crate) fn open_rights(path: &Path) -> io::Result<File> {
+        open(path, READ_CONTROL)
+    }
+    pub(crate) fn is_private(file: &File) -> bool {
+        rights(file).is_some_and(|rights| rights.own && rights.alone)
+    }
+    pub(crate) fn is_own(file: &File) -> bool {
+        rights(file).is_some_and(|rights| rights.own)
+    }
+
+    struct Rights {
+        /// The account is the owner.
+        own: bool,
+        /// The list has one entry, which lets the account in.
+        alone: bool,
+    }
+    fn rights(file: &File) -> Option<Rights> {
+        let account = Account::own().ok()?;
         let (mut owner, mut list, mut held) = (null_mut(), null_mut(), null_mut());
         // SAFETY: a live handle with READ_CONTROL and places for the three answers.
         let error = unsafe {
             GetSecurityInfo(
-                folder.as_raw_handle(),
+                file.as_raw_handle(),
                 SE_FILE_OBJECT,
                 OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                 &mut owner,
@@ -180,26 +217,25 @@ mod windows {
             )
         };
         if error != 0 {
-            return false;
+            return None;
         }
         // SAFETY: owner and list lead into `held`, which lives until the end of the block. An
         // absent list, which lets everybody in, is not read, and an entry is read only after its
         // kind was compared.
         unsafe {
-            let ours = EqualSid(owner, account.name()) != 0
+            let own = EqualSid(owner, account.name()) != 0
                 || IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0;
             let mut entry = null_mut();
             let one = !list.is_null() && (*list).AceCount == 1 && GetAce(list, 0, &mut entry) != 0;
             let entry: *const ACCESS_ALLOWED_ACE = entry.cast();
-            let closed = ours
-                && one
+            let alone = one
                 && u32::from((*entry).Header.AceType) == ACCESS_ALLOWED_ACE_TYPE
                 && EqualSid(
                     (&raw const (*entry).SidStart).cast_mut().cast(),
                     account.name(),
                 ) != 0;
             LocalFree(held);
-            closed
+            Some(Rights { own, alone })
         }
     }
 

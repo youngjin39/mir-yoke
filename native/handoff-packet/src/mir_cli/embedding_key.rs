@@ -3,12 +3,17 @@ use crate::mir_core::memory::external_store::HelperError;
 use crate::post_edit_memory_sync::account_home;
 use serde_json::Value;
 use std::io::Read as _;
-#[cfg(windows)]
-use std::os::windows::fs::OpenOptionsExt as _;
 #[cfg(unix)]
 use {
     crate::guard_record_identity::uids,
     std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _},
+};
+#[cfg(windows)]
+use {
+    std::os::windows::fs::OpenOptionsExt as _,
+    windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    },
 };
 
 pub(super) const REFUSED: &str = "EmbeddingKeyRefused";
@@ -46,9 +51,9 @@ fn key(emb: &Value, path: &str) -> Result<String, &'static str> {
     let mut options = std::fs::OpenOptions::new();
     #[cfg(unix)]
     options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    // Windows opens the link itself, and what was opened tells that it is one.
+    // Windows opens the link itself, or a folder, and what was opened tells that it is one.
     #[cfg(windows)]
-    options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS);
     let absent = "there is no file to read, or it is a link";
     let file = options.read(true).open(path).map_err(|_| absent)?;
     let meta = file.metadata().map_err(|_| "the file has no metadata")?;

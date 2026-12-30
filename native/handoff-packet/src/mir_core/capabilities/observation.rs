@@ -2,11 +2,18 @@
 //! declaration, never that a process ran.
 #![forbid(unsafe_code)]
 use super::files::{exact, hex, same};
-use super::{mcp, native};
+use super::{mcp, native, windows_rules};
 use crate::mir_cli::bootstrap::capability_config;
 use crate::python_json::{self, Value};
 use serde_json::json;
 use std::{collections::BTreeSet, fs, path::Path};
+
+/// The systems that an observation from this one may name.
+const PLATFORMS: &[&str] = if cfg!(windows) {
+    &["windows"]
+} else {
+    &["macos", "linux", "wsl"]
+};
 
 /// The installation that an observation must fit.
 pub struct Expected<'a> {
@@ -65,7 +72,7 @@ fn checked(observation: &Value, expected: &Expected) -> Option<bool> {
         && cwd.is_absolute()
         && cwd.is_dir()
         && !cwd.canonicalize().ok()?.starts_with(expected.provider)
-        && any("platform", &["macos", "linux", "wsl"])
+        && any("platform", PLATFORMS)
         && interpreter(field("interpreter"))
         && backend(field("backend"), expected)
         && is("server", mcp::NAME)
@@ -93,9 +100,13 @@ fn checked(observation: &Value, expected: &Expected) -> Option<bool> {
             && name
                 .as_str()
                 .is_some_and(|name| accepts(&schemas[name], arguments) == Some(true))
-            && arguments["target_root"]
-                .as_str()
-                .is_some_and(|root| root.starts_with('/'))
+            && arguments["target_root"].as_str().is_some_and(|root| {
+                if cfg!(windows) {
+                    windows_rules::absolute(root)
+                } else {
+                    root.starts_with('/')
+                }
+            })
     };
     Some(exact(&schemas, &tools) && calls.into_iter().all(good))
 }
@@ -114,9 +125,13 @@ fn interpreter(value: &Value) -> bool {
         (digits(minor) && digits(micro)).then(|| minor.parse().unwrap_or(u32::MAX))
     });
     exact(value, &["executable", "version"])
-        && value["executable"]
-            .as_str()
-            .is_some_and(|path| path.starts_with('/'))
+        && value["executable"].as_str().is_some_and(|path| {
+            if cfg!(windows) {
+                windows_rules::program(path)
+            } else {
+                path.starts_with('/')
+            }
+        })
         && minor.is_some_and(|minor| minor >= 11)
 }
 /// The process that the runtime starts from the installed package.

@@ -122,6 +122,12 @@ pub(crate) struct Identity {
     pub(crate) volume: u64,
     id: [u8; 16],
 }
+impl Identity {
+    /// Both parts as numbers, as Python shows them.
+    pub(crate) fn numbers(self) -> (u64, u128) {
+        (self.volume, u128::from_le_bytes(self.id))
+    }
+}
 #[cfg(unix)]
 fn unix_identity(volume: u64, inode: u64) -> Identity {
     let mut id = [0; 16];
@@ -233,7 +239,7 @@ fn python312_sigma_context(c: char) -> u8 {
 }
 
 #[cfg(any(windows, test))]
-fn python312_lower(text: &str) -> String {
+pub(crate) fn python312_lower(text: &str) -> String {
     const DELTA: &[(u32, &str, &str)] = include!("../tests/fixtures/python312-lower.rs");
     let mut out = String::new();
     let mut preceded_by_cased = false;

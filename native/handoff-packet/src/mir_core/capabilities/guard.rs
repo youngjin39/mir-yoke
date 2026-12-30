@@ -5,7 +5,7 @@ use super::apply::INCOMPLETE;
 use super::disk::Disk;
 use super::files::{failed, folder, refused};
 use super::reader::{GUARD, MARKER, Reader, identity};
-use crate::executor_process_unix::{hold_interrupt, release_interrupt};
+use super::system::Interrupt;
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::Value;
 use std::{io::ErrorKind, path::PathBuf};
@@ -33,7 +33,7 @@ impl Reader {
         body: impl FnOnce(&Self, &mut H) -> Result<Value, Error>,
     ) -> Result<Value, Error> {
         self.unmarked()?;
-        let before = hold_interrupt();
+        let interrupt = Interrupt::hold();
         let mut disk = Disk {
             host,
             stoppable: true,
@@ -59,7 +59,7 @@ impl Reader {
         });
         let told = result.as_ref().err();
         let act = !left_over && !told.is_some_and(|error| error.message.contains(INCOMPLETE));
-        release_interrupt(before, act);
+        interrupt.release(act);
         result
     }
     fn enter(&mut self, disk: &mut Disk<impl Host>) -> Result<PathBuf, Error> {

@@ -5,7 +5,7 @@
 //!
 //! Every message of this module names files, key paths and states. It never carries a value, neither
 //! of the computer nor of the profile, because a settings file can hold a secret.
-mod cli;
+pub(crate) mod cli;
 mod document;
 mod json_text;
 mod merge;

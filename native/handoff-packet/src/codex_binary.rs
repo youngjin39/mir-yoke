@@ -2,34 +2,40 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 
-pub fn windows_codex_binary(path: &str, pathext: &str, is_file: impl Fn(&str) -> bool) -> String {
-    if !path.is_empty() {
-        let extensions = if pathext.is_empty() {
-            ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
-        } else {
-            pathext
-        };
-        for directory in path.split(';') {
-            for extension in extensions.split(';').filter(|ext| !ext.is_empty()) {
-                let separator = if directory.is_empty()
-                    || directory.ends_with(['\\', '/'])
-                    || directory.ends_with(':')
-                {
-                    ""
-                } else {
-                    "\\"
-                };
-                let candidate = format!(
-                    "{directory}{separator}codex{}",
-                    extension.trim_end_matches('.')
-                );
-                if is_file(&candidate) {
-                    return candidate;
-                }
-            }
-        }
+/// The path of a program on Windows, as `shutil.which` of Python 3.12 finds it in the folders of
+/// `PATH`: a bare name counts only when it already ends with an extension of `PATHEXT`. The folder
+/// that the process stands in is no place to look, unless `PATH` itself names it.
+pub fn windows_program(
+    name: &str,
+    path: &str,
+    pathext: &str,
+    is_file: impl Fn(&str) -> bool,
+) -> Option<String> {
+    if path.is_empty() {
+        return None;
     }
-    "codex".into()
+    let extensions = if pathext.is_empty() {
+        ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
+    } else {
+        pathext
+    };
+    let extensions = extensions.split(';').filter(|ext| !ext.is_empty());
+    let extensions: Vec<_> = extensions.map(|ext| ext.trim_end_matches('.')).collect();
+    let upper = name.to_uppercase();
+    let complete = |ext: &&str| upper.ends_with(&ext.to_uppercase());
+    let bare = extensions.iter().any(complete).then_some("");
+    path.split(';').find_map(|directory| {
+        let whole = directory.is_empty() || directory.ends_with(['\\', '/', ':']);
+        let separator = if whole { "" } else { "\\" };
+        let mut names = bare.iter().chain(&extensions);
+        names.find_map(|extension| {
+            let candidate = format!("{directory}{separator}{name}{extension}");
+            is_file(&candidate).then_some(candidate)
+        })
+    })
+}
+pub fn windows_codex_binary(path: &str, pathext: &str, is_file: impl Fn(&str) -> bool) -> String {
+    windows_program("codex", path, pathext, is_file).unwrap_or_else(|| "codex".into())
 }
 
 pub fn resolve(environment: &BTreeMap<OsString, OsString>) -> String {

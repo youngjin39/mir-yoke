@@ -10,9 +10,12 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 /// The record of the native programs that a source may have beside its packages.
 pub const RECORD: &str = ".mir/capability-lock.json";
+/// A file without a line, and a folder without a hook. Below `/dev/null` everybody can make files on
+/// Windows, where it is a folder of the disk.
+const NOTHING: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 const ENVIRONMENT: [(&str, &str); 4] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_GLOBAL", NOTHING),
     ("GIT_TERMINAL_PROMPT", "0"),
     ("GIT_OPTIONAL_LOCKS", "0"),
 ];
@@ -113,14 +116,8 @@ pub fn export(
         let message = format!("required capability path is missing: {path}");
         return Err(refused(message));
     }
-    let checkout = [
-        "-c",
-        "core.hooksPath=/dev/null",
-        "checkout",
-        "--quiet",
-        commit,
-        "--",
-    ];
+    let hooks = format!("core.hooksPath={NOTHING}");
+    let checkout = ["-c", &hooks, "checkout", "--quiet", commit, "--"];
     git(&[&checkout[..], &paths].concat())?;
     let own = folder.join(".git");
     fs::remove_dir_all(&own).map_err(|error| failed(&own, &error))

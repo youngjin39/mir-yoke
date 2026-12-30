@@ -122,7 +122,17 @@ impl Host for ProductionHost {
         {
             return executable(Path::new(name)).then(|| PathBuf::from(name));
         }
+        #[cfg(windows)]
+        {
+            let value = |name| std::env::var(name).unwrap_or_default();
+            let found = |path: &str| executable(Path::new(path));
+            let path = value("PATH");
+            crate::codex_binary::windows_program(name, &path, &value("PATHEXT"), found)
+                .map(PathBuf::from)
+        }
+        #[cfg(not(windows))]
         let path = std::env::var_os("PATH").unwrap_or_else(|| "/bin:/usr/bin".into());
+        #[cfg(not(windows))]
         std::env::split_paths(&path)
             .map(|p| p.join(name))
             .find(|p| executable(p))

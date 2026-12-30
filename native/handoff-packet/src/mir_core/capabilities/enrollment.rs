@@ -7,6 +7,7 @@ use super::files::{
 };
 use super::older::form;
 use super::reader::Reader;
+use super::system::{PRIVATE, access};
 use super::{mcp, native, package};
 use crate::mir_cli::bootstrap::{
     Error, Host,
@@ -17,7 +18,6 @@ use serde_json::json;
 use std::{
     collections::BTreeSet,
     fs, io,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -70,7 +70,7 @@ impl Reader {
         let invalid = || refused("consumer binding ledger is invalid");
         match fs::symlink_metadata(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(object([])),
-            Ok(info) if info.is_file() && info.mode() & 0o7777 == 0o600 => (),
+            Ok(info) if info.is_file() && access(&path, &info) == PRIVATE => (),
             _ => return Err(invalid()),
         }
         let ledger = read_json(&path)?.ok_or_else(invalid)?;

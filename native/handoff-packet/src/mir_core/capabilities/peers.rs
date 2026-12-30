@@ -7,14 +7,14 @@ use super::files::{hex, read_json, refused, rows, same, set, text};
 use super::older::form;
 use super::reader::{Reader, found, identity};
 use super::runtime::{LIMIT, OWN_LIST};
+use super::system::{Opened, identified, reached};
+use super::windows_rules;
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::{self, Value};
 use serde_json::json;
 use std::{
     collections::BTreeSet,
-    fs,
-    io::{self, Read},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    io,
     path::{Path, PathBuf},
 };
 
@@ -27,6 +27,9 @@ fn number(value: &Value, wanted: &str) -> bool {
 }
 /// A path as the registry names a project: absolute, and without a step that means nothing.
 pub fn plain(root: &str) -> bool {
+    if cfg!(windows) {
+        return windows_rules::is_key(root);
+    }
     let path = Path::new(root);
     let parts: PathBuf = path.components().collect();
     path.is_absolute()
@@ -202,14 +205,13 @@ impl Peers {
         bindings: &Value,
     ) -> Result<BTreeSet<String>, Error> {
         let invalid = || refused("invalid peer lock path");
-        let place = |info: &fs::Metadata| (info.dev(), info.ino());
         let mut seen = BTreeSet::new();
         let documents = ["consumers.json", "consumer-bindings.json", "active.json"];
         let documents = documents.map(|name| at.home.join(name));
         let own = [at.lock_path(), at.project.join(".mir")];
         for path in at.anchors().into_iter().chain(documents).chain(own) {
-            match fs::metadata(path) {
-                Ok(info) => drop(seen.insert(place(&info))),
+            match reached(&path) {
+                Ok(place) => drop(seen.insert(place)),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => (),
                 Err(_) => return Err(invalid()),
             }
@@ -231,28 +233,21 @@ impl Peers {
                 for folder in folders.into_iter().rev() {
                     match found(folder).ok_or_else(invalid)? {
                         None => return Ok(None),
-                        Some(info) if info.is_dir() && !seen.contains(&place(&info)) => (),
+                        Some(info)
+                            if info.is_dir()
+                                && identified(folder, &info)
+                                    .is_some_and(|at| !seen.contains(&at)) => {}
                         Some(_) => return Err(invalid()),
                     }
                 }
                 let path = state.join("capability-lock.json");
-                let Some(info) = found(&path).ok_or_else(invalid)? else {
+                let Some(opened) = Opened::read(&path).ok_or_else(invalid)? else {
                     return Ok(None);
                 };
-                let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
-                let mut options = fs::OpenOptions::new();
-                let file = options.read(true).custom_flags(flags).open(path);
-                let mut file = match file {
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-                    file => file.map_err(|_| invalid())?,
-                };
-                let opened = file.metadata().map_err(|_| invalid())?;
-                if !info.is_file() || place(&opened) != place(&info) || !seen.insert(place(&info)) {
+                if !opened.identity().is_some_and(|place| seen.insert(place)) {
                     return Err(invalid());
                 }
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes).map_err(|_| invalid())?;
-                Ok(Some(bytes))
+                Ok(Some(opened.bytes))
             };
             let lock = read()?.and_then(|bytes| String::from_utf8(bytes).ok());
             let lock = lock.and_then(|text| python_json::parse(&text).ok());
@@ -272,8 +267,11 @@ impl Peers {
             set(&mut row, "detached", Value::Bool(true));
             at.detached(root, &row, bindings)?;
             // Another name of a folder above a protected one.
-            let info = found(Path::new(root)).ok_or_else(invalid)?;
-            if info.is_some_and(|info| above.contains(&place(&info))) {
+            let path = Path::new(root);
+            let info = found(path).ok_or_else(invalid)?;
+            let is_above =
+                |info| identified(path, &info).is_none_or(|place| above.contains(&place));
+            if info.is_some_and(is_above) {
                 return Err(invalid());
             }
         }

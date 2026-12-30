@@ -69,15 +69,29 @@ pub fn hex(value: &Value, length: usize) -> bool {
 }
 
 /// A new folder that only the account can read; it leaves with its value.
-#[cfg(unix)]
 pub fn private_folder(prefix: &str, parent: &Path) -> io::Result<tempfile::TempDir> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = fs::Permissions::from_mode(0o700);
     let mut folder = tempfile::Builder::new();
-    folder.prefix(prefix).rand_bytes(8).permissions(mode);
-    folder.tempdir_in(parent)
+    folder.prefix(prefix).rand_bytes(8);
+    #[cfg(unix)]
+    folder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let folder = folder.tempdir_in(parent)?;
+    // Nothing is in it yet.
+    #[cfg(windows)]
+    crate::private_access::close_folder(folder.path())?;
+    Ok(folder)
+}
+/// Fresh bytes as hexadecimal text. The standard library gives the ones of Windows only as the keys
+/// of a hasher, 128 bits.
+#[cfg(windows)]
+pub fn random(bytes: usize) -> Result<String, Error> {
+    use std::hash::{BuildHasher, Hasher, RandomState};
+    let fresh = |_| format!("{:016x}", RandomState::new().build_hasher().finish());
+    let mut held: String = (0..bytes.div_ceil(8)).map(fresh).collect();
+    held.truncate(2 * bytes);
+    Ok(held)
 }
 /// Fresh bytes of the system as hexadecimal text.
+#[cfg(unix)]
 pub fn random(bytes: usize) -> Result<String, Error> {
     let source = Path::new("/dev/urandom");
     let mut held = vec![0; bytes];
@@ -168,6 +182,8 @@ pub enum Entry {
     Link,
     Special,
 }
+/// What decides the place of a path among the others.
+pub(super) type Order = fn(&Path) -> Vec<String>;
 /// Every entry below a folder, in the order of the path parts. Links are never followed.
 pub struct Tree {
     pub root: PathBuf,
@@ -232,15 +248,24 @@ impl Tree {
     /// The identity of a package: every name, and the bytes of every file. Python caches are left
     /// out; a link or an executable file is refused, also in a cache.
     pub fn digest(&self) -> Result<String, Error> {
-        self.hashed(false)
+        self.hashed(false, None)
     }
     /// The same as 0.8.0 took it, with the caches.
     pub fn first_digest(&self) -> Result<String, Error> {
-        self.hashed(true)
+        #[cfg(windows)]
+        let order = Some(super::windows_rules::order as Order);
+        #[cfg(not(windows))]
+        let order = None;
+        self.hashed(true, order)
     }
-    fn hashed(&self, caches: bool) -> Result<String, Error> {
+    /// A name stands in the digest with `/` on every system.
+    pub(super) fn hashed(&self, caches: bool, order: Option<Order>) -> Result<String, Error> {
+        let mut entries: Vec<_> = self.entries.iter().collect();
+        if let Some(order) = order {
+            entries.sort_by_cached_key(|(relative, _)| order(relative));
+        }
         let mut digest = Sha256::new();
-        for (relative, entry) in &self.entries {
+        for (relative, entry) in entries {
             let refuse = |what: &str| {
                 let path = self.root.join(relative);
                 refused(format!(
@@ -256,11 +281,12 @@ impl Tree {
                 Entry::File { bytes, .. } => bytes,
                 Entry::Folder | Entry::Special => &[],
             };
-            let name = named(relative)?;
+            named(relative)?;
             if !caches && transient(relative) {
                 continue;
             }
-            digest.update(name.as_bytes());
+            let parts: Vec<_> = relative.iter().filter_map(|part| part.to_str()).collect();
+            digest.update(parts.join("/").as_bytes());
             digest.update(b"\0");
             digest.update(bytes);
             digest.update(b"\0");

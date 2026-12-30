@@ -13,6 +13,7 @@ use super::older::{self, form};
 use super::peers::{Peers, detach};
 use super::plan::Plan;
 use super::reader::{Reader, Request, found, identity};
+use super::system::{Identity, NEW};
 use super::undo::Undo;
 use super::{attest, git, install, mcp, package, plan, pointer};
 use crate::mir_cli::bootstrap::{Error, Host};
@@ -282,7 +283,7 @@ impl<'a> Apply<'a> {
     fn publish(
         &mut self,
         staged: &Path,
-        project: Option<(u64, u64)>,
+        project: Option<Identity>,
         undo: &mut Undo,
         disk: &mut Disk<impl Host>,
     ) -> Result<Left, Error> {
@@ -302,7 +303,7 @@ impl<'a> Apply<'a> {
                 let source = plan.checkout.join(path);
                 let failed = |error| super::files::failed(&source, &error);
                 let body = fs::read(&source).map_err(failed)?;
-                disk.write(&at.target(path)?, &body, 0o600)?;
+                disk.write(&at.target(path)?, &body, NEW)?;
             }
             let leaves =
                 |path: &&String| !selected.contains(path) && !config.provider_local.contains(path);
@@ -382,7 +383,7 @@ impl<'a> Apply<'a> {
         if plan.renewed {
             let body = fs::read(plan.checkout.join(SOURCES));
             let body = body.map_err(|error| super::files::failed(Path::new(SOURCES), &error))?;
-            disk.write(&at.target(SOURCES)?, &body, 0o600)?;
+            disk.write(&at.target(SOURCES)?, &body, NEW)?;
         }
         undo.derived = true;
         install::derive(at, disk)?;
@@ -665,9 +666,12 @@ mod tests {
         fs::write(folder.join("b.json"), "").unwrap();
         fs::write(folder.join("a.json"), "").unwrap();
         assert_eq!(kinds(&folder).unwrap(), ["a.json", "b.json"]);
-        std::os::unix::fs::symlink("a.json", folder.join("c.json")).unwrap();
-        assert_eq!(told(), "unexpected entry in config/repo-kinds: c.json");
-        fs::remove_file(folder.join("c.json")).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("a.json", folder.join("c.json")).unwrap();
+            assert_eq!(told(), "unexpected entry in config/repo-kinds: c.json");
+            fs::remove_file(folder.join("c.json")).unwrap();
+        }
         fs::create_dir(folder.join("d.json")).unwrap();
         assert_eq!(told(), "unexpected entry in config/repo-kinds: d.json");
     }

@@ -50,7 +50,7 @@
     "native/handoff-packet/src/executor_dispatch_provider.rs": "36ec13203f4ab1a768f6ded826c0cf8410f03e6673a6c021317b8acbdf9606bf",
     "native/handoff-packet/src/bootstrap_gate.rs": "678f644f0c9ed606c2bd5c815dffbe9ed239a89f4c34d8a9ceb9c20bf3407b7f",
     "native/handoff-packet/src/lib.rs": "6f3a97cac04b96f3c26094012e19a845ebb8c75233d0ed2ac2e4c9091689234e",
-    "native/handoff-packet/src/codex_binary.rs": "2f07c23516c47452d4b8895e21551bf7ad7b0c6faee03962d809c9d535b2ce44",
+    "native/handoff-packet/src/codex_binary.rs": "2a382bb26cad9f2648a355ad52ea286b2378321d3812fa05e3f1b96369ccc139",
     "native/handoff-packet/src/transcript.rs": "c66b9cbddada286cb50f5e222da63cc5e4d4bee6c6b66d535f74ce2050311929",
     "native/handoff-packet/src/digest.rs": "712b06c2200f7873923489bbfa72c53287c6c090b261e743cf0d9798df58da98",
     "native/handoff-packet/src/executor_packet_preflight.rs": "d7821b334741fdaaea710e8eec22030fbaa91a58ad857bf03d41bfa95c8d0a23",

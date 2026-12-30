@@ -4,14 +4,13 @@
 use super::files::{private_folder, refused};
 use super::reader::found;
 use super::runtime;
+use super::system::{Access, Interrupt, access, give};
 use crate::executor_brief_profile::python_os_error_message as told;
-use crate::executor_process_unix::interruption;
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::Value;
 use std::{
     fs,
     io::{self, Read, Write},
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -30,7 +29,7 @@ impl<H: Host> Disk<'_, H> {
     }
     /// An error after an interrupt, while that one counts.
     pub fn go_on(&self) -> Result<(), Error> {
-        if self.stoppable && interruption() != 0 {
+        if self.stoppable && Interrupt::came() {
             let mut error = Error::new(INTERRUPT, "");
             error.mro = vec![INTERRUPT.into()];
             return Err(error);
@@ -89,7 +88,7 @@ impl<H: Host> Disk<'_, H> {
         removed.map_err(failed)
     }
     /// Replaces a file at once.
-    pub fn write(&mut self, path: &Path, body: &[u8], mode: u32) -> Result<(), Error> {
+    pub fn write(&mut self, path: &Path, body: &[u8], access: Access) -> Result<(), Error> {
         self.change("write", path, None)?;
         let parent = path.parent().unwrap_or(Path::new("."));
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -101,8 +100,7 @@ impl<H: Host> Disk<'_, H> {
                 .rand_bytes(8)
                 .tempfile_in(parent)?;
             file.write_all(body)?;
-            file.as_file()
-                .set_permissions(fs::Permissions::from_mode(mode))?;
+            give(file.path(), file.as_file(), access)?;
             file.as_file().sync_all()?;
             file.persist(path).map_err(|error| error.error)
         };
@@ -143,11 +141,11 @@ impl<H: Host> Disk<'_, H> {
     }
 }
 
-/// What a file was before an apply: absent, or its bytes and its mode.
+/// What a file was before an apply: absent, or its bytes and who may open it.
 #[derive(PartialEq)]
 pub struct Before {
     pub path: PathBuf,
-    held: Option<(Vec<u8>, u32)>,
+    held: Option<(Vec<u8>, Access)>,
 }
 impl Before {
     pub fn read(path: &Path) -> Result<Self, Error> {
@@ -158,7 +156,7 @@ impl Before {
                 let mut bytes = Vec::new();
                 let mut file = fs::File::open(path).map_err(failed)?;
                 file.read_to_end(&mut bytes).map_err(failed)?;
-                Some((bytes, info.permissions().mode() & 0o7777))
+                Some((bytes, access(path, &info)))
             }
             _ => {
                 let path = path.display();
@@ -178,7 +176,7 @@ impl Before {
         }
         match &self.held {
             None => disk.remove(&self.path)?,
-            Some((bytes, mode)) => disk.write(&self.path, bytes, *mode)?,
+            Some((bytes, access)) => disk.write(&self.path, bytes, *access)?,
         }
         if Self::read(&self.path)? == *self {
             return Ok(());

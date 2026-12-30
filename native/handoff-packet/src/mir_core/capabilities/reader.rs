@@ -8,6 +8,8 @@ use super::files::{
     same, text,
 };
 use super::native;
+use super::system::{Identity, Opened, identified, own_folder, shown};
+use super::windows_rules;
 use crate::mir_cli::bootstrap::{
     Error, Host,
     capability_config::{self, Config, Kind},
@@ -17,7 +19,6 @@ use serde_json::json;
 use std::{
     collections::BTreeSet,
     env, fs, io,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -39,7 +40,6 @@ pub struct Request {
     pub config: Option<PathBuf>,
     pub home: Option<PathBuf>,
 }
-type Identity = (u64, u64);
 
 #[derive(Clone)]
 pub struct Reader {
@@ -88,6 +88,11 @@ impl Reader {
         let home = match (&request.home, named("MIR_CAPABILITY_HOME")) {
             (Some(home), _) => home.clone(),
             (None, Some(home)) => host.expanduser(Path::new(&home))?,
+            (None, None) if cfg!(windows) => {
+                let local = named("LOCALAPPDATA").map(PathBuf::from);
+                let local = local.unwrap_or_else(|| user.join("AppData").join("Local"));
+                local.join("Mir").join("capabilities")
+            }
             (None, None) => {
                 let cache = if cfg!(target_os = "macos") {
                     user.join("Library/Caches")
@@ -180,7 +185,7 @@ impl Reader {
         let system = host.platform_system();
         let candidate = named.is_some();
         let reader = Self {
-            key: request.project.to_string_lossy().into(),
+            key: key_of(&request.project),
             project: request.project.clone(),
             user: user.into(),
             codex: codex.into(),
@@ -402,7 +407,7 @@ impl Reader {
         };
         let own = || {
             let info = found(&self.home)??;
-            ((info.dev(), info.ino()) == home && info.uid() == user()?).then_some(())
+            (identified(&self.home, &info)? == home && own_folder(&self.home, &info)).then_some(())
         };
         let guard = own().and_then(|()| found(&self.home.join(GUARD)));
         let guard = guard.map(|info| info.is_some());
@@ -515,8 +520,25 @@ pub fn consumer_approvals(config: &Config, approvals: &Value) -> Value {
     });
     object(rows)
 }
+/// The project as the registry names it.
+fn key_of(project: &Path) -> String {
+    let name = project.to_string_lossy();
+    let key = windows_rules::key(&name).filter(|_| cfg!(windows));
+    key.unwrap_or_else(|| name.into())
+}
 /// The cloud service that shares this folder.
 pub fn synchronised(path: &Path) -> Option<&'static str> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        let info = path
+            .ancestors()
+            .filter_map(|part| part.symlink_metadata().ok());
+        let reason = windows_rules::cloud(info.map(|info| info.file_attributes()));
+        if reason.is_some() {
+            return reason;
+        }
+    }
     let parts: Vec<_> = path
         .iter()
         .map(|p| p.to_string_lossy().to_lowercase())
@@ -539,46 +561,26 @@ pub fn found(path: &Path) -> Option<Option<fs::Metadata>> {
 }
 pub fn identity(path: &Path) -> Option<Identity> {
     let info = found(path)??;
-    info.is_dir().then(|| (info.dev(), info.ino()))
-}
-fn user() -> Option<u32> {
-    crate::guard_record_identity::uids().map(|(real, _)| real)
-}
-/// Reads a regular file without following a link.
-fn unlinked(path: &Path) -> Option<Option<(fs::Metadata, Vec<u8>)>> {
-    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
-    let file = match fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(flags)
-        .open(path)
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(None),
-        Err(_) => return None,
-    };
-    let info = file.metadata().ok().filter(fs::Metadata::is_file)?;
-    let mut bytes = Vec::new();
-    io::Read::read_to_end(&mut &file, &mut bytes).ok()?;
-    Some(Some((info, bytes)))
+    info.is_dir().then(|| identified(path, &info))?
 }
 /// The active folder and the hashes of the state documents.
 fn pins(home: &Path) -> Option<Value> {
-    let named = |(device, inode): Identity| Value::from(&json!({"device": device, "inode": inode}));
-    let active = match found(&home.join("active"))? {
+    let active = home.join("active");
+    let active = match found(&active)? {
         None => Value::Null,
-        Some(info) if info.is_dir() => named((info.dev(), info.ino())),
+        Some(info) if info.is_dir() => shown(identified(&active, &info)?),
         Some(_) => return None,
     };
     let mut pins = vec![("active", active)];
     for (name, file) in STATE {
-        let digest = match unlinked(&home.join(file))? {
+        let digest = match Opened::read(&home.join(file))? {
             None => Value::Null,
-            Some((info, bytes)) => {
-                let open = file == "consumer-bindings.json" && info.mode() & 0o7777 != 0o600;
-                if bytes.is_empty() || open {
+            Some(opened) => {
+                let open = file == "consumer-bindings.json" && !opened.is_private();
+                if opened.bytes.is_empty() || open {
                     return None;
                 }
-                text(&crate::digest::sha256(&bytes))
+                text(&crate::digest::sha256(&opened.bytes))
             }
         };
         pins.push((name, digest));
@@ -587,17 +589,13 @@ fn pins(home: &Path) -> Option<Value> {
 }
 /// The generation marker; the outer `None` is a marker that proves nothing.
 fn marker(home: &Path, identity: Identity) -> Option<Option<Value>> {
-    let Some((info, bytes)) = unlinked(&home.join(MARKER))? else {
+    let Some(opened) = Opened::read(&home.join(MARKER))? else {
         return Some(None);
     };
-    if info.mode() & 0o7777 != 0o600
-        || info.uid() != user()?
-        || info.nlink() != 1
-        || bytes.len() > 4096
-    {
+    if !opened.is_private() || !opened.is_own() || opened.bytes.len() > 4096 {
         return None;
     }
-    let marker = python_json::parse(std::str::from_utf8(&bytes).ok()?).ok()?;
+    let marker = python_json::parse(std::str::from_utf8(&opened.bytes).ok()?).ok()?;
     let whole = |value: &Value| matches!(value, Value::Number(number) if number.is_integer());
     let once = |value: &Value| value.as_object().is_some_and(|o| !o.has_duplicate_keys());
     let keys = |value: &Value, keys: &[&str]| once(value) && exact(value, keys);
@@ -641,12 +639,10 @@ fn marker(home: &Path, identity: Identity) -> Option<Option<Value>> {
                 .iter()
                 .all(|name| pins[*name].is_null() || hex(&pins[*name], 64))
     };
-    let (device, inode) = identity;
-    let here = Value::from(&json!({"device": device, "inode": inode}));
     (sound
         && matches!(&marker["schema_version"], Value::Number(version) if version.token == "1")
         && token(&marker["epoch"])
-        && same(&marker["home"], &here))
+        && same(&marker["home"], &shown(identity)))
     .then_some(Some(marker))
 }
 /// Is a writer publishing this home, or did one leave it unfinished?

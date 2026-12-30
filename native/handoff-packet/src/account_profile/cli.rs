@@ -214,12 +214,12 @@ fn read(
 
 /// The home of the invoking account. It never comes from HOME: agent sessions run with another one.
 #[cfg(unix)]
-fn account_home() -> Option<PathBuf> {
+pub(crate) fn account_home() -> Option<PathBuf> {
     crate::account_home::get()
 }
 
 #[cfg(windows)]
-fn account_home() -> Option<PathBuf> {
+pub(crate) fn account_home() -> Option<PathBuf> {
     let profile = env::var("USERPROFILE").ok()?;
     let environment = [("USERPROFILE".to_owned(), profile)].into();
     crate::executor_policy::windows_account_home(&environment).ok()

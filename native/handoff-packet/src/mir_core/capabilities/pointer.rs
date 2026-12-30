@@ -3,11 +3,11 @@
 #![forbid(unsafe_code)]
 use super::files::{object, random, text};
 use crate::adoption_fs::{StagedFile, mkdir, parent};
+use crate::private_access::is_own;
 use crate::python_json::Value;
 use std::{
     fs,
     io::{self, Read, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
 };
 
@@ -18,7 +18,7 @@ const LONGEST: usize = 2047;
 
 /// What happened to the file, for the result of an apply. A fault is no reason to undo one.
 pub fn publish(user: &Path, home: &Path) -> Value {
-    let account = crate::account_home::get();
+    let account = crate::account_profile::cli::account_home();
     let account = account.and_then(|home| home.canonicalize().ok());
     let outcome = match account {
         None => Err("account-home-unavailable"),
@@ -38,7 +38,7 @@ fn console(home: &Path) -> bool {
         && crate::adoption_fs::is_executable(&path)
 }
 fn write(account: &Path, home: &Path) -> Result<&'static str, &'static str> {
-    let bytes = home.as_os_str().as_bytes();
+    let bytes = home.as_os_str().as_encoded_bytes();
     let plain = |part: &[u8]| !matches!(part, b"" | b"." | b"..");
     let parts = bytes.strip_prefix(b"/");
     if bytes.len() > LONGEST
@@ -57,20 +57,18 @@ fn write(account: &Path, home: &Path) -> Result<&'static str, &'static str> {
         }
         let folder = account.join(FOLDERS[2]);
         let path = folder.join(NAME);
-        let own = |info: &fs::Metadata| {
-            let user = crate::guard_record_identity::uids().map(|(real, _)| real);
+        let own = |file: &fs::File| {
             let other = || io::Error::from(io::ErrorKind::PermissionDenied);
-            (Some(info.uid()) == user).then_some(()).ok_or_else(other)
+            is_own(file).then_some(()).ok_or_else(other)
         };
         let held = parent(account, &path)?;
-        own(&held.directory.metadata()?)?;
+        own(&held.directory)?;
         match held.open_file() {
             Err(error) if error.kind() == io::ErrorKind::NotFound => (),
             file => {
                 let file = file?;
-                let info = file.metadata()?;
-                own(&info)?;
-                if !info.is_file() {
+                own(&file)?;
+                if !file.metadata()?.is_file() {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
                 let mut found = Vec::new();
@@ -90,11 +88,11 @@ fn write(account: &Path, home: &Path) -> Result<&'static str, &'static str> {
     replace().map_err(|_| "pointer-unwritable")
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
     use std::path::PathBuf;
 
     struct Account {

@@ -10,6 +10,7 @@ use super::files::{refused, rows, same};
 use super::install;
 use super::older::form;
 use super::reader::{Reader, found, identity};
+use super::system::Identity;
 use crate::mir_cli::bootstrap::{Error, Host};
 use crate::python_json::Value;
 use std::path::PathBuf;
@@ -18,7 +19,7 @@ use std::path::PathBuf;
 pub struct Undo {
     pub backup: PathBuf,
     /// The provider of before, when there was one.
-    pub provider: Option<(u64, u64)>,
+    pub provider: Option<Identity>,
     pub receipt: Value,
     /// The agents that leave the project because only the provider keeps them now.
     pub given: Vec<String>,
@@ -37,7 +38,7 @@ impl Undo {
     pub fn run(
         &self,
         at: &Reader,
-        project: Option<(u64, u64)>,
+        project: Option<Identity>,
         disk: &mut Disk<impl Host>,
     ) -> Vec<String> {
         let mut faults = Vec::new();
