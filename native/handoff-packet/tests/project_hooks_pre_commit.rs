@@ -2,10 +2,11 @@
 #![cfg(unix)]
 #[path = "../src/digest.rs"]
 mod digest;
-use frozen::executable;
 #[path = "support/replay.rs"]
 #[allow(dead_code)]
 mod frozen;
+#[path = "support/login_shell.rs"]
+mod login_shell;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -75,12 +76,6 @@ fn assert_native(record: &Value) {
             .unwrap(),
         );
     }
-    // Login profiles may use run-parts even with this restricted PATH.
-    // Do not execute ambient profile snippets in the isolated fixture.
-    use std::os::unix::fs::PermissionsExt;
-    let startup = root.join("tools/run-parts");
-    executable::write(&startup, "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(&startup, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
         root.join("home/.bash_profile"),
         format!("export PATH='{}'\n", root.join("tools").display()),
@@ -100,6 +95,8 @@ fn assert_native(record: &Value) {
         .cloned()
         .collect();
     let label = record["id"].as_str().unwrap();
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    let stderr = login_shell::without_start_files(&stderr);
     assert_eq!(
         result.status.code(),
         record["expected"]["exit"].as_i64().map(|n| n as i32),
@@ -111,7 +108,7 @@ fn assert_native(record: &Value) {
         "{label} stdout"
     );
     assert_eq!(
-        frozen::transform(result.stderr, root, false),
+        frozen::transform(stderr.into_bytes(), root, false),
         frozen::decode(&record["expected"]["stderr"]),
         "{label} stderr"
     );

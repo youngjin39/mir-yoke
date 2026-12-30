@@ -57,7 +57,9 @@ pub fn commit(root: &Path) {
         &["commit", "-qm", "kettle"],
     ] {
         let mut git = program("git", root);
-        git.args(argv).envs(who.concat());
+        // Else Git tidies up in the background after a commit, and a test sees its lock come and go.
+        git.args(["-c", "maintenance.auto=false"]).args(argv);
+        git.envs(who.concat());
         assert!(git.status().unwrap().success(), "{argv:?}");
     }
 }

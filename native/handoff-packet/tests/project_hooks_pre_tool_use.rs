@@ -8,6 +8,8 @@ mod digest;
 mod executable;
 #[path = "support/guard_answer.rs"]
 mod guard_answer;
+#[path = "support/login_shell.rs"]
+mod login_shell;
 #[path = "support/shared_program.rs"]
 mod shared_program;
 #[path = "support/umask.rs"]
@@ -431,6 +433,7 @@ fn run_case(case: &Case, shell: bool, forbid_grep: bool) -> Expected {
         .unwrap();
     assert!(!marker.exists(), "{}: grep marker appeared", case.id);
     let stderr = String::from_utf8(output.stderr).unwrap();
+    let stderr = login_shell::without_start_files(&stderr);
     let stderr = if shell {
         &stderr
     } else {
