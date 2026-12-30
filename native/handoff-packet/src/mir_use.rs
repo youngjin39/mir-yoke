@@ -37,6 +37,7 @@ fn console(command: &str) -> Vec<String> {
     if !command.contains("mir") {
         return used;
     }
+    // It only counts, so a text that was not read to its end loses a name and no more.
     let _ = starts(command, (), |start, ()| {
         let known = start.args.first().filter(|_| start.name == "mir");
         if let Some(name) = known.filter(|name| SUBCOMMANDS.contains(&name.as_str())) {

@@ -19,8 +19,22 @@ const OPERATORS: &[&str] = &[
 ];
 const BOUNDARIES: &[&str] = &[";", "&", "&&", "|", "||", "(", ")", "\n"];
 pub const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
-/// How deep quoted substitutions can stand in each other; deeper ones are not read.
+/// How deep quoted substitutions can stand in each other. At a deeper one the reader stops.
 const DEPTH: usize = 12;
+
+/// Why `starts` did not read a text to its end. What it left out can start anything.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Stop {
+    /// The texts in the text are too long together.
+    Long,
+    /// Quoted substitutions stand deeper in each other than `DEPTH`.
+    Deep,
+}
+
+/// For a gate that refuses what `starts` finds: a text that was not read to its end counts as found.
+pub fn may_start(found: Result<Option<bool>, Stop>) -> bool {
+    matches!(found, Ok(Some(true)) | Err(_))
+}
 
 /// One start of a program.
 pub struct Start<'a> {
@@ -441,7 +455,7 @@ pub fn forces_protected(root: &Path, command: &str, protected: impl Fn(&str) -> 
         }
         checked_out(&git_folder(start, words, folder)).is_some_and(|v| protected(&v))
     });
-    found == Some(true)
+    may_start(found)
 }
 
 /// The programs that only print or read, whatever their words are.
@@ -688,7 +702,7 @@ pub fn cleans(folder: &Path, command: &str, takes: impl Fn(&[PathBuf], &[&str]) 
         let targets: Vec<_> = targets.iter().map(|v| folder.join(v)).collect();
         takes(&targets, &kept)
     });
-    found == Some(true)
+    may_start(found)
 }
 
 /// Whether a `git clean` takes an `.env` away: the values in it are nowhere else.
@@ -782,7 +796,7 @@ pub fn git<'a>(name: &str, args: &'a [String]) -> &'a [String] {
 }
 
 /// Whether the command starts the program: `starts` for one search.
-pub fn runs(command: &str, search: Search) -> Option<bool> {
+pub fn runs(command: &str, search: Search) -> Result<Option<bool>, Stop> {
     starts(command, (), |start, ()| {
         search.finds(start.name, start.args)
     })
@@ -796,7 +810,7 @@ pub fn without_json_tool(text: &str) -> String {
 
 /// Shows `see` every start of a program, until it answers `true`: also in a substitution, in a text
 /// that a shell, `eval` or `trap` runs, and behind a program that starts another one. `None` when a
-/// quote is not closed.
+/// quote is not closed, and an error when it stopped before the end and `see` answered no `true` so far.
 ///
 /// The starts come in the order in which Bash runs them. `state` is what the gate knows of the
 /// shell; a shell in the command works on a copy of it.
@@ -804,9 +818,19 @@ pub fn starts<S: Clone>(
     command: &str,
     state: S,
     see: impl FnMut(&Start, &mut S) -> bool,
-) -> Option<bool> {
+) -> Result<Option<bool>, Stop> {
     let left = command.len().saturating_mul(4).saturating_add(1 << 16);
-    Reader { see, state, left }.text(command).ok()
+    let mut reader = Reader {
+        see,
+        state,
+        left,
+        stop: None,
+    };
+    let found = reader.text(command).ok();
+    match reader.stop {
+        Some(stop) if found != Some(true) => Err(stop),
+        _ => Ok(found),
+    }
 }
 
 /// The command without the words that it only carries: a text for `echo`, a pattern for `grep`, a
@@ -1476,11 +1500,13 @@ struct Reader<S, F> {
     /// How many bytes of texts in texts may still be read. An ordinary command needs a small part;
     /// the limit keeps a built one from taking minutes or the whole stack.
     left: usize,
+    stop: Option<Stop>,
 }
 
 impl<S: Clone, F: FnMut(&Start, &mut S) -> bool> Reader<S, F> {
     fn text(&mut self, command: &str) -> Result<bool, ()> {
         let mut read = read(command);
+        self.stop = self.stop.or(read.closed.stop());
         // The text of a heredoc comes last in its line, but it belongs to its command.
         read.inner.sort_by_key(|(at, _)| *at);
         let mut inner = read.inner.into_iter().peekable();
@@ -1530,7 +1556,9 @@ impl<S: Clone, F: FnMut(&Start, &mut S) -> bool> Reader<S, F> {
             Inner::Commands(text) if self.has_room(&text) => self.text(&text),
             Inner::Data(text) if self.has_room(&text) => {
                 let mut read = Ok(false);
-                for text in substitutions(&text) {
+                let (texts, closed) = substitutions(&text);
+                self.stop = self.stop.or(closed.stop());
+                for text in texts {
                     match self.inner(text) {
                         Ok(false) => {}
                         Ok(true) => return Ok(true),
@@ -1548,6 +1576,9 @@ impl<S: Clone, F: FnMut(&Start, &mut S) -> bool> Reader<S, F> {
     fn has_room(&mut self, text: &str) -> bool {
         let left = self.left.checked_sub(text.len());
         self.left = left.unwrap_or(0);
+        if left.is_none() {
+            self.stop = Some(Stop::Long);
+        }
         left.is_some()
     }
 
@@ -1955,6 +1986,23 @@ struct Read {
     /// Each with the place of its word in the tokens.
     inner: Vec<(usize, Inner)>,
     complete: bool,
+    closed: Closed,
+}
+
+/// Whether each `$(` so far has its end. Behind one without it every further search would run to the
+/// end of the text, too.
+#[derive(Clone, Copy, PartialEq)]
+enum Closed {
+    Yes,
+    No,
+    /// The search for the end stopped at `DEPTH`.
+    TooDeep,
+}
+
+impl Closed {
+    fn stop(self) -> Option<Stop> {
+        (self == Self::TooDeep).then_some(Stop::Deep)
+    }
 }
 
 struct Label {
@@ -1969,13 +2017,12 @@ fn read(command: &str) -> Read {
         tokens: Vec::new(),
         inner: Vec::new(),
         complete: false,
+        closed: Closed::Yes,
     };
     let mut word: Option<String> = None;
     // The heredocs of this line, with the place of their text in the tokens.
     let mut labels: Vec<(usize, Label)> = Vec::new();
     let mut arithmetic = false;
-    // Behind a `$(` without its end every further search would run to the end of the text, too.
-    let mut closed = true;
     let mut i = 0;
     while let Some(&c) = chars.get(i) {
         let next = chars.get(i + 1).copied();
@@ -2021,7 +2068,7 @@ fn read(command: &str) -> Read {
                             word.push(next);
                         }
                         i += 2;
-                    } else if let Some((inner, end)) = substitution(&chars, i, &mut closed) {
+                    } else if let Some((inner, end)) = substitution(&chars, i, &mut out.closed) {
                         // The text stays a part of the word: `bash -c` can run it.
                         word.extend(&chars[i..end]);
                         out.inner.push((out.tokens.len(), inner));
@@ -2039,7 +2086,7 @@ fn read(command: &str) -> Read {
                 i += 1;
             }
             _ => {
-                if let Some((inner, end)) = substitution(&chars, i, &mut closed) {
+                if let Some((inner, end)) = substitution(&chars, i, &mut out.closed) {
                     // One word stands for what it writes. The folder of the shell keeps its name.
                     let text: String = chars[i..end].iter().collect();
                     let known = HERE.contains(&text.as_str());
@@ -2160,7 +2207,7 @@ fn ansi(text: &[char], word: &mut String) {
 }
 
 /// The substitution that begins at `i`: its text, and the place behind it.
-fn substitution(chars: &[char], i: usize, closed: &mut bool) -> Option<(Inner, usize)> {
+fn substitution(chars: &[char], i: usize, closed: &mut Closed) -> Option<(Inner, usize)> {
     if chars[i] == '`' {
         let mut text = String::new();
         let mut end = i + 1;
@@ -2180,11 +2227,16 @@ fn substitution(chars: &[char], i: usize, closed: &mut bool) -> Option<(Inner, u
             end += 1;
         }
     }
-    if !*closed || chars[i] != '$' || chars.get(i + 1) != Some(&'(') {
+    if *closed != Closed::Yes || chars[i] != '$' || chars.get(i + 1) != Some(&'(') {
         return None;
     }
-    let Some(end) = closing(chars, i + 2, 0) else {
-        *closed = false;
+    let mut too_deep = false;
+    let Some(end) = closing(chars, i + 2, 0, &mut too_deep) else {
+        *closed = if too_deep {
+            Closed::TooDeep
+        } else {
+            Closed::No
+        };
         return None;
     };
     let inner: String = chars[i + 2..end - 1].iter().collect();
@@ -2206,11 +2258,11 @@ fn arithmetic(inner: &str) -> bool {
         })
 }
 
-/// The substitutions in a text that is no command itself.
-fn substitutions(text: &str) -> Vec<Inner> {
+/// The substitutions in a text that is no command itself, and whether each has its end.
+fn substitutions(text: &str) -> (Vec<Inner>, Closed) {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
-    let mut closed = true;
+    let mut closed = Closed::Yes;
     let mut i = 0;
     while i < chars.len() {
         if chars[i] == '\\' {
@@ -2222,12 +2274,13 @@ fn substitutions(text: &str) -> Vec<Inner> {
             i += 1;
         }
     }
-    out
+    (out, closed)
 }
 
 /// The place behind the `)` of a `$(` whose text begins at `i`.
-fn closing(chars: &[char], mut i: usize, depth: usize) -> Option<usize> {
+fn closing(chars: &[char], mut i: usize, depth: usize, too_deep: &mut bool) -> Option<usize> {
     if depth > DEPTH {
+        *too_deep = true;
         return None;
     }
     let mut labels = Vec::new();
@@ -2247,7 +2300,9 @@ fn closing(chars: &[char], mut i: usize, depth: usize) -> Option<usize> {
                 while i < chars.len() && !quotes_end(chars, i, &mut braces) {
                     i = match chars[i] {
                         '\\' => i + 2,
-                        '$' if chars.get(i + 1) == Some(&'(') => closing(chars, i + 2, depth + 1)?,
+                        '$' if chars.get(i + 1) == Some(&'(') => {
+                            closing(chars, i + 2, depth + 1, too_deep)?
+                        }
                         _ => i + 1,
                     };
                 }
@@ -2599,7 +2654,7 @@ mod tests {
                 ("rm x", Search::Program(&["shred", "rm"])),
             ] {
                 let command = row.replace('%', program);
-                assert_eq!(runs(&command, search), expected, "{command}");
+                assert_eq!(runs(&command, search), Ok(expected), "{command}");
             }
         }
     }
@@ -2657,8 +2712,8 @@ mod tests {
             "bash -c $'true\\n%'",
         ];
         all(&rows, Some(true));
-        assert_eq!(runs("gh pr \"m\\erge\"", Search::Merge), Some(false));
-        assert_eq!(runs("g'h' \"p\"r m\\erge", Search::Merge), Some(true));
+        assert_eq!(runs("gh pr \"m\\erge\"", Search::Merge), Ok(Some(false)));
+        assert_eq!(runs("g'h' \"p\"r m\\erge", Search::Merge), Ok(Some(true)));
     }
 
     #[test]
@@ -3067,14 +3122,14 @@ mod tests {
             ("ls rm", Search::Program(&["rm"]), false),
             ("rm=1 ls", Search::Program(&["rm"]), false),
         ] {
-            assert_eq!(runs(command, search), Some(expected), "{command}");
+            assert_eq!(runs(command, search), Ok(Some(expected)), "{command}");
         }
     }
 
     /// What a gate sees of a command, one start behind the other.
     fn seen(command: &str) -> Vec<String> {
         let mut out = Vec::new();
-        starts(command, (), |start, ()| {
+        let _ = starts(command, (), |start, ()| {
             let (own, rest) = start.args.split_at(start.own);
             let mut line = format!("{}{own:?}{rest:?}", start.name).replace('"', "");
             if start.script {
@@ -3169,7 +3224,7 @@ mod tests {
                 *loaded |= start.name == "load";
                 *loaded && start.name == "use"
             });
-            assert_eq!(found, Some(expected), "{command}");
+            assert_eq!(found, Ok(Some(expected)), "{command}");
         }
     }
 
@@ -3228,7 +3283,11 @@ mod tests {
             ("echo rm -rf /a", false),
             ("git commit -m 'rm -rf /a'", false),
         ] {
-            assert_eq!(runs(command, Search::Removal), Some(expected), "{command}");
+            assert_eq!(
+                runs(command, Search::Removal),
+                Ok(Some(expected)),
+                "{command}"
+            );
         }
     }
 
@@ -3258,7 +3317,11 @@ mod tests {
             ("git config --get core.hooksPath", false),
             ("git commit -m 'core.hooksPath= /dev/null'", false),
         ] {
-            assert_eq!(runs(command, Search::NoVerify), Some(expected), "{command}");
+            assert_eq!(
+                runs(command, Search::NoVerify),
+                Ok(Some(expected)),
+                "{command}"
+            );
         }
     }
 
@@ -3397,17 +3460,56 @@ mod tests {
             ("git rebase --onto x main~2", Search::Rebase, true),
             ("git rebase maintenance", Search::Rebase, false),
         ] {
-            assert_eq!(runs(command, search), Some(expected), "{command}");
+            assert_eq!(runs(command, search), Ok(Some(expected)), "{command}");
         }
     }
 
     // Without the limit a deep text could need the whole stack.
     #[test]
     fn texts_in_texts_have_a_limit() {
-        for (depth, expected) in [(100, true), (3_000, false)] {
+        for (depth, expected) in [(100, Ok(Some(true))), (3_000, Err(Stop::Long))] {
             let command = "eval ".repeat(depth) + "rm x";
-            assert_eq!(runs(&command, Search::Program(&["rm"])), Some(expected));
+            assert_eq!(runs(&command, Search::Program(&["rm"])), expected);
         }
+        // What was found before the limit stays found, and a heredoc that goes through many pipes counts.
+        let piped = format!(
+            "cat <<'E'{}\n{}\nE\n",
+            " | cat".repeat(30),
+            "a b\n".repeat(20_000)
+        );
+        let rm = Search::Program(&["rm"]);
+        assert_eq!(runs(&piped, rm), Err(Stop::Long));
+        assert_eq!(runs(&format!("rm x; {piped}"), rm), Ok(Some(true)));
+        assert!(may_start(runs(&piped, rm)) && !may_start(runs("ls", rm)));
+    }
+
+    // `"$(` in `"$(`: the one in `DEPTH` others is read, the next one is named, also in a heredoc.
+    #[test]
+    fn a_substitution_that_stands_too_deep_is_named() {
+        let within = |depth: usize| {
+            let (open, close) = ("echo \"$(".repeat(depth), ")\"".repeat(depth));
+            format!("echo \"$({open}rm x{close})\"")
+        };
+        let rm = Search::Program(&["rm"]);
+        for command in [
+            within(DEPTH),
+            format!("cat <<E\n$({})\nE", within(DEPTH - 1)),
+        ] {
+            assert_eq!(runs(&command, rm), Ok(Some(true)), "{command}");
+        }
+        for command in [
+            within(DEPTH + 1),
+            within(DEPTH + 2),
+            format!("ls; {}", within(DEPTH + 1)),
+            format!("cat <<E\n$({})\nE", within(DEPTH)),
+            format!("bash -c '{}'", within(DEPTH + 1)),
+        ] {
+            assert!(may_start(runs(&command, rm)), "{command}");
+            let all = starts(&command, (), |_, ()| false);
+            assert_eq!(all, Err(Stop::Deep), "{command}");
+        }
+        // A quote without its end is another answer.
+        assert_eq!(runs("echo \"$(rm", rm), Ok(None));
     }
 
     // Every text is read in one pass and the texts in it have a limit, so no command holds a gate up.

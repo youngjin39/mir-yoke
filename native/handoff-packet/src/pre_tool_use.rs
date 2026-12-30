@@ -1,7 +1,7 @@
 //! Native input-stage policy. Unknown payload fields are tolerated, as in jq.
 #![forbid(unsafe_code)]
 use handoff_packet::{
-    hook_shell::{Reading, System, Unread},
+    hook_shell::{Reading, System},
     invocation_log,
     plugin_declaration::PluginDeclaration,
     plugin_pre_tool_entry::{
@@ -12,8 +12,8 @@ use handoff_packet::{
     power_read::STATE,
     project_path::{below, canonical, clean},
     shell_read::{
-        READERS, Search, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here,
-        reaches, rebases_topic, runs, starts, without_carried, without_json_tool,
+        READERS, Search, Stop, can_be, cleans, cleans_env, follows_cd, forces_protected, from_here,
+        may_start, reaches, rebases_topic, runs, starts, without_carried, without_json_tool,
     },
     windows_path,
 };
@@ -391,7 +391,7 @@ fn removes_state(command: &str) -> bool {
                     || v.split('/').next().is_some_and(|v| can_be(v, "secrets"))
             })
     });
-    found == Some(true)
+    may_start(found)
 }
 /// Whether `rm` takes the memory database of the project away, from whatever folder.
 fn removes_memory(root: &Path, folder: &Path, command: &str) -> bool {
@@ -417,7 +417,7 @@ fn removes_memory(root: &Path, folder: &Path, command: &str) -> bool {
                 files.iter().any(|v| reaches(folder, v, &file, whole))
             })
     });
-    found == Some(true)
+    may_start(found)
 }
 /// Whether a `git clean` takes the memory database of the project away. Git ignores that file, so
 /// `-x` and `-X` delete it, and no commit holds it.
@@ -471,7 +471,7 @@ fn without_left_out(command: &str) -> String {
         let does = |v: &String| acts.iter().any(|act| v.starts_with(act));
         start.args.iter().any(does)
     });
-    if acts != Some(false) || !searches {
+    if acts != Ok(Some(false)) || !searches {
         return command.into();
     }
     let place = r#"-i?(?:path|wholename|name)\s+(?:'[^']*'|"[^"$`]*"|[^\s;&|<>()'"$`]+)"#;
@@ -852,17 +852,17 @@ fn policy(
             return Err(block(
                 SCREENING,
                 match why {
-                    Unread::Deep => {
-                        "A text stands so deep in other texts that the guard did not read it. Start its commands without the shells around them."
+                    Stop::Deep => {
+                        "A text stands so deep in other texts that the guard did not read it. Start its commands without the shells or the `$(...)` around them."
                     }
-                    Unread::Long => {
+                    Stop::Long => {
                         "With its variables, and with the texts that it hands to other shells and programs, this command is too long for the guard, which did not read it to its end. Write the long text into a file with the Write tool, or make several commands of it."
                     }
                 },
             ));
         }
         let command = &*read.bash;
-        let finds = |search| read.forms().any(|v| runs(v, search) == Some(true));
+        let finds = |search| read.forms().any(|v| may_start(runs(v, search)));
         // The rules for the raw text do not see a word that the command only carries.
         let text = without_carried(command).unwrap_or_else(|| command.to_owned());
         let text = &*without_json_tool(&text);
@@ -975,14 +975,14 @@ fn policy(
             ));
         }
         match runs(command, Search::CodexExec) {
-            Some(false) if !finds(Search::CodexExec) => (),
-            Some(_) => {
+            Ok(Some(false)) if !finds(Search::CodexExec) => (),
+            Ok(Some(_)) => {
                 return Err(block(
                     "codex-exec",
                     "raw codex exec/e is banned: start Codex from the Main's own shell with the companion script of the Codex plugin (codex-companion.mjs task)",
                 ));
             }
-            None => return Err(block(SCREENING, "Bash command screening failed")),
+            Ok(None) | Err(_) => return Err(block(SCREENING, "Bash command screening failed")),
         }
         if enabled("MIR_PRE_COMMIT_VERIFY")
             && safety(
@@ -1806,7 +1806,15 @@ mod windows_tests {
         }
         // What the guard did not read does not pass.
         let long = "x".repeat(60_000);
+        let deep = |shells: usize| {
+            let (open, close) = ("echo \"$(".repeat(shells), ")\"".repeat(shells));
+            format!("{open}ls{close}")
+        };
+        if refuses("Bash", false, &deep(13)) {
+            wrong.push("a depth that is read".into());
+        }
         let unread = [
+            ("Bash", deep(14)),
             (
                 "Bash",
                 format!("cat <<'E'{}\n{long}\nE", " | cat".repeat(30)),
@@ -1818,7 +1826,7 @@ mod windows_tests {
         ];
         for (tool, command) in unread {
             if !refuses(tool, false, &command) {
-                wrong.push(format!("too long, {tool}"));
+                wrong.push(format!("too long or too deep, {tool}"));
             }
         }
         assert!(
