@@ -3389,7 +3389,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "945277800bb5aff86b3c564c1e02e6f70ea397e418d46327305e9154f2b0bb2d"
+      "sha256": "d2f695dfe7847dc752334827776098e5c77cee5f0364880855226b61fa1feffa"
     },
     {
       "classification": "reference",
@@ -4211,7 +4211,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/hook_shell.rs",
-      "sha256": "1755fafe0561677059f583e3bbfb840e164bf32229f4a0b9823862e28fc0efbe"
+      "sha256": "da2072c90dac2f59b63fb3b5c986830b2aa86f5f7de4f1bafb2b557c03f840f4"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5219,7 +5219,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/pre_tool_use.rs",
-      "sha256": "487ae1039d3afe163de56204c0747c21f49b717ebb2a031f513450280c4839f3"
+      "sha256": "2ad08dbe87bdfb6c18c92b6106e24275f44c1faead6aa07c8cfa5702a58c36f2"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5573,7 +5573,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/windows_path.rs",
-      "sha256": "5236620379e78e45fa06885825bc2da8296cc7fd1073b56091334239652bf88b"
+      "sha256": "328b90516ffa80fa0339b955099f759c11e6482f7c6f2d4a536ebc57652a9972"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12323,13 +12323,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/windows_truth.rs",
-      "sha256": "e4f1ec8cf865c2e633419014965615d403b98c9560812362e2fd1b4edc826a0f"
+      "sha256": "f1d7a8a8e4f3f24c2fc13fe9cfb1f82de45ece2df323fd263329d7fab92ec4f6"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/windows_truth/commands.json",
-      "sha256": "90898201b3653f24010c472c869e9de7fbe2e46fd8b8086649ac2af28dd9c059"
+      "sha256": "a344a247db060ac21338c95ff051e496e936bd6f939165cb93d7d8b7c98d406f"
     },
     {
       "classification": "template-maintainer-tool",

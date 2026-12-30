@@ -1371,7 +1371,8 @@ fn rules(
     let started = Instant::now();
     let mut output = String::new();
     let mut used = Vec::new();
-    let reading = Reading::here();
+    let mut reading = Reading::here();
+    reading.places.project = root.to_string_lossy().into_owned();
     let (code, reason) = match policy(
         root,
         default_cwd,

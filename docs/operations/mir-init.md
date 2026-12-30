@@ -432,6 +432,8 @@ by its words.
 
 A path counts under every name that Windows has for it: `C:\a`, `C:/a`, `/c/a`, `\\?\C:\a`, a short name such
 as `PROGRA~1`, another letter case, `~`, `$HOME`, `%USERPROFILE%` and `$env:USERPROFILE`.
+A forced removal inside the project may name its target as `C:\a\build`. In the form `/c/a/build` it is refused, as an
+absolute path is on macOS.
 
 ### The check at the end of large work
 

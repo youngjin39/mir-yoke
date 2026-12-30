@@ -165,6 +165,7 @@ fn git_bash(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shell_read::{Search, runs};
 
     #[test]
     fn client_tool_and_system_name_the_shell() {
@@ -180,6 +181,45 @@ mod tests {
             ("bash", Windows, false, None),
         ] {
             assert_eq!(shell_of(tool, system, codex), shell, "{tool} {system:?}");
+        }
+    }
+
+    #[test]
+    fn a_removal_by_its_full_name_is_judged_by_its_place() {
+        let places = Places {
+            home: "C:/People/me".into(),
+            temp: "C:/People/me/AppData/Local/Temp".into(),
+            project: r"C:\work\p".into(),
+        };
+        let reading = Reading {
+            system: System::Windows,
+            codex: false,
+            places,
+        };
+        for (command, refused) in [
+            (r"Remove-Item -Recurse -Force 'C:\work\p\build'", false),
+            (r"Remove-Item -Recurse -Force c:/WORK/p/docs/old", false),
+            (r"Remove-Item -Recurse -Force 'C:\work\p'", true),
+            (r"Remove-Item -Recurse -Force 'C:\work\p\*'", true),
+            (r"Remove-Item -Recurse -Force 'C:\work\p\.git'", true),
+            (r"Remove-Item -Recurse -Force 'C:\work\p\.mir'", true),
+            (r"Remove-Item -Recurse -Force 'C:\work\p\..\q'", true),
+            (r"Remove-Item -Recurse -Force 'C:\work\pq'", true),
+            (r"Remove-Item -Recurse -Force ~\Documents", true),
+            (
+                "$d = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()); ri -r -fo $d",
+                false,
+            ),
+            ("$d = Join-Path $env:TEMP (New-Guid); ri -r -fo $d", false),
+            (
+                "$d = Join-Path $env:USERPROFILE (New-Guid); ri -r -fo $d",
+                true,
+            ),
+            ("$d = Join-Path $env:TEMP \"../$x\"; ri -r -fo $d", true),
+        ] {
+            let text = reading.text("PowerShell", command).unwrap();
+            let found = text.forms().any(|v| runs(v, Search::Removal) == Some(true));
+            assert_eq!(found, refused, "{command}: {text:?}");
         }
     }
 

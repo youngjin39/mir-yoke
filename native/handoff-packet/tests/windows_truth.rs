@@ -295,7 +295,8 @@ mod really {
     const LIMIT: Duration = Duration::from_secs(60);
     const NOT_RUN: &str = "not run";
 
-    /// The shells of a tool with the words in front of a command.
+    /// The shells of a tool with the words in front of a command. Bash reads the command from a variable:
+    /// from a program of Windows it gets a doubled `\` in an argument as one.
     fn shells(tool: &str) -> Vec<(PathBuf, Vec<&'static str>)> {
         let words = vec![
             "-NoProfile",
@@ -305,7 +306,8 @@ mod really {
             "-Command",
         ];
         if tool == "Bash" {
-            return vec![(handoff_packet::hook_shell::bash(), vec!["-c"])];
+            let bash = handoff_packet::hook_shell::bash();
+            return vec![(bash, vec!["-c", "eval \"$TRUTH\""])];
         }
         let shell = |name: &str| (PathBuf::from(name), words.clone());
         vec![shell("powershell.exe"), shell("pwsh.exe")]
@@ -317,7 +319,8 @@ mod really {
         let mut start = command(&shell.0, world);
         let out = fs::File::create(&said).unwrap();
         start.stdout(out.try_clone().unwrap()).stderr(out);
-        let mut child = start.args(&shell.1).arg(text).spawn().unwrap();
+        let start = start.args(&shell.1).env("TRUTH", text);
+        let mut child = start.arg(text).spawn().unwrap();
         let end = Instant::now() + LIMIT;
         while child.try_wait().unwrap().is_none() {
             if Instant::now() > end {

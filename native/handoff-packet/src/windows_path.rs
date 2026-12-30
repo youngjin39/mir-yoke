@@ -13,6 +13,8 @@ use std::{
 pub struct Places {
     pub home: String,
     pub temp: String,
+    /// The project of the session, when the caller knows it.
+    pub project: String,
 }
 
 impl Places {
@@ -25,7 +27,18 @@ impl Places {
         Self {
             home: value(&["USERPROFILE", "HOME"]),
             temp: value(&["TEMP", "TMP"]),
+            project: String::new(),
         }
+    }
+
+    /// The part of an absolute path below the project. A folder that holds the home folder is no project.
+    fn in_project(&self, path: &str) -> Option<String> {
+        let project = absolute(&self.project, self)?;
+        let project = project.trim_end_matches('/');
+        if below(project, &format!("{}/.", self.home)).is_some() {
+            return None;
+        }
+        below(project, path).filter(|rest| !rest.is_empty())
     }
 
     /// What a variable stands for, whose name is in small letters.
@@ -227,8 +240,9 @@ pub fn quoted(word: &str) -> String {
 /// The starts of a Bash text once more, each with the plain name of its program and with each path
 /// in one spelling, for the rules that look at the words of a program. The first text has a drive as
 /// `C:/a`, which the file system knows; the second one as `/c/a`, so that a rule for an absolute
-/// path holds, and the folder `Temp` as `tmp`, which such a rule lets go. The names behind `rm` are
-/// in small letters, as the rules have them.
+/// path holds, and the folder `Temp` as `tmp`, which such a rule lets go. There `rm` has a path of
+/// the project as the project names it: `rm -rf C:/work/p/build` is `rm -rf build`. The names
+/// behind `rm` are in small letters, as the rules have them.
 pub fn spelled(command: &str, places: &Places) -> [String; 2] {
     let mut texts = [String::new(), String::new()];
     let _ = starts(command, (), |start, ()| {
@@ -242,6 +256,10 @@ pub fn spelled(command: &str, places: &Places) -> [String; 2] {
                 } else {
                     spelled_word(word, places, rooted == 1)
                 };
+                let inside = (rooted == 1 && name == "rm")
+                    .then(|| places.in_project(&absolute(&word, places)?))
+                    .flatten();
+                let word = inside.unwrap_or(word);
                 // Windows finds `.ENV` as `.env`.
                 let word = if name == "rm" {
                     word.to_lowercase()
@@ -277,6 +295,14 @@ fn spelled_word(word: &str, places: &Places, rooted: bool) -> String {
     if !rooted {
         return path;
     }
+    // A name that only the run knows, below the temporary folder: the rules of Bash let it go by the
+    // variable in front.
+    if let Some((name, rest)) = variable(word)
+        && ["temp", "tmp", "tmpdir"].contains(&&*name)
+        && rest.contains('$')
+    {
+        return format!("$TMPDIR{}", plain(rest));
+    }
     let mut parts: Vec<_> = path.split('/').collect();
     let drive = parts[0].strip_suffix(':').map(str::to_ascii_lowercase);
     for part in &mut parts {
@@ -298,6 +324,7 @@ mod tests {
         Places {
             home: "C:/People/me".into(),
             temp: "C:/People/me/AppData/Local/Temp".into(),
+            project: r"C:\Work\p".into(),
         }
     }
 
@@ -377,6 +404,27 @@ mod tests {
         assert_eq!(without_prefix(r"C:\a"), None);
     }
 
+    /// A session in the home folder, or above it, may not remove what lies there by its full name.
+    #[test]
+    fn a_folder_that_holds_the_home_folder_is_no_project() {
+        for (project, inside) in [
+            ("C:/People", None),
+            (r"C:\People\ME", None),
+            ("C:/", None),
+            ("", None),
+            ("C:/People/me/work", None),
+            ("C:/People/me/Documents", Some("x")),
+        ] {
+            let project = project.into();
+            let places = Places {
+                project,
+                ..places()
+            };
+            let found = places.in_project("C:/People/me/Documents/x");
+            assert_eq!(found.as_deref(), inside, "{}", places.project);
+        }
+    }
+
     /// The rules of Bash see one spelling of a program and its places.
     #[test]
     fn a_command_is_spelled_for_the_rules() {
@@ -405,6 +453,16 @@ mod tests {
                 r"RM.EXE -Rf .ENV && git -C Sub status",
                 "rm -rf .env\ngit -C Sub status\n",
                 "rm -rf .env\ngit -C Sub status\n",
+            ),
+            (
+                r"rm -rf 'c:\work\P\Build' /c/work/p/.git C:/work/p C:/work/p/../q C:/work/pq",
+                "rm -rf c:/work/p/build c:/work/p/.git c:/work/p c:/work/p/../q c:/work/pq\n",
+                "rm -rf build .git /c/work/p ../q /c/work/pq\n",
+            ),
+            (
+                r#"rm -rf "$TMPDIR/$_value" "$TEMP/$x/../../y""#,
+                "rm -rf 'c:/people/me/appdata/local/temp/$_value' 'c:/people/me/appdata/local/temp/$x/../../y'\n",
+                "rm -rf '$tmpdir/$_value' '$tmpdir/$x/../../y'\n",
             ),
             (
                 r"bash -c 'rm -rf C:/x'",
