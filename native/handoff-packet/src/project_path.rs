@@ -39,7 +39,7 @@ pub fn canonical(path: &Path) -> io::Result<PathBuf> {
 
 /// `C:\a` of `\\?\C:\a`. A path that is too long for the simple form, or a share, keeps its form,
 /// and so does every path of another system.
-fn without_prefix(path: &str) -> Option<String> {
+pub fn without_prefix(path: &str) -> Option<String> {
     let simple = path.strip_prefix(r"\\?\")?;
     (simple.as_bytes().get(1) == Some(&b':') && simple.len() < 248).then(|| simple.to_owned())
 }

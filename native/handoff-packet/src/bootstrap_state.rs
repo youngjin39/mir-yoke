@@ -1,7 +1,7 @@
 //! Version 1 state determination only. The pinned shell remains the caller.
 //! Receipt/manifest objects tolerate unknown fields and use the last duplicate
 //! key, like jq. Shared by state and enforcement without a subprocess hop.
-use crate::project_path::canonical;
+use crate::project_path::{canonical, without_prefix};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::{
@@ -373,11 +373,19 @@ pub fn central_facts_hold(root: &Path, receipt: &Value) -> bool {
     };
     declaration && policy
 }
+/// Until 0.15 a receipt on Windows named the folder with the prefix `\\?\`. It counts until the next
+/// start of a session writes a new one.
+fn same_folder(root: &Path, named: &Value) -> bool {
+    named.as_str().is_some_and(|named| {
+        let simple = without_prefix(named);
+        canonical(root).is_ok_and(|real| real.to_str() == Some(simple.as_deref().unwrap_or(named)))
+    })
+}
 // The receipt names this root and its recorded facts still hold.
 fn central(root: &Path, receipt: &Value) -> bool {
     receipt["schema_version"] == 1
         && !linked(&root.join(".mir"))
-        && canonical(root).is_ok_and(|real| real.to_str() == receipt["project_root"].as_str())
+        && same_folder(root, &receipt["project_root"])
         && central_facts_hold(root, receipt)
 }
 pub fn central_context(root: &Path) -> bool {

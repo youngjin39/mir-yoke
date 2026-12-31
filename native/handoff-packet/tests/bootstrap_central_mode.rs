@@ -160,6 +160,18 @@ fn ready(f: &Fixture) {
     assert_eq!(enforce(f), (String::new(), Some(0)));
 }
 
+/// The form of the writer until 0.15: `\\?\C:\a` on Windows, the plain path elsewhere.
+#[test]
+fn a_receipt_of_an_earlier_release_names_the_folder_in_another_form() {
+    let f = fixture();
+    let mut earlier = receipt(&f, &fs::canonicalize(&f.project).unwrap());
+    write_receipt(&f, &earlier);
+    ready(&f);
+    earlier["project_root"] = json!(fs::canonicalize(&f.base).unwrap());
+    write_receipt(&f, &earlier);
+    invalid_with_hint(&f);
+}
+
 #[test]
 fn central_ready_receipt_passes() {
     // Without and then with a policy, each recorded as the writer records it.
