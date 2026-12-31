@@ -539,7 +539,7 @@ This takes the place of what stands there now:
 $(EARLIER="$WORK/earlier" earlier_text)
   Its packages and its marketplace leave both clients. Its folder stays, and nothing in it is changed; nor is a project.
   A project goes on with what it has of its own: \`mir init guide <folder>\` says what it needs to follow this release.
-  If a step fails or is stopped, that installation comes back. Do not renew it the old way after this: that would undo it.
+  If a step fails or is stopped, that installation comes back. After this its own command refuses, until \`back\` was run.
   Close both clients first.
 "
   elif [ -d "$EARLIER" ]; then

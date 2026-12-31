@@ -60,7 +60,7 @@ bash install.sh --replace
 
 - Close both clients first. Open a new session in each one afterwards, and trust the new hooks there.
 - Keep the earlier folder as long as you want the way back. When it is gone, the plan of `back` says that nothing comes back.
-- Do not update the earlier installation with its own command after this: that takes its place back in the clients.
+- After the replacement the `mir capability` of the earlier version refuses and changes nothing, because the clients hold other packages. After `back` it works again.
 - An earlier checkout that has moved to another commit gives that version back, and `back` says so. Codex installs a
   package switched on: one that was off before is named, so that you can switch it off again.
 - A package that Claude Code holds for one project alone leaves with the marketplace. The plan names it, and `back` installs it there again.

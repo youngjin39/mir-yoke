@@ -216,6 +216,8 @@ jobs:
           tests/test_capability_cli.py
           tests/test_capability_console.py
           tests/test_install_account.py
+          tests/test_install_account_replace.py
+          tests/test_earlier_projects.py
           tests/test_capability_native_artifacts.py
           tests/test_capability_state_checks.py
           tests/test_capability_mcp.py

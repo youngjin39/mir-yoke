@@ -14,10 +14,25 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from support_earlier_install import COMMIT, PACKAGES, STALE, Earlier, archive, client, registered
+from support_earlier_install import (
+    COMMIT,
+    HOOKS,
+    PACKAGES,
+    STALE,
+    Earlier,
+    archive,
+    clean,
+    client,
+    commit,
+    events,
+    installed,
+    matching,
+    pointer,
+    registered,
+    replace,
+    start,
+)
 from support_install_account import WINDOWS, Person, forget_the_trial, publish
-from test_earlier_projects import HOOKS, clean, commit, events, installed, matching, start
-from test_install_account_replace import pointer, replace
 
 CLIENTS = os.environ.get("MIR_REAL_CLIENTS")
 if not CLIENTS:

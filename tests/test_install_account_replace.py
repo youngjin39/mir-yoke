@@ -12,7 +12,17 @@ import time
 from pathlib import Path
 
 import pytest
-from support_earlier_install import COMMIT, PACKAGES, STALE, Earlier, archive, client, registered
+from support_earlier_install import (
+    COMMIT,
+    PACKAGES,
+    STALE,
+    Earlier,
+    archive,
+    client,
+    pointer,
+    registered,
+    replace,
+)
 from support_install_account import BASH, WINDOWS, Person, forget_the_trial, publish
 from support_install_account import person as person
 from support_install_account import release as release
@@ -32,17 +42,6 @@ def earlier(person, tree):
     earlier.enroll(person.home / "Work/One Project")
     earlier.leave_behind()
     return earlier
-
-
-def replace(person: Person, release: Path, *words) -> subprocess.CompletedProcess[str]:
-    words = ("--from", release, "--replace", *words)
-    shown = person.run(release, *words)
-    assert shown.returncode == 3, shown.stderr
-    return person.run(release, *words, "--agreed", shown.stdout.split()[-1])
-
-
-def pointer(person: Person) -> Path:
-    return person.home / ".local/state/mir/capability-home"
 
 
 def share(person: Person) -> Path:
@@ -115,6 +114,10 @@ def test_a_release_takes_the_place_of_0_15_0_and_gives_it_back(person, release, 
         assert pointer(person).read_text().strip() == str(share(person) / "capabilities")
     else:
         assert not pointer(person).exists()
+
+    with pytest.raises(AssertionError, match="enrollment is invalid"):  # its manager stays out
+        earlier.mir("sync", "--profile", "code_app", "--mcp", "--apply", "--project-root", one)
+    assert {name: person.files().get(name) for name in kept} == {n: before[1][n] for n in kept}
 
     # The next release renews it like any other installation, and the way back stays.
     newer = publish(release.parent, "v9.2.0")

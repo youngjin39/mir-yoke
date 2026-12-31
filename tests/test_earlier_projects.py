@@ -8,16 +8,26 @@ runs twice, and what the project has of its own answers as it did before.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
-from support_earlier_install import COMMIT, Earlier, archive, client, commit, kit
+from support_earlier_install import (
+    COMMIT,
+    HOOKS,
+    Earlier,
+    archive,
+    clean,
+    commit,
+    events,
+    installed,
+    kit,
+    matching,
+    start,
+)
 from support_install_account import BASH, WINDOWS, Person, forget_the_trial, publish
 
-HOOKS = ("project-hooks", "handoff-packet", "guard-launcher", "runtime-continuity")
 COPIES = {"0.8.0": "26cf2a4", "0.10.8": "v0.10.8", "0.13.46": "v0.13.46", "0.15.0": COMMIT}
 STATES = (
     *(f"copy of {version}" for version in COPIES),
@@ -43,56 +53,6 @@ def make(state: str, project: Path, earlier: Earlier) -> None:
     commit(project)
 
 
-def events(project: Path) -> list[tuple[str, str, dict]]:
-    """Name, what a matcher is compared with, and what the client says beside it."""
-    page = str(project / "HARNESS.md")
-    edit = {"file_path": page, "old_string": "#", "new_string": "##"}
-    call = lambda tool, words: {"tool_name": tool, "tool_input": words}  # noqa: E731
-    return [
-        ("SessionStart", "startup", {"source": "startup"}),
-        ("SessionStart", "compact", {"source": "compact"}),
-        ("UserPromptSubmit", "", {"prompt": "Please look at the readme."}),
-        ("PreToolUse", "Bash", call("Bash", {"command": "git status --short"})),
-        ("PreToolUse", "Write", call("Write", {"file_path": f"{page}.txt", "content": "a\n"})),
-        ("PreToolUse", "Edit", call("Edit", edit)),
-        ("PostToolUse", "Edit", call("Edit", edit) | {"tool_response": {}}),
-        ("Stop", "", {"stop_hook_active": False}),
-        ("PreCompact", "auto", {"trigger": "auto", "custom_instructions": ""}),
-        ("PostCompact", "auto", {"trigger": "auto", "compact_summary": "x"}),
-        ("StopFailure", "", {"error": "rate_limit"}),
-        ("SessionEnd", "", {"reason": "exit"}),
-    ]
-
-
-def start(tool: str, hook: dict, plugin: Path | None, project: Path, said: dict, person: Person):
-    """Codex on Windows starts `commandWindows` with cmd, everything else is Bash."""
-    environment = dict(person.environment)
-    if tool == "claude":
-        environment["CLAUDE_PROJECT_DIR"] = str(project)
-    if plugin:
-        environment["CLAUDE_PLUGIN_ROOT"] = str(plugin)
-        if WINDOWS and tool == "claude":
-            environment["CLAUDE_PLUGIN_ROOT"] = plugin.as_posix()
-    command: str | list = [BASH, "-c", hook["command"]]
-    if WINDOWS and tool == "codex":
-        text = hook.get("commandWindows", hook["command"])
-        text = text.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin))
-        command = f'"{os.environ["ComSpec"]}" /C "{text}"'
-    said = {"session_id": "s-1", "cwd": str(project), "transcript_path": None} | said
-    done = subprocess.run(
-        command, input=json.dumps(said).encode(), cwd=project, env=environment,
-        capture_output=True, timeout=120, check=False,
-    )  # fmt: skip
-    text = lambda out: out.decode("utf-8", "replace").replace("\r\n", "\n")  # noqa: E731
-    return done.returncode, text(done.stdout), text(done.stderr)
-
-
-def matching(hooks: dict, event: str, subject: str) -> list[dict]:
-    groups = hooks.get(event, [])
-    groups = [one for one in groups if not subject or re.search(one.get("matcher") or "", subject)]
-    return [hook for group in groups for hook in group["hooks"]]
-
-
 def own_hooks(project: Path, tool: str) -> dict:
     path = project / (".claude/settings.json" if tool == "claude" else ".codex/hooks.json")
     return json.loads(path.read_text(encoding="utf-8")).get("hooks", {}) if path.is_file() else {}
@@ -111,11 +71,6 @@ def answers(project: Path, person: Person) -> list[tuple]:
                 found.append((tool, event, subject, hook["command"][-40:], code, out, err))
     clean(project)
     return found
-
-
-def clean(project: Path) -> None:
-    for words in (["checkout", "-q", "--", "."], ["clean", "-fdxq"]):
-        subprocess.run(["git", "-C", project, *words], check=True, capture_output=True)
 
 
 def changed(project: Path) -> str:
@@ -144,12 +99,6 @@ def account(tmp_path_factory):
         person.environment["MIR_CAPABILITY_HOME"] = str(person.programs.parents[3])
     yield person, projects, before
     forget_the_trial()
-
-
-def installed(person: Person, tool: str) -> Path:
-    rows = client(person, tool, "plugin", "list")
-    rows = rows if tool == "claude" else rows["installed"]
-    return next(Path(row["installPath"]) for row in rows if "hooks" in row["id"])
 
 
 @pytest.mark.parametrize("state", STATES)

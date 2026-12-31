@@ -40,8 +40,9 @@ def _planner_values() -> set[str]:
         values |= set(VALUE.findall(source.split("#[cfg(test)]\nmod tests", 1)[0]))
     # Input keys and the bare Git entry name are not printed values. The rest are read, never
     # printed: a generated-document banner key, a wrapper argument matched in Kit record
-    # commands, the compact scripts matched in hook registrations, and the file filter of the
-    # guard helper search in the Git hooks folder.
+    # commands, the compact scripts matched in hook registrations, the file filter of the
+    # guard helper search in the Git hooks folder, and the digests of known files.
+    values = {value for value in values if not re.fullmatch("[0-9a-f]{64}", value)}
     return values - {
         "mode", "cli", "source", "provider", "commit", "revision", ".git", "command", "hooks",
         "description", "run-python", "pre-compact.sh", "post-compact.sh", "compact-resume.sh",

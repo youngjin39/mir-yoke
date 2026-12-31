@@ -10,16 +10,20 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 from pathlib import Path
 
+from support_install_account import BASH, WINDOWS, Person
+
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "3f7e89945f3d83c4ecfa688805c4a5b645acd588"
 # What the profile `code_app` with --mcp has.
 PACKAGES = ("mir-code", "mir-core", "mir-lifecycle-hooks", "mir-mcp")
+HOOKS = ("project-hooks", "handoff-packet", "guard-launcher", "runtime-continuity")
 STALE = ".active.stale-0123456789abcdef"
 
 DRIVER = r"""
@@ -193,3 +197,75 @@ def commit(folder: Path) -> None:
         ["add", "-Af"], ["commit", "-qm", "as it was", "--allow-empty"],
     ):  # fmt: skip
         subprocess.run([*git, *words], check=True, capture_output=True)
+
+
+def replace(person: Person, release: Path, *words) -> subprocess.CompletedProcess[str]:
+    words = ("--from", release, "--replace", *words)
+    shown = person.run(release, *words)
+    assert shown.returncode == 3, shown.stderr
+    return person.run(release, *words, "--agreed", shown.stdout.split()[-1])
+
+
+def pointer(person: Person) -> Path:
+    return person.home / ".local/state/mir/capability-home"
+
+
+def events(project: Path) -> list[tuple[str, str, dict]]:
+    """Name, what a matcher is compared with, and what the client says beside it."""
+    page = str(project / "HARNESS.md")
+    edit = {"file_path": page, "old_string": "#", "new_string": "##"}
+    call = lambda tool, words: {"tool_name": tool, "tool_input": words}  # noqa: E731
+    return [
+        ("SessionStart", "startup", {"source": "startup"}),
+        ("SessionStart", "compact", {"source": "compact"}),
+        ("UserPromptSubmit", "", {"prompt": "Please look at the readme."}),
+        ("PreToolUse", "Bash", call("Bash", {"command": "git status --short"})),
+        ("PreToolUse", "Write", call("Write", {"file_path": f"{page}.txt", "content": "a\n"})),
+        ("PreToolUse", "Edit", call("Edit", edit)),
+        ("PostToolUse", "Edit", call("Edit", edit) | {"tool_response": {}}),
+        ("Stop", "", {"stop_hook_active": False}),
+        ("PreCompact", "auto", {"trigger": "auto", "custom_instructions": ""}),
+        ("PostCompact", "auto", {"trigger": "auto", "compact_summary": "x"}),
+        ("StopFailure", "", {"error": "rate_limit"}),
+        ("SessionEnd", "", {"reason": "exit"}),
+    ]
+
+
+def start(tool: str, hook: dict, plugin: Path | None, project: Path, said: dict, person: Person):
+    """Codex on Windows starts `commandWindows` with cmd, everything else is Bash."""
+    environment = dict(person.environment)
+    if tool == "claude":
+        environment["CLAUDE_PROJECT_DIR"] = str(project)
+    if plugin:
+        environment["CLAUDE_PLUGIN_ROOT"] = str(plugin)
+        if WINDOWS and tool == "claude":
+            environment["CLAUDE_PLUGIN_ROOT"] = plugin.as_posix()
+    command: str | list = [BASH, "-c", hook["command"]]
+    if WINDOWS and tool == "codex":
+        text = hook.get("commandWindows", hook["command"])
+        text = text.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin))
+        command = f'"{os.environ["ComSpec"]}" /C "{text}"'
+    said = {"session_id": "s-1", "cwd": str(project), "transcript_path": None} | said
+    done = subprocess.run(
+        command, input=json.dumps(said).encode(), cwd=project, env=environment,
+        capture_output=True, timeout=120, check=False,
+    )  # fmt: skip
+    text = lambda out: out.decode("utf-8", "replace").replace("\r\n", "\n")  # noqa: E731
+    return done.returncode, text(done.stdout), text(done.stderr)
+
+
+def matching(hooks: dict, event: str, subject: str) -> list[dict]:
+    groups = hooks.get(event, [])
+    groups = [one for one in groups if not subject or re.search(one.get("matcher") or "", subject)]
+    return [hook for group in groups for hook in group["hooks"]]
+
+
+def clean(project: Path) -> None:
+    for words in (["checkout", "-q", "--", "."], ["clean", "-fdxq"]):
+        subprocess.run(["git", "-C", project, *words], check=True, capture_output=True)
+
+
+def installed(person: Person, tool: str) -> Path:
+    rows = client(person, tool, "plugin", "list")
+    rows = rows if tool == "claude" else rows["installed"]
+    return next(Path(row["installPath"]) for row in rows if "hooks" in row["id"])
