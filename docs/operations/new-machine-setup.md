@@ -33,12 +33,39 @@ program of a release is built. The script covers sections 2 and 3; go on with se
   to wait, because it cannot see whether the console still works.
 - When a first installation fails, the last line says whether something is left, for example plugins that a client did not give back. The same
   command clears that and goes on, and `back` clears it as well.
-- An account that got its packages in another way is refused. Renew it that way.
+- An account that got its packages in another way is refused. Renew it that way, or let the release
+  [take its place](#in-place-of-an-earlier-mir-yoke).
 - `bash install.sh profile <folder>` runs `plan` and `apply` of `mir init account` for a [profile](account-profile.md), with
   the same options and the same question.
 - The skills are there from the next session on. The hooks run after you looked at them and trusted them in each client.
 - An update that changes the hooks needs that again in Codex, on every system. Until then a new session of Codex
   [refuses every tool call](mir-init.md#when-codex-cannot-run-the-guard).
+
+### In place of an earlier Mir Yoke
+
+An account can have Mir Yoke from `mir capability sync` of an earlier version, or from a checkout that both clients name as
+a marketplace. The script leaves it alone until you say `--replace`:
+
+```bash
+bash install.sh --replace
+```
+
+| Step | What happens |
+| --- | --- |
+| Plan | It names what stands there: the packages of each client with their version, the folder that they come from, its commit, and the projects that are enrolled there. |
+| Yes | The old packages and their marketplace leave both clients, and the new ones come. Nothing is deleted or changed in the folder of the earlier installation, and no project is written. |
+| A failure or Ctrl-C | The earlier installation comes back into both clients. What a client does not take back is named. |
+| A kill or a power failure | The same command goes on, and `back` gives the earlier installation back. |
+| `bash install.sh back`, also after later updates | The packages, the marketplace and the record of the console are as they were before. |
+
+- Close both clients first. Open a new session in each one afterwards, and trust the new hooks there.
+- Keep the earlier folder as long as you want the way back. When it is gone, the plan of `back` says that nothing comes back.
+- Do not update the earlier installation with its own command after this: that takes its place back in the clients.
+- An earlier checkout that has moved to another commit gives that version back, and `back` says so. Codex installs a
+  package switched on: one that was off before is named, so that you can switch it off again.
+- A package that Claude Code holds for one project alone leaves with the marketplace. The plan names it, and `back` installs it there again.
+- A project that is not converted yet goes on with the hooks that it has of its own. The new packages see that and leave its jobs to it.
+  `mir init guide <folder>` says what it needs, so you can [convert](mir-init.md) one project after the other.
 
 ### On Linux
 
@@ -84,7 +111,10 @@ curl.exe -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/
 | elsewhere | `(Get-Command git).Source` in PowerShell names `<Git>\cmd\git.exe`; the file is `<Git>\bin\bash.exe` |
 
 - `C:\Windows\System32\bash.exe`, which a plain `bash` can start, is WSL: there the script installs for that Linux. The first
-  line of the plan names the system and the home.
+  line of the plan names the system and the home. So write the whole path of Git's `bash.exe`, for `--replace` and `back`, too:
+  `& "$env:ProgramFiles\Git\bin\bash.exe" install.sh --replace`. The commands that the script shows have it already.
+- The Codex hooks of a project of an earlier version call `bash`, and on such a computer that is WSL. An installation of the account does not
+  change that; the conversion of the project does, because the hooks of the packages need no `bash` in Codex.
 - The policy for PowerShell scripts does not matter, because no `.ps1` file runs.
 - In place of the link in `~/.local/bin` the folder of the programs comes at the end of the PATH of your account. So `mir` is found in every new
   window, and so are the other programs that the plan names. When another `mir` is found first, the script names it. A PATH that would be longer than
@@ -114,6 +144,8 @@ these there: an update that is stopped (a first installation was), a stop or a f
 whose way back fails, too, a `cmp` that is missing or fails, and programs that do not start. The tests for two runs at once, for what a failed installation
 leaves and for a `back` that cannot remove everything are younger than that run. Nobody has yet used a real client there, installed for the account
 itself or downloaded a published release, so nobody has seen what Windows says to a downloaded program without a signature.
+The replacement of an earlier installation has a job of its own in `windows.yml`, with the real clients at its end; it
+had not run when this was written, and on macOS it was tried with stand-ins alone.
 The MCP server itself answered there in tests; a test that also installs it as a program had not run there when this was written.
 
 ## 1. Look at the system

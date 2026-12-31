@@ -8,10 +8,10 @@ use serde_json::{Map, Value, json};
 use std::path::Path;
 
 const COMMANDS: &[&str] = &[
-    "status", "check", "sync", "update", "finalize", "attest", "digest",
+    "status", "check", "sync", "update", "finalize", "attest", "digest", "rows",
 ];
 const TOP: &str =
-    "usage: mir capability [-h] {status,check,sync,update,finalize,attest,digest} ...\n";
+    "usage: mir capability [-h] {status,check,sync,update,finalize,attest,digest,rows} ...\n";
 
 /// The CLI owns parsing and evidence; the caller owns provider authority and state.
 pub trait Manager {
@@ -35,6 +35,9 @@ fn usage(command: &str) -> String {
     }
     if command == "digest" {
         return "usage: mir capability digest [-h] folder\n".into();
+    }
+    if command == "rows" {
+        return "usage: mir capability rows [-h] folder\n".into();
     }
     let pad = " ".repeat(23 + command.len());
     let tail = match command {
@@ -75,12 +78,19 @@ fn help(command: &str) -> Output {
     let mut out = usage(command);
     if command.is_empty() {
         out.push_str(concat!(
-            "\npositional arguments:\n  {status,check,sync,update,finalize,attest,digest}\n",
+            "\npositional arguments:\n  {status,check,sync,update,finalize,attest,digest,rows}\n",
             "\noptions:\n  -h, --help            show this help message and exit\n"
         ));
     } else if command == "digest" {
         out.push_str(concat!(
             "\npositional arguments:\n  folder      a package, as its source ships it\n",
+            "\noptions:\n  -h, --help  show this help message and exit\n"
+        ));
+    } else if command == "rows" {
+        out.push_str(concat!(
+            "\npositional arguments:\n  folder      what both clients answered: `plugin list --json` in claude.json and\n",
+            "              codex.json, `plugin marketplace list --json` in claude-market.json and\n",
+            "              codex-market.json\n",
             "\noptions:\n  -h, --help  show this help message and exit\n"
         ));
     } else {
@@ -130,28 +140,33 @@ fn help(command: &str) -> Output {
 fn option_like(value: &str) -> bool {
     value.len() > 1 && value.starts_with('-') && value[1..].parse::<f64>().is_err()
 }
-/// The value that a person approves: every name and byte of a package, in one line.
-fn digest(argv: &[&str], path: impl Fn(&Path) -> std::path::PathBuf) -> Output {
+/// A command that reads one folder: `digest` prints the value that a person approves, with every name
+/// and byte of a package in it, and `rows` what both clients hold.
+fn of_folder(command: &str, argv: &[&str], path: impl Fn(&Path) -> std::path::PathBuf) -> Output {
     if argv.iter().any(|word| ["-h", "--help"].contains(word)) {
-        return help("digest");
+        return help(command);
     }
     let Some(at) = argv.iter().position(|word| !option_like(word)) else {
-        return diag("digest", "the following arguments are required: folder");
+        return diag(command, "the following arguments are required: folder");
     };
     let rest = [&argv[..at], &argv[at + 1..]].concat();
     if !rest.is_empty() {
         let unknown = format!("unrecognized arguments: {}", rest.join(" "));
-        return diag("digest", &unknown);
+        return diag(command, &unknown);
     }
     let folder = path(Path::new(argv[at]));
     use crate::mir_core::capabilities::files::Tree;
-    match Tree::read(&folder).and_then(|tree| tree.digest()) {
-        Ok(digest) => (0, format!("{digest}\n").into_bytes(), vec![]),
-        Err(error) => (
-            1,
-            vec![],
-            format!("ERROR: {}\n", error.message).into_bytes(),
-        ),
+    let said = if command == "rows" {
+        super::capability_rows::rows(&folder)
+    } else {
+        let digest = Tree::read(&folder).and_then(|tree| tree.digest());
+        digest
+            .map(|digest| format!("{digest}\n"))
+            .map_err(|error| error.message.to_string())
+    };
+    match said {
+        Ok(said) => (0, said.into_bytes(), vec![]),
+        Err(message) => (1, vec![], format!("ERROR: {message}\n").into_bytes()),
     }
 }
 /// Dispatch without discovering or creating a provider.
@@ -179,8 +194,8 @@ pub fn main_with_paths(
             ),
         ));
     }
-    if command == "digest" {
-        return Ok(digest(&argv[1..], path));
+    if ["digest", "rows"].contains(&command) {
+        return Ok(of_folder(command, &argv[1..], path));
     }
     let mut options = vec![
         ("--help", false),

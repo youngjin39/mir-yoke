@@ -88,6 +88,7 @@ after your yes. The digest finds a damaged or mixed download. It is no signature
 ```bash
 bash install.sh profile <folder>   # then, when you have one: your own global settings
 bash install.sh back               # the way back
+bash install.sh --replace          # in place of an earlier Mir Yoke, with a way back
 ```
 
 A newer release has a script of its own that renews the installation.

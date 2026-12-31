@@ -76,6 +76,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `SHA256SUMS`, shows the plan, waits for a yes and hands over to the capability manager. It needs no Python, uv or
   Rust. `install.sh profile <folder>` applies an account profile afterwards, and `install.sh back` takes the
   installation away. A version tag now publishes these files (`scripts/build-release-archive.sh`).
+- `install.sh --replace` takes the place of a Mir Yoke that came in another way: from `mir capability sync` of an earlier version, or from a
+  checkout that both clients name as a marketplace. The plan names its packages, its folder and the projects that are enrolled there. A failure or
+  a stop gives it back, and so does `install.sh back` later. Its folder and the projects are not written. Without the word the script
+  refuses as before, and names it. [What happens](docs/operations/new-machine-setup.md#in-place-of-an-earlier-mir-yoke).
+- `mir capability rows <folder>` prints what both clients hold of Mir Yoke, from their own JSON answers in that folder. It only reads.
 - Linux has what a Mac has: a native `mir` for x86-64 and arm64, an archive of each release, and the same `install.sh` with
   plan, yes, `back` and `profile`. The programs need glibc 2.34 or newer. In WSL a client of Windows on the PATH is refused.
   Tried on Ubuntu 24.04 (arm64) with both real clients and no sign-in. On x86-64 only tests ran, and WSL was not tried.
@@ -488,6 +493,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- A receipt that 0.15 issued on Windows counts. It names the folder of the project as `\\?\C:\...`, so after an update the guard refused every
+  edit in such a project until the next session started.
+- `mir init plan --renew` replaces the `scripts/mir.sh` that a copy of the whole template of 0.9 to 0.18 has. It looked for a program in the
+  project, which a converted project no longer has, so the wrapper ended with an error after the conversion.
 - `scripts/mir.sh` of a project runs in the Bash of Git on Windows and starts the console of the account there. On
   Windows `mir init` renews an earlier copy and adds `scripts/mir.sh text eol=lf` to `.gitattributes` when no rule of
   the project says otherwise; `--renew` no longer refuses. On macOS and Linux nothing changes, and the earlier copy

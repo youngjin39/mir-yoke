@@ -22,6 +22,7 @@ pub mod bootstrap;
 pub mod bootstrap_adoption;
 pub mod capability;
 pub mod capability_manager;
+pub mod capability_rows;
 pub mod project_hooks;
 
 #[cfg(test)]

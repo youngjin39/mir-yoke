@@ -294,8 +294,8 @@ fn excluded_case(tmp: &Path) -> Value {
 fn with_digest(record: Value) -> Value {
     let text = record.to_string();
     assert!(!text.contains("digest}"), "{text}");
-    let text = text.replace("finalize,attest}", "finalize,attest,digest}");
-    let text = text.replace("finalize, attest)", "finalize, attest, digest)");
+    let text = text.replace("finalize,attest}", "finalize,attest,digest,rows}");
+    let text = text.replace("finalize, attest)", "finalize, attest, digest, rows)");
     serde_json::from_str(&text).unwrap()
 }
 

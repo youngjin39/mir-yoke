@@ -104,6 +104,32 @@ jobs:
       - name: Plan, yes, update, way back, stops and the PATH, in throwaway homes
         run: uv run --no-sync pytest -v --durations=10 tests/test_install_account.py tests/test_install_account_windows.py
 
+  # The earlier installation is made by the code of 0.15.0, out of the history of this repository.
+  earlier_installation:
+    name: an earlier installation (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+      - run: uv sync --python 3.12 --extra dev --extra vector --locked
+      - name: Its place is taken and given back, with stand-ins for both clients
+        run: uv run --no-sync pytest -v --durations=10 tests/test_install_account_replace.py
+      - name: Projects of earlier versions beside the new packages, and their conversion
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync pytest -v --durations=10 tests/test_earlier_projects.py
+      - name: The same with the real clients, without a sign-in
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          clients="$(cygpath -w "$RUNNER_TEMP")\\clients"
+          npm install --global --prefix "$clients" @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0
+          uv venv --python 3.14 "$RUNNER_TEMP/earlier"
+          export MIR_EARLIER_PYTHON="$(cygpath -w "$RUNNER_TEMP")\\earlier\\Scripts\\python.exe"
+          uv pip install --python "$MIR_EARLIER_PYTHON" httpx pydantic PyYAML jsonschema markdown-it-py
+          MIR_REAL_CLIENTS="$clients" uv run --no-sync pytest -v -s tests/test_install_account_clients.py
+
   # A job of its own: its commands destroy what they name, in a throwaway folder and as an account without rights over the
   # machine. The test ends when that account can write to Windows, or when something outside of its folder is gone.
   what_commands_do:
