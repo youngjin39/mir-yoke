@@ -169,6 +169,9 @@ pub(super) fn convert(
     if except_differs && !moves_legacy {
         result.refuse(Refusal::at("except-differs", Path::new(DECLARATION)));
     }
+    if console_available {
+        wrapper::replace_launcher(root, &mut result);
+    }
     if plan.wrapper_for_windows && !result.notes.iter().any(|note| note.kind == "wrapper-kept") {
         wrapper::settle_for_windows(root, &mut result);
     }

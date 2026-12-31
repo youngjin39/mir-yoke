@@ -16,6 +16,12 @@ const PRESENT: &str = include_str!("../../data/present-copies.json");
 const ATTRIBUTES: &str = ".gitattributes";
 const RULE: &[u8] = b"scripts/mir.sh text eol=lf\n";
 const WINDOWS: &str = "windows";
+/// Until 0.18 a copy of the whole template had a wrapper that starts the program that its receipt
+/// names. The receipt of the central form names none, so after a conversion it only refuses.
+const LAUNCHERS: [&str; 2] = [
+    "bedadabbfa6800a16b33b854fa6293405d9d620d59bcbf8aa13da35f4a416223",
+    "6e481d117e7ab007bce4f8072db7f530f6639ecbc0e663f7c2f26cf931e62e8c",
+];
 
 #[derive(Deserialize)]
 struct Copies {
@@ -55,6 +61,19 @@ pub(super) fn text(bytes: &[u8], windows: bool) -> Cow<'_, [u8]> {
 /// Whether this is a wrapper of the account, the present one or an earlier one.
 pub(super) fn is_account(bytes: &[u8], windows: bool) -> bool {
     listed(&text(bytes, windows), |_| true)
+}
+
+/// A renewal puts the wrapper of the account in the place of an unchanged launcher of the template.
+pub(super) fn replace_launcher(root: &Path, result: &mut Conversion) {
+    if result.renewal.is_none() || result.operations.iter().any(|one| one.path == WRAPPER) {
+        return;
+    }
+    let bytes = read_file(root, Path::new(WRAPPER));
+    if let Ok(Some(bytes)) = bytes
+        && LAUNCHERS.contains(&sha256(&text(&bytes, cfg!(windows))).as_str())
+    {
+        result.add_wrapper(root, Some(sha256(&bytes)));
+    }
 }
 
 /// On Windows a project gets the wrapper that runs there, with the line ends that Bash needs. This

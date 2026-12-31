@@ -1509,6 +1509,7 @@ run `apply` without `--renew` for that.
 | With `--renew` | Rule |
 |---|---|
 | A changed lifecycle copy, guard script, guard helper, Kit script or wrapper, or an own `scripts/render-hook-configs.py` | Deleted or replaced as if it were the shipped file. A missing wrapper is written. A helper that a file still names stays, with the note `guard-helper-kept`. |
+| `scripts/mir.sh` as the whole template of 0.9 to 0.18 had it, without a Kit record | Replaced by the wrapper of the account when the account console resolves. The old one starts a program that only the receipt of `setup.sh` names, and the receipt of a converted project names none. |
 | `.claude/hooks/session-start.sh` and `.claude/hooks/pre-merge-gate.sh` | Deleted with their registrations when no Kit record exists and the declaration serves the side job. No list of their versions exists, so the preview names both as possible changes of the project. |
 | A hook command that does nothing but call one Mir script of a served job | Removed under any matcher, on the event of the job; the guard also on `PermissionRequest`, because the shared guard runs on `PreToolUse` only. |
 | `harness/project-hooks.json` in an older form (`schema_version` 1 to 3 with `events`) | Replaced. A valid declaration is never touched, and every other content is still refused `declaration-changed`. |
