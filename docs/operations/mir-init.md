@@ -143,8 +143,12 @@ digest index for scripts belonging to served jobs.
 - `shipped` means the target file matches a shipped version byte for byte.
 - `source` means that in the supply repository itself the hook files are sources and are kept.
 - `changed` means the path contains different bytes, a directory or another non-regular file,
-  or a file the planner cannot read. A checkout with converted line endings reads a copy that
-  is matched by bytes as `changed`, because the conversion changes the bytes.
+  or a file the planner cannot read.
+
+On Windows a text with CR LF counts as the same text with LF, in every one of these comparisons, for the
+record of a Kit and for a generated registration. Git for Windows gives a clone such line ends, and so does
+the Python of a Kit when it writes `.claude/settings.json` and `.codex/hooks.json` there. Any other
+difference makes the file `changed`. On macOS and Linux CR LF is a change, too.
 
 The planner lists one entry per present path it checks, in ascending path order. Missing paths are omitted.
 The list is empty for `empty` and `blocked` targets. The planner writes nothing to the target.

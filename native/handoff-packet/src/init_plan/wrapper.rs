@@ -44,7 +44,13 @@ fn listed(bytes: &[u8], holds: impl Fn(&Copy) -> bool) -> bool {
     })
 }
 
-/// The text of a wrapper to compare: Git gives a clone on Windows CR LF, which is no change.
+/// The digest under which a release lists this text. Git gives a clone on Windows CR LF, and so does
+/// a program of a project that writes text there. Any other difference stays one.
+pub(super) fn published(bytes: &[u8]) -> String {
+    sha256(&text(bytes, cfg!(windows)))
+}
+
+/// A text to compare, with the line ends of the release.
 pub(super) fn text(bytes: &[u8], windows: bool) -> Cow<'_, [u8]> {
     if !windows || !bytes.contains(&b'\r') {
         return bytes.into();
@@ -70,7 +76,7 @@ pub(super) fn replace_launcher(root: &Path, result: &mut Conversion) {
     }
     let bytes = read_file(root, Path::new(WRAPPER));
     if let Ok(Some(bytes)) = bytes
-        && LAUNCHERS.contains(&sha256(&text(&bytes, cfg!(windows))).as_str())
+        && LAUNCHERS.contains(&published(&bytes).as_str())
     {
         result.add_wrapper(root, Some(sha256(&bytes)));
     }

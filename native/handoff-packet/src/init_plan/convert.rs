@@ -2,7 +2,7 @@ use super::guard_copy;
 use super::kit_record::{Form, KitRecord, RecordRefusal};
 use super::registrations::{self, Edit, GUARD, JOBS, Job, SIDE};
 use super::renew::{self, Renewal};
-use super::wrapper;
+use super::wrapper::{self, published};
 use super::{
     Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, InitPlan, KIT,
     KIT_DIGESTS, LOCAL_SETTINGS, ManagedCopy, PRE_MERGE_SCRIPT, Refusal, SESSION_START_SCRIPT,
@@ -338,21 +338,20 @@ fn plan_adoption_scripts(
         if declaration.is_some_and(|declaration| !declaration.serves(job.name)) {
             continue;
         }
-        let digest = match read_file(root, Path::new(path)) {
+        let bytes = match read_file(root, Path::new(path)) {
             Ok(None) => continue,
-            Ok(Some(bytes)) => Some(sha256(&bytes)),
-            Err(_) => None,
+            bytes => bytes.ok().flatten(),
         };
-        let shipped = digest
+        let shipped = bytes
             .as_deref()
-            .is_some_and(|digest| indexed(ADOPTION_DIGESTS, path, digest));
-        if let Some(digest) = digest
+            .is_some_and(|bytes| indexed(ADOPTION_DIGESTS, path, &published(bytes)));
+        if let Some(bytes) = bytes
             && (shipped || result.renews_copy(path))
         {
             deletes.push(ConversionOperation {
                 op: "delete",
                 path,
-                sha256: Some(digest),
+                sha256: Some(sha256(&bytes)),
                 bytes: None,
                 preimage: None,
             });
@@ -535,7 +534,8 @@ fn plan_kit_conversion(
 ) -> bool {
     let record = result.checked(record);
     if let Some(bytes) = &record
-        && let Ok(kit) = KitRecord::read(bytes)
+        && let text = wrapper::text(bytes, cfg!(windows))
+        && let Ok(kit) = KitRecord::read(&text)
         && (kit.form == Form::Partial
             || kit.form == Form::Local && excepts_compact(except, declared))
     {
@@ -558,9 +558,10 @@ fn plan_kit_conversion(
     }
     let mut local_record = false;
     if let Some(bytes) = record {
-        match KitRecord::read(&bytes).and_then(|record| {
+        let text = wrapper::text(&bytes, cfg!(windows));
+        match KitRecord::read(&text).and_then(|record| {
             local_record = record.form == Form::Local;
-            let revision_record = (record.form != Form::Account).then_some(bytes.as_slice());
+            let revision_record = (record.form != Form::Account).then_some(&*text);
             record
                 .into_account()
                 .map(|rewritten| (revision_record, rewritten))
@@ -592,7 +593,7 @@ fn plan_kit_conversion(
     match declaration {
         Ok(Some(bytes)) if bytes == CENTRAL || declared.is_some() => {}
         Ok(Some(bytes))
-            if !indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes))
+            if !indexed(KIT_DIGESTS, DECLARATION, &published(&bytes))
                 && !result.renews_older(&bytes) =>
         {
             result.refusals.push(Refusal {
@@ -621,7 +622,6 @@ fn plan_kit_conversion(
     ] {
         for &path in paths {
             if let Some(bytes) = result.checked(read_file(root, Path::new(path))) {
-                let digest = sha256(&bytes);
                 // Settings holding only the plugin switches register no hook: the project's own.
                 let switches_only = path == GENERATED[0]
                     && serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes).is_ok_and(
@@ -630,9 +630,10 @@ fn plan_kit_conversion(
                                 && root.get("enabledPlugins").is_some_and(Value::is_object)
                         },
                     );
-                if indexed(index, path, &digest) || index == KIT_DIGESTS && result.renews_copy(path)
+                if indexed(index, path, &published(&bytes))
+                    || index == KIT_DIGESTS && result.renews_copy(path)
                 {
-                    result.add_operation("delete", path, Some(digest));
+                    result.add_operation("delete", path, Some(sha256(&bytes)));
                 } else if !switches_only {
                     result.refusals.push(Refusal::at(code, Path::new(path)));
                 }
@@ -709,7 +710,7 @@ fn plan_partial_kit(
     // The tool never runs a project's generator, so the retained renderer needs an indexed digest.
     let renderer = Path::new(COPIES[0]);
     match read_file(root, renderer) {
-        Ok(Some(bytes)) if indexed(KIT_DIGESTS, COPIES[0], &sha256(&bytes)) => {}
+        Ok(Some(bytes)) if indexed(KIT_DIGESTS, COPIES[0], &published(&bytes)) => {}
         Ok(bytes) if result.renews_copy(COPIES[0]) => {
             let preimage = bytes.as_deref().map(sha256);
             result.add_write(COPIES[0], RENDERER.to_vec(), preimage);
@@ -719,7 +720,7 @@ fn plan_partial_kit(
     let legacy = match declaration {
         Ok(Some(_)) if declared.is_some() => None,
         Ok(Some(bytes))
-            if indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes))
+            if indexed(KIT_DIGESTS, DECLARATION, &published(&bytes))
                 || result.renews_older(&bytes) =>
         {
             Some(bytes)

@@ -3,6 +3,7 @@
 
 use super::convert::{GENERATED, MAX_BYTES, SCANNED, directory, display_path, read_file};
 use super::registrations::GUARD;
+use super::wrapper::published;
 use super::{
     Conversion, ConversionNote, ConversionOperation, GUARD_SCRIPT, LOCAL_SETTINGS, Refusal,
 };
@@ -92,12 +93,11 @@ pub(super) fn plan_delete(
         Ok(Some(bytes)) => bytes,
         Err(_) => return None,
     };
-    let digest = sha256(&bytes);
-    let goes = indexed(extra, GUARD_SCRIPT, &digest) || result.renews_copy(GUARD_SCRIPT);
+    let goes = indexed(extra, GUARD_SCRIPT, &published(&bytes)) || result.renews_copy(GUARD_SCRIPT);
     if let Some(renewal) = &mut result.renewal {
         renewal.guard = goes;
     }
-    goes.then(|| Some(operation("delete", GUARD_SCRIPT, Some(digest))))
+    goes.then(|| Some(operation("delete", GUARD_SCRIPT, Some(sha256(&bytes)))))
 }
 
 /// The copy pass of a served guard whose script goes or is already gone: the guard delete, the
@@ -191,7 +191,7 @@ fn plan_helpers(
         helpers.retain(|(helper, bytes)| {
             let held = bytes
                 .as_ref()
-                .is_some_and(|bytes| indexed(extra, helper, &sha256(bytes)));
+                .is_some_and(|bytes| indexed(extra, helper, &published(bytes)));
             if !held {
                 let text = String::from_utf8_lossy(bytes.as_deref().unwrap_or_default());
                 stays.push(((*helper).into(), text.into_owned()));
@@ -216,9 +216,11 @@ fn plan_helpers(
         stays.push((helper.into(), text));
     }
     for (helper, bytes) in helpers {
-        match bytes.map(|bytes| sha256(&bytes)) {
-            Some(digest) if indexed(extra, helper, &digest) || result.renews_copy(helper) => {
-                deletes.push(operation("delete", helper, Some(digest)))
+        match bytes {
+            Some(bytes)
+                if indexed(extra, helper, &published(&bytes)) || result.renews_copy(helper) =>
+            {
+                deletes.push(operation("delete", helper, Some(sha256(&bytes))))
             }
             _ if gone => {}
             _ => result.refusals.push(Refusal {

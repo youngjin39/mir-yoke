@@ -495,6 +495,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 - A receipt that 0.15 issued on Windows counts. It names the folder of the project as `\\?\C:\...`, so after an update the guard refused every
   edit in such a project until the next session started.
+- On Windows `mir init` converts a project whose files have CR LF, as Git for Windows gives them to a clone and as the Kit writes its
+  generated registrations there. It refused with `generated-changed`, `copy-changed` or `record format`. A file with any other change is refused as before.
 - `mir init plan --renew` replaces the `scripts/mir.sh` that a copy of the whole template of 0.9 to 0.18 has. It looked for a program in the
   project, which a converted project no longer has, so the wrapper ended with an error after the conversion.
 - `scripts/mir.sh` of a project runs in the Bash of Git on Windows and starts the console of the account there. On

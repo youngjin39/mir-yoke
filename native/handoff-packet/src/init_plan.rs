@@ -553,7 +553,7 @@ pub fn plan_with_options(
     let kind_except = kind::except(chosen_kind, except, matches!(declaration, Ok(None)));
     let except = kind_except.as_deref().unwrap_or(except);
     let bytes = declaration.as_ref().ok().and_then(|bytes| bytes.as_deref());
-    let central = bytes == Some(CENTRAL);
+    let central = bytes.is_some_and(|bytes| *wrapper::text(bytes, cfg!(windows)) == *CENTRAL);
     let parsed = bytes.and_then(PluginDeclaration::parse);
     let selected = parsed
         .as_ref()
@@ -1009,8 +1009,12 @@ fn managed_state(path: &str, resolved: &Path, digests: &[&str]) -> Option<&'stat
     match resolved.metadata() {
         Ok(metadata) if metadata.is_file() => {
             let state = match read_bounded(resolved, metadata.len()) {
-                Ok(Some(bytes)) if path == DECLARATION && bytes == CENTRAL => "central",
-                Ok(Some(bytes)) if digests.contains(&crate::digest::sha256(&bytes).as_str()) => {
+                Ok(Some(bytes))
+                    if path == DECLARATION && *wrapper::text(&bytes, cfg!(windows)) == *CENTRAL =>
+                {
+                    "central"
+                }
+                Ok(Some(bytes)) if digests.contains(&wrapper::published(&bytes).as_str()) => {
                     "shipped"
                 }
                 _ => "changed",
