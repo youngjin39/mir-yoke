@@ -4,7 +4,7 @@ What a new release asks of a computer, of a project and of a maintainer. The
 [changelog](CHANGELOG.md) lists every change. Sections for versions before 0.15.0 are in the
 [archived guide](docs/_archive/front/MIGRATION-2026-12-25-historical.md).
 
-## After 0.18.0 (unreleased)
+## 0.18.0 to 0.19.0 one command for a computer
 
 | Change | What to do |
 |---|---|

@@ -8,6 +8,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.19.0] - 2027-01-02 - One command for a computer, on macOS, Linux and Windows
+
+`install.sh` of this release installs Mir Yoke for an account without Python, uv or Rust, takes the place of an
+earlier installation with `--replace`, and has a way back. Windows was tried on machines of GitHub only, not yet on a
+real PC. [What a release asks of you](MIGRATION.md#0180-to-0190-one-command-for-a-computer).
+
 ### Breaking changes
 
 - Mir Yoke no longer supplies role definitions. The four standard packs select
