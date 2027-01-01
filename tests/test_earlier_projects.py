@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -194,9 +195,10 @@ def test_the_console_says_how_an_earlier_project_goes_on(account, state):
     guide, plan = console("guide", project), console("plan", project)
     assert "Case 3 of 3" in guide and "\nNext\n" in guide, guide
     if "conversion: refused" in plan:
-        assert (
-            re.match("(clone, )?copy|enrolled", state) and f"plan '{project}' --renew" in guide
-        ), plan
+        assert re.match("(clone, )?copy|enrolled", state), plan
+        # As a shell reads it: the path has quotes only where it needs them.
+        commands = [shlex.split(line) for line in re.findall(r"^ *(mir init .*)$", guide, re.M)]
+        assert ["mir", "init", "plan", str(project), "--renew"] in commands, guide
         if "--renew leaves these to you" in guide:
             assert "registration-generated:\n    - .codex/hooks.json" in guide, guide
             assert "reference:\n    - scripts/verify_project_agent_kit_evidence.py" in guide, guide
