@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -25,7 +26,7 @@ from support_earlier_install import (
     registered,
     replace,
 )
-from support_install_account import BASH, WINDOWS, Person, forget_the_trial, publish
+from support_install_account import BASH, ROOT, WINDOWS, Person, forget_the_trial, publish
 from support_install_account import person as person
 from support_install_account import release as release
 
@@ -59,7 +60,7 @@ def in_order(said: dict) -> dict:
     return {name: sorted(rows, key=json.dumps) for name, rows in lists.items()}
 
 
-def is_as_before(person: Person, before: tuple) -> None:
+def is_as_before(person: Person, before: tuple, *aside: str) -> None:
     """Both clients, the earlier folder, the projects and the pointer: nothing is new or missing."""
     said, files = before
     assert in_order(registered(person)) == in_order(said)
@@ -68,7 +69,7 @@ def is_as_before(person: Person, before: tuple) -> None:
     own = ("plugins/state.json", ".codex/config.toml", "hold", "held", "go")
     changed = {name for name in files.keys() | now.keys() if files.get(name) != now.get(name)}
     # After a kill: the number of that run, and a record that counts for nothing any more.
-    left = (".local/share/mir-yoke/earlier/", ".local/share/mir-yoke/.run-")
+    left = (".local/share/mir-yoke/earlier/", ".local/share/mir-yoke/.run-", *aside)
     changed = {name for name in changed if not name.startswith(left)}
     assert not [name for name in changed if not name.endswith(own)]
 
@@ -442,6 +443,94 @@ def test_a_package_that_was_switched_off(person, release, earlier):
     assert "mir-code was" not in gone.stderr
 
 
+def test_commands_of_before_stay_when_they_are_those_of_the_release(person, release, earlier):
+    """0.15.0 brought some of them with the same bytes, and an update can replace them."""
+    folder = person.home / ".claude/commands"
+    folder.mkdir()
+    for name in ("review-code.md", "verify-against-spec.md"):
+        text = (ROOT / ".claude/commands" / name).read_bytes().replace(b"\r\n", b"\n")
+        (folder / name).write_bytes(text)
+    (folder / "analyze-design.md").write_text("mine\n")
+    before = state(person)
+    assert replace(person, release).returncode == 0
+    newer = publish(release.parent, "v9.2.0", command="\nOne more line.\n")
+    assert person.install(newer).returncode == 0
+    assert "One more line" in (folder / "review-code.md").read_text()
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    is_as_before(person, before)
+
+
+def test_a_package_that_the_folder_of_before_has_no_more(person, release, tree, tmp_path):
+    checkout = archive(COMMIT, tmp_path / "check out")
+    for tool, verb in (("claude", "install"), ("codex", "add")):
+        client(person, tool, "plugin", "marketplace", "add", checkout)
+        for name in ("mir-core", "mir-mcp"):
+            client(person, tool, "plugin", verb, f"{name}@mir-yoke")
+    assert replace(person, release).returncode == 0
+    shutil.rmtree(checkout / "plugins/mir-mcp")
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    for tool in ("claude", "codex"):
+        assert versions(person, tool) == {"mir-core": "0.15.0"}
+        assert f"note: mir-mcp did not come back in {tool}, because {checkout} " in gone.stderr
+    assert not (share(person) / "unfinished").exists()
+
+
+def test_a_record_without_its_program_is_named_and_not_dropped(person, release, earlier):
+    assert replace(person, release).returncode == 0
+    program = share(person) / f"earlier/mir{'.exe' if WINDOWS else ''}"
+    was = program.read_bytes()
+    program.unlink()
+    done = person.install(publish(release.parent, "v9.2.0"))
+    assert done.returncode == 0 and "is not whole" in done.stdout, done
+    assert (share(person) / "earlier/rows").exists()
+    program.write_bytes(was)
+    program.chmod(0o755)
+    assert "What comes back in its place" in person.run(release, "back").stdout
+
+
+@unix
+def test_a_copy_that_cannot_be_deleted_is_not_used_again(person, release, earlier):
+    two = person.home / "Work/two"
+    scoped(person, two, "project")
+    program = person.tools / "rm"
+    program.write_text('#!/bin/bash\ncase "$*" in */held) exit 1 ;; esac\nexec /bin/rm "$@"\n')
+    program.chmod(0o755)
+    assert replace(person, release).returncode == 0
+    wrote = deny(two / ".claude/settings.json")
+    stopped = person.back(release)
+    assert (two / ".claude/settings.json").read_bytes() == wrote
+    assert stopped.returncode == 1 and "held cannot be removed" in stopped.stderr, stopped
+    program.unlink()
+    assert person.back(release).returncode == 0
+    assert (two / ".claude/settings.json").read_bytes() == wrote
+
+
+# What the script takes from its environment. Every other name in it is its own.
+GIVEN = {
+    "CLAUDE_CONFIG_DIR", "CODEX_HOME", "HOME", "IFS", "LC_ALL", "MIR_CAPABILITY_HOME", "PATH",
+    "TMPDIR", "USERPROFILE", "WSL_DISTRO_NAME",
+}  # fmt: skip
+
+
+@unix
+def test_no_variable_of_the_shell_gets_into_the_script(person, release, earlier):
+    before = state(person)
+    text = (ROOT / "scripts/install-account.sh").read_text()
+    names = set(re.findall(r"\b([A-Za-z_]\w*)=", text)) | set(
+        re.findall(r"\$\{?([A-Za-z_]\w*)", text)
+    )
+    assert {"ROWS", "GONE", "STUCK", "READER", "HOOKS", "begun"} <= names
+    person.environment |= dict.fromkeys(names - GIVEN, "50")
+    done = replace(person, release)
+    assert done.returncode == 0 and "50" not in done.stderr, done
+    assert set(versions(person, "codex")) == {*PACKAGES, "mir-content"}
+    gone = person.back(release)
+    assert gone.returncode == 0 and not gone.stderr, gone
+    is_as_before(person, before)
+
+
 def test_a_marketplace_that_stays_is_said(person, release):
     assert person.install(release).returncode == 0
     person.refuse("codex plugin marketplace remove")
@@ -539,7 +628,7 @@ CUTS = {
         ("claude", "after", "*scope\\ project*"),
         ("codex", "after", "*add\\ mir-mcp*"),
         ("rm", "after", "*mir-yoke/unfinished"),  # the record alone, once more
-        ("rm", "after", "*mir-yoke/.earlier-*"),
+        ("mv", "after", "*mir-yoke/earlier\\ *"),  # the record left its place, and lies beside it
     ],
     "back": [
         ("claude", "before", "*uninstall*"),
@@ -551,7 +640,7 @@ CUTS = {
         ("codex", "after", "*add\\ mir-mcp*"),
         ("rm", "before", "*mir-yoke/unfinished"),
         ("rm", "after", "*mir-yoke/unfinished"),
-        ("rm", "after", "*mir-yoke/.earlier-*"),
+        ("mv", "after", "*mir-yoke/earlier\\ *"),  # the record left its place, and lies beside it
     ],
 }
 
@@ -575,6 +664,9 @@ def test_after_a_cut_anywhere_both_ways_are_open(
     if way == "a failure":
         person.refuse("codex plugin add mir-content")
     cut(person, release, words, program, when, match)
+    aside = [f".local/share/mir-yoke/{one.name}/" for one in share(person).glob(".earlier-*")]
+    if match == "*mir-yoke/earlier\\ *":
+        assert aside and not (share(person) / "earlier").exists()
     person.refuse()
     if then == "again":
         done = replace(person, release)
@@ -588,7 +680,8 @@ def test_after_a_cut_anywhere_both_ways_are_open(
     else:
         gone = person.back(release)
         assert gone.returncode == 0 and "note:" not in gone.stderr, gone.stderr
-    is_as_before(person, before)
+        aside = []
+    is_as_before(person, before, *aside)  # the next `--replace` sweeps what lies aside
 
 
 @unix

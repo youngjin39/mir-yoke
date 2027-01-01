@@ -64,13 +64,14 @@ bash install.sh --replace
 - After `back` Codex asks for the earlier hooks again if you had trusted the new ones, because it keeps one approval for each hook. Until you
   give it, these hooks do not run; those of 0.15.0 refuse nothing meanwhile. That is from the source of Codex 0.180.0; nobody has seen it in a session.
 - Keep the earlier folder as long as you want the way back. When it is gone, the plan of `back` says that nothing comes back. When each client had a
-  folder of its own, only the client whose folder is gone stays empty.
+  folder of its own, only the client whose folder is gone stays empty. A package that the folder does not have any more is named.
 - After the replacement the `mir capability` of the earlier version refuses and changes nothing, because the clients hold other packages. After `back` it works again.
 - An earlier checkout that has moved to another commit gives that version back, and `back` says so. Codex installs a
   package switched on: one that was off before is named, so that you can switch it off again.
 - A package that Claude Code holds for one project alone (`--scope project` or `local`) leaves with the marketplace. The plan names it, and `back`
   installs it there again. When that project is gone, `back` names it and ends. The settings of the project are kept around each command of Claude
-  Code that can change them. When a run is killed there and you change such a file before the next run, yours stays and the copy is named.
+  Code that can change them, so what you or an open session writes into them in those seconds is lost: close both clients first.
+  When a run is killed there and you change such a file before the next run, yours stays and the copy is named.
 - A project that is not converted yet goes on with the hooks that it has of its own. The new packages see that and leave its jobs to it.
   `mir init guide <folder>` says what it needs, so you can [convert](mir-init.md) one project after the other.
 

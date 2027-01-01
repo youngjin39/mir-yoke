@@ -77,7 +77,7 @@ case "$(uname -s)" in
   MINGW* | MSYS*) TARGET=x86_64-pc-windows-msvc; digest() { sha256sum "$1" | cut -c1-64; }; mode() { stat -c %a "$1"; } ;;   # arm64 runs them, too
   *) die "this way is for macOS, Linux and Windows; see docs/operations/new-machine-setup.md" ;;
 esac
-EXE='' SAME=-xF AGAIN="bash $0" GONE='' STUCK=''
+EXE='' SAME=-xF AGAIN="bash $0" GONE='' STUCK='' ROWS=''
 case "$0" in *[!A-Za-z0-9_./-]*) AGAIN="bash '$(printf '%s' "$0" | sed "s/'/'\\\\''/g")'" ;; esac
 PLACE="${WSL_DISTRO_NAME:+ in WSL ($WSL_DISTRO_NAME), home ${HOME:-}}"  # for the plan, where a person can mistake one system for another
 # A folder as the console names it, also one that is gone.
@@ -309,7 +309,9 @@ drop() {                                                                # <clien
 #   yes       yes    -       on the way, in either direction                      gives the old one back      goes on with this record
 #   yes       -      yes     installed, with a way back                           gives the old one back      an update; the record stays
 #   yes       yes    yes     an update or `back` was cut off                      gives the old one back      goes on; the record stays
+#   -         yes    any     an installation without `--replace` was cut off      takes away what is left     goes on
 #
+# A cut while $EARLIER goes can leave $DATA/.earlier-*, which counts for nothing; the next replacement or `back` sweeps it.
 # So a record counts only beside $MARK or $ROOT, and $MARK goes before it. What is asked of a client counts only when it answers.
 way_back() { [ -f "$EARLIER/rows" ] && [ -f "$EARLIER/mir$EXE" ] && { [ -d "$ROOT" ] || [ -s "$MARK" ]; }; }
 forget() {                                                              # the record leaves its place whole: a half one would name nothing
@@ -360,6 +362,15 @@ lacking() {                                                             # <rows 
     $6 == "off" && on[key] != "off" { print "note: " $3 " was switched off in " $2 "; switch it off there again" > "/dev/stderr" }
   ' "$2" "$1"
 }
+offered() {                                                             # <client> <package>: does its folder still have it?
+  local ROWS='' source list
+  [ "$(rows market "$1" | cut -f 3)" = local ] && kept "$1" || return 0                                     # else its marketplace is what is missing
+  source="$(shell_path "$(source_of "$1")")"
+  [ -d "$source/plugins/$2" ] || return 1
+  list="$source/.agents/plugins/marketplace.json"
+  [ "$1" = codex ] && [ -f "$list" ] || list="$source/.claude-plugin/marketplace.json"
+  grep -F "\"$2\"" "$list" >/dev/null
+}
 wanted() {                                                              # the rows that can come back: the plan named the clients in $GONE, a project is named here
   local row kind client name project
   while IFS= read -r row; do
@@ -367,6 +378,9 @@ wanted() {                                                              # the ro
     case "$GONE " in *" $client "*) continue ;; esac
     if [ "$kind" = package ] && [ "$project" != - ] && [ ! -d "$(shell_path "$project")" ]; then
       say "note: $name did not come back in $project, because that folder is gone" >&2; continue
+    fi
+    if [ "$kind" = package ] && ! offered "$client" "$name"; then
+      say "note: $name did not come back in $client, because $(source_of "$client") does not have it any more" >&2; continue
     fi
     say "$row"
   done < "$EARLIER/rows"
@@ -449,6 +463,7 @@ untouched() {                                                           # <comma
     number=$((number + 1)); say "$file" > "$held.new/$number.name" || return
     [ ! -f "$file" ] || cp "$file" "$held.new/$number" || { STUCK="  $file cannot be copied"; return 1; }
   done < <(project_files)
+  [ ! -e "$held" ] || { STUCK="  $held cannot be removed"; return 1; }   # else the new copy would go into it, and the old one be used
   mv "$held.new" "$held" || return
   STUCK=''
   "$@" || true
@@ -627,6 +642,10 @@ $(EARLIER="$WORK/earlier" earlier_text)
 \`back\` gives back what stood there before this script:
 $(earlier_text)
 "
+  elif [ -e "$EARLIER" ] && { [ -d "$ROOT" ] || [ -s "$MARK" ]; }; then
+    replaced="
+What stood there before this script cannot come back, because $EARLIER is not whole.
+"
   fi
   cat > "$WORK/plan.txt" <<PLAN
 Mir Yoke $TAG for the account $(id -un), $TARGET$PLACE
@@ -657,8 +676,10 @@ PLAN
   if [ -n "$there" ]; then
     holds "$WORK/now" > "$WORK/now.rows" && cmp -s "$WORK/now.rows" "$WORK/earlier/rows" || die "the clients hold something else than this plan says. This run changed nothing; run it again for a new plan"
     forget || die "$EARLIER cannot move. Close both clients, then run this again. This run changed nothing"
+    mkdir -p "$WORK/earlier/commands"
+    for own in "$CLAUDE_HOME"/commands/*.md; do [ ! -f "$own" ] || cp "$own" "$WORK/earlier/commands/"; done
     rm -rf "$DATA/.earlier"; cp -Rp "$WORK/earlier" "$DATA/.earlier"; mv "$DATA/.earlier" "$EARLIER"       # whole at once
-  elif ! way_back; then forget || die "$EARLIER cannot move. Close both clients, then run this again. This run changed nothing"; fi
+  elif [ ! -d "$ROOT" ] && [ ! -s "$MARK" ]; then forget || die "$EARLIER cannot move. Close both clients, then run this again. This run changed nothing"; fi
 
   # 3. The installation. The console takes everything back when it fails or is stopped before its last file.
   local backup own work rest told old="$WORK/old" stopped='' over='' begun=''
@@ -724,7 +745,13 @@ apply_profile() {
 
 GOING=()                                                                # the commands that the account still has as a release brought them
 commands_going() { local name; for name in "$CLAUDE_HOME"/commands/*.md; do ! ours "${name##*/}" || GOING+=("$name"); done; }
-commands_go() { [ "${#GOING[@]}" = 0 ] || rm "${GOING[@]}"; }
+commands_go() {                                                         # one that stood there before `--replace` comes back as it was
+  local name was
+  for name in ${GOING[@]+"${GOING[@]}"}; do
+    was="$EARLIER/commands/${name##*/}"
+    if [ -f "$was" ] && way_back; then put "$was" "$name"; else rm "$name"; fi
+  done
+}
 
 take_away() {
   quiet

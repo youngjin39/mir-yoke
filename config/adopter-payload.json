@@ -3395,7 +3395,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "9c0a13c8bea1feea7a6459589419aff15fb672839e9424e1caccaf79521a1fa8"
+      "sha256": "8971a70c550380ed69e1c448a56adc0efb8716027e025e0c06417b17f926a8cf"
     },
     {
       "classification": "reference",
@@ -13277,7 +13277,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/install-account.sh",
-      "sha256": "05da2a8e009f157536f9fee743999146a750fab5668167c5f929f8c294db265e"
+      "sha256": "162ea196614e99a56d97296cf0237f6cf42bb25ba95d7bcebf38dd0e0b4a3714"
     },
     {
       "classification": "reference",
@@ -15095,7 +15095,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_replace.py",
-      "sha256": "e6c8bad57a2db4f115d94d65a764256eeef841a96dd07e3a9c8dba7ec0f079e6"
+      "sha256": "c4815f8d20fb92dcb4b4cddbe552b43775715ccd403fdff3aa0180b6d0c3e9c3"
     },
     {
       "classification": "template-maintainer-tool",
