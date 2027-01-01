@@ -493,8 +493,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
-- On Windows `install.sh --trial` names the folder of Codex below the throwaway home. Codex does not read USERPROFILE: a trial with the
-  real Codex would have changed the Codex of the account.
+- `install.sh --trial` works in the clients of the throwaway home alone. With CLAUDE_CONFIG_DIR or CODEX_HOME set in the shell it changed
+  the clients of the account. On Windows it did so with the real Codex in any case, because Codex does not read USERPROFILE.
 - A receipt that 0.15 issued on Windows counts. It names the folder of the project as `\\?\C:\...`, so after an update the guard refused every
   edit in such a project until the next session started.
 - On Windows `mir init` converts a project whose files have CR LF, as Git for Windows gives them to a clone and as the Kit writes its

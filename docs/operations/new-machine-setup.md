@@ -61,6 +61,8 @@ bash install.sh --replace
 - Close both clients first. Open a new session in each one afterwards, and trust the new hooks there. Until then Codex
   [refuses every tool call](mir-init.md#when-codex-cannot-run-the-guard), in every folder, and a session of it that stayed open can do so to its end.
   An open session of Claude Code refuses nothing, but its guard can be off until you start it again.
+- After `back` Codex asks for the earlier hooks again if you had trusted the new ones, because it keeps one approval for each hook. Until you
+  give it, these hooks do not run; those of 0.15.0 refuse nothing meanwhile. That is from the source of Codex 0.180.0; nobody has seen it in a session.
 - Keep the earlier folder as long as you want the way back. When it is gone, the plan of `back` says that nothing comes back.
 - After the replacement the `mir capability` of the earlier version refuses and changes nothing, because the clients hold other packages. After `back` it works again.
 - An earlier checkout that has moved to another commit gives that version back, and `back` says so. Codex installs a
@@ -144,12 +146,12 @@ Ctrl-C, and a program that runs meanwhile. In the run of 2026-12-30 (commit `9ae
 and none failed. Among the 33 is the one that compares the whole home before and after. Some of the 16 have no twin for Windows, so nobody has seen
 these there: an update that is stopped (a first installation was), a stop or a full disk while the five commands are written, a failed installation
 whose way back fails, too, a `cmp` that is missing or fails, and programs that do not start. The tests for two runs at once, for what a failed installation
-leaves and for a `back` that cannot remove everything are younger than that run. Nobody has yet used a real client there, installed for the account
+leaves and for a `back` that cannot remove everything are younger than that run. Nobody has yet installed there for the account
 itself or downloaded a published release, so nobody has seen what Windows says to a downloaded program without a signature.
-The replacement of an earlier installation has two jobs of its own in `windows.yml`: one with stand-ins, which passed, and one with the
-real clients. The first run of that one ended before the replacement, in the setup of the earlier version. The likely cause, by the source
-of Codex 0.180.0: it does not read the throwaway USERPROFILE, but asks Windows for the home unless CODEX_HOME names its folder. So
-`--trial` names it there. No run has confirmed that yet.
+The replacement of an earlier installation ran there on 2027-01-01 (commit `27753a65`) with the real Claude Code 2.1.358 and Codex 0.180.0. The
+manager of 0.15.0 had put its packages into both. The plan, a failure in the middle with the way back, the replacement, the hooks of both versions as the
+clients start them, and `back` passed, and the same for a checkout as the marketplace. It was a throwaway home with `--trial` and a
+release in a folder. Not tried: a sign-in, a session of a client, a published release, and the account itself.
 The MCP server itself answered there in tests; a test that also installs it as a program had not run there when this was written.
 
 ## 1. Look at the system

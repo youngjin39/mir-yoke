@@ -65,6 +65,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 VERB="${WORDS[0]:-$RELEASE}"
+# A shell can name folders of the clients, and these are the ones of the account. A trial takes those of its own home.
+[ -z "$TRIAL" ] || unset CLAUDE_CONFIG_DIR CODEX_HOME
 
 case "$(uname -m)" in arm64 | aarch64) TARGET=aarch64 ;; x86_64) TARGET=x86_64 ;; *) die "there are no programs for $(uname -m)" ;; esac
 who() { tr '\0' ' ' < "/proc/$1/cmdline"; }                              # the command of a process, or nothing
@@ -100,7 +102,7 @@ if [ "$TARGET" = x86_64-pc-windows-msvc ]; then
     41) die "a trial needs a USERPROFILE of its own; $HOME is the home of this account" ;;
   esac
   # Codex does not read USERPROFILE. It asks Windows, which names the home of the account, so a trial would change the real one.
-  [ -z "$TRIAL" ] || { export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"; mkdir -p "$CODEX_HOME"; }
+  [ -z "$TRIAL" ] || { export CODEX_HOME="$HOME/.codex"; mkdir -p "$CODEX_HOME"; }
 else
   : "${HOME:?}"
   eval "ACCOUNT_HOME=~$(id -un)"

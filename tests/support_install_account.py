@@ -33,7 +33,8 @@ import json, os, re, shutil, sys, time
 from pathlib import Path
 tool, args = sys.argv[1], sys.argv[2:]
 home = Path(os.environ["USERPROFILE" if os.name == "nt" else "HOME"])
-own = home / ("." + tool)
+named = os.environ.get({"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}[tool])
+own = Path(named) if named else home / ("." + tool)
 file = own / "plugins" / "state.json"
 state = json.loads(file.read_text()) if file.is_file() else {"source": None, "plugins": {}}
 hold = home / "hold"

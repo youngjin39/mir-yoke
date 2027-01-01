@@ -654,6 +654,21 @@ def test_a_release_that_is_not_whole_writes_nothing(person, release, tmp_path, c
     assert person.files() == before
 
 
+def test_a_trial_takes_no_folder_of_a_client_from_the_shell(person, release):
+    """A person can have both variables set, and they name the clients of the account."""
+    account = person.home.parent / "account"
+    names = {"CLAUDE_CONFIG_DIR": account / "claude", "CODEX_HOME": account / "codex"}
+    for place in names.values():
+        place.mkdir(parents=True)
+    person.environment |= {name: str(place) for name, place in names.items()}
+    done = person.install(release)
+    assert done.returncode == 0, done.stderr
+    assert {".claude/plugins/state.json", ".codex/config.toml"} <= set(person.files())
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    assert not [path for path in account.rglob("*") if path.is_file()]
+
+
 def test_a_yes_to_another_plan_and_a_foreign_home_write_nothing(person, release):
     before = person.files()
     other = person.run(release, "v9.0.0", "--from", release, "--agreed", "1" * 64)
