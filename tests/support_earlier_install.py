@@ -137,6 +137,7 @@ class Earlier:
         local = person.home / "AppData/Local"
         self.told = person.home.parent / "trace.jsonl"
         self.environment = person.environment | {
+            "MIR_TEST_ASKS_ALL": "1",
             "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1", "MIR_EARLIER_TRACE": str(self.told),
         }  # fmt: skip
         if sys.platform == "win32":
@@ -220,7 +221,8 @@ class Earlier:
 def client(person, *words) -> object:
     """Asks a client as a person at a prompt."""
     program = shutil.which(words[0], path=person.environment["PATH"])
-    done = bounded([program, *words[1:], "--json"], env=person.environment, cwd=person.home)
+    environment = person.environment | {"MIR_TEST_ASKS_ALL": "1"}
+    done = bounded([program, *words[1:], "--json"], env=environment, cwd=person.home)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 

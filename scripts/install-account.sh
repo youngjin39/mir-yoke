@@ -267,8 +267,14 @@ clients() {
   done
 }
 
+packages() {                                                            # <client>: what it says about its plugins
+  local known                                                           # Codex only about this marketplace: else it asks the network first, and can wait for ever
+  [ "$1" = codex ] || { "$1" plugin list --json </dev/null; return; }
+  known="$(codex plugin marketplace list --json </dev/null)" || return
+  case "$known" in *'"mir-yoke"'*) codex plugin list --json --marketplace mir-yoke </dev/null ;; *) printf '%s\n' "$known" ;; esac
+}
 listed() {                                                              # <client>: does it hold a plugin of mir-yoke?
-  local rows; rows="$("$1" plugin list --json </dev/null)" || die "$1 does not list its plugins; nothing more was changed"
+  local rows; rows="$(packages "$1")" || die "$1 does not list its plugins; nothing more was changed"
   case "$rows" in *@mir-yoke*) return 0 ;; *'['*) return 1 ;; *) die "$1 answers without a list of its plugins; nothing more was changed" ;; esac
 }
 marketed() {                                                            # <client>: does it know the marketplace?
@@ -279,7 +285,7 @@ marketed() {                                                            # <clien
 holders() {                                                             # the clients that hold a plugin of mir-yoke or do not say it
   local client rows
   for client in claude codex; do
-    rows="$("$client" plugin list --json </dev/null 2>/dev/null)" || rows=@mir-yoke
+    rows="$(packages "$client" 2>/dev/null)" || rows=@mir-yoke
     case "$rows" in *@mir-yoke*) printf ' %s' "$client" ;; *'['*) ;; *) printf ' %s' "$client" ;; esac
   done
 }

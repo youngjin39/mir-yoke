@@ -499,6 +499,8 @@ real PC. [What a release asks of you](MIGRATION.md#0180-to-0190-one-command-for-
 
 ### Fixed
 
+- `install.sh` asks Codex only about its own marketplace. Before, it asked for every plugin, and a Codex that is signed in loads the
+  whole catalogue of OpenAI over the network for that answer, which took minutes or never came. A throwaway home never showed it.
 - `install.sh --trial` works in the clients of the throwaway home alone. With CLAUDE_CONFIG_DIR or CODEX_HOME set in the shell it changed
   the clients of the account. On Windows it did so with the real Codex in any case, because Codex does not read USERPROFILE.
 - A receipt that 0.15 issued on Windows counts. It names the folder of the project as `\\?\C:\...`, so after an update the guard refused every

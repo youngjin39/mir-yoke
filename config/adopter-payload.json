@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "5beac2d23f1ed6840eda989031e99b7d9259b474a316d57f2105879b203f0e06"
+      "sha256": "cf30bffd52bfc77bdaf157960bbcddbd5e3488fa8889a1ce13411e1ac56a3acc"
     },
     {
       "classification": "reference",
@@ -13277,7 +13277,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/install-account.sh",
-      "sha256": "162ea196614e99a56d97296cf0237f6cf42bb25ba95d7bcebf38dd0e0b4a3714"
+      "sha256": "aa3f725d02da2dbfd765eda84cbb899b87c0bf4bae17c270d6635ff7037d2bff"
     },
     {
       "classification": "reference",
@@ -14615,7 +14615,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_earlier_install.py",
-      "sha256": "c21e7557c1b912d8714264a6b1b4843bbc1b11fc1e840edf651b252e97554630"
+      "sha256": "c85a54eee54cfdce62b2ff893f11b812543c5fbcdafa39ab7a0c6538d1f4fdae"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14657,7 +14657,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_install_account.py",
-      "sha256": "7fb642e151d44476a0b9a8fe36c2809ef8ddb18655a2ad8783bbe2afa81de9b9"
+      "sha256": "14d075ae4db75031943b4feaee4b2782b3717150f020f742b29299d4b734c147"
     },
     {
       "classification": "template-maintainer-tool",
