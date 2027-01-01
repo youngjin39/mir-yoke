@@ -1,0 +1,87 @@
+# The published release, by the lines of the README, for the account of a machine of GitHub: download, plan, installation,
+# `mir` in a new shell, and the way back. Both real clients, not signed in.
+name: released
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/windows-linux]
+    paths: ['.github/workflows/released.yml']
+
+permissions:
+  contents: read
+
+env:
+  CLIENTS: '@anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0'
+
+jobs:
+  unix:
+    name: the published release (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-24.04-arm]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: npm install --global $CLIENTS
+      - name: Download, plan, installation, way back
+        run: |
+          mkdir "$RUNNER_TEMP/try"; cd "$RUNNER_TEMP/try"
+          curl -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
+          value() { sed -n 's/.*--agreed \([0-9a-f]\{40,64\}\).*/\1/p' "$1" | tail -1; }
+          packages() {
+            claude plugin list --json > claude.json; codex plugin list --json > codex.json
+            jq -r '.[] | select(.id | endswith("@mir-yoke")) | "claude \(.id) \(.version)"' claude.json
+            jq -r '.installed[] | "codex \(.name) \(.version)"' codex.json
+          }
+          code=0; bash install.sh > plan.txt 2>&1 || code=$?; cat plan.txt; test "$code" = 3
+          if grep -i "unknown extended header\|error:" plan.txt; then exit 1; fi
+          bash install.sh --agreed "$(value plan.txt)"
+          packages | tee after.txt; test "$(wc -l < after.txt)" -eq 10
+          "$HOME/.local/bin/mir" --help > /dev/null
+          mkdir empty; git -C empty init -q; "$HOME/.local/bin/mir" init guide empty | head -3
+          code=0; bash install.sh back > back.txt 2>&1 || code=$?; cat back.txt; test "$code" = 3
+          bash install.sh back --agreed "$(value back.txt)"
+          packages | tee gone.txt; test ! -s gone.txt; test ! -e "$HOME/.local/bin/mir"
+
+  windows:
+    name: the published release (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - run: npm install --global $env:CLIENTS.Split(' ')
+      - name: Download, plan, installation, way back
+        run: |
+          $ErrorActionPreference = 'Continue'
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Remove-Item env:HOME -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\try" | Out-Null; Set-Location "$env:RUNNER_TEMP\try"
+          function Need($ok, $what) { if (-not $ok) { Write-Output "FAILED: $what"; exit 1 } }
+          function Script { $script:said = & "$env:ProgramFiles\Git\bin\bash.exe" install.sh @args 2>&1 | ForEach-Object { "$_" }; $script:code = $LASTEXITCODE; $script:said }
+          function Value { ($script:said | Select-String 'agreed ([0-9a-f]{40,64})').Matches | Select-Object -Last 1 | ForEach-Object { $_.Groups[1].Value } }
+          function Packages {
+            claude plugin list --json | Out-String | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_.id -like '*@mir-yoke' } | ForEach-Object { "claude $($_.id) $($_.version)" }
+            ('' | codex.cmd plugin list --json | Out-String | ConvertFrom-Json).installed | ForEach-Object { "codex $($_.name) $($_.version)" }
+          }
+          function Entry { @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -like '*mir-yoke*' }).Count }
+          curl.exe -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/install.sh
+          Need ($LASTEXITCODE -eq 0) 'the download'
+          Script; Need ($code -eq 3) 'the plan'
+          Need (-not ($said | Select-String 'unknown extended header|error:')) 'a plan without noise'
+          $value = Value; Script --agreed $value; Need ($code -eq 0) 'the installation'
+          $after = @(Packages); $after; Need ($after.Count -eq 10) 'ten packages'
+          Need ((Entry) -eq 1) 'one entry in the PATH of the account'
+          $new = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          $env:Path = $new; (Get-Command mir).Source; mir --help | Out-Null; Need ($LASTEXITCODE -eq 0) 'mir in a new window'
+          New-Item -ItemType Directory empty | Out-Null; git -C empty init -q; mir init guide empty | Select-Object -First 3
+          Script back; Need ($code -eq 3) 'the plan of the way back'
+          $value = Value; Script back --agreed $value; Need ($code -eq 0) 'the way back'
+          $gone = @(Packages); Need ($gone.Count -eq 0) 'no package left'
+          Need ((Entry) -eq 0) 'no entry left in the PATH of the account'
+          Write-Output 'all passed'; exit 0
