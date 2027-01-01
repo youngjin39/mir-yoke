@@ -78,7 +78,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   installation away. A version tag now publishes these files (`scripts/build-release-archive.sh`).
 - `install.sh --replace` takes the place of a Mir Yoke that came in another way: from `mir capability sync` of an earlier version, or from a
   checkout that both clients name as a marketplace. The plan names its packages, its folder and the projects that are enrolled there. A failure or
-  a stop gives it back, and so does `install.sh back` later. Its folder and the projects are not written. Without the word the script
+  a stop gives it back, and so does `install.sh back` later. Its folder and the projects stay as they are. Without the word the script
   refuses as before, and names it. [What happens](docs/operations/new-machine-setup.md#in-place-of-an-earlier-mir-yoke).
 - `mir capability rows <folder>` prints what both clients hold of Mir Yoke, from their own JSON answers in that folder. It only reads.
 - Linux has what a Mac has: a native `mir` for x86-64 and arm64, an archive of each release, and the same `install.sh` with

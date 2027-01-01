@@ -55,19 +55,22 @@ bash install.sh --replace
 | Plan | It names what stands there: the packages of each client with their version, the folder that they come from, its commit, and the projects that are enrolled there. |
 | Yes | The old packages and their marketplace leave both clients, and the new ones come. Nothing is deleted or changed in the folder of the earlier installation, and no project is written. |
 | A failure or Ctrl-C | The earlier installation comes back into both clients. What a client does not take back is named. |
-| A kill or a power failure | The same command goes on, and `back` gives the earlier installation back. |
-| `bash install.sh back`, also after later updates | The packages, the marketplace and the record of the console are as they were before. |
+| A kill or a power failure, at any step | The same command goes on, and `back` gives the earlier installation back. When `back` finds no installation of this script, the earlier one is in force already. |
+| `bash install.sh back`, also after later updates | The packages, the marketplace and the record of the console are as they were before. The files of your projects stay as you have them now. |
 
 - Close both clients first. Open a new session in each one afterwards, and trust the new hooks there. Until then Codex
   [refuses every tool call](mir-init.md#when-codex-cannot-run-the-guard), in every folder, and a session of it that stayed open can do so to its end.
   An open session of Claude Code refuses nothing, but its guard can be off until you start it again.
 - After `back` Codex asks for the earlier hooks again if you had trusted the new ones, because it keeps one approval for each hook. Until you
   give it, these hooks do not run; those of 0.15.0 refuse nothing meanwhile. That is from the source of Codex 0.180.0; nobody has seen it in a session.
-- Keep the earlier folder as long as you want the way back. When it is gone, the plan of `back` says that nothing comes back.
+- Keep the earlier folder as long as you want the way back. When it is gone, the plan of `back` says that nothing comes back. When each client had a
+  folder of its own, only the client whose folder is gone stays empty.
 - After the replacement the `mir capability` of the earlier version refuses and changes nothing, because the clients hold other packages. After `back` it works again.
 - An earlier checkout that has moved to another commit gives that version back, and `back` says so. Codex installs a
   package switched on: one that was off before is named, so that you can switch it off again.
-- A package that Claude Code holds for one project alone leaves with the marketplace. The plan names it, and `back` installs it there again.
+- A package that Claude Code holds for one project alone (`--scope project` or `local`) leaves with the marketplace. The plan names it, and `back`
+  installs it there again. When that project is gone, `back` names it and ends. The settings of the project are kept around each command of Claude
+  Code that can change them. When a run is killed there and you change such a file before the next run, yours stays and the copy is named.
 - A project that is not converted yet goes on with the hooks that it has of its own. The new packages see that and leave its jobs to it.
   `mir init guide <folder>` says what it needs, so you can [convert](mir-init.md) one project after the other.
 
@@ -150,8 +153,8 @@ leaves and for a `back` that cannot remove everything are younger than that run.
 itself or downloaded a published release, so nobody has seen what Windows says to a downloaded program without a signature.
 The replacement of an earlier installation ran there on 2027-01-01 (commit `27753a65`) with the real Claude Code 2.1.358 and Codex 0.180.0. The
 manager of 0.15.0 had put its packages into both. The plan, a failure in the middle with the way back, the replacement, the hooks of both versions as the
-clients start them, and `back` passed, and the same for a checkout as the marketplace. It was a throwaway home with `--trial` and a
-release in a folder. Not tried: a sign-in, a session of a client, a published release, and the account itself.
+clients start them, and `back` passed. Of a checkout as the marketplace only the replacement and `back` were tried. It was a throwaway home
+with `--trial` and a release in a folder. Not tried: a sign-in, a session of a client, a published release, and the account itself.
 The MCP server itself answered there in tests; a test that also installs it as a program had not run there when this was written.
 
 ## 1. Look at the system

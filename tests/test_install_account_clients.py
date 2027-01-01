@@ -285,23 +285,21 @@ def there_and_back(person, earlier, release, one, two, converted, wrong):
                 told = [(name, was.get(name), now.get(name)) for name in names[:20]]
                 wrong.append((f"{when}: {what} differ", len(names), told))
 
-    person.ask(
-        "claude",
-        "plugin",
-        "install",
-        "mir-core@mir-yoke",
-        "--scope",
-        "project",
-        cwd=two,
-        must=False,
-    )
+    for name, scope in (("mir-core", "project"), ("mir-code", "local")):
+        words = ("claude", "plugin", "install", f"{name}@mir-yoke", "--scope", scope)
+        person.ask(*words, cwd=two, must=False)
+    person.ask("claude", "plugin", "disable", "mir-mcp@mir-yoke", "--scope", "user", must=False)
+    own = {path.name: path.read_text("utf-8") for path in (two / ".claude").glob("*.json")}
+    print("the settings of the project:", own)
     before, files = said(person), kept(person, earlier)
     assert [row["name"] for row in before["claude markets"]] == ["mir-yoke"]
-    scoped = [row for row in before["claude packages"] if row.get("scope") == "project"]
+    scoped = [row for row in before["claude packages"] if row.get("scope") != "user"]
     assert len(before["claude packages"]) == len(PACKAGES) + len(scoped), before["claude packages"]
     assert len(before["codex packages"]) == len(PACKAGES), before["codex packages"]
-    if len(scoped) != 1:
-        wrong.append(("this Claude Code does not list a package of one project", scoped))
+    if sorted(row["scope"] for row in scoped) != ["local", "project"]:
+        wrong.append(("this Claude Code does not list both packages of one project", scoped))
+    if [row["id"] for row in before["claude packages"] if not row["enabled"]] == []:
+        wrong.append(("this Claude Code does not list a package as switched off", own))
     assert any(STALE in name for name in files)
     hooks = json.loads(
         (earlier.tree / "plugins/mir-lifecycle-hooks/hooks/hooks.json").read_text(encoding="utf-8")
@@ -333,7 +331,7 @@ def there_and_back(person, earlier, release, one, two, converted, wrong):
     assert done.returncode == 0, done
     now, there = said(person), kept(person, earlier)
     for tool in ("claude", "codex"):
-        rows = [row for row in now[f"{tool} packages"] if row.get("scope") != "project"]
+        rows = [row for row in now[f"{tool} packages"] if row.get("scope") in (None, "user")]
         if len(rows) != 5 or "0.15.0" in json.dumps(rows):
             wrong.append((f"the new packages of {tool}", rows))
     lost = [name for name in files if there.get(name) != files[name]]
@@ -358,6 +356,11 @@ def there_and_back(person, earlier, release, one, two, converted, wrong):
             wrong.append(refusal)
     person.environment.pop("MIR_CAPABILITY_HOME", None)
 
+    # What a person writes into a project since then is theirs.
+    for path in (two / ".claude").glob("*.json"):
+        data = json.loads(path.read_text("utf-8")) | {"permissions": {"deny": ["Bash(rm *)"]}}
+        path.write_text(json.dumps(data, indent=3), "utf-8")
+    files |= {name: text for name, text in kept(person, earlier).items() if "two/.claude/" in name}
     gone = person.back(release)
     print(gone.stdout[-500:], gone.stderr)
     assert gone.returncode == 0, gone

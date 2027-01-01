@@ -17,12 +17,18 @@ pub fn rows(folder: &Path) -> Result<String, String> {
     let mut lines = Vec::new();
     for client in ["claude", "codex"] {
         let markets = answer(folder, &format!("{client}-market.json"))?;
-        for row in listed(&markets, "marketplaces").filter(|row| row["name"] == MARKET) {
+        for row in listed(&markets, client, "marketplaces")?
+            .iter()
+            .filter(|row| row["name"] == MARKET)
+        {
             let (kind, source) = source(row).ok_or(format!("{client} names no source"))?;
             lines.push(line(&["market", client, kind, source])?);
         }
         let packages = answer(folder, &format!("{client}.json"))?;
-        for row in listed(&packages, "installed").filter(|row| row["installed"] != false) {
+        for row in listed(&packages, client, "installed")?
+            .iter()
+            .filter(|row| row["installed"] != false)
+        {
             let id = ["id", "pluginId"].iter().find_map(|key| row[*key].as_str());
             let Some((name, MARKET)) = id.and_then(|id| id.split_once('@')) else {
                 continue;
@@ -46,18 +52,26 @@ pub fn rows(folder: &Path) -> Result<String, String> {
     Ok(lines.concat())
 }
 
-/// `null` for a client that was not asked.
+/// `null` for a client that was not asked; one that says `null` itself gave no list.
 fn answer(folder: &Path, name: &str) -> Result<Value, String> {
     match fs::read(folder.join(name)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Value::Null),
         Err(error) => Err(format!("{name}: {error}")),
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| format!("{name}: {error}")),
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(Value::Null) => Err(format!("{name}: no list")),
+            answer => answer.map_err(|error| format!("{name}: {error}")),
+        },
     }
 }
-/// Claude Code prints a list, Codex an object with the list.
-fn listed<'a>(answer: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+/// Claude Code prints a list, Codex an object with the list. Another answer is a fault: read as
+/// nothing, it would say that a package is gone.
+fn listed<'a>(answer: &'a Value, client: &str, key: &str) -> Result<&'a [Value], String> {
+    if answer.is_null() {
+        return Ok(&[]);
+    }
     let rows = answer.as_array().or_else(|| answer[key].as_array());
-    rows.into_iter().flatten()
+    rows.map(Vec::as_slice)
+        .ok_or_else(|| format!("{client} answers without a list of its {key}"))
 }
 /// A folder counts as `local` in both clients. Of another kind of source this is what `marketplace
 /// add` takes.
@@ -134,6 +148,10 @@ mod tests {
     fn nothing_is_nothing_and_a_broken_answer_is_a_fault() {
         assert_eq!(said(&[("claude.json", "[]")]).unwrap(), "");
         assert!(said(&[("codex.json", "Loading...")]).is_err());
+        for name in ["codex.json", "codex-market.json", "claude.json"] {
+            assert!(said(&[(name, r#"{"error": "no network"}"#)]).is_err());
+            assert!(said(&[(name, "null")]).is_err());
+        }
         let two = r#"[{"id": "a\nb@mir-yoke"}]"#;
         assert!(said(&[("claude.json", two)]).is_err());
     }

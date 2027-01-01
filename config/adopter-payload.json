@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "51fd6d8c17dcea28f01b0916fe0e4999d533ac3715aed5c1923f533d33e4859b"
+      "sha256": "2469cedeaf70aa8d9437963a6fe991791066dc9380ac776630b5e3ceba875b15"
     },
     {
       "classification": "reference",
@@ -3395,7 +3395,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "4ab044492e0122d704fa240910ff9f10888124474402974bd35cbab7c6582208"
+      "sha256": "9c0a13c8bea1feea7a6459589419aff15fb672839e9424e1caccaf79521a1fa8"
     },
     {
       "classification": "reference",
@@ -4511,7 +4511,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/capability_rows.rs",
-      "sha256": "c3f292a8424d3f2b5ff864b839aaee9ad86e88b4265fdbaaf6751ba122abb23a"
+      "sha256": "bf54e566d3d60f65ccb733967113cfa5bbb7d3701ffcf62188b897229987a242"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13277,7 +13277,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/install-account.sh",
-      "sha256": "d5f459eb9cc66397b1219e165b34eb13f94656635c0634d7325f29398a919095"
+      "sha256": "05da2a8e009f157536f9fee743999146a750fab5668167c5f929f8c294db265e"
     },
     {
       "classification": "reference",
@@ -14657,7 +14657,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_install_account.py",
-      "sha256": "c20d9721c6dba7f5a2193736ba1fff204232cb8b787c7b346bb5dadbb2d71f57"
+      "sha256": "7fb642e151d44476a0b9a8fe36c2809ef8ddb18655a2ad8783bbe2afa81de9b9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15089,13 +15089,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_clients.py",
-      "sha256": "e57c872d5723acf836820e52615f0669e75c1f10107b6754f710b7a5c890bf5a"
+      "sha256": "50b94bdc6b90e88cc4b9be24716d11a790c04486562b9d92af04245aef0d8bda"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_replace.py",
-      "sha256": "d104f97c624d0f888250ad638d7a3da38470ecdf0596cec5b60ca7246db6a021"
+      "sha256": "e6c8bad57a2db4f115d94d65a764256eeef841a96dd07e3a9c8dba7ec0f079e6"
     },
     {
       "classification": "template-maintainer-tool",

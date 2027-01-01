@@ -62,15 +62,16 @@ def place():
     shutil.rmtree(cache, ignore_errors=True)
     shutil.copytree(source, cache)
     return {"version": version, "installPath": str(cache)}
-def settings(folder, change):  # what a project at `--scope project` has in its own file
-    path = Path(folder) / ".claude/settings.json"
+def settings(folder, scope, change):  # what a project has in its own file
+    path = Path(folder) / (".claude/settings.local.json" if scope == "local" else ".claude/settings.json")
     data = json.loads(path.read_text()) if path.is_file() else {}
     change(data.setdefault("enabledPlugins", {}))
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(data, indent=2))
 name = args[2].split("@")[0]
-project = "project" in args and "--scope" in args
-mine = [row for row in state.get("projects", []) if row["name"] == name and row["projectPath"] == str(Path.cwd())]
+scope = args[args.index("--scope") + 1] if "--scope" in args else "user"
+project = scope in ("project", "local")
+mine = [row for row in state.get("projects", []) if (row["name"], row["projectPath"], row["scope"]) == (name, str(Path.cwd()), scope)]
 if args[1:3] == ["marketplace", "add"]:
     new = str(Path(plain(args[3])))
     if state["source"] not in (None, new):
@@ -82,7 +83,8 @@ elif args[1:3] == ["marketplace", "remove"]:
     if not state["source"]:
         sys.exit("marketplace `mir-yoke` is not configured or installed")
     for row in state.get("projects", []):  # the worst that a client could do
-        settings(row["projectPath"], lambda on: on.pop(f"{row['name']}@mir-yoke", None))
+        if Path(row["projectPath"]).is_dir():
+            settings(row["projectPath"], row["scope"], lambda on: on.pop(f"{row['name']}@mir-yoke", None))
     state = {"source": None, "plugins": {}}
 elif args[1:3] == ["marketplace", "list"]:
     source = state["source"] and ("\\\\?\\" if tool == "codex" and os.name == "nt" else "") + state["source"]
@@ -94,11 +96,13 @@ elif args[1:3] == ["marketplace", "list"]:
         print(json.dumps({"marketplaces": [row] if source else []}))
     sys.exit()
 elif args[1] in ("install", "add") and project:
-    row = {"name": name, "projectPath": str(Path.cwd()), **place()}
+    row = {"name": name, "projectPath": str(Path.cwd()), "scope": scope, **place()}
     state["projects"] = [other for other in state.get("projects", []) if other not in mine] + [row]
-    settings(Path.cwd(), lambda on: on.update({f"{name}@mir-yoke": True}))
+    settings(Path.cwd(), scope, lambda on: on.update({f"{name}@mir-yoke": True}))
 elif args[1] in ("install", "add"):
     state["plugins"][name] = place()
+elif args[1:2] + [tool] == ["disable", "claude"]:
+    state["plugins"][name]["enabled"] = False
 elif args[1] == "update" and project:
     if not mine:
         sys.exit("not installed at scope project")
@@ -111,7 +115,7 @@ else:
     if tool == "codex" and "--marketplace" in args and not state["source"]:
         sys.exit("marketplace `mir-yoke` is not configured or installed")
     rows = [{"id": f"{name}@mir-yoke", "enabled": True, "scope": "user", **row} for name, row in state["plugins"].items()]
-    rows += [{"enabled": True, "scope": "project", **row, "id": f"{row['name']}@mir-yoke"} for row in state.get("projects", [])]
+    rows += [{"enabled": True, **row, "id": f"{row['name']}@mir-yoke"} for row in state.get("projects", [])]
     print(json.dumps(rows if tool == "claude" else {"installed": rows}))
     leaves = home / "leaves"
     if tool == "claude" or not leaves.is_file():

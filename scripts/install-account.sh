@@ -77,7 +77,8 @@ case "$(uname -s)" in
   MINGW* | MSYS*) TARGET=x86_64-pc-windows-msvc; digest() { sha256sum "$1" | cut -c1-64; }; mode() { stat -c %a "$1"; } ;;   # arm64 runs them, too
   *) die "this way is for macOS, Linux and Windows; see docs/operations/new-machine-setup.md" ;;
 esac
-EXE='' SAME=-xF AGAIN="bash $0"
+EXE='' SAME=-xF AGAIN="bash $0" GONE='' STUCK=''
+case "$0" in *[!A-Za-z0-9_./-]*) AGAIN="bash '$(printf '%s' "$0" | sed "s/'/'\\\\''/g")'" ;; esac
 PLACE="${WSL_DISTRO_NAME:+ in WSL ($WSL_DISTRO_NAME), home ${HOME:-}}"  # for the plan, where a person can mistake one system for another
 # A folder as the console names it, also one that is gone.
 real() { (cd "$1" 2>/dev/null && pwd -P) || say "$(cd "${1%/*}" && pwd -P)/${1##*/}"; }
@@ -268,18 +269,23 @@ clients() {
 
 listed() {                                                              # <client>: does it hold a plugin of mir-yoke?
   local rows; rows="$("$1" plugin list --json </dev/null)" || die "$1 does not list its plugins; nothing more was changed"
-  case "$rows" in *@mir-yoke*) return 0 ;; *) return 1 ;; esac
+  case "$rows" in *@mir-yoke*) return 0 ;; *'['*) return 1 ;; *) die "$1 answers without a list of its plugins; nothing more was changed" ;; esac
+}
+marketed() {                                                            # <client>: does it know the marketplace?
+  local rows; rows="$("$1" plugin marketplace list --json </dev/null)" || die "$1 does not list its marketplaces; nothing more was changed"
+  case "$rows" in *'"mir-yoke"'*) return 0 ;; *'['*) return 1 ;; *) die "$1 answers without a list of its marketplaces; nothing more was changed" ;; esac
 }
 
 holders() {                                                             # the clients that hold a plugin of mir-yoke or do not say it
   local client rows
   for client in claude codex; do
     rows="$("$client" plugin list --json </dev/null 2>/dev/null)" || rows=@mir-yoke
-    case "$rows" in *@mir-yoke*) printf ' %s' "$client" ;; esac
+    case "$rows" in *@mir-yoke*) printf ' %s' "$client" ;; *'['*) ;; *) printf ' %s' "$client" ;; esac
   done
 }
 
-empty() {                                                               # <client>: takes its packages and the marketplace out
+empty() { if [ "$1" = claude ] && way_back; then untouched drop claude; else drop "$1"; fi; }
+drop() {                                                                # <client>: takes its packages and the marketplace out
   local name
   for name in "${PLUGINS[@]}"; do
     if [ "$1" = claude ]; then claude plugin uninstall "$name@mir-yoke" --scope user; else codex plugin remove "$name@mir-yoke" --json; fi
@@ -290,6 +296,26 @@ empty() {                                                               # <clien
 # An installation that came in another way: from the manager of an earlier version, which has a folder of its own, or from a
 # checkout. The clients name its folder. `--replace` puts this release in its place and keeps in $EARLIER what it needs to give
 # that one back: `rows`, a line for each marketplace and package; the console that reads them; the pointer and the link.
+#
+# The order of the steps, so that after a cut between any two of them the next command does the right thing:
+#
+#   --replace   $EARLIER whole > $MARK > the old packages leave > the new ones come, $ROOT last > $MARK goes
+#   `back`      $MARK > the new packages leave > $CAP, $ROOT, link and pointer go > the old ones come, link, pointer > $MARK goes > $EARLIER goes
+#   a failure   the second half of `back`, from "the old ones come" on
+#
+#   $EARLIER  $MARK  $ROOT   what it means                                        `back`                      install, with --replace
+#   -         -      -       nothing of this script                               refuses                     a new record
+#   yes       -      -       left over; what stood there before is in force       refuses                     a new record; without the word refused
+#   yes       yes    -       on the way, in either direction                      gives the old one back      goes on with this record
+#   yes       -      yes     installed, with a way back                           gives the old one back      an update; the record stays
+#   yes       yes    yes     an update or `back` was cut off                      gives the old one back      goes on; the record stays
+#
+# So a record counts only beside $MARK or $ROOT, and $MARK goes before it. What is asked of a client counts only when it answers.
+way_back() { [ -f "$EARLIER/rows" ] && [ -f "$EARLIER/mir$EXE" ] && { [ -d "$ROOT" ] || [ -s "$MARK" ]; }; }
+forget() {                                                              # the record leaves its place whole: a half one would name nothing
+  rm -rf "$DATA"/.earlier-* 2>/dev/null || true
+  [ ! -e "$EARLIER" ] || { mv "$EARLIER" "$DATA/.earlier-$$" && { rm -rf "$DATA/.earlier-$$" 2>/dev/null || true; }; }
+}
 holds() {                                                               # <folder>: what both clients hold, as `mir capability rows` says it
   local client own
   rm -rf "$1"; mkdir -p "$1"
@@ -301,7 +327,7 @@ holds() {                                                               # <folde
   done
   "$READER" capability rows "$1"
 }
-rows() { awk -F '\t' -v kind="$1" -v client="$2" '$1 == kind && (client == "" || $2 == client)' "$EARLIER/rows"; }
+rows() { awk -F '\t' -v kind="$1" -v client="$2" '$1 == kind && (client == "" || $2 == client)' "$EARLIER/${ROWS:-rows}"; }
 source_of() { rows market "$1" | cut -f 4; }
 kept() { [ "$(rows market "$1" | cut -f 3)" != local ] || [ -f "$(shell_path "$(source_of "$1")")/.claude-plugin/marketplace.json" ]; }     # <client>: can its marketplace come back?
 
@@ -324,60 +350,113 @@ earlier_text() {                                                        # what s
 }
 
 # Compares by client, package, scope and project. Another version, and a package that was switched off, is said and is no gap.
+# The first file can be empty: then all is missing.
 lacking() {                                                             # <rows of before> <rows of now>
   awk -F '\t' '
     { key = $1 FS $2 FS $3 FS ($1 == "market" ? $4 : $5 FS $8) }
-    NR == FNR { now[key] = $4; next }
+    FILENAME == ARGV[1] { now[key] = $4; on[key] = $6; next }
     !(key in now) { print "  " $2 ": " ($1 == "market" ? "the marketplace " $4 : $3 " " $4 ($8 == "-" ? "" : " in " $8)); next }
     $1 == "package" && now[key] != $4 { print "note: " $2 " has " $3 " " now[key] " now, because its folder holds that version; before it was " $4 > "/dev/stderr" }
-    $6 == "off" && $2 == "codex" { print "note: " $3 " was switched off in codex; switch it off there again" > "/dev/stderr" }
+    $6 == "off" && on[key] != "off" { print "note: " $3 " was switched off in " $2 "; switch it off there again" > "/dev/stderr" }
   ' "$2" "$1"
 }
-
-give_back() {                                                           # the installation of before; what is missing then is printed, and the status is 1
-  local client source name on project one gap READER="$EARLIER/mir$EXE"
-  for client in claude codex; do
-    empty "$client"
-    source="$(source_of "$client")"
-    [ -n "$source" ] || continue
-    if [ "$client" = claude ]; then claude plugin marketplace add "$source" --scope user; else codex plugin marketplace add "$source" --json; fi || true
-    while IFS=$'\t' read -r _ _ name _ _ on _ project; do
-      [ "$project" = - ] || continue
-      if [ "$client" = codex ]; then codex plugin add "$name@mir-yoke" --json || true
-      else
-        claude plugin install "$name@mir-yoke" --scope user || true
-        [ "$on" = on ] || claude plugin disable "$name@mir-yoke" --scope user || true
-      fi
-    done < <(rows package "$client")
-  done </dev/null >/dev/null 2>&1
-  # A package of one project: its row left with the marketplace. The file of the project stays byte for byte.
-  while IFS=$'\t' read -r _ _ name _ _ _ _ project; do
-    [ "$project" != - ] && one="$(shell_path "$project")" && [ -d "$one" ] || continue
-    (cd "$one" && claude plugin install "$name@mir-yoke" --scope project) </dev/null >/dev/null 2>&1 || true
-  done < <(rows package claude)
-  projects_as_before
-  [ ! -f "$POINTER" ] || [ "$(recorded)" != "$CAP" ] || rm -f "$POINTER"
-  [ ! -f "$EARLIER/pointer" ] || { mkdir -p "${POINTER%/*}" && cp -p "$EARLIER/pointer" "$POINTER"; }
-  [ ! -L "$EARLIER/link" ] || { mkdir -p "${LINK%/*}" && cp -RP "$EARLIER/link" "$LINK"; }
-  holds "$EARLIER/now" > "$EARLIER/now.rows" || { say "  what both clients hold now, because one of them does not list it"; return 1; }
-  gap="$(lacking "$EARLIER/rows" "$EARLIER/now.rows")" || { say "  the comparison with what stood there before failed"; return 1; }
-  [ ! -f "$EARLIER/pointer" ] || cmp -s "$EARLIER/pointer" "$POINTER" || gap="$gap  $POINTER"
-  [ -z "$gap" ] || { say "$gap"; return 1; }
-  rm -rf "$EARLIER"
+wanted() {                                                              # the rows that can come back: the plan named the clients in $GONE, a project is named here
+  local row kind client name project
+  while IFS= read -r row; do
+    IFS=$'\t' read -r kind client name _ _ _ _ project <<< "$row"
+    case "$GONE " in *" $client "*) continue ;; esac
+    if [ "$kind" = package ] && [ "$project" != - ] && [ ! -d "$(shell_path "$project")" ]; then
+      say "note: $name did not come back in $project, because that folder is gone" >&2; continue
+    fi
+    say "$row"
+  done < "$EARLIER/rows"
 }
 
-# The clients keep a package of one project in a file of that project. Nothing here changes such a file for good.
-projects() { rows package claude | cut -f 8 | grep -vxF -e - | sort -u || true; }
-projects_as_before() {
-  local project number=0
+quietly() { "$@" </dev/null >/dev/null 2>&1; }
+in_project() { (cd "$1" && shift && claude "$@"); }
+give_back() {                                                           # the installation of before; what is missing then is printed, and the status is 1
+  local client source name scope on project gap READER="$EARLIER/mir$EXE" ROWS=wanted
+  wanted > "$EARLIER/wanted" || { say "  all of it, because $EARLIER cannot be written"; return 1; }
+  for client in claude codex; do
+    empty "$client" || true
+    source="$(source_of "$client")"
+    [ -n "$source" ] || continue
+    if [ "$client" = claude ]; then quietly claude plugin marketplace add "$source" --scope user; else quietly codex plugin marketplace add "$source" --json; fi || true
+    while IFS=$'\t' read -r _ _ name _ scope on _ project; do
+      if [ "$client" = codex ]; then quietly codex plugin add "$name@mir-yoke" --json || true
+      elif [ "$project" != - ]; then                                     # its row left with the marketplace
+        untouched quietly in_project "$(shell_path "$project")" plugin install "$name@mir-yoke" --scope "$scope" || true
+      else
+        quietly claude plugin install "$name@mir-yoke" --scope user || true
+        [ "$on" = on ] || quietly claude plugin disable "$name@mir-yoke" --scope user || true
+      fi
+    done < <(rows package "$client")
+  done
+  [ ! -f "$POINTER" ] || [ "$(recorded)" != "$CAP" ] || rm -f "$POINTER"
+  [ ! -f "$EARLIER/pointer" ] || { mkdir -p "${POINTER%/*}" && cp -p "$EARLIER/pointer" "$POINTER"; } || true
+  holds "$EARLIER/now" > "$EARLIER/now.rows" || { say "  what both clients hold now, because one of them does not list it"; return 1; }
+  gap="$(lacking "$EARLIER/wanted" "$EARLIER/now.rows")" || { say "  the comparison with what stood there before failed"; return 1; }
+  [ ! -f "$EARLIER/pointer" ] || cmp -s "$EARLIER/pointer" "$POINTER" || gap="$gap${gap:+$'\n'}  $POINTER"
+  if [ -L "$EARLIER/link" ]; then
+    [ -e "$LINK" ] || [ -L "$LINK" ] || { mkdir -p "${LINK%/*}" && cp -RP "$EARLIER/link" "$LINK"; } || gap="$gap${gap:+$'\n'}  $LINK"
+    [ "$(readlink "$LINK")" = "$(readlink "$EARLIER/link")" ] || say "note: $LINK stays as it is; before it led to $(readlink "$EARLIER/link")" >&2
+  fi
+  gap="$gap$STUCK"
+  [ -z "$gap" ] || { say "$gap"; return 1; }
+  rm -f "$MARK" || { say "  nothing, but $MARK cannot be removed"; return 1; }
+  forget || true
+}
+
+# Claude Code keeps the packages of one project in two files of that project. They belong to the person: a command that can change
+# them works between a copy and its return, and no older copy is kept. After a cut the copy is used only when nothing but
+# entries of mir-yoke changed since; else the file stays as it is, and the copy is named.
+project_files() {
+  local project
   while IFS= read -r project; do
-    number=$((number + 1)); project="$(shell_path "$project")/.claude/settings.json"
-    [ ! -f "$EARLIER/project-$number" ] || cmp -s "$EARLIER/project-$number" "$project" || cat "$EARLIER/project-$number" > "$project" || true
-  done < <(projects)
+    [ "$project" != - ] || continue
+    project="$(shell_path "$project")"
+    [ ! -d "$project" ] || printf '%s\n' "$project/.claude/settings.json" "$project/.claude/settings.local.json"
+  done < <(rows package claude | cut -f 8 | sort -u)
+}
+without_ours() {
+  [ -f "$1" ] || { say '{}'; return; }
+  tr -d ' \t\r\n,' < "$1" | LC_ALL=C sed -E 's/"[^"]*@mir-yoke":(true|false)//g; s/"enabledPlugins":\{\}//'
+}
+returned() {                                                            # [<a word, when a run was cut off after the copy>]
+  local name file copy kept left=''
+  for name in "$EARLIER"/held/*.name; do
+    [ -f "$name" ] || continue
+    file="$(cat "$name")" copy="${name%.name}"
+    [ -d "${file%/*}" ] && ! cmp -s "$copy" "$file" && { [ -f "$copy" ] || [ -f "$file" ]; } || continue
+    if [ -n "${1:-}" ] && [ "$(without_ours "$copy")" != "$(without_ours "$file")" ]; then
+      [ -f "$copy" ] || continue
+      kept="$DATA/backups/settings-of-a-project-$(date -u +%Y%m%dT%H%M%SZ)-${copy##*/}.json"
+      (umask 077; mkdir -p "$DATA/backups"; cp "$copy" "$kept") || return
+      say "note: $file changed after a run that was cut off, so it stays as it is. As it was before that run: $kept" >&2
+    elif [ -f "$copy" ]; then put "$copy" "$file" 2>/dev/null || { left=1; STUCK="$STUCK${STUCK:+$'\n'}  $file, which was $copy"; }
+    else rm -f "$file"; fi
+  done
+  [ -n "$left" ] || rm -rf "$EARLIER/held"
+  [ -z "$left" ]
+}
+untouched() {                                                           # <command> [<word>...]
+  local held="$EARLIER/held" file number=0
+  STUCK=''
+  returned cut || return
+  STUCK="  $held.new cannot be written"
+  rm -rf "$held.new" && mkdir -p "$held.new" || return
+  while IFS= read -r file; do
+    number=$((number + 1)); say "$file" > "$held.new/$number.name" || return
+    [ ! -f "$file" ] || cp "$file" "$held.new/$number" || { STUCK="  $file cannot be copied"; return 1; }
+  done < <(project_files)
+  mv "$held.new" "$held" || return
+  STUCK=''
+  "$@" || true
+  returned
 }
 
 record() {                                                              # <folder that gets the record of what stands there>
-  local client source home project number=0 EARLIER="$1"
+  local client source home EARLIER="$1"
   mkdir -p "$EARLIER"; cp "$READER" "$EARLIER/mir$EXE"
   holds "$EARLIER/now" > "$EARLIER/rows" || die "a client does not say what it holds; nothing was changed"
   rm -rf "$EARLIER/now"
@@ -394,18 +473,13 @@ record() {                                                              # <folde
       case "$(readlink "$LINK")" in "${source%/*}"/*) cp -RP "$LINK" "$EARLIER/link" ;; esac
     done < <(rows market '' | cut -f 4 | sort -u)
   fi
-  while IFS= read -r project; do
-    number=$((number + 1)); project="$(shell_path "$project")/.claude/settings.json"
-    [ ! -f "$project" ] || cp "$project" "$EARLIER/project-$number"
-  done < <(projects)
 }
 
 take_out() {                                                            # the installation of before leaves both clients; its folder stays
   local client
-  for client in claude codex; do empty "$client"; done
+  for client in claude codex; do empty "$client" || { say "install: a file of a project cannot be kept as it is:$STUCK" >&2; return 1; }; done
   client="$(holders)"
   [ -z "$client" ] || { say "install: plugins of mir-yoke are still in:$client. Close both clients, then run this again" >&2; return 1; }
-  projects_as_before
   rm -f "$POINTER" || return
   [ ! -L "$EARLIER/link" ] || rm -f "$LINK"
 }
@@ -488,7 +562,7 @@ install_release() {
   TAG="$1"; clients; quiet
   local client there='' again='' own='Let MIR_CAPABILITY_HOME name another folder' READER
   [ -z "${MIR_CAPABILITY_HOME:-}" ] || own='Take MIR_CAPABILITY_HOME out of your environment, or let it name another folder'
-  if [ -d "$EARLIER" ] && [ -s "$MARK" ] && [ ! -f "$ROOT/.mir/capability-lock.json" ]; then again=1            # a replacement that was cut off
+  if way_back && [ -s "$MARK" ] && [ ! -f "$ROOT/.mir/capability-lock.json" ]; then again=1            # a replacement that was cut off
   elif [ -s "$POINTER" ] && [ "$(recorded)" != "$CAP" ]; then there="this account has an installation in $(cat "$POINTER")"; fi
   if [ ! -d "$ROOT" ] && [ ! -s "$MARK" ]; then                          # what is there is not from this script
     [ ! -e "$CAP/active.json" ] || there="$CAP was installed in another way"
@@ -538,6 +612,7 @@ install_release() {
   [ -z "$again" ] || cp -Rp "$EARLIER" "$WORK/earlier"
   if [ -n "$there$again" ]; then
     stands='a Mir Yoke that came in another way; see below'
+    [ -z "$again" ] || stands='a replacement that was cut off; what it takes the place of is below'
     replaced="
 This takes the place of what stands there now:
 $(EARLIER="$WORK/earlier" earlier_text)
@@ -547,7 +622,7 @@ $(EARLIER="$WORK/earlier" earlier_text)
   Close both clients first. A session of Codex that stays open can refuse every tool call afterwards, and a new one does so
   until you have approved the new hooks in it.
 "
-  elif [ -d "$EARLIER" ]; then
+  elif way_back; then
     replaced="
 \`back\` gives back what stood there before this script:
 $(earlier_text)
@@ -581,15 +656,17 @@ PLAN
   claim; [ "$(standing)" = "$now" ] || die "another run changed the installation after this plan was shown. This run changed nothing; run it again for a new plan"
   if [ -n "$there" ]; then
     holds "$WORK/now" > "$WORK/now.rows" && cmp -s "$WORK/now.rows" "$WORK/earlier/rows" || die "the clients hold something else than this plan says. This run changed nothing; run it again for a new plan"
-    rm -rf "$EARLIER" "$DATA/.earlier"; cp -Rp "$WORK/earlier" "$DATA/.earlier"; mv "$DATA/.earlier" "$EARLIER"       # whole at once
-  fi
+    forget || die "$EARLIER cannot move. Close both clients, then run this again. This run changed nothing"
+    rm -rf "$DATA/.earlier"; cp -Rp "$WORK/earlier" "$DATA/.earlier"; mv "$DATA/.earlier" "$EARLIER"       # whole at once
+  elif ! way_back; then forget || die "$EARLIER cannot move. Close both clients, then run this again. This run changed nothing"; fi
 
   # 3. The installation. The console takes everything back when it fails or is stopped before its last file.
-  local backup own work rest told old="$WORK/old" stopped='' over=''
+  local backup own work rest told old="$WORK/old" stopped='' over='' begun=''
   backup="$DATA/backups/$(date -u +%Y%m%dT%H%M%SZ)"; (umask 077; mkdir -p "$backup")
   for own in "$CLAUDE_HOME/settings.json" "$CODEX/config.toml"; do [ ! -f "$own" ] || cp -p "$own" "$backup/"; done
   [ ! -d "$ROOT/.claude/commands" ] || cp -Rp "$ROOT/.claude/commands" "$backup/"
   trap '' HUP TERM                                                       # a closed window does not cut it off; Ctrl-C takes it back
+  [ ! -s "$MARK" ] || begun=1
   say "$CAP" > "$MARK"
   [ -z "$cleared" ] || clear_home
   mkdir -p "$old"; [ ! -d "$ROOT" ] || cp -Rp "$ROOT/." "$old/"
@@ -606,11 +683,13 @@ PLAN
     rm -rf "$ROOT" && { [ ! -f "$old/.mir/capability-lock.json" ] || mv "$old" "$ROOT"; } ||   # and the only copy stays until it is back
       die "not installed, and $ROOT could not be put back. What stood there before is in $old ; put that folder in its place, then run this again"
     WORK="$work"
+    [ ! -d "$ROOT" ] || [ -z "$begun" ] || die "not installed. An update or \`back\` was cut off before this run, so the clients may not hold all of it. Run this again, or: $AGAIN back"
     [ ! -d "$ROOT" ] || { rm -f "$MARK"; die "not installed. What stood before is in force, except for what a line above names; then run this again"; }
-    if [ -d "$EARLIER" ]; then
+    if way_back; then
       [ -z "$(pieces)" ] || (clear_home) || true
+      unlink_it; (commands_going; commands_go) || true                   # of an update that was cut off before this run
       rest="$(give_back)" || die "not installed, and of the installation of before this is missing:"$'\n'"$rest"$'\n'"To give it back: $AGAIN back"
-      rm -f "$MARK"; die "not installed. The installation that stood there before is in force again; run this again"
+      die "not installed. The installation that stood there before \`--replace\` is in force again. To try this release again: the same command with --replace"
     fi
     rest="$(holders)"; told="Nothing of Mir Yoke is installed now, so its guard does not run"
     [ -z "$rest$(pieces)" ] || told="Mir Yoke is not whole now${rest:+ (plugins of it may still be in:$rest)}, so do not count on its guard" cleared=1
@@ -643,12 +722,16 @@ apply_profile() {
   "$CONSOLE" init account apply "$@" --plan "$plan"
 }
 
+GOING=()                                                                # the commands that the account still has as a release brought them
+commands_going() { local name; for name in "$CLAUDE_HOME"/commands/*.md; do ! ours "${name##*/}" || GOING+=("$name"); done; }
+commands_go() { [ "${#GOING[@]}" = 0 ] || rm "${GOING[@]}"; }
+
 take_away() {
   quiet
   [ -d "$ROOT" ] || [ -s "$MARK" ] || die "no installation of this script in $DATA"
   command -v cmp >/dev/null || die "missing on this computer: cmp (package diffutils); nothing was removed"
   alone
-  local name client commit now; now="$(standing)"; commit="$(field "$CAP/active.json" commit)"; commit="${commit:-cut-off}"
+  local client commit now; now="$(standing)"; commit="$(field "$CAP/active.json" commit)"; commit="${commit:-cut-off}"
   cat <<PLAN
 Take Mir Yoke ($commit) away from the account $(id -un):
   the five plugins and their marketplace, from both clients
@@ -657,35 +740,37 @@ Take Mir Yoke ($commit) away from the account $(id -un):
 What stays: copies of your settings files and of earlier commands in $DATA/backups, and each project with its files. Its Mir hooks no longer run.
 PLAN
   local returns=''
-  if [ -d "$EARLIER" ]; then
-    returns=1
-    for client in claude codex; do [ -z "$(source_of "$client")" ] || kept "$client" || returns=''; done
+  if way_back; then
+    for client in claude codex; do
+      if [ -z "$(source_of "$client")" ]; then continue; elif kept "$client"; then returns=1; else GONE="$GONE $client"; fi
+    done
+    [ -n "$GONE" ] || returns=1
     if [ -n "$returns" ]; then say "What comes back in its place:"; else say "What stood there before cannot come back, because its folder is gone:"; fi
     earlier_text
-  fi
+    [ -z "$returns" ] || for client in $GONE; do say "  But nothing comes back in $client, because its folder is gone."; done
+  elif [ -e "$EARLIER" ]; then say "What stood there before cannot come back, because $EARLIER is not whole."; fi
   [ ! -f "$HOME/.local/state/mir/account-profile/receipt.json" ] || say "The settings of a profile stay, too. To take them back, do that first: mir init account restore"
   agree "$commit"; claim
   [ "$(standing)" = "$now" ] || die "another run changed the installation after this plan was shown. This run changed nothing; run it again for a new plan"
   for client in claude codex; do
     command -v "$client" >/dev/null || die "$client is missing, so its plugins cannot leave; nothing was removed"
   done
-  local gone=()
-  for name in "$CLAUDE_HOME"/commands/*.md; do ! ours "${name##*/}" || gone+=("$name"); done
+  commands_going                                                         # a comparison that fails ends the run here, before the first change
   say "$CAP" > "$MARK"                                                   # so a second run finds the packages, whatever is gone by then
   for client in claude codex; do
-    empty "$client"
+    empty "$client" || die "a file of a project cannot be kept as it is:$STUCK"$'\n'"Run this again"
     ! listed "$client" || die "$client still lists a plugin of mir-yoke; remove it there and run this again"
+    ! marketed "$client" || die "$client still has the marketplace mir-yoke; remove it there and run this again"
   done
-  [ "${#gone[@]}" = 0 ] || rm "${gone[@]}"
+  commands_go
   clear_home
   unlink_it
   [ ! -f "$POINTER" ] || [ "$(recorded)" != "$CAP" ] || rm "$POINTER"
   if [ -n "$returns" ]; then
     now="$(give_back)" || die "taken away, but of the installation of before this is missing:"$'\n'"$now"$'\n'"Run this again: that tries it again"
-    rm "$MARK"; say "" "Taken away. What stood there before is in force again. Open a new session in each client."; return
+    say "" "Taken away. What stood there before is in force again. Open a new session in each client."; return
   fi
-  rm -rf "$EARLIER"
-  rm "$MARK"
+  rm -f "$MARK"; forget || true
   say "" "Taken away."
 }
 

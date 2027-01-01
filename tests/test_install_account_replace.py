@@ -5,7 +5,9 @@ The earlier installation is made by the code of 0.15.0 itself, see support_earli
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -48,14 +50,26 @@ def share(person: Person) -> Path:
     return person.home / ".local/share/mir-yoke"
 
 
+def in_order(said: dict) -> dict:
+    """The order of the rows is the one in which the packages came."""
+    lists = {
+        name: rows if isinstance(rows, list) else next(iter(rows.values()))
+        for name, rows in said.items()
+    }
+    return {name: sorted(rows, key=json.dumps) for name, rows in lists.items()}
+
+
 def is_as_before(person: Person, before: tuple) -> None:
     """Both clients, the earlier folder, the projects and the pointer: nothing is new or missing."""
     said, files = before
-    assert registered(person) == said
+    assert in_order(registered(person)) == in_order(said)
     now = person.files()
     # The stand-in writes its own state again, in the order of the last commands.
     own = ("plugins/state.json", ".codex/config.toml", "hold", "held", "go")
     changed = {name for name in files.keys() | now.keys() if files.get(name) != now.get(name)}
+    # After a kill: the number of that run, and a record that counts for nothing any more.
+    left = (".local/share/mir-yoke/earlier/", ".local/share/mir-yoke/.run-")
+    changed = {name for name in changed if not name.startswith(left)}
     assert not [name for name in changed if not name.endswith(own)]
 
 
@@ -152,7 +166,7 @@ def test_a_failure_gives_the_earlier_one_back(person, release, earlier, step):
     failed = replace(person, release)
     person.refuse()
     assert failed.returncode == 1, failed
-    assert "The installation that stood there before is in force again" in failed.stderr
+    assert "stood there before `--replace` is in force again" in failed.stderr
     is_as_before(person, before)
     assert not (share(person) / "unfinished").exists() and not (share(person) / "account").exists()
     done = replace(person, release)
@@ -327,6 +341,324 @@ def test_the_link_to_the_earlier_console_leads_to_the_new_one(person, release, e
     assert "usage: mir" in person.console("--help")
     assert person.back(release).returncode == 0
     assert link.readlink() == console
+
+
+def scoped(person: Person, project: Path, *scopes: str) -> None:
+    """A package that Claude Code holds for one project: for everybody in it, or for one person."""
+    (project / ".claude").mkdir(parents=True, exist_ok=True)
+    program = person.tools / ("claude.cmd" if WINDOWS else "claude")
+    for scope in scopes:
+        subprocess.run(
+            [program, "plugin", "install", "mir-core@mir-yoke", "--scope", scope],
+            cwd=project, env=person.environment, check=True, capture_output=True,
+        )  # fmt: skip
+
+
+def deny(file: Path) -> bytes:
+    """What a person writes into the settings of a project."""
+    data = json.loads(file.read_text()) | {"permissions": {"deny": ["Bash(git push *)"]}}
+    file.write_text(json.dumps(data, indent=4) + "\n")
+    return file.read_bytes()
+
+
+@pytest.mark.parametrize("way", ["a failure", "back"])
+def test_when_nothing_comes_back_all_of_it_is_missing(person, release, earlier, way):
+    """The list of what the clients hold is empty then."""
+    before = state(person)
+    if way == "back":
+        assert replace(person, release).returncode == 0
+    person.refuse("plugin marketplace add")
+    failed = person.back(release) if way == "back" else replace(person, release)
+    person.refuse()
+    assert failed.returncode == 1 and "in force again" not in failed.stdout + failed.stderr, failed
+    missing = failed.stderr.split("this is missing:")[1]
+    for tool in ("claude", "codex"):
+        assert f"{tool}: the marketplace {earlier.home / 'active'}" in missing, missing
+        assert all(f"{tool}: {name} 0.15.0" in missing for name in PACKAGES), missing
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    is_as_before(person, before)
+
+
+def test_the_settings_of_a_project_are_those_of_the_person(person, release, earlier):
+    two = person.home / "Work/two"
+    scoped(person, two, "project", "local")
+    files = [two / ".claude/settings.json", two / ".claude/settings.local.json"]
+    words = ["--from", release, "--replace"]
+    value = person.run(release, *words).stdout.split()[-1]
+    first = deny(files[0])  # while the question stands open
+    assert person.run(release, *words, "--agreed", value).returncode == 0
+    assert files[0].read_bytes() == first
+    second = deny(files[1])  # and since the replacement
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    assert [file.read_bytes() for file in files] == [first, second]
+    rows = client(person, "claude", "plugin", "list")
+    assert {row["scope"] for row in rows} == {"user", "project", "local"}
+
+
+def test_a_project_that_is_gone_does_not_stop_the_way_back(person, release, earlier):
+    before = state(person)
+    two = person.home / "Work/two"
+    scoped(person, two, "project")
+    assert replace(person, release).returncode == 0
+    shutil.rmtree(two)
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    assert f"note: mir-core did not come back in {two}, because that folder is gone" in gone.stderr
+    is_as_before(person, before)
+    assert not (share(person) / "unfinished").exists()
+
+
+def test_one_folder_that_is_gone_keeps_nothing_from_the_other_client(
+    person, release, tree, tmp_path
+):
+    folders = {tool: archive(COMMIT, tmp_path / f"of {tool}") for tool in ("claude", "codex")}
+    for tool, verb in (("claude", "install"), ("codex", "add")):
+        client(person, tool, "plugin", "marketplace", "add", folders[tool])
+        client(person, tool, "plugin", verb, "mir-core@mir-yoke")
+    assert replace(person, release).returncode == 0
+    folders["codex"].rename(tmp_path / "moved")
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    assert "But nothing comes back in codex, because its folder is gone." in gone.stdout
+    assert versions(person, "claude") == {"mir-core": "0.15.0"}
+    assert versions(person, "codex") == {}
+
+
+def test_a_package_that_was_switched_off(person, release, earlier):
+    client(person, "claude", "plugin", "disable", "mir-code@mir-yoke")
+    file = person.home / ".codex/plugins/state.json"
+    data = json.loads(file.read_text())
+    data["plugins"]["mir-core"]["enabled"] = False
+    file.write_text(json.dumps(data))
+    before = registered(person)["claude packages"]
+    shown = replace(person, release)
+    assert shown.stdout.count("0.15.0 (switched off)") == 2, shown
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    assert registered(person)["claude packages"] == before
+    assert "note: mir-core was switched off in codex; switch it off there again" in gone.stderr
+    assert "mir-code was" not in gone.stderr
+
+
+def test_a_marketplace_that_stays_is_said(person, release):
+    assert person.install(release).returncode == 0
+    person.refuse("codex plugin marketplace remove")
+    stopped = person.back(release)
+    person.refuse()
+    assert stopped.returncode == 1 and "still has the marketplace mir-yoke" in stopped.stderr
+    assert person.back(release).returncode == 0
+
+
+@unix
+def test_an_answer_without_a_list_is_not_an_empty_list(person, release, earlier):
+    before = state(person)
+    program = person.tools / "codex"
+    text = program.read_text()
+    for answer in (":", 'echo \'{"error": "no network"}\''):
+        other = f'case "$*" in *list*) {answer}; exit ;; esac\nexec'
+        program.write_text(text.replace("exec", other))
+        refused = person.run(release, "--from", release, "--replace")
+        assert refused.returncode == 1 and "nothing was changed" in refused.stderr, refused
+    program.write_text(text)
+    assert state(person) == before
+    assert replace(person, release).returncode == 0
+    program.write_text(text.replace("exec", 'case "$*" in *list*) exit ;; esac\nexec'))
+    stopped = person.back(release)
+    assert stopped.returncode == 1 and "without a list of its plugins" in stopped.stderr, stopped
+    program.write_text(text)
+    assert person.back(release).returncode == 0
+    is_as_before(person, before)
+
+
+@unix
+def test_a_typed_yes_replaces(person, release, earlier):
+    for answer, code in (("y", 1), ("yes", 0)):
+        ours, theirs = os.openpty()
+        os.write(ours, f"{answer}\n".encode())
+        done = subprocess.run(
+            person.command(release, "--from", release, "--replace"), env=person.environment,
+            stdin=theirs, capture_output=True, text=True,
+        )  # fmt: skip
+        os.close(ours)
+        os.close(theirs)
+        assert done.returncode == code, done
+        assert (share(person) / "earlier").exists() == (code == 0)
+    assert set(versions(person, "codex")) == {*PACKAGES, "mir-content"}
+
+
+@unix
+def test_the_command_to_type_runs_from_any_folder(person, release, tmp_path):
+    folder = tmp_path / "it's a $folder"
+    shutil.copytree(release, folder)
+    shown = person.run(folder, "--from", folder)
+    line = next(line for line in shown.stdout.splitlines() if line.startswith("Way back: "))
+    typed = [BASH, "-c", f"{line.removeprefix('Way back: ')} --trial"]
+    done = subprocess.run(typed, env=person.environment, capture_output=True, text=True)
+    assert "no installation of this script" in done.stderr, done
+
+
+def cut(person: Person, release: Path, words: tuple, program: str, when: str, match: str) -> None:
+    """A run that is killed with all its programs, right before or after one of their calls."""
+    value = person.run(release, *words).stdout.split()[-1]
+    file, real = person.tools / program, person.tools / f"real-{program}"
+    own = file.exists()
+    if own:
+        file.rename(real)
+    call = f'"{real if own else shutil.which(program, path="/usr/bin:/bin")}" "$@"'
+    first = f"{call}; " if when == "after" else ""
+    file.write_text(f'#!/bin/bash\ncase "$*" in {match}) {first}kill -9 0 ;; esac\nexec {call}\n')
+    file.chmod(0o755)
+    done = subprocess.run(
+        person.command(release, *words, "--agreed", value), env=person.environment,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, start_new_session=True,
+    )  # fmt: skip
+    assert done.returncode == -signal.SIGKILL, done
+    file.unlink()
+    if own:
+        real.rename(file)
+    lock = share(person) / "capabilities/.apply.lock"
+    if lock.exists():
+        os.utime(lock, (time.time() - 900,) * 2)
+
+
+# Between all steps of the table in the script: the record, the mark, both clients, our folder.
+CUTS = {
+    "--replace": [
+        ("mv", "after", "*mir-yoke/.earlier*"),  # a record, and no mark yet
+        ("claude", "before", "*uninstall*"),  # the mark, and nothing left yet
+        ("claude", "after", "*marketplace\\ remove*"),  # with what a project had in its files
+        ("codex", "after", "*marketplace\\ remove*"),
+        ("codex", "after", "*add\\ mir-core*"),  # the console works
+        ("rm", "before", "*mir-yoke/unfinished"),  # all is there, and the mark, too
+        ("rm", "after", "*mir-yoke/unfinished"),
+    ],
+    "a failure": [
+        ("claude", "after", "*marketplace\\ add*Caches*|*marketplace\\ add*.cache*"),
+        ("claude", "after", "*scope\\ project*"),
+        ("codex", "after", "*add\\ mir-mcp*"),
+        ("rm", "after", "*mir-yoke/unfinished"),  # the record alone, once more
+        ("rm", "after", "*mir-yoke/.earlier-*"),
+    ],
+    "back": [
+        ("claude", "before", "*uninstall*"),
+        ("claude", "after", "*marketplace\\ remove*"),
+        ("rm", "before", "*capabilities/active\\ *"),
+        ("rm", "after", "*capabilities/active\\ *"),
+        ("claude", "after", "*marketplace\\ add*"),
+        ("claude", "after", "*scope\\ local*"),
+        ("codex", "after", "*add\\ mir-mcp*"),
+        ("rm", "before", "*mir-yoke/unfinished"),
+        ("rm", "after", "*mir-yoke/unfinished"),
+        ("rm", "after", "*mir-yoke/.earlier-*"),
+    ],
+}
+
+
+@unix
+@pytest.mark.parametrize("then", ["back", "again"])
+@pytest.mark.parametrize(
+    ("way", "program", "when", "match"),
+    [(way, *point) for way, points in CUTS.items() for point in points],
+)
+def test_after_a_cut_anywhere_both_ways_are_open(
+    person, release, earlier, way, program, when, match, then
+):
+    two = person.home / "Work/two"
+    scoped(person, two, "project", "local")
+    before = state(person)
+    words = ("--from", release, "--replace")
+    if way == "back":
+        assert replace(person, release).returncode == 0
+        words = ("back",)
+    if way == "a failure":
+        person.refuse("codex plugin add mir-content")
+    cut(person, release, words, program, when, match)
+    person.refuse()
+    if then == "again":
+        done = replace(person, release)
+        assert done.returncode == 0, done.stderr
+        for tool in ("claude", "codex"):
+            assert set(versions(person, tool)) == {*PACKAGES, "mir-content"}
+            assert "0.15.0" not in versions(person, tool).values()
+    asked = person.run(release, "back")
+    if asked.returncode == 1:  # nothing of this script is there, so the one of before has to be
+        assert "no installation of this script" in asked.stderr and then == "back"
+    else:
+        gone = person.back(release)
+        assert gone.returncode == 0 and "note:" not in gone.stderr, gone.stderr
+    is_as_before(person, before)
+
+
+@unix
+def test_a_failure_after_a_way_back_that_was_cut_off_claims_nothing(person, release, earlier):
+    """`back` had emptied a client, and the files of the release still stood there."""
+    before = state(person)
+    assert replace(person, release).returncode == 0
+    cut(person, release, ("back",), "claude", "after", "*marketplace\\ remove*")
+    person.refuse("codex plugin add mir-content")
+    failed = person.install(release)
+    person.refuse()
+    assert failed.returncode == 1 and "is in force" not in failed.stderr, failed
+    assert "was cut off before" in failed.stderr
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    is_as_before(person, before)
+
+
+@unix
+def test_what_a_person_wrote_after_a_cut_stays(person, release, earlier):
+    """The client took an entry out of the file of a project, and no run put it back."""
+    two = person.home / "Work/two"
+    scoped(person, two, "project")
+    file = two / ".claude/settings.json"
+    was = file.read_bytes()
+    words = ("--from", release, "--replace")
+    cut(person, release, words, "claude", "after", "*marketplace\\ remove*")
+    assert file.read_bytes() != was
+    wrote = deny(file)
+    gone = person.back(release)
+    assert gone.returncode == 0, gone.stderr
+    assert file.read_bytes() == wrote
+    note = next(line for line in gone.stderr.splitlines() if "stays as it is" in line)
+    assert Path(note.split("before that run: ")[1]).read_bytes() == was
+
+
+@unix
+def test_a_record_that_is_left_over_promises_nothing(person, release, earlier):
+    words = ("--from", release, "--replace")
+    cut(person, release, words, "mv", "after", "*mir-yoke/.earlier*")
+    for tool, verb in (("claude", "uninstall"), ("codex", "remove")):  # by hand
+        for name in PACKAGES:
+            client(person, tool, "plugin", verb, f"{name}@mir-yoke")
+        client(person, tool, "plugin", "marketplace", "remove", "mir-yoke")
+    done = person.install(release)
+    assert done.returncode == 0 and "gives back" not in done.stdout, done
+    gone = person.back(release)
+    assert gone.returncode == 0 and "stood there before" not in gone.stdout, gone
+
+
+@unix
+def test_an_update_that_was_cut_off_and_fails_again(person, release, earlier):
+    """What comes back is named: not the release of before the update."""
+    before = state(person)
+    assert replace(person, release).returncode == 0
+    newer = publish(release.parent, "v9.2.0")
+    cut(person, newer, ("--from", newer), "codex", "before", "*add\\ mir-content*")
+    person.refuse("codex plugin add mir-content")
+    failed = person.install(newer)
+    person.refuse()
+    assert failed.returncode == 1 and "before `--replace` is in force again" in failed.stderr
+    is_as_before(person, before)
+
+
+def test_a_record_that_is_not_whole_keeps_nobody_from_taking_it_away(person, release, earlier):
+    assert replace(person, release).returncode == 0
+    (share(person) / "earlier/rows").unlink()
+    gone = person.back(release)
+    assert gone.returncode == 0 and "is not whole" in gone.stdout, gone
+    assert versions(person, "claude") == {} == versions(person, "codex")
 
 
 @pytest.mark.skipif(not WINDOWS, reason="Windows PowerShell")
