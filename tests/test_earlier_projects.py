@@ -35,14 +35,26 @@ COPIES = {
     "0.13.46": "3bfa152fb3d856c21c89eb1455d3efb5a671eea4",
     "0.15.0": COMMIT,
 }
+# What Git for Windows makes of a project at its defaults: every text has CR LF, if no rule of the
+# project says otherwise.
+CLONES = ("copy of 0.10.8", "starter of 0.13.46", "kit of 0.13.46", "kit of 0.15.0")
 STATES = (
     *(f"copy of {version}" for version in COPIES),
     "starter of 0.13.46", "starter of 0.15.0", "kit of 0.13.46", "kit of 0.15.0",
     "central kit of 0.15.0", "enrolled",
+    *(f"clone, {state}" for state in CLONES if WINDOWS),
 )  # fmt: skip
 
 
 def make(state: str, project: Path, earlier: Earlier) -> None:
+    if state.startswith("clone, "):
+        make(state.removeprefix("clone, "), project, earlier)
+        git = ["git", "-C", project]
+        subprocess.run([*git, "config", "core.autocrlf", "true"], check=True)
+        subprocess.run([*git, "rm", "-rqf", "."], check=True)
+        subprocess.run([*git, "reset", "-q", "--hard"], check=True)
+        assert b"\r\n" in (project / "CLAUDE.md").read_bytes()
+        return
     version = state.split()[-1]
     if state == "enrolled":  # as 0.15.0 leaves a copy of its own files that it manages
         archive(COMMIT, project)
@@ -154,6 +166,15 @@ def test_a_session_that_stays_open_refuses_nothing_in_claude(account, state):
         assert not refusals("claude", new, plugin, project, person)
 
 
+@pytest.mark.skipif(not WINDOWS, reason="the home as Windows names it")
+def test_the_wrapper_asks_for_the_home_of_the_account(account):
+    """Whatever USERPROFILE and HOME say. The pointer of a real installation lies there."""
+    person, *_ = account
+    words = [BASH, "-c", "command -p cygpath -w -F 40"]
+    said = subprocess.check_output(words, env=person.environment, text=True)
+    assert Path(said.strip()) == Path.home()
+
+
 @pytest.mark.parametrize("state", STATES)
 def test_the_console_says_how_an_earlier_project_goes_on(account, state):
     """And following its answer converts the project. A copy of the whole repository has generated
@@ -173,7 +194,9 @@ def test_the_console_says_how_an_earlier_project_goes_on(account, state):
     guide, plan = console("guide", project), console("plan", project)
     assert "Case 3 of 3" in guide and "\nNext\n" in guide, guide
     if "conversion: refused" in plan:
-        assert state.startswith(("copy", "enrolled")) and f"plan '{project}' --renew" in guide, plan
+        assert (
+            re.match("(clone, )?copy|enrolled", state) and f"plan '{project}' --renew" in guide
+        ), plan
         if "--renew leaves these to you" in guide:
             assert "registration-generated:\n    - .codex/hooks.json" in guide, guide
             assert "reference:\n    - scripts/verify_project_agent_kit_evidence.py" in guide, guide
@@ -199,6 +222,12 @@ def test_the_console_says_how_an_earlier_project_goes_on(account, state):
                 assert code == 0, (tool, event, subject, hook["command"], err)
     wrapper = project / "scripts/mir.sh"
     if wrapper.is_file():
+        if WINDOWS:  # it asks Windows itself for the home, which is never the throwaway one
+            asks = "command -p cygpath -u -F 40\n"
+            text = wrapper.read_bytes().decode()
+            assert text.count(asks) == 1 and "\r" not in text
+            text = text.replace(asks, 'command -p cygpath -u "$USERPROFILE"\n')
+            wrapper.write_bytes(text.encode())
         said = subprocess.run(
             [BASH, wrapper, "--help"], env=person.environment, capture_output=True, text=True,
         )  # fmt: skip

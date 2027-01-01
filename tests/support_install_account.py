@@ -125,8 +125,17 @@ print("{}")
 
 WINDOWS = sys.platform == "win32"
 EXE = ".exe" if WINDOWS else ""
-# On Windows the first `bash` is WSL. That of Git lies beside its `cmd/git.exe`.
-BASH = str(Path(shutil.which("git")).parents[1] / "bin/bash.exe") if WINDOWS else "/bin/bash"
+
+
+def git_bash() -> str:
+    """On Windows the first `bash` is WSL. That of Git lies above its `cmd/git.exe`, and above the
+    `ucrt64/bin/git.exe` or `mingw64/bin/git.exe` that a shell of Git finds first."""
+    git = Path(shutil.which("git"))
+    found = [folder / "bin/bash.exe" for folder in git.parents]
+    return next(str(bash) for bash in found if bash.is_file())
+
+
+BASH = git_bash() if WINDOWS else "/bin/bash"
 
 
 def publish(

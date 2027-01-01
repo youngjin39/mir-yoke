@@ -20,7 +20,7 @@ jobs:
     env:
       # The tests for what differs in the file system.
       FILES: >-
-        --test init_wrapper --test kit_account_wrapper_windows --test init_renew --test account_profile --test memory_lock_windows
+        --test init_wrapper --test init_line_ends --test kit_account_wrapper_windows --test init_renew --test account_profile --test memory_lock_windows
         --test move_b3 --test move_b4 --test move_b6 --test move_b7 --test move_cp --test move_dv --test move_e3
         --test move_g1 --test move_g2 --test move_g6 --test move_h --test move_n --test memory_names
         --test memory_provenance --test context_pull_questions --test embedding_secrets
