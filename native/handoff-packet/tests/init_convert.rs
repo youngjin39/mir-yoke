@@ -401,6 +401,75 @@ fn refusals_are_aggregated_in_table_order() {
     );
 }
 
+#[test]
+fn settings_that_register_no_hook_are_the_projects_own() {
+    let settings = GENERATED[0];
+    for own in [
+        "{\"permissions\": {\"deny\": [\"Read(./.env)\"]},\n \"env\": {\"MODE\": \"sample\"}}\n",
+        "{\"enabledPlugins\": {}, \"model\": \"sample\"}\r\n",
+        "{\"enabledPlugins\": {}}\n",
+        "{}",
+    ] {
+        let (tree, target) = stock();
+        write(&target, settings, own);
+        // The file stays in place, so a check of the project may name it.
+        write(
+            &target,
+            "scripts/check.sh",
+            format!("#!/bin/sh\ntest -s {settings}\n"),
+        );
+        let conversion = library_conversion(&tree, &target);
+        assert_eq!(conversion.refusals, [], "{own}");
+        assert_eq!(conversion.state, "convertible", "{own}");
+        assert!(
+            (conversion.operations.iter())
+                .all(|operation| ![settings, ".claude"].contains(&operation.path)),
+            "{own}"
+        );
+        execute(&target, &conversion, conversion.operations.len());
+        assert_eq!(fs::read(target.join(settings)).unwrap(), own.as_bytes());
+        let (plan, _) = inspect(&tree, &target);
+        assert_eq!(plan["conversion"]["state"], "converted", "{own}");
+
+        // The other registration is still deleted or gone, and so is its name.
+        write(
+            &target,
+            "scripts/check.sh",
+            format!("#!/bin/sh\ntest -s {}\n", GENERATED[1]),
+        );
+        let reference = json!({"code": "reference", "path": "scripts/check.sh", "detail": "2"});
+        assert_refused(&tree, &target, &[reference]);
+    }
+}
+
+#[test]
+fn settings_with_a_hooks_key_or_of_another_form_are_still_refused() {
+    let settings = GENERATED[0];
+    for changed in [
+        "{\"permissions\": {}, \"hooks\": {}}\n",
+        "{\"hooks\": null}\n",
+        "{\"\\u0068ooks\": {}}\n",
+        "[]\n",
+        "{\"permissions\": {}\n",
+    ] {
+        let (tree, target) = stock();
+        write(&target, settings, changed);
+        write(
+            &target,
+            "scripts/check.sh",
+            format!("#!/bin/sh\ntest -s {settings}\n"),
+        );
+        assert_refused(
+            &tree,
+            &target,
+            &[
+                json!({"code": "generated-changed", "path": settings}),
+                json!({"code": "reference", "path": "scripts/check.sh", "detail": "2"}),
+            ],
+        );
+    }
+}
+
 fn executable_reference(path: &str) {
     let (tree, target) = stock();
     write(

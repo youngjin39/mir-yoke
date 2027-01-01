@@ -616,25 +616,22 @@ fn plan_kit_conversion(
     }
     // Only the renderer is outside the provider's hook sources.
     let copies = if provider { &COPIES[..1] } else { COPIES };
+    // What a caller of the project may no longer name.
+    let mut removed = [&copies[1..], GENERATED].concat();
     for (paths, index, code) in [
         (copies, KIT_DIGESTS, "copy-changed"),
         (GENERATED, RENDERINGS, "generated-changed"),
     ] {
         for &path in paths {
             if let Some(bytes) = result.checked(read_file(root, Path::new(path))) {
-                // Settings holding only the plugin switches register no hook: the project's own.
-                let switches_only = path == GENERATED[0]
-                    && serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes).is_ok_and(
-                        |root| {
-                            root.len() == 1
-                                && root.get("enabledPlugins").is_some_and(Value::is_object)
-                        },
-                    );
                 if indexed(index, path, &published(&bytes))
                     || index == KIT_DIGESTS && result.renews_copy(path)
                 {
                     result.add_operation("delete", path, Some(sha256(&bytes)));
-                } else if !switches_only {
+                } else if path == GENERATED[0] && registers_nothing(&bytes) {
+                    // The project's own file stays in place.
+                    removed.retain(|&name| name != path);
+                } else {
                     result.refusals.push(Refusal::at(code, Path::new(path)));
                 }
             }
@@ -668,8 +665,14 @@ fn plan_kit_conversion(
         result.refuse(Refusal::at("declaration-jobs", Path::new(DECLARATION)));
     }
     result.refuse_duplicate_delivery(root, &[LOCAL_SETTINGS], declared);
-    scan_references(root, result, &[], false, &copies[1..]);
+    scan_references(root, result, &[], false, &removed);
     replaces_legacy
+}
+
+// Every rendering has the key `hooks`; settings without it hold only what the project wrote.
+fn registers_nothing(settings: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Map<String, Value>>(settings)
+        .is_ok_and(|root| !root.contains_key("hooks"))
 }
 
 // The except set of a plan: the command line's, else the declaration's unserved jobs.
@@ -1126,7 +1129,7 @@ fn scan_references(
     result: &mut Conversion,
     deleted_jobs: &[&Job],
     legacy: bool,
-    kit_hooks: &[&str],
+    removed: &[&str],
 ) {
     let mut scan = ReferenceScan {
         root,
@@ -1134,7 +1137,7 @@ fn scan_references(
         opened: 0,
         deleted_jobs,
         legacy,
-        kit_hooks,
+        removed,
     };
     if !deleted_jobs.is_empty() {
         for path in [".claude/hooks", ".claude/hooks/_lib"] {
@@ -1163,7 +1166,8 @@ struct ReferenceScan<'a> {
     result: &'a mut Conversion,
     opened: usize,
     deleted_jobs: &'a [&'a Job],
-    kit_hooks: &'a [&'a str],
+    /// Stock Kit: the copies and registrations that are not there after the plan.
+    removed: &'a [&'a str],
     // Partial Kit: only the legacy definition path, which becomes the declaration.
     legacy: bool,
 }
@@ -1237,8 +1241,7 @@ impl ReferenceScan<'_> {
             } else if self.deleted_jobs.is_empty() {
                 ["render-hook-configs", "hook_render", "hook_parity"]
                     .into_iter()
-                    .chain(self.kit_hooks.iter().copied())
-                    .chain(GENERATED.iter().copied())
+                    .chain(self.removed.iter().copied())
                     .any(|needle| line.contains(needle))
             } else {
                 self.deleted_jobs.iter().any(|job| job.named_by(line))

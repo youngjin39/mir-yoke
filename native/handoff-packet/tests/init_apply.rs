@@ -253,6 +253,22 @@ fn stock_apply_and_second_run() {
     assert_tree(&tree, &expected);
 }
 
+#[test]
+fn settings_without_a_hook_stay_and_the_project_gets_its_receipt() {
+    let (tree, target) = stock();
+    let own = "{\"permissions\": {\"allow\": [\"Bash(ls:*)\"]}, \"env\": {\"MODE\": \"sample\"}}\n";
+    write(&target, ".claude/settings.json", own);
+    for _ in 0..2 {
+        let output = apply(&tree);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(
+            fs::read(target.join(".claude/settings.json")).unwrap(),
+            own.as_bytes()
+        );
+        assert!(target.join(RECEIPT).is_file());
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn kit_forms_plan_wrapper_and_record_writes_and_repeat_cleanly() {
@@ -766,7 +782,7 @@ fn preconditions_and_usage_leave_the_tree_untouched() {
     let (tree, target) = stock();
     write(&target, WRAPPER, ACCOUNT_WRAPPER);
     write(&target, DELETE[0], "local copy\n");
-    write(&target, ".claude/settings.json", "{}\n");
+    write(&target, ".claude/settings.json", "{\"hooks\": {}}\n");
     let before = snapshot(tree.path());
     check(
         apply(&tree),

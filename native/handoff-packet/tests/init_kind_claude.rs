@@ -523,6 +523,24 @@ fn renderer_kept_by_partial_kit_still_refuses() {
 }
 
 #[test]
+fn own_settings_of_a_kit_project_take_the_switches_and_keep_their_bytes() {
+    let (_tree, target) = stock();
+    let members =
+        "\"permissions\": {\"allow\": [\"Bash(ls:*)\"]}, \"env\": {\"MODE\": \"sample\"}}\n";
+    write(&target, SETTINGS, format!("{{{members}"));
+    let planned = plan_for_kind(&target, None, &[], Some(&trial()), true);
+    assert_eq!(state(&planned), "convertible", "{}", planned.render_text());
+    apply(&target, &planned);
+    let settings = read(&target, SETTINGS);
+    assert!(settings.ends_with(members), "{settings}");
+    let value: Value = serde_json::from_str(&settings).unwrap();
+    let fresh: Value = serde_json::from_str(&fresh_settings()).unwrap();
+    assert_eq!(value["enabledPlugins"], fresh["enabledPlugins"]);
+    let after = plan_for_host(&target, None, &[], false);
+    assert_eq!(state(&after), "converted", "{}", after.render_text());
+}
+
+#[test]
 fn kit_replan_after_kind_apply_reads_converted() {
     let (_tree, target) = stock();
     let planned = plan_for_kind(&target, None, &[], Some(&trial()), true);
@@ -553,7 +571,7 @@ fn kit_replan_after_kind_apply_reads_converted() {
         again.render_text()
     );
 
-    // A settings file with any other member is still a changed generated file.
+    // A settings file with the member `hooks` is still a changed generated file.
     write(
         &target,
         SETTINGS,

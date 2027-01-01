@@ -8,6 +8,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+### Fixed
+
+- `mir init` converts a Kit project whose `.claude/settings.json` registers no hook. Only a file with nothing but `enabledPlugins`
+  counted as the project's own; one with `permissions` or `env` was refused with `generated-changed`, and the project got no bootstrap
+  receipt. The file stays as it is, and a script of the project may name it. A file with the key `hooks` is treated as before.
+
 ## [v0.19.0] - 2027-01-02 - One command for a computer, on macOS, Linux and Windows
 
 `install.sh` of this release installs Mir Yoke for an account without Python, uv or Rust, takes the place of an
