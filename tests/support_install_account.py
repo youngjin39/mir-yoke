@@ -115,7 +115,7 @@ else:
     # Signed in, the real one asks the network here and can wait for ever. 0.15.0 and a person do it.
     if tool == "codex" and "--marketplace" not in args and "MIR_TEST_ASKS_ALL" not in os.environ:
         sys.exit("the whole remote catalogue was asked for")
-    if tool == "codex" and not state["source"]:
+    if tool == "codex" and "--marketplace" in args and not state["source"]:
         sys.exit("marketplace `mir-yoke` is not configured or installed")
     rows = [{"id": f"{name}@mir-yoke", "enabled": True, "scope": "user", **row} for name, row in state["plugins"].items()]
     rows += [{"enabled": True, **row, "id": f"{row['name']}@mir-yoke"} for row in state.get("projects", [])]

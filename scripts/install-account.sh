@@ -271,7 +271,7 @@ packages() {                                                            # <clien
   local known                                                           # Codex only about this marketplace: else it asks the network first, and can wait for ever
   [ "$1" = codex ] || { "$1" plugin list --json </dev/null; return; }
   known="$(codex plugin marketplace list --json </dev/null)" || return
-  case "$known" in *'"mir-yoke"'*) codex plugin list --json --marketplace mir-yoke </dev/null ;; *) printf '%s\n' "$known" ;; esac
+  case "$known" in *'"mir-yoke"'*) codex plugin list --json --marketplace mir-yoke </dev/null ;; *'['*) say '{"installed": []}' ;; esac
 }
 listed() {                                                              # <client>: does it hold a plugin of mir-yoke?
   local rows; rows="$(packages "$1")" || die "$1 does not list its plugins; nothing more was changed"
@@ -325,13 +325,11 @@ forget() {                                                              # the re
   [ ! -e "$EARLIER" ] || { mv "$EARLIER" "$DATA/.earlier-$$" && { rm -rf "$DATA/.earlier-$$" 2>/dev/null || true; }; }
 }
 holds() {                                                               # <folder>: what both clients hold, as `mir capability rows` says it
-  local client own
+  local client
   rm -rf "$1"; mkdir -p "$1"
   for client in claude codex; do
     "$client" plugin marketplace list --json </dev/null > "$1/$client-market.json" || return
-    own=()
-    [ "$client" = claude ] || ! grep '"mir-yoke"' "$1/$client-market.json" >/dev/null || own=(--marketplace mir-yoke)       # else it asks the network
-    "$client" plugin list --json ${own[@]+"${own[@]}"} </dev/null > "$1/$client.json" || return
+    packages "$client" > "$1/$client.json" || return
   done
   "$READER" capability rows "$1"
 }

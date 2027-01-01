@@ -36,7 +36,8 @@ for target in "$@"; do
   # The programs of a release come from one prerelease, and the console is one of them.
   [ "$(find "$release/native" -name "mir-$target$exe" | wc -l)" -eq 1 ] && [ "$(find "$release/native" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ] ||
     { echo "the lock of $commit does not pin one whole release for $target" >&2; exit 1; }
-  tar -czf "$out/mir-yoke-$target.tar.gz" -C "$work" release
+  # Without what a Mac adds: a file `._<name>` beside each one, which breaks source.git elsewhere, and attributes that other systems name.
+  COPYFILE_DISABLE=1 tar --no-xattrs -czf "$out/mir-yoke-$target.tar.gz" -C "$work" release
 done
 git show "$commit:scripts/install-account.sh" | sed "s/^RELEASE=''/RELEASE='v$(git show "$commit:VERSION")'/" > "$out/install.sh"
 (cd "$out" && digest install.sh mir-yoke-*.tar.gz > SHA256SUMS)

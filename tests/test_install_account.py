@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import time
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -619,6 +620,15 @@ def test_programs_that_do_not_start_are_refused(person, release):
     assert done.returncode == 1
     assert "the programs of v9.4.0 do not start on this system; nothing was written" in done.stderr
     assert person.files() == before
+
+
+def test_an_archive_holds_nothing_that_a_mac_adds(release):
+    """Elsewhere each one is a warning of tar, and Git takes `._pack-*.idx` for a broken index."""
+    with tarfile.open(release / ARCHIVE) as archive:
+        members = archive.getmembers()
+    assert "release/VERSION" in [member.name for member in members]
+    assert [member.name for member in members if "/._" in member.name] == []
+    assert [member.name for member in members if member.pax_headers] == []
 
 
 def damage(folder: Path) -> None:

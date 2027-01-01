@@ -499,6 +499,7 @@ real PC. [What a release asks of you](MIGRATION.md#0180-to-0190-one-command-for-
 
 ### Fixed
 
+- The archives of a release hold no attributes of a Mac any more. On Windows and Linux they gave dozens of warnings of tar and an error of Git.
 - `install.sh` asks Codex only about its own marketplace. Before, it asked for every plugin, and a Codex that is signed in loads the
   whole catalogue of OpenAI over the network for that answer, which took minutes or never came. A throwaway home never showed it.
 - `install.sh --trial` works in the clients of the throwaway home alone. With CLAUDE_CONFIG_DIR or CODEX_HOME set in the shell it changed
