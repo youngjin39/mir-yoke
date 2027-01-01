@@ -376,10 +376,15 @@ pub fn central_facts_hold(root: &Path, receipt: &Value) -> bool {
 /// Until 0.15 a receipt on Windows named the folder with the prefix `\\?\`. It counts until the next
 /// start of a session writes a new one.
 fn same_folder(root: &Path, named: &Value) -> bool {
-    named.as_str().is_some_and(|named| {
-        let simple = without_prefix(named);
-        canonical(root).is_ok_and(|real| real.to_str() == Some(simple.as_deref().unwrap_or(named)))
-    })
+    let real = canonical(root);
+    let (Some(real), Some(named)) = (real.as_ref().ok().and_then(|p| p.to_str()), named.as_str())
+    else {
+        return false;
+    };
+    names(real, named)
+}
+fn names(real: &str, named: &str) -> bool {
+    real == without_prefix(named).as_deref().unwrap_or(named)
 }
 // The receipt names this root and its recorded facts still hold.
 fn central(root: &Path, receipt: &Value) -> bool {
@@ -466,21 +471,40 @@ pub fn evaluate(root: &Path) -> (Value, i32) {
     )
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_folder_with_the_long_prefix_of_windows_is_the_same_folder() {
+        assert!(names(r"C:\Work\one", r"C:\Work\one"));
+        assert!(names(r"C:\Work\one", r"\\?\C:\Work\one"));
+        assert!(!names(r"C:\Work\one", r"\\?\C:\Work\two"));
+        assert!(!names(r"C:\Work\one", r"\\?\UNC\C:\Work\one"));
+        assert!(names("/work/one", "/work/one") && !names("/work/one", "/work/two"));
+    }
+
     // The programs cannot be started with a receipt in `/`, so this asks the reader itself.
+    #[cfg(unix)]
     #[test]
     fn every_program_lies_inside_a_project_at_the_root() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().canonicalize().unwrap();
         let (program, manifest) = (home.join("bin/mir"), home.join("runtime-manifest.json"));
         fs::create_dir(home.join("bin")).unwrap();
-        fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        // Another process writes it. A file that this one writes can be open for a moment in a child of
+        // another test, and Linux starts no program that is open for writing.
+        let text = r#"printf '#!/bin/sh\nexit 0\n' > "$0" && chmod 755 "$0""#;
+        let mut writer = Command::new("/bin/sh");
+        assert!(
+            writer
+                .args(["-c", text])
+                .arg(&program)
+                .status()
+                .unwrap()
+                .success()
+        );
         fs::write(&manifest, "{}").unwrap();
         let hash = |path: &Path| crate::digest::sha256(&fs::read(path).unwrap());
         let cli = json!({
