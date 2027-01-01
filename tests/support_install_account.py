@@ -31,7 +31,8 @@ SOURCES = (
 CLIENT = r"""
 import json, os, re, shutil, sys, time
 from pathlib import Path
-tool, args, home = sys.argv[1], sys.argv[2:], Path(os.environ["HOME"])
+tool, args = sys.argv[1], sys.argv[2:]
+home = Path(os.environ["USERPROFILE" if os.name == "nt" else "HOME"])
 own = home / ("." + tool)
 file = own / "plugins" / "state.json"
 state = json.loads(file.read_text()) if file.is_file() else {"source": None, "plugins": {}}
@@ -111,6 +112,12 @@ else:
     rows = [{"id": f"{name}@mir-yoke", "enabled": True, "scope": "user", **row} for name, row in state["plugins"].items()]
     rows += [{"enabled": True, "scope": "project", **row, "id": f"{row['name']}@mir-yoke"} for row in state.get("projects", [])]
     print(json.dumps(rows if tool == "claude" else {"installed": rows}))
+    leaves = home / "leaves"
+    if tool == "claude" or not leaves.is_file():
+        sys.exit()
+    state["plugins"].pop(leaves.read_text())  # somebody removes it right after this answer
+    leaves.unlink()
+    save()
     sys.exit()
 save()
 print("{}")

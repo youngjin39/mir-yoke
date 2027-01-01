@@ -540,7 +540,8 @@ $(EARLIER="$WORK/earlier" earlier_text)
   Its packages and its marketplace leave both clients. Its folder stays, and nothing in it is changed; nor is a project.
   A project goes on with what it has of its own: \`mir init guide <folder>\` says what it needs to follow this release.
   If a step fails or is stopped, that installation comes back. After this its own command refuses, until \`back\` was run.
-  Close both clients first.
+  Close both clients first. A session of Codex that stays open can refuse every tool call afterwards, and a new one does so
+  until you have approved the new hooks in it.
 "
   elif [ -d "$EARLIER" ]; then
     replaced="

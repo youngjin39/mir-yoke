@@ -58,7 +58,9 @@ bash install.sh --replace
 | A kill or a power failure | The same command goes on, and `back` gives the earlier installation back. |
 | `bash install.sh back`, also after later updates | The packages, the marketplace and the record of the console are as they were before. |
 
-- Close both clients first. Open a new session in each one afterwards, and trust the new hooks there.
+- Close both clients first. Open a new session in each one afterwards, and trust the new hooks there. Until then Codex
+  [refuses every tool call](mir-init.md#when-codex-cannot-run-the-guard), in every folder, and a session of it that stayed open can do so to its end.
+  An open session of Claude Code refuses nothing, but its guard can be off until you start it again.
 - Keep the earlier folder as long as you want the way back. When it is gone, the plan of `back` says that nothing comes back.
 - After the replacement the `mir capability` of the earlier version refuses and changes nothing, because the clients hold other packages. After `back` it works again.
 - An earlier checkout that has moved to another commit gives that version back, and `back` says so. Codex installs a

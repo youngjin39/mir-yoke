@@ -24,11 +24,17 @@ from support_earlier_install import (
     installed,
     kit,
     matching,
+    refusals,
     start,
 )
 from support_install_account import BASH, WINDOWS, Person, forget_the_trial, publish
 
-COPIES = {"0.8.0": "26cf2a4", "0.10.8": "v0.10.8", "0.13.46": "v0.13.46", "0.15.0": COMMIT}
+COPIES = {
+    "0.8.0": "26cf2a482a407681bc0e81bd1c37356c501c5ab5",
+    "0.10.8": "07e354dad3478a33ae245befd9e973f9cb47b0ac",
+    "0.13.46": "3bfa152fb3d856c21c89eb1455d3efb5a671eea4",
+    "0.15.0": COMMIT,
+}
 STATES = (
     *(f"copy of {version}" for version in COPIES),
     "starter of 0.13.46", "starter of 0.15.0", "kit of 0.13.46", "kit of 0.15.0",
@@ -130,6 +136,22 @@ def test_the_hooks_of_the_account_leave_an_earlier_project_alone(account, state)
         assert changed(project) == ""
     clean(project)
     assert answers(project, person) == before[state]
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_a_session_that_stays_open_refuses_nothing_in_claude(account, state):
+    """It has the hooks of 0.15.0, whose programs left with the package. Or it has loaded the new
+    ones, without a start of the session."""
+    person, projects, _ = account
+    project, tree = projects[state], person.home.parent / "tree"
+    said = (tree / "plugins/mir-lifecycle-hooks/hooks/hooks.json").read_text(encoding="utf-8")
+    gone = person.home / ".claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/0.15.0"
+    assert not gone.exists()
+    assert not refusals("claude", json.loads(said)["hooks"], gone, project, person)
+    if not state.startswith("central"):  # that one has no receipt here before a session starts
+        plugin = installed(person, "claude")
+        new = json.loads((plugin / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
+        assert not refusals("claude", new, plugin, project, person)
 
 
 @pytest.mark.parametrize("state", STATES)

@@ -21,16 +21,12 @@ from support_earlier_install import (
     STALE,
     Earlier,
     archive,
-    clean,
-    client,
     commit,
-    events,
     installed,
-    matching,
     pointer,
+    refusals,
     registered,
     replace,
-    start,
 )
 from support_install_account import WINDOWS, Person, forget_the_trial, publish
 
@@ -74,10 +70,10 @@ class Real(Person):
 
     def codex_refuses(self, *words: str) -> None:
         """A disk that is full for one command."""
-        real = shutil.which("codex", path=CLIENTS)
+        real = shutil.which("codex", path=CLIENTS)  # on Windows `codex.cmd`, beside one for a shell
         text = " ".join(words)
         shell = f'#!/bin/sh\ncase "$*" in *"{text}"*) echo "No space left" >&2; exit 1 ;; esac\n'
-        shell += f'exec "{Path(real).as_posix()}" "$@"\n'
+        shell += f'exec "{Path(real).with_suffix("").as_posix()}" "$@"\n'
         (self.tools / "codex").write_text(shell, newline="\n")
         (self.tools / "codex").chmod(0o755)
         if WINDOWS:
@@ -99,7 +95,7 @@ def account(tmp_path_factory):
     earlier.enroll(two)
     earlier.leave_behind()
     commit(one)
-    converted = archive("v0.15.0", person.home / "Work/converted", "starter", strip="starter/")
+    converted = archive(COMMIT, person.home / "Work/converted", "starter", strip="starter/")
     commit(converted)
     old = installed(person, "claude") / f"bin/mir-init{EXE}"
     environment = person.environment | {"MIR_CAPABILITY_HOME": str(earlier.home)}
@@ -142,15 +138,20 @@ def test_the_real_clients_take_the_new_packages_and_give_the_earlier_ones_back(a
     person.ask("claude", "plugin", "install", "mir-core@mir-yoke", "--scope", "project", cwd=two)
     before, files = said(person), kept(person, earlier)
     assert [row["name"] for row in before["claude markets"]] == ["mir-yoke"]
-    assert len(before["claude packages"]) == len(PACKAGES) + 1, before["claude packages"]
+    scoped = [row for row in before["claude packages"] if row.get("scope") == "project"]
+    assert len(before["claude packages"]) == len(PACKAGES) + len(scoped), before["claude packages"]
     assert len(before["codex packages"]) == len(PACKAGES), before["codex packages"]
     assert any(STALE in name for name in files)
+    hooks = json.loads(
+        (earlier.tree / "plugins/mir-lifecycle-hooks/hooks/hooks.json").read_text(encoding="utf-8")
+    )["hooks"]
+    old = installed(person, "claude")
 
     refused = person.run(release, "--from", release)
     assert refused.returncode == 1 and "--replace" in refused.stderr
     shown = person.run(release, "--from", release, "--replace")
     print(shown.stdout, shown.stderr)
-    assert shown.returncode == 3 and "mir-core 0.15.0 (only in" in shown.stdout
+    assert shown.returncode == 3 and "mir-core 0.15.0" in shown.stdout
     assert str(one).lower() in shown.stdout.lower()
 
     # A failure in the middle: both clients have the earlier packages again.
@@ -172,21 +173,22 @@ def test_the_real_clients_take_the_new_packages_and_give_the_earlier_ones_back(a
         assert len(rows) == 5 and "0.15.0" not in json.dumps(rows), rows
     assert kept(person, earlier) == files  # above all: nothing in the earlier folder is gone
 
-    # The session that was open: the receipt is still the one of 0.15.0.
+    # What goes wrong from here on is told after the way back, so that one run shows both.
+    wrong = []
+    sync = ("sync", "--profile", "code_app", "--mcp", "--apply", "--project-root", one)
+    stays = earlier.run(*sync)
+    print("the manager of before:", stays.returncode, stays.stderr)
+    if stays.returncode == 0 or said(person) != now or kept(person, earlier) != files:
+        wrong.append(("the manager of before did something", stays))
     if not WINDOWS:
         person.environment["MIR_CAPABILITY_HOME"] = str(person.programs.parents[3])
-    for tool in ("claude", "codex"):
-        plugin = installed(person, tool)
-        hooks = json.loads((plugin / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
-        for project in (converted, one):
-            for event, subject, more in sorted(events(project), key=lambda e: e[0] != "PreToolUse"):
-                more = more | {"hook_event_name": event}
-                for hook in matching(hooks, event, subject):
-                    code, out, err = start(tool, hook, plugin, project, more, person)
-                    assert code == 0, (tool, project.name, event, subject, hook, out, err)
-            subprocess.run(["git", "-C", project, "status", "--short"], check=True)
-        clean(one)
-    clean(converted)
+    print("the packages of before are still in the cache of Claude Code:", old.exists())
+    for project in (converted, one):  # the receipt is still the one of 0.15.0
+        wrong += refusals("claude", hooks, old, project, person)  # a session that stayed open
+        for tool in ("claude", "codex"):
+            plugin = installed(person, tool)
+            new = json.loads((plugin / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
+            wrong += refusals(tool, new, plugin, project, person)
     person.environment.pop("MIR_CAPABILITY_HOME", None)
 
     gone = person.back(release)
@@ -196,6 +198,8 @@ def test_the_real_clients_take_the_new_packages_and_give_the_earlier_ones_back(a
     assert not pointer(person).exists()
     checked = earlier.mir("status", "--project-root", one)
     assert checked["active_integrity"] is True, checked
+    assert not wrong, wrong
+    assert len(scoped) == 1, "this Claude Code does not list a package of one project"
 
 
 def test_a_checkout_as_the_marketplace(account, tmp_path):
@@ -206,8 +210,8 @@ def test_a_checkout_as_the_marketplace(account, tmp_path):
         for name in PACKAGES:
             person.ask(tool, "plugin", gone, f"{name}@mir-yoke")
         person.ask(tool, "plugin", "marketplace", "remove", "mir-yoke")
-        client(person, tool, "plugin", "marketplace", "add", checkout)
-        client(person, tool, "plugin", new, "mir-core@mir-yoke")
+        person.ask(tool, "plugin", "marketplace", "add", str(checkout))
+        person.ask(tool, "plugin", new, "mir-core@mir-yoke")
     before = said(person)
     assert replace(person, release).returncode == 0
     gone = person.back(release)

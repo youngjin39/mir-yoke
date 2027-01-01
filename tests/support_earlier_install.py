@@ -81,13 +81,16 @@ class Earlier:
         if not programs:
             self.environment["MIR_CAPABILITY_NATIVE_ARTIFACTS"] = "0"
 
-    def mir(self, *words) -> dict:
+    def run(self, *words) -> subprocess.CompletedProcess[str]:
         driver = self.person.home.parent / "driver.py"
         driver.write_text(DRIVER)
-        done = subprocess.run(
+        return subprocess.run(
             [self.python, driver, self.tree, self.programs, COMMIT, *words, "--json"],
             env=self.environment, cwd=self.person.home, capture_output=True, encoding="utf-8",
         )  # fmt: skip
+
+    def mir(self, *words) -> dict:
+        done = self.run(*words)
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)
 
@@ -268,4 +271,20 @@ def clean(project: Path) -> None:
 def installed(person: Person, tool: str) -> Path:
     rows = client(person, tool, "plugin", "list")
     rows = rows if tool == "claude" else rows["installed"]
-    return next(Path(row["installPath"]) for row in rows if "hooks" in row["id"])
+    row = next(row for row in rows if "hooks" in (row.get("id") or row["pluginId"]))
+    cache = person.home / f".{tool}/plugins/cache/mir-yoke/mir-lifecycle-hooks" / row["version"]
+    return Path(row.get("installPath") or cache)
+
+
+def refusals(tool, hooks: dict, plugin: Path, project: Path, person) -> list[tuple]:
+    """Every hook that ends with an error or refuses. A tool call comes first: a session that is
+    open since before the replacement does not start again."""
+    found = []
+    for event, subject, said in sorted(events(project), key=lambda one: one[0] != "PreToolUse"):
+        for hook in matching(hooks, event, subject):
+            said = said | {"hook_event_name": event}
+            code, out, err = start(tool, hook, plugin, project, said, person)
+            if code or re.search(r'"(permissionDecision|decision)": *"(deny|block)"', out):
+                found.append((tool, project.name, event, subject, hook, code, out, err))
+    clean(project)
+    return found

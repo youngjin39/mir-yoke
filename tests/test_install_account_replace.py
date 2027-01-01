@@ -115,8 +115,9 @@ def test_a_release_takes_the_place_of_0_15_0_and_gives_it_back(person, release, 
     else:
         assert not pointer(person).exists()
 
-    with pytest.raises(AssertionError, match="enrollment is invalid"):  # its manager stays out
-        earlier.mir("sync", "--profile", "code_app", "--mcp", "--apply", "--project-root", one)
+    words = ("sync", "--profile", "code_app", "--mcp", "--apply", "--project-root", one)
+    refused = earlier.run(*words)  # its manager stays out
+    assert refused.returncode and "enrollment is invalid" in refused.stderr, refused
     assert {name: person.files().get(name) for name in kept} == {n: before[1][n] for n in kept}
 
     # The next release renews it like any other installation, and the way back stays.
@@ -291,6 +292,17 @@ def test_the_new_packages_never_go_into_the_earlier_folder(person, release, earl
     refused = person.run(release, "--from", release, "--replace")
     assert refused.returncode == 1 and "Take MIR_CAPABILITY_HOME out" in refused.stderr
     assert state(person) == before
+
+
+def test_a_change_between_plan_and_yes_stops_it(person, release, earlier):
+    words = ["--from", release, "--replace"]
+    value = person.run(release, *words).stdout.split()[-1]
+    (person.home / "leaves").write_text("mir-mcp")
+    stopped = person.run(release, *words, "--agreed", value)
+    assert stopped.returncode == 1 and "something else than this plan says" in stopped.stderr
+    assert set(versions(person, "claude")) == set(PACKAGES)
+    assert set(versions(person, "codex")) == {*PACKAGES} - {"mir-mcp"}
+    assert not (share(person) / "earlier").exists() and not (share(person) / "unfinished").exists()
 
 
 def test_the_record_is_what_stands_there_at_the_yes(person, release, earlier):
