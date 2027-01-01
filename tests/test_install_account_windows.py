@@ -162,6 +162,18 @@ def test_a_trial_that_has_only_another_home_is_refused(person, release):
     assert list(person.files()) == [".claude/settings.json"]
 
 
+def test_a_trial_keeps_codex_in_its_home(person, release):
+    """Codex asks Windows for the home and does not see USERPROFILE: each start names the place."""
+    told = person.home.parent / "told"
+    shell, script = person.tools / "codex", person.tools / "codex.cmd"
+    line = f'echo "$CODEX_HOME" >>"{told.as_posix()}"'
+    shell.write_text(shell.read_text().replace("\nexec", f"\n{line}\nexec"), newline="\n")
+    script.write_text(f'@echo %CODEX_HOME%>>"{told}"\n{script.read_text()}')
+    done = person.install(release)
+    assert done.returncode == 0, done.stderr
+    assert set(told.read_text().splitlines()) == {f"{person.home.as_posix()}/.codex"}
+
+
 def test_a_running_program_stops_neither_an_update_nor_the_way_back(person, release):
     more = ("handoff-packet",)  # it waits for its input
     first = publish(release.parent, "v9.5.0", more=more)

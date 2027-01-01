@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "15a89935f747acecad4e6690a481f93d1eded6203d70e84a49bbf0c3714c982f"
+      "sha256": "3ad9dceee6e0b4917ef7a6145fffc75d83e8cd232c978ff418233b106be150d7"
     },
     {
       "classification": "reference",
@@ -13277,7 +13277,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/install-account.sh",
-      "sha256": "118a63ecba58cf76c061c68f3507c39cb92f4c28f57730c26c2a6c2ee039fe6a"
+      "sha256": "f22f988758492bbc99b38d9c823251620ad7b39681acaf58a4da919f3721c6a6"
     },
     {
       "classification": "reference",
@@ -15101,7 +15101,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_install_account_windows.py",
-      "sha256": "658cbce1384505c8174888d8bcd5d629f8a1436a0f0ad61c0ddbf0bdcf641233"
+      "sha256": "661bdd01d5fc11e287c92b72fca553a6d9cc7ac02d65a1eafefb433ca5d7085e"
     },
     {
       "classification": "template-maintainer-tool",

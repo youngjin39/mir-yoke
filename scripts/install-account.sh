@@ -99,6 +99,8 @@ if [ "$TARGET" = x86_64-pc-windows-msvc ]; then
     3) die "USERPROFILE is $HOME, but the home of this account is another one" ;;
     41) die "a trial needs a USERPROFILE of its own; $HOME is the home of this account" ;;
   esac
+  # Codex does not read USERPROFILE. It asks Windows, which names the home of the account, so a trial would change the real one.
+  [ -z "$TRIAL" ] || { export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"; mkdir -p "$CODEX_HOME"; }
 else
   : "${HOME:?}"
   eval "ACCOUNT_HOME=~$(id -un)"
