@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -26,8 +27,10 @@ PACKAGES = ("mir-code", "mir-core", "mir-lifecycle-hooks", "mir-mcp")
 HOOKS = ("project-hooks", "handoff-packet", "guard-launcher", "runtime-continuity")
 STALE = ".active.stale-0123456789abcdef"
 
+# Each question to a client and its answer go to a file, and what the manager found in the answers:
+# its own message names neither the client nor the reason.
 DRIVER = r"""
-import os, shutil, sys
+import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 tree, programs, commit = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 sys.path.insert(0, str(tree / "src"))
@@ -42,9 +45,71 @@ manager.GitClient.resolve = lambda self, url, ref: commit
 manager.GitClient.export = export
 if programs != "network":
     native._read = lambda url, size: Path(programs, url.rsplit("/", 1)[1]).read_bytes()
+def tell(**row):
+    with open(os.environ["MIR_EARLIER_TRACE"], "a", encoding="utf-8") as file:
+        file.write(json.dumps(row) + "\n")
+plain, verify = subprocess.run, manager.CapabilityManager._install_and_verify
+def run(words, **more):
+    if Path(str(words[0])).stem.lower() not in ("claude", "codex"):
+        return plain(words, **more)
+    tell(asked=[str(word) for word in words], cwd=str(more.get("cwd")))
+    began = time.monotonic()
+    done = plain(words, **more)
+    took = round(time.monotonic() - began, 1)
+    tell(status=done.returncode, seconds=took, stdout=done.stdout, stderr=done.stderr)
+    return done
+def verified(self, *words):
+    found = verify(self, *words)
+    file = Path(self.codex_home, "config.toml")
+    read = f"{file}, there: {file.is_file()}"
+    tell(registration=found["status"], evidence=found.get("evidence"), read=read)
+    return found
+subprocess.run, manager.CapabilityManager._install_and_verify = run, verified
 from mir.cli.capability import main
 sys.exit(main(sys.argv[4:]))
 """
+
+
+def bounded(words: list, limit: int = 180, **options) -> subprocess.CompletedProcess[str]:
+    """A program that may never end: what it said until then, and the status 124."""
+    options |= {} if WINDOWS else {"start_new_session": True}
+    with subprocess.Popen(
+        words, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        encoding="utf-8", errors="replace", **options,
+    ) as program:  # fmt: skip
+        try:
+            out, err = program.communicate(timeout=limit)
+            code = program.returncode
+        except subprocess.TimeoutExpired:
+            if WINDOWS:  # the client is a child of its `.cmd` and keeps the pipes open
+                kill = ["taskkill", "/F", "/T", "/PID", str(program.pid)]
+                subprocess.run(kill, capture_output=True, check=False)
+            else:
+                os.killpg(program.pid, signal.SIGKILL)
+            out, err = program.communicate()
+            code, err = 124, f"{err}\nno end within {limit} seconds"
+    return subprocess.CompletedProcess(words, code, out, err)
+
+
+def short(text: str) -> str:
+    """An answer without the rows of other marketplaces, of which Codex has thousands."""
+
+    def ours(value: object) -> object:
+        if not isinstance(value, list):
+            return value
+        rows = [row for row in value if "mir-yoke" in json.dumps(row)]
+        left = len(value) - len(rows)
+        return [*rows, f"and {left} without mir-yoke"] if left else rows
+
+    try:
+        value = json.loads(text)
+    except ValueError:
+        pass
+    else:
+        named = isinstance(value, dict)
+        value = {name: ours(value[name]) for name in value} if named else ours(value)
+        text = json.dumps(value, ensure_ascii=False)
+    return text if len(text) < 8000 else f"{text[:6000]}\n ... \n{text[-2000:]}"
 
 
 def archive(revision: str, folder: Path, *paths: str, strip: str = "") -> Path:
@@ -70,7 +135,10 @@ class Earlier:
         self.person, self.tree, self.programs = person, tree, programs
         self.python = os.environ.get("MIR_EARLIER_PYTHON", sys.executable)
         local = person.home / "AppData/Local"
-        self.environment = person.environment | {"PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+        self.told = person.home.parent / "trace.jsonl"
+        self.environment = person.environment | {
+            "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1", "MIR_EARLIER_TRACE": str(self.told),
+        }  # fmt: skip
         if sys.platform == "win32":
             self.environment["LOCALAPPDATA"] = str(local)
             self.home = local / "Mir/capabilities"
@@ -84,14 +152,30 @@ class Earlier:
     def run(self, *words) -> subprocess.CompletedProcess[str]:
         driver = self.person.home.parent / "driver.py"
         driver.write_text(DRIVER)
-        return subprocess.run(
+        self.told.unlink(missing_ok=True)
+        return bounded(
             [self.python, driver, self.tree, self.programs, COMMIT, *words, "--json"],
-            env=self.environment, cwd=self.person.home, capture_output=True, encoding="utf-8",
+            limit=300, env=self.environment, cwd=self.person.home,
         )  # fmt: skip
+
+    def trace(self) -> str:
+        """What the last command asked the clients, their answers, and what it found in them."""
+        if not self.told.exists():
+            return "it asked no client"
+        lines = []
+        for row in map(json.loads, self.told.read_text(encoding="utf-8").splitlines()):
+            if "asked" in row:
+                lines.append(f"$ {' '.join(row['asked'])}   in {row['cwd']}")
+            elif "status" in row:
+                lines.append(f"  -> {row['status']} after {row['seconds']} s")
+                lines += [f"     {short(row[one])}" for one in ("stdout", "stderr") if row[one]]
+            else:
+                lines.append(f"the manager found: {json.dumps(row, indent=1)}")
+        return "\n".join(lines)
 
     def mir(self, *words) -> dict:
         done = self.run(*words)
-        assert done.returncode == 0, done.stderr
+        assert done.returncode == 0, f"{done.stderr}\n{self.trace()}"
         return json.loads(done.stdout)
 
     def enroll(self, project: Path) -> dict:
@@ -136,10 +220,7 @@ class Earlier:
 def client(person, *words) -> object:
     """Asks a client as a person at a prompt."""
     program = shutil.which(words[0], path=person.environment["PATH"])
-    done = subprocess.run(
-        [program, *words[1:], "--json"], env=person.environment, cwd=person.home,
-        capture_output=True, encoding="utf-8", check=False,
-    )  # fmt: skip
+    done = bounded([program, *words[1:], "--json"], env=person.environment, cwd=person.home)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 

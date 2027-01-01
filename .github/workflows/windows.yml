@@ -1,8 +1,15 @@
 # The hooks and the guard on Windows, with Git Bash, PowerShell 7 and Windows PowerShell 5.1. The job fails when one of
 # its tests fails; the Windows lane of `validate.yml` is advisory.
 name: windows
+# Only the job with the real clients runs when a person starts it with `real_clients_only`, or when the message of the
+# last commit of a push contains `[real clients only]`.
 on:
   workflow_dispatch:
+    inputs:
+      real_clients_only:
+        description: Only the job with the real clients
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
   push:
@@ -15,6 +22,7 @@ permissions:
 jobs:
   hooks_and_guard:
     name: hooks and guard (Windows)
+    if: ${{ !inputs.real_clients_only && !contains(github.event.head_commit.message, '[real clients only]') }}
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -95,6 +103,7 @@ jobs:
 
   installation:
     name: the installation (Windows)
+    if: ${{ !inputs.real_clients_only && !contains(github.event.head_commit.message, '[real clients only]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -107,6 +116,7 @@ jobs:
   # The earlier installation is made by the code of 0.15.0, out of the history of this repository.
   earlier_installation:
     name: an earlier installation (Windows)
+    if: ${{ !inputs.real_clients_only && !contains(github.event.head_commit.message, '[real clients only]') }}
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -119,13 +129,24 @@ jobs:
       - name: Projects of earlier versions beside the new packages, and their conversion
         if: ${{ !cancelled() }}
         run: uv run --no-sync pytest -v --durations=10 tests/test_earlier_projects.py
-      - name: The same with the real clients, without a sign-in
-        if: ${{ !cancelled() }}
+
+  # A job of its own, because it answers in minutes what no stand-in can.
+  real_clients:
+    name: the real clients (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+      - run: uv sync --python 3.12 --extra dev --extra vector --locked
+      - name: An earlier installation with the real clients, without a sign-in
         shell: bash
         run: |
           clients="$(cygpath -w "$RUNNER_TEMP")\\clients"
           npm install --global --prefix "$clients" @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0
           uv venv --python 3.14 "$RUNNER_TEMP/earlier"
+          export PYTHONUTF8=1  # the test prints what the clients say, and they use signs that the code page lacks
           export MIR_EARLIER_PYTHON="$(cygpath -w "$RUNNER_TEMP")\\earlier\\Scripts\\python.exe"
           uv pip install --python "$MIR_EARLIER_PYTHON" httpx pydantic PyYAML jsonschema markdown-it-py
           MIR_REAL_CLIENTS="$clients" uv run --no-sync pytest -v -s tests/test_install_account_clients.py
@@ -134,6 +155,7 @@ jobs:
   # machine. The test ends when that account can write to Windows, or when something outside of its folder is gone.
   what_commands_do:
     name: what each command really does (Windows)
+    if: ${{ !inputs.real_clients_only && !contains(github.event.head_commit.message, '[real clients only]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:

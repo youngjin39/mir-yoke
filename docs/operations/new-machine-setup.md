@@ -146,8 +146,10 @@ these there: an update that is stopped (a first installation was), a stop or a f
 whose way back fails, too, a `cmp` that is missing or fails, and programs that do not start. The tests for two runs at once, for what a failed installation
 leaves and for a `back` that cannot remove everything are younger than that run. Nobody has yet used a real client there, installed for the account
 itself or downloaded a published release, so nobody has seen what Windows says to a downloaded program without a signature.
-The replacement of an earlier installation has a job of its own in `windows.yml`, with the real clients at its end; it
-had not run when this was written, and on macOS it was tried with stand-ins alone.
+The replacement of an earlier installation has two jobs of its own in `windows.yml`: one with stand-ins, which passed, and one with the
+real clients. The first run of that one ended before the replacement, in the setup of the earlier version. The likely cause, by the source
+of Codex 0.180.0: it does not read the throwaway USERPROFILE, but asks Windows for the home unless CODEX_HOME names its folder. So
+`--trial` names it there. No run has confirmed that yet.
 The MCP server itself answered there in tests; a test that also installs it as a program had not run there when this was written.
 
 ## 1. Look at the system
