@@ -42,29 +42,29 @@
       "install_path": "bin/bootstrap-gate",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/bootstrap-gate-aarch64-apple-darwin",
-          "sha256": "2d00a18acff0467093e35e618233c6aa7144d0bdbafb0830312e73ad5aae1612",
-          "size": 1760672
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/bootstrap-gate-aarch64-apple-darwin",
+          "sha256": "c630d74a5ed738f86e35be346771356a144b73f2617b71fb48a2bcb21237a88a",
+          "size": 1760704
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/bootstrap-gate-x86_64-apple-darwin",
-          "sha256": "9e8f72cc329d20197c3c111d9308873d0d0e5ce51b9169dbc497eb83af852fde",
-          "size": 1947928
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/bootstrap-gate-x86_64-apple-darwin",
+          "sha256": "1c3110e4f83e00ea6b3ef449865853815fbb84e21f8592c8ad1c2cd0fedb69d1",
+          "size": 1952048
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/bootstrap-gate-x86_64-unknown-linux-gnu",
-          "sha256": "ac775933903ea77819e97e4623016260af3914869e4965c66540396fe3a93f74",
-          "size": 2248488
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/bootstrap-gate-x86_64-unknown-linux-gnu",
+          "sha256": "1c9cfcb8793d0d41de72c182eb9577f073ad75d9989200cdd9f22330feb93e3f",
+          "size": 2254544
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/bootstrap-gate-aarch64-unknown-linux-gnu",
-          "sha256": "a051fc3a850f8fa32871b0bb737a0cc48539fe2db7f944a11d2783b95a78b7e4",
-          "size": 2036552
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/bootstrap-gate-aarch64-unknown-linux-gnu",
+          "sha256": "82a564b9da36ecd79e773248442da240dfe1b721951315ff8a18c842749bc551",
+          "size": 1995592
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/bootstrap-gate-x86_64-pc-windows-msvc.exe",
-          "sha256": "8bdb19b2b13156f3e99cef52301fc8f1cc28058f2bf9010efce03dc398f48f29",
-          "size": 1795584
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/bootstrap-gate-x86_64-pc-windows-msvc.exe",
+          "sha256": "ba170f02089a1c39fcbc758f3d44c2c71c22c5d2c043529201dcc986cb9dd0f7",
+          "size": 1873920
         }
       }
     },
@@ -73,29 +73,29 @@
       "install_path": "bin/delegation-gate",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/delegation-gate-aarch64-apple-darwin",
-          "sha256": "df7c2029af75c56b9c8fdb889d5d2c580e758c02c23351701c8c77829b102100",
-          "size": 418656
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/delegation-gate-aarch64-apple-darwin",
+          "sha256": "8e434cbb8d0d93596d4bdfe3fed22f0e4d8eee612127ce89c3fc6b97be45ddbc",
+          "size": 501536
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/delegation-gate-x86_64-apple-darwin",
-          "sha256": "512b2f47c4234ff932fb7e99e92e45a451fb80eba6d14ad7621d009a286b415e",
-          "size": 427600
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/delegation-gate-x86_64-apple-darwin",
+          "sha256": "8428258f450c7196da3de9dbf95c9f1bdf6fdf336978b92631e1407d3a5ac3d8",
+          "size": 518048
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/delegation-gate-x86_64-unknown-linux-gnu",
-          "sha256": "ae99bad710319e46c4e733ebf222ae7d7655a08954a105966fda38fe4646dc44",
-          "size": 437016
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/delegation-gate-x86_64-unknown-linux-gnu",
+          "sha256": "52e2407c84141368e2c74f15b3c12f49152000e7a333034de4e9f5aaa181455d",
+          "size": 538040
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/delegation-gate-aarch64-unknown-linux-gnu",
-          "sha256": "4249ed7c7082257e60fc7c0317203b72bd43a1e28aeb18dde1d4a4f8ce26b63c",
-          "size": 398104
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/delegation-gate-aarch64-unknown-linux-gnu",
+          "sha256": "d10bc8d8efcb74bc264b03d736714f4558b8530a59d280f6d8ba375c64042f54",
+          "size": 480024
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/delegation-gate-x86_64-pc-windows-msvc.exe",
-          "sha256": "da9363c8061eb551fb66ca5f480124913970597826aee0a3f27b0a6dc38a0c01",
-          "size": 271872
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/delegation-gate-x86_64-pc-windows-msvc.exe",
+          "sha256": "110d926319da57dfd7c91fb0baf43e8a77a65424de3c7131bf1ff7eb5523d94a",
+          "size": 363520
         }
       }
     },
@@ -104,29 +104,29 @@
       "install_path": "bin/executor-query",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/executor-query-aarch64-apple-darwin",
-          "sha256": "47e94bc44ac7cb0f3efdec8599a547070b0c09a644d3a75d5d2d52752bb18699",
-          "size": 5660000
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/executor-query-aarch64-apple-darwin",
+          "sha256": "7a1638143a6063367f72dd88012914b3700f6c13e3a4a9277bf79b2c9e6651f6",
+          "size": 5146816
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/executor-query-x86_64-apple-darwin",
-          "sha256": "bba231634a7001c5f770ce42bb3f54d9bad042e0bfc531a340fea914ed475b8f",
-          "size": 6415128
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/executor-query-x86_64-apple-darwin",
+          "sha256": "184ccfd9570c0bc5607b13af32a0f6e329d6368953f59472bfe932a9a8e14585",
+          "size": 5766688
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/executor-query-x86_64-unknown-linux-gnu",
-          "sha256": "00b1da48f38e5006a34eeca1cb33eab18cf0306910f12acb7433ac926501eeed",
-          "size": 7363408
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/executor-query-x86_64-unknown-linux-gnu",
+          "sha256": "c1581f6bcbb8203eae5ed2eb4bf0e19b86344c9f0a9413ea93668470500b3291",
+          "size": 6366616
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/executor-query-aarch64-unknown-linux-gnu",
-          "sha256": "6105090180267b92f855cc1c1c01212e0dfc37fb7bb5569002350124fab16a1f",
-          "size": 6180704
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/executor-query-aarch64-unknown-linux-gnu",
+          "sha256": "93c8e32247a40afaaf73866d9f32d85400399bc1a66196c1f64c4606641c686d",
+          "size": 5574456
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/executor-query-x86_64-pc-windows-msvc.exe",
-          "sha256": "db6801d34de690c9f186ef85b2bb949dfce7b2f6487c496044076cf1215ecf53",
-          "size": 5636096
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/executor-query-x86_64-pc-windows-msvc.exe",
+          "sha256": "98226009d4d2f9e62ee81e91057547a8249272ec49eb631aecd21e531f256f3f",
+          "size": 5641728
         }
       }
     },
@@ -135,29 +135,29 @@
       "install_path": "bin/handoff-packet",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/handoff-packet-aarch64-apple-darwin",
-          "sha256": "e59e09256deef699cc59393db89988c01c5e9a523b96cc2312ad575f22c93812",
-          "size": 2241040
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/handoff-packet-aarch64-apple-darwin",
+          "sha256": "74d65a3f7ddea498b6aef1c8705163c279d46abf3d0804f9d4e19242dae3237d",
+          "size": 2456512
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/handoff-packet-x86_64-apple-darwin",
-          "sha256": "db0dc07d6941bc552ddc41c6f42bf30f9d50385234771febe772c22a87b68c94",
-          "size": 2506480
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/handoff-packet-x86_64-apple-darwin",
+          "sha256": "1bb3e74a0b11b9d26dec800d67dfe5f776e1e2843a3692fef0996c247f96fe64",
+          "size": 2777632
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/handoff-packet-x86_64-unknown-linux-gnu",
-          "sha256": "a62ddd7cde48e47329517be65df64b4b6df11976270f1c47f13418399ecf4a25",
-          "size": 2858584
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/handoff-packet-x86_64-unknown-linux-gnu",
+          "sha256": "e5093380d6e752222ee5acc3ab26834b83de7a9434828adf4c2bfd76486a1b77",
+          "size": 3144192
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/handoff-packet-aarch64-unknown-linux-gnu",
-          "sha256": "75bf564638e6802aaac528f0f8b68e5cfaf24474796d923e7eca055f3fde64dc",
-          "size": 2560944
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/handoff-packet-aarch64-unknown-linux-gnu",
+          "sha256": "120162d5efed9169ae0f42f61b7b1cc140e6a4a9bd1f7b8ea3796435f73cb761",
+          "size": 2741248
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/handoff-packet-x86_64-pc-windows-msvc.exe",
-          "sha256": "03f46cdd8c6bed1be90b6214955d9461eb3e3a4b8e7f2ded87a960a1936b9995",
-          "size": 2483200
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/handoff-packet-x86_64-pc-windows-msvc.exe",
+          "sha256": "ca0c02a3607b8f895ee8f762d05680851db2c97ef6975fe0335b85604a20e9bd",
+          "size": 2764800
         }
       }
     },
@@ -166,29 +166,29 @@
       "install_path": "bin/mir-mcp",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-mcp-aarch64-apple-darwin",
-          "sha256": "67312d63d7ecd7bc21d6c3c5de176fac9fb9d754f977c56058560e4e03320ad8",
-          "size": 3492416
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-mcp-aarch64-apple-darwin",
+          "sha256": "639c73a30a49673c7885eb145933b49df63ffa16a99751024c561b292d4d2918",
+          "size": 3532896
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-mcp-x86_64-apple-darwin",
-          "sha256": "d69ddd284b1b797280a4fa15a2838689c9117f2a7958226cbbee8306e0581fd5",
-          "size": 3624440
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-mcp-x86_64-apple-darwin",
+          "sha256": "a54a20762c7c56e9d77aa3d93da6f5b26808b0ea72ab26ce8bf504c063f98075",
+          "size": 3684496
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-mcp-x86_64-unknown-linux-gnu",
-          "sha256": "1b681fad5b6508e8c9a8ba8b13313e76e5663d526918519a8fdbdf3094979ec2",
-          "size": 4354824
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-mcp-x86_64-unknown-linux-gnu",
+          "sha256": "6a5347979f26e40b6f80f1a8feda5c209793ef57bd8f19ccae3f3b27f6f0fac7",
+          "size": 4408216
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-mcp-aarch64-unknown-linux-gnu",
-          "sha256": "09cc3b2e6b4130da4d91e4a2044791a3eb5930030b677bf5cb22b036942430e8",
-          "size": 4178616
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-mcp-aarch64-unknown-linux-gnu",
+          "sha256": "b53c90a4ed459c2ada5bb4c08c63f0f51798ae978b4aa66d72f88c85647ac19c",
+          "size": 4170648
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-mcp-x86_64-pc-windows-msvc.exe",
-          "sha256": "e5bd18f4ee2f0180f6308c454255aeffa5fed8cc4d958b83fe57c131ec3a4e98",
-          "size": 3182080
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-mcp-x86_64-pc-windows-msvc.exe",
+          "sha256": "33b54858bf710f6522660437014ac00c459fc5b64cfd2df2877a8b3558dc3710",
+          "size": 3237888
         }
       }
     },
@@ -197,29 +197,29 @@
       "install_path": "bin/runtime-continuity",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-continuity-aarch64-apple-darwin",
-          "sha256": "2754e7bcf169a8a75467f66993b630b4ebd6c7a12a345377070faa9eabcb5afc",
-          "size": 302576
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-continuity-aarch64-apple-darwin",
+          "sha256": "74ec63d9bf7ace6661f2508cf7df9d0db514b4d8fb57d01a87c3e5273797aba1",
+          "size": 418672
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-continuity-x86_64-apple-darwin",
-          "sha256": "2ec594ecbcbdbff5b64865e4a04bff6a7ae8e85d0bdcecd6d0f7cdfa5c42fe2d",
-          "size": 287840
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-continuity-x86_64-apple-darwin",
+          "sha256": "117206c65b64e3b288874c770d8b932c0d21ae84309db49aaa02436cd3f51a3e",
+          "size": 423528
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-continuity-x86_64-unknown-linux-gnu",
-          "sha256": "7397cc7caf26ee55ec1b1212132036fbeca131af6d1d33c2fcb7cb07d9d82ff1",
-          "size": 296816
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-continuity-x86_64-unknown-linux-gnu",
+          "sha256": "1ce0ff03ef85f7a3b3617bb114d2bddb2071cbbc89a850f058038b9ac8d7a1e4",
+          "size": 440968
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-continuity-aarch64-unknown-linux-gnu",
-          "sha256": "d6421f00a333823b5aaa6c3bd23b008ad79d4ffe158c17163124aa09c2a81548",
-          "size": 332520
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-continuity-aarch64-unknown-linux-gnu",
+          "sha256": "7e4277173f7984c7a0e6c220d74a7a843f230198e41085a13afccd5ead72dfdd",
+          "size": 398048
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-continuity-x86_64-pc-windows-msvc.exe",
-          "sha256": "801d2685290d34fbb89da3e3feb431431ca6e39f88a0624afb1ac9a0796b0f24",
-          "size": 122880
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-continuity-x86_64-pc-windows-msvc.exe",
+          "sha256": "89dded889295e927dc50c9434087eee60a6e8fc5d238c1e4b19b7ae156e3d038",
+          "size": 269824
         }
       }
     },
@@ -228,29 +228,29 @@
       "install_path": "bin/runtime-verify",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-verify-aarch64-apple-darwin",
-          "sha256": "8e477caca5ee2b111695c69bb7a8f6d3e2d4f57f70b5545848953fd74c8aa5ef",
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-verify-aarch64-apple-darwin",
+          "sha256": "b0321ceda70793dff66826567ba6d187109372fa4496736c046fbb43a1ee7c95",
           "size": 435520
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-verify-x86_64-apple-darwin",
-          "sha256": "2f1d9dc5b0d48e0aff1bdeacea5878da8b39d2cc1b8900ca7ef6b0ad6cb46323",
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-verify-x86_64-apple-darwin",
+          "sha256": "bccc9e0581b76779c61a4f68b4b27d4409d028c31fe0bc929de87f05936b1a47",
           "size": 432056
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-verify-x86_64-unknown-linux-gnu",
-          "sha256": "7d560a8cd4702934fb881923a8f4e1b69628133b6b1288d12e1b1c6fcc42aef3",
-          "size": 456192
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-verify-x86_64-unknown-linux-gnu",
+          "sha256": "39f31785f5e36c677fe76e49ff150f9b8d343cf4d4e2e87f12bda04155aaf0af",
+          "size": 457560
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-verify-aarch64-unknown-linux-gnu",
-          "sha256": "bcb2eb8f6034114d5b0e23558d6310202476b933eb1fc429a6cfc89dcb297d22",
-          "size": 463608
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-verify-aarch64-unknown-linux-gnu",
+          "sha256": "14e5eacd57ba47968909628b9d6fee8b03d2b04c01eb6ccd926d3e5ed7818c8a",
+          "size": 422648
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/runtime-verify-x86_64-pc-windows-msvc.exe",
-          "sha256": "c567a491561358b0fb865b10f2a9573d543c40c432ec3eae81c7fc065c8fbb37",
-          "size": 305664
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/runtime-verify-x86_64-pc-windows-msvc.exe",
+          "sha256": "e0cdf409e8284446fe04fa6aec4438e762a7cabba90493445740af6e82594271",
+          "size": 307200
         }
       }
     },
@@ -259,29 +259,29 @@
       "install_path": "bin/project-hooks",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/project-hooks-aarch64-apple-darwin",
-          "sha256": "cc788cd619a1fadc7478e47c887fe8bdfdc21f7271051ab7c819a951cc1a2d7f",
-          "size": 4501648
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/project-hooks-aarch64-apple-darwin",
+          "sha256": "0f6ede0349fdc91a70032c454dd5d099ba7c08ce083501bada9ecd42f1b1cfea",
+          "size": 5579088
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/project-hooks-x86_64-apple-darwin",
-          "sha256": "6c9a335afcc4ad19aa4ab84aaff64c7471a136539bcb48047f89be03779f2b5c",
-          "size": 4905448
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/project-hooks-x86_64-apple-darwin",
+          "sha256": "4ac3bc2dca7592de37b43b53cf3730abfb633c26a1b0878f3cec4679d1bc137e",
+          "size": 6199648
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/project-hooks-x86_64-unknown-linux-gnu",
-          "sha256": "41fec051665940cc2fda4598d5d75d7a3962b7ce5c7b65a9ad1fe170cd070d53",
-          "size": 5764208
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/project-hooks-x86_64-unknown-linux-gnu",
+          "sha256": "677b72c1a9413984bd6f33c40652184c2108146c97a5f955c8f314c051a01037",
+          "size": 6886352
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/project-hooks-aarch64-unknown-linux-gnu",
-          "sha256": "ad948df69c41a880414a81ea6ddf3fb1ab5294c957b55232c4be86c255fbf174",
-          "size": 5001168
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/project-hooks-aarch64-unknown-linux-gnu",
+          "sha256": "2c3dad36fc77039d3a67a0fa1f11bce70c5576b172ae829abdd452c8386eb32f",
+          "size": 6058312
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/project-hooks-x86_64-pc-windows-msvc.exe",
-          "sha256": "82cf1d357c13022af5ed1c81834d42a559b0b4b7ba7e5bc010844ce93871de1c",
-          "size": 4740608
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/project-hooks-x86_64-pc-windows-msvc.exe",
+          "sha256": "213574ad5a921a35550babb5e17f7e0aeb0029fabcf283e3c9949a05b15c8b92",
+          "size": 6051328
         }
       }
     },
@@ -290,29 +290,29 @@
       "install_path": "bin/mir-init",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-init-aarch64-apple-darwin",
-          "sha256": "3458c5e03004adf951479ffcedcfe4a377881107872b8d054f59a66d522b658b",
-          "size": 2191696
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-init-aarch64-apple-darwin",
+          "sha256": "9c31a81335980b42a1ffe5cfd7fca68b6deae684cd64308553ed4f394b34c5c7",
+          "size": 3002768
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-init-x86_64-apple-darwin",
-          "sha256": "6cadb58c8b61a4d22027aa90b905c76cf5dca10e8d907809fb06a93d5f51292e",
-          "size": 2478032
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-init-x86_64-apple-darwin",
+          "sha256": "b1c71452962d224f92130abb1989dd900a81042fe55a193871f7a6f82f5b7003",
+          "size": 3471216
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-init-x86_64-unknown-linux-gnu",
-          "sha256": "b2574d520b7b6abeec75d5a1b803394cd4e28513a41dfa6d68c28ae296513f5b",
-          "size": 2827304
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-init-x86_64-unknown-linux-gnu",
+          "sha256": "4d75605f87a1b160731177fc3c715b13bd37078acd2803e43aa5039c7b3ed17e",
+          "size": 3906280
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-init-aarch64-unknown-linux-gnu",
-          "sha256": "771d12ef878d49660c1ae13c687e97f10840249082ae313a52a72b553428c038",
-          "size": 2495344
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-init-aarch64-unknown-linux-gnu",
+          "sha256": "8c507915f16420790a7ea82090d119515ac89ae46828fd904bfd45297b7fc7df",
+          "size": 3331032
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-init-x86_64-pc-windows-msvc.exe",
-          "sha256": "32d828d316e62ad14cef94b31b55664734b4d5177ede549296624095affaae05",
-          "size": 2462720
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-init-x86_64-pc-windows-msvc.exe",
+          "sha256": "b34c18a474b5863861480b01658afbc3d96e2ee9fc20694e90cde5b7eabc4253",
+          "size": 3510784
         }
       }
     },
@@ -321,14 +321,29 @@
       "install_path": "bin/mir",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-aarch64-apple-darwin",
-          "sha256": "393c49f85ad73edfa1c8f75f63224c4d52da7ce0cc669d90e74a1dc50a4ea6a9",
-          "size": 6257664
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-aarch64-apple-darwin",
+          "sha256": "30ca79e9e662a51f4d0d1747464fc39092324d27024f406b5b56cb234ef072bd",
+          "size": 8921792
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/mir-x86_64-apple-darwin",
-          "sha256": "5b86f2cad3de18a057fb1dbf98fcd000fc266dff1a4f67ce0a6a90e591207bf4",
-          "size": 7159744
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-x86_64-apple-darwin",
+          "sha256": "c0e30b1b926698f453979e895e76478fd078f78754a06ac419040f3c46eb89da",
+          "size": 10532256
+        },
+        "x86_64-unknown-linux-gnu": {
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-x86_64-unknown-linux-gnu",
+          "sha256": "d139597cd3a5039cdd11e31200f0815b0bf5f935a6f176f73a1c5c0b2159aa6b",
+          "size": 11428784
+        },
+        "aarch64-unknown-linux-gnu": {
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-aarch64-unknown-linux-gnu",
+          "sha256": "bcd5205fc9d3492c91967f70364f7e87c4b94535ac4046f8fbfe8d8d87f9e344",
+          "size": 9593784
+        },
+        "x86_64-pc-windows-msvc": {
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-x86_64-pc-windows-msvc.exe",
+          "sha256": "aef93a7d9834139654469ed14e4e69a607063273836312b4b8fd62ec75bed4ed",
+          "size": 10695168
         }
       }
     },
@@ -337,29 +352,29 @@
       "install_path": "bin/guard-launcher",
       "targets": {
         "aarch64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/guard-launcher-aarch64-apple-darwin",
-          "sha256": "3fc2ec294443cf813d17a0085a3ba8db0d95f7731a7256839d2af3cb442e7db7",
-          "size": 719232
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/guard-launcher-aarch64-apple-darwin",
+          "sha256": "703a992a726319d940477de7ed8acb8778ff2b8e177d119d157db5511a7ca782",
+          "size": 752336
         },
         "x86_64-apple-darwin": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/guard-launcher-x86_64-apple-darwin",
-          "sha256": "f254374fd71dd68362bc2386fd36db61d99f70f9be69ef185e29e1cbd183ba8f",
-          "size": 766824
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/guard-launcher-x86_64-apple-darwin",
+          "sha256": "fb11c976527cc049ce85321dc67a491d84a696fe0876f4d6b242bc344f70ef0e",
+          "size": 807872
         },
         "x86_64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/guard-launcher-x86_64-unknown-linux-gnu",
-          "sha256": "c8d8e07661378b0be41e5ae27413c3b31fe51979a3400d7086430301f3166e07",
-          "size": 814016
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/guard-launcher-x86_64-unknown-linux-gnu",
+          "sha256": "0b0cda5c361a079919ecb8ab77db22e4bd65c1293e6ff4f978a0ff9d45ee0105",
+          "size": 874032
         },
         "aarch64-unknown-linux-gnu": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/guard-launcher-aarch64-unknown-linux-gnu",
-          "sha256": "47c888a50c9b977e92a1f190eb8450fd596165fd7a4a4079f91d1c5c0bdfea9e",
-          "size": 725800
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/guard-launcher-aarch64-unknown-linux-gnu",
+          "sha256": "b186b66b91cff7235496f6560d0d1b14a818d24c7717f2004eaaa58b11deb172",
+          "size": 774952
         },
         "x86_64-pc-windows-msvc": {
-          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-d5132bc875a5/guard-launcher-x86_64-pc-windows-msvc.exe",
-          "sha256": "a91f81e631f9f5230998c8e29a5f87a079fcf78391b28a08e86976f3bae65c06",
-          "size": 295424
+          "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/guard-launcher-x86_64-pc-windows-msvc.exe",
+          "sha256": "926816107a718cc37ad33af8e389b6f339fb5d1ac78fcdd0727190f3c2e3d93c",
+          "size": 587264
         }
       }
     }
@@ -446,7 +461,7 @@
   },
   "schema_version": 2,
   "source": {
-    "commit": "d5132bc875a5009f73a0b829d55634d511101773",
+    "commit": "983ed7850288c43de7b35fec176462f7f9e23a01",
     "ref": "main",
     "url": "https://github.com/youngjin39/mir-yoke.git"
   },
