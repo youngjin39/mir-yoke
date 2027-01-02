@@ -20,7 +20,7 @@ The record has these forms:
 
 | Form | Use |
 |---|---|
-| 5 | Written by `mir-init apply` for a converted project. The console comes from the account, and the record names no revision. |
+| 5 | Written by `mir-init apply` for a converted project. The console comes from the account, and the record names no revision. A project that keeps its compact scripts also has the renderer commands for `harness/local-hooks.json` in it, and with a `scripts/mir.sh` of its own the delivery `project` and the revision. |
 | 4 | [Central delivery](#central-delivery-second-form): the project writes the declaration, and the account plugin runs the hook jobs. Use this one on a computer with the account install. |
 | 3 | The project holds its own compaction scripts, renderer and generated hook files. Use it only without the account install; `mir-init apply` converts it later. |
 

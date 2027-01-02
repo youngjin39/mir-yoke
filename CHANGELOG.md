@@ -17,6 +17,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   and `cmd` answered `'project_root' is not recognized`. It now writes a `commandWindows` beside it, for Codex only, and its
   files have LF on Windows, too. Every earlier renderer and its registrations stay accepted; `mir init plan --renew` replaces a shipped
   earlier one that the project keeps, and the project then runs its `hook_render`. The steps are in the [guide](docs/operations/mir-init.md#a-kit-project-that-keeps-its-compact-scripts).
+- The Kit schema accepts the two records that `mir init` writes for a project that keeps its compact scripts: with the console of the
+  account, and with a `scripts/mir.sh` of its own. It knew only the records of the other routes.
 
 ## [v0.19.0] - 2027-01-02 - One command for a computer, on macOS, Linux and Windows
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -38,3 +39,54 @@ def test_kit_record_fixtures_match_schema_and_python_rewrite() -> None:
     del common["commands"]["hook_render"]
     del common["commands"]["hook_parity"]
     assert (json.dumps(expected, indent=2, ensure_ascii=False) + "\n").encode() == central
+
+
+def test_schema_accepts_each_record_that_init_writes_and_no_mixture() -> None:
+    """The Rust tests hold `mir init` to these records, byte for byte."""
+    validator = Draft202012Validator(json.loads(SCHEMA.read_bytes()))
+    records = {
+        name: json.loads((FIXTURES / f"{name}.json").read_bytes())
+        for name in ("form3", "form4", "form5", "partial", "partial-project")
+    }
+    refused = {name: error.message for name, record in records.items()
+               if (error := next(validator.iter_errors(record), None))}
+    assert refused == {}
+
+    def changed(name: str, change) -> dict:
+        record = deepcopy(records[name])
+        change(record, record["common_harness"]["paths"], record["common_harness"]["commands"])
+        return record
+
+    stock, kept = records["form3"]["common_harness"], records["partial"]["common_harness"]
+    revision = records["form3"]["provider"]["revision"]
+    wrong = {
+        "a partial record of form 4": changed(
+            "partial-project",
+            lambda record, _, __: (record.update(schema_version=4),
+                                   record["provider"].pop("console_delivery"))),
+        "without the local definition": changed(
+            "partial", lambda _, paths, __: paths["lifecycle_sources"].pop()),
+        "the render command of form 3": changed(
+            "partial", lambda _, __, commands: commands.update(
+                hook_render=stock["commands"]["hook_render"])),
+        "without the parity command": changed(
+            "partial", lambda _, __, commands: commands.pop("hook_parity")),
+        "without the generated hooks": changed(
+            "partial", lambda _, paths, __: paths.pop("generated_hooks")),
+        "without the delivery": changed(
+            "partial", lambda record, _, __: record["common_harness"].pop("delivery")),
+        "an account wrapper with a revision": changed(
+            "partial", lambda record, _, __: record["provider"].update(revision=revision)),
+        "an own wrapper without a revision": changed(
+            "partial-project", lambda record, _, __: record["provider"].pop("revision")),
+        "an own wrapper without local hooks": changed(
+            "form5", lambda record, _, __: record["provider"].update(
+                console_delivery="project", revision=revision)),
+        "form 5 with one local command": changed(
+            "form5", lambda _, __, commands: commands.update(
+                hook_render=kept["commands"]["hook_render"])),
+        "form 3 with the local definition": changed(
+            "form3", lambda _, __, commands: commands.update(
+                hook_parity=kept["commands"]["hook_parity"])),
+    }
+    assert [name for name, record in wrong.items() if validator.is_valid(record)] == []

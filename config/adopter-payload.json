@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "8c4a573c650ca7fa7c25d1b2dd7a501c42dbba13d377e4a0a4ba09869cade2f0"
+      "sha256": "206e160bccfc36d75f53f84f915bd15549535628b0e7af8939f3fb8a62b06a2a"
     },
     {
       "classification": "reference",
@@ -4283,7 +4283,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan/kit_record.rs",
-      "sha256": "21c997c59408bdb935ecfa692057ab309d6e7141e7e6964149c0a7ec34f61e6e"
+      "sha256": "c161b6614f5b3e96e7c3e3b70c49edc526d51423a8b5a538807a00c045151524"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13187,7 +13187,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/README.md",
-      "sha256": "ebf10b6dc3387441d6f4b72193b2f9fe348c79d55a9481cd432e6e84820e9597"
+      "sha256": "7b5aaf9c6583d48ed0655b9f9118ce8a6ce0febbeaa829fbf603589e92a05381"
     },
     {
       "classification": "reference",
@@ -13205,7 +13205,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/project-agent-kit.schema.json",
-      "sha256": "4086fbc445537b928ca5dfd937288f2cc9ec3ac69c7408b4b2ba542400d40108"
+      "sha256": "0f6fc4e2b9f3f0b4e31a8409d1805ea61569d3489239fee2ab10d8b116546983"
     },
     {
       "classification": "reference",
@@ -15119,7 +15119,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_kit_record_fixtures.py",
-      "sha256": "bda0d5ef9bddecf3682492b1b9ed9060fc994707b238f05f8b464060df0e4291"
+      "sha256": "5e663282886d50f111a0358bacf66fe454625cf3af496b5b094926a97b28d9c4"
     },
     {
       "classification": "template-maintainer-tool",

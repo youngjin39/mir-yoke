@@ -33,7 +33,7 @@
       "properties": {
         "url": {"const": "https://github.com/youngjin39/mir-yoke"},
         "revision": {"type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"},
-        "console_delivery": {"const": "account"}
+        "console_delivery": {"enum": ["account", "project"]}
       }
     },
     "common_harness": {
@@ -83,27 +83,8 @@
               "minItems": 8,
               "maxItems": 8
             },
-            "hook_render": {
-              "const": [
-                "scripts/mir.sh",
-                "run-python",
-                "--project-root",
-                ".",
-                "--",
-                "scripts/render-hook-configs.py"
-              ]
-            },
-            "hook_parity": {
-              "const": [
-                "scripts/mir.sh",
-                "run-python",
-                "--project-root",
-                ".",
-                "--",
-                "scripts/render-hook-configs.py",
-                "--check"
-              ]
-            }
+            "hook_render": true,
+            "hook_parity": true
           }
         }
       }
@@ -204,23 +185,102 @@
               }
             }
           },
-          "commands": {"required": ["hook_render", "hook_parity"]}
+          "commands": {
+            "required": ["hook_render", "hook_parity"],
+            "properties": {
+              "hook_render": {
+                "const": [
+                  "scripts/mir.sh",
+                  "run-python",
+                  "--project-root",
+                  ".",
+                  "--",
+                  "scripts/render-hook-configs.py"
+                ]
+              },
+              "hook_parity": {
+                "const": [
+                  "scripts/mir.sh",
+                  "run-python",
+                  "--project-root",
+                  ".",
+                  "--",
+                  "scripts/render-hook-configs.py",
+                  "--check"
+                ]
+              }
+            }
+          }
         }
       }
     }
   },
   "else": {
-    "properties": {
-      "common_harness": {
-        "required": ["delivery"],
-        "properties": {
-          "paths": {
-            "properties": {
-              "lifecycle_sources": {"const": ["harness/project-hooks.json"]},
-              "generated_hooks": false
+    "$comment": "A record of form 5 that lists generated hooks belongs to a project that keeps its compact scripts.",
+    "if": {
+      "properties": {
+        "schema_version": {"const": 5},
+        "common_harness": {"properties": {"paths": {"required": ["generated_hooks"]}}}
+      }
+    },
+    "then": {
+      "properties": {
+        "common_harness": {
+          "required": ["delivery"],
+          "properties": {
+            "paths": {
+              "properties": {
+                "lifecycle_sources": {"const": ["harness/project-hooks.json", "harness/local-hooks.json"]}
+              }
+            },
+            "commands": {
+              "required": ["hook_render", "hook_parity"],
+              "properties": {
+                "hook_render": {
+                  "const": [
+                    "scripts/mir.sh",
+                    "run-python",
+                    "--project-root",
+                    ".",
+                    "--",
+                    "scripts/render-hook-configs.py",
+                    "--definition",
+                    "harness/local-hooks.json"
+                  ]
+                },
+                "hook_parity": {
+                  "const": [
+                    "scripts/mir.sh",
+                    "run-python",
+                    "--project-root",
+                    ".",
+                    "--",
+                    "scripts/render-hook-configs.py",
+                    "--check",
+                    "--definition",
+                    "harness/local-hooks.json"
+                  ]
+                }
+              }
             }
-          },
-          "commands": {"properties": {"hook_render": false, "hook_parity": false}}
+          }
+        }
+      }
+    },
+    "else": {
+      "properties": {
+        "provider": {"properties": {"console_delivery": {"const": "account"}}},
+        "common_harness": {
+          "required": ["delivery"],
+          "properties": {
+            "paths": {
+              "properties": {
+                "lifecycle_sources": {"const": ["harness/project-hooks.json"]},
+                "generated_hooks": false
+              }
+            },
+            "commands": {"properties": {"hook_render": false, "hook_parity": false}}
+          }
         }
       }
     }
@@ -232,7 +292,9 @@
         "properties": {
           "provider": {
             "required": ["console_delivery"],
-            "properties": {"revision": false}
+            "if": {"properties": {"console_delivery": {"const": "project"}}},
+            "then": {"required": ["revision"]},
+            "else": {"properties": {"revision": false}}
           }
         }
       },

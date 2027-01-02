@@ -474,7 +474,8 @@ mod tests {
         let schema: Value = serde_json::from_str(SCHEMA).unwrap();
         let common = &schema["properties"]["common_harness"]["properties"];
         let form3 = &schema["then"]["properties"]["common_harness"]["properties"];
-        let form4 = &schema["else"]["properties"]["common_harness"]["properties"];
+        let partial = &schema["else"]["then"]["properties"]["common_harness"]["properties"];
+        let form4 = &schema["else"]["else"]["properties"]["common_harness"]["properties"];
         assert_eq!(
             form3["paths"]["properties"]["lifecycle_sources"]["const"],
             serde_json::json!(LIFECYCLE_SOURCES)
@@ -484,13 +485,23 @@ mod tests {
             serde_json::json!(GENERATED_HOOKS)
         );
         assert_eq!(
-            common["commands"]["properties"]["hook_render"]["const"],
+            form3["commands"]["properties"]["hook_render"]["const"],
             serde_json::json!(HOOK_RENDER)
         );
         assert_eq!(
-            common["commands"]["properties"]["hook_parity"]["const"],
+            form3["commands"]["properties"]["hook_parity"]["const"],
             serde_json::json!(HOOK_PARITY)
         );
+        assert_eq!(
+            partial["paths"]["properties"]["lifecycle_sources"]["const"],
+            serde_json::json!(PARTIAL_LIFECYCLE)
+        );
+        for (member, stock) in [("hook_render", HOOK_RENDER), ("hook_parity", HOOK_PARITY)] {
+            assert_eq!(
+                partial["commands"]["properties"][member]["const"],
+                serde_json::json!(local_command(stock))
+            );
+        }
         assert_eq!(
             form4["paths"]["properties"]["lifecycle_sources"]["const"],
             serde_json::from_str::<Value>(CENTRAL_LIFECYCLE).unwrap()
