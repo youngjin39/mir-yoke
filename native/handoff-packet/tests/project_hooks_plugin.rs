@@ -1278,6 +1278,8 @@ fn plugin_prompt_reads_the_words_of_a_channel_message() {
         channel("", PLAIN_PROMPT),
         // As short as a typed prompt that is left alone, and a command of a client.
         channel("", "see ADR-91"),
+        // Two messages: the attributes between them are no words.
+        channel("", PLAIN_PROMPT) + &channel(" file=\"ADR-91\"", PLAIN_PROMPT),
         channel("", &format!("/review {PLAIN_PROMPT} ADR-91")),
         // Other elements of a client, and a channel that does not end.
         format!("<task-notification>{PLAIN_PROMPT} ADR-91</task-notification>"),

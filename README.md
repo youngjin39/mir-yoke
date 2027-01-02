@@ -23,7 +23,7 @@ the folder of your project with Claude Code or Codex; an empty folder is fine. T
 | Claude Code or Codex is missing | [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli). The installation needs both, signed in | the same |
 | The computer has no Mir Yoke | [A](#a-install) | [A](#a-install) |
 | The computer has an earlier Mir Yoke | [A](#a-install); when it stops and names `--replace`, with that word | the same |
-| An empty folder | `git init .`, then `mir init apply .`, then [part 3](#3-give-the-project-its-words) | the same |
+| An empty folder (for a [full foundation](#3-give-the-project-its-words) the recipe comes first, without `git init`) | `git init .`, then `mir init apply .`, then [part 3](#3-give-the-project-its-words) | the same |
 | A folder with files, or a project of an earlier Mir Yoke | `mir init guide .`, then what it says under "Next" | the same |
 | Your global settings from another computer | `bash install.sh profile <folder>` ([profile](docs/operations/account-profile.md)) | the same with Git's `bash.exe`, as in A |
 | No installation is wanted, or there is only one of the two clients | [Without an install](#without-an-install) | the same |
@@ -90,7 +90,7 @@ When the user names a full foundation (a brief, memory, a reviewer and checks), 
 | The script says that a client is missing | Install it, or go [without an install](#without-an-install) |
 | It names an earlier installation | `bash install.sh --replace`, after the owner's yes. It has a way back |
 | The guide says `blocked` | It names the reason. Nothing was written |
-| Something went wrong later | `bash install.sh back` for the computer, `git restore` for the project |
+| Something went wrong later | `bash install.sh back` for the computer, for the project "Undo" of [its case](docs/operations/three-cases.md) |
 
 To look at a release first, `bash install.sh --trial` with a throwaway `HOME` leaves the account alone
 ([how](docs/operations/new-machine-setup.md#one-command)).

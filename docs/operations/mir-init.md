@@ -64,7 +64,7 @@ the way by hand second. "What stops it" then has two parts: what the renewal lea
 solves.
 
 `decide` marks a Mir file that the project changed, a file that was not read or is not valid, a
-missing `CLAUDE.md` or `AGENTS.md` when only the other one exists, a hook that repeats a job of the
+missing `CLAUDE.md` or `AGENTS.md`, a hook that repeats a job of the
 account, and a fixed `model` (in `.claude/settings.json`, `.claude/settings.local.json` or
 `.codex/config.toml`) or `model_reasoning_effort`.
 

@@ -31,7 +31,7 @@ The result is a reading of the request that the owner recognises as their own, w
 4. **Show what you add.** Name what the request lacks and needs, as your proposal. An approval step, a
    review, a store or a wider scope that nobody mentioned is never built in silently: ask, or leave it out.
 5. **Keep it.** Write the owner's words verbatim, the reading and what is excluded into the project's cursor document before the design or
-   the code. Then a later session starts from the words and not from your summary of them.
+   the code, when the request lets you write. Then a later session starts from the words and not from your summary of them.
 6. **Hold the work against the words** before you show a design or a result. Read them once more and name for each part the
    sentence that it serves. A part that serves none goes, or you say why it is there.
 
@@ -46,5 +46,7 @@ outcomes as examples and let the owner choose.
 - An answer settles what it names. It approves no push, release, installation, deletion or other outward step.
 - Where the project lets the agent take its own recommendation, take it and say so. That covers choices of method, not an open purpose.
 - Silence is no answer. In a remote channel ask with a numbered text list, last in the message.
+- When no reply can come, as in a scheduled run, do not wait: record the open questions with your recommended answers, do what every
+  reading needs, and say what is blocked.
 
 Inspired by mattpocock/skills at 5beb35b.

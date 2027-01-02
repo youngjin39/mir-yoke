@@ -33,8 +33,8 @@ Keep it short and repository-specific. Add optional machinery only after a real 
 ## Work style
 
 - Inspect before editing and state assumptions that affect the result.
-- When a request can lead to different work, say how you read it and ask only what changes the work. Do a clear request without a
-  question. Hold the result against the words of the request before you report it.
+- When a request can lead to different work, say how you read it, and ask only what changes the work and is costly
+  to get wrong. Do a clear request without a question. Hold the result against the words of the request before you report it.
 - Prefer the smallest change that satisfies the request.
 - Reuse project behavior and built-ins before adding dependencies or custom machinery.
 - Direct work is valid for bounded tasks. Add planning, delegation, TDD structure, or independent

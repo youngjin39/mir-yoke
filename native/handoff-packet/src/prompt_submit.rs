@@ -73,7 +73,11 @@ fn channel_words(prompt: &str) -> Option<&str> {
     while let Some(at) = rest.find(['"', '>']) {
         let (sign, behind) = rest[at..].split_at(1);
         if sign == ">" {
-            return behind.strip_suffix("</channel>").map(str::trim);
+            // Two messages in one prompt: the attributes of the second would read as words.
+            return behind
+                .strip_suffix("</channel>")
+                .filter(|words| !words.contains("<channel "))
+                .map(str::trim);
         }
         rest = behind.split_once('"')?.1;
     }

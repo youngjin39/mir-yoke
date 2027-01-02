@@ -56,7 +56,7 @@ helper trusts its verdict only while the hash matches. Without a pin the shell e
 
 `mir bootstrap-adoption --apply --native-evaluator /path/to/bootstrap-gate` takes a local build. The
 receipt then holds the hash of those bytes and does not claim that they were published. See the
-[delivery details](native/handoff-packet/README.md#delivery-and-release).
+[delivery details](native/handoff-packet/README.md#release).
 
 ## When to stop
 

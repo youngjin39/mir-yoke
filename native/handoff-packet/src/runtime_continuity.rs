@@ -8,7 +8,7 @@ fn main() -> io::Result<()> {
     // At each start and after each compaction, in every project: the owner's words get lost there first.
     writeln!(
         io::stdout(),
-        "Work from what the owner means. When a request can lead to different work, say how you read it and ask only what changes the work; do a clear request without a question. Keep the owner's words in the cursor document when you may write, add nothing unasked without saying so, and hold the result against the words before you report it. After \"that is not what I meant\" start from the purpose again, not from your last version. Method: mir-core:clarify-intent."
+        "Work from what the owner means. When a request can lead to different work, say how you read it, and ask only what changes the work and is costly to get wrong; do a clear request without a question. Keep the owner's words in the cursor document when you may write, add nothing unasked without saying so, and hold the result against the words before you report it. After \"that is not what I meant\" start from the purpose again, not from your last version. Method: mir-core:clarify-intent."
     )?;
     writeln!(
         io::stdout(),

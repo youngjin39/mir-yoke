@@ -209,7 +209,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "c948822b23e3d047911a5fc78da527b0334e17e7bc97daec024130c288804893"
+      "sha256": "9f689fed536d8b411111ea0ac88c00e29c48e93a70fb002340b056e45b55f863"
     },
     {
       "classification": "reference",
@@ -245,7 +245,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "BOOTSTRAP.md",
-      "sha256": "bc861bfc5abf707c0915cc22d615fe94b1df27aba26ec1e5b947cd0f5d8373c6"
+      "sha256": "e2b528d9ca0b54eabda24ca6c53d479638124a5140ce8388f14b699b34ebabed"
     },
     {
       "classification": "reference",
@@ -281,7 +281,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "README.md",
-      "sha256": "17a39bf39e3233cc97321bf36217efe48416dccce36950d409db7fbe747cb338"
+      "sha256": "13652b0dfc0da87cab4ebf3b32bf13f7672fd7b10adcf2007092f7e21285caf9"
     },
     {
       "classification": "reference",
@@ -3197,7 +3197,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/central-init/components-and-data.md",
-      "sha256": "c42ae2e7bb56b46033148181d21b05f5f6134da8c855a5fdeffe29d2fba93995"
+      "sha256": "dde1555b85515ad4e048df6613ae55b66392f9fbf501a6c8f60cce362e752542"
     },
     {
       "classification": "reference",
@@ -3395,7 +3395,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "5034f54e50a09945e816e9c077d67502d7534c679b79b0f8fe841e588415fa15"
+      "sha256": "2fa3053210a7c17cbf9e0cd47f4d236676138a11544c1920a13a0a03c4678504"
     },
     {
       "classification": "reference",
@@ -5315,7 +5315,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/prompt_submit.rs",
-      "sha256": "af38a0f77e8d2f5640c42eca2b8379080d6a86078bf96ad6a19260f2f60a6f75"
+      "sha256": "52b6102fe476c649a292377f328120051dbdbe1f4c5bdfd8fb78e799cd44063f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5375,7 +5375,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/runtime_continuity.rs",
-      "sha256": "de036265f894f74d0bf0745ac370cd05940e65e609bad204ac3ea252dcd6ab9c"
+      "sha256": "9602bc1ab609fcdfc3ad58541e68334f58bb37eb12fe7b55ed18f36d32860928"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10223,7 +10223,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "d9de0bb28087a3c5495571642e720bebb8d4ee145e1f34e55d1c3457c69bf27d"
+      "sha256": "8be87a0bac155b833dbcb8b85ec8c54b7185948dd52493dbef175d114733f05f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12023,7 +12023,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks_plugin.rs",
-      "sha256": "70bc43bfa6215103c4e1c0e40f025e2a2a1850e4a71b6eb374739cf5b09d89be"
+      "sha256": "0ba6df61f0f711dba079da1c1f0d2579e30f9c79390374f17c3ffeb65f9f92c9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12311,7 +12311,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/hook_rows.rs",
-      "sha256": "fe38aa15ac1b1f1b57799b941307645535ed11d00bf17b1ed2f37e00e491c3ca"
+      "sha256": "c574dfbb38d964dc89069b0d09ad10cfc6009529be7b11d29897f1bab23a8835"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12899,7 +12899,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/clarify-intent/SKILL.md",
-      "sha256": "1b48c98af2c8ef8bd26cb38c916cb76bbaa99bd302ef96d1b7c00bffbd2a4e7f"
+      "sha256": "544a531d2aa400da4c3b9b22542b298005dc4924dcdf06a6b9b554aa38303c43"
     },
     {
       "classification": "optional-consumer-tool",
@@ -13829,7 +13829,7 @@
       "classification": "starter",
       "disposition": "preserve",
       "path": "starter/HARNESS.md",
-      "sha256": "788de53f696b9e00526e2b37e20ab8c29fe19f3a79feb9ba92ac12d420866366"
+      "sha256": "abed54cdd6d732766770408a71fd02ba0ad83e47b6412c7bd1b3ab450ae74bc1"
     },
     {
       "classification": "starter",
