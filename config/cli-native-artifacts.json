@@ -1,31 +1,31 @@
 {
-  "source_commit": "983ed7850288c43de7b35fec176462f7f9e23a01",
+  "source_commit": "0214a9ed9dd61c3517895e896ba60177fce00bbc",
   "installer": true,
   "targets": {
     "aarch64-apple-darwin": {
-      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-aarch64-apple-darwin",
-      "sha256": "30ca79e9e662a51f4d0d1747464fc39092324d27024f406b5b56cb234ef072bd",
+      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-0214a9ed9dd6/mir-aarch64-apple-darwin",
+      "sha256": "a3c6ac806c2a31f593cc3550c73dd39c4475fd766316a70c92216f5aa862412e",
       "size": 8921792
     },
     "x86_64-apple-darwin": {
-      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-x86_64-apple-darwin",
-      "sha256": "c0e30b1b926698f453979e895e76478fd078f78754a06ac419040f3c46eb89da",
-      "size": 10532256
+      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-0214a9ed9dd6/mir-x86_64-apple-darwin",
+      "sha256": "43c732594620db732b5c33624c1444049b743fea33c82d0e761344c6120d3b1f",
+      "size": 10540464
     },
     "x86_64-unknown-linux-gnu": {
-      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-x86_64-unknown-linux-gnu",
-      "sha256": "d139597cd3a5039cdd11e31200f0815b0bf5f935a6f176f73a1c5c0b2159aa6b",
-      "size": 11428784
+      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-0214a9ed9dd6/mir-x86_64-unknown-linux-gnu",
+      "sha256": "6d1aab03c72c657cb7dd327bea3d0acb0ce2f39e85e860db056c712f3149ef34",
+      "size": 11436432
     },
     "aarch64-unknown-linux-gnu": {
-      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-aarch64-unknown-linux-gnu",
-      "sha256": "bcd5205fc9d3492c91967f70364f7e87c4b94535ac4046f8fbfe8d8d87f9e344",
+      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-0214a9ed9dd6/mir-aarch64-unknown-linux-gnu",
+      "sha256": "d86f044212fdfa0986b101d93f0e4f7902f1cfc9b760304ca5a9d56e8d493545",
       "size": 9593784
     },
     "x86_64-pc-windows-msvc": {
-      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-983ed7850288/mir-x86_64-pc-windows-msvc.exe",
-      "sha256": "aef93a7d9834139654469ed14e4e69a607063273836312b4b8fd62ec75bed4ed",
-      "size": 10695168
+      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-0214a9ed9dd6/mir-x86_64-pc-windows-msvc.exe",
+      "sha256": "58c38f5752ead48a2146b78efed6ab89fe2f5d636a80ee3b1c3e2cd6dd30cc56",
+      "size": 10703360
     }
   }
 }
