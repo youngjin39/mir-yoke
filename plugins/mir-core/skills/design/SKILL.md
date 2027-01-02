@@ -1,6 +1,6 @@
 ---
 name: design
-description: "Resolve open design choices, plan implementation, interview for requirements, stress-test a plan, or settle domain words and responsibilities before the code (DDD, RDD)."
+description: "Resolve open design choices, plan implementation, stress-test a plan, or settle domain words and responsibilities before the code (DDD, RDD). When it is open what the owner wants, use clarify-intent first."
 ---
 
 # Design
@@ -13,7 +13,8 @@ no design artifact: do it.
 When installed, follow the method order in the `mir-lifecycle-hooks:runtime-continuity` skill's `references/default-work-method.md`, applying each step proportionally; otherwise the repository's own documented method.
 
 When identity, relation or status meaning affects the task, apply `mir-core:ontology` using the project-owned mapping.
-1. Name the decision, plan or interview that is needed, and check it against the original purpose.
+1. Name the decision or plan that is needed, and check it against the original purpose. Is the purpose itself open, start
+   with `mir-core:clarify-intent`.
 2. Understand the real flow, then stop at the first sufficient solution: remove the need, reuse project code, use
    built-ins, justify a dependency, write minimum custom code last.
 3. For a shape that is costly to change, sketch two different ones and take the one in which each state has
@@ -29,11 +30,13 @@ When identity, relation or status meaning affects the task, apply `mir-core:onto
 ## Intent Extraction
 
 1. **Materials and Decision Surface.** Input is material, not ground truth. The Decision Surface is the list of load-bearing decisions: goal and boundary, actors, data and state, behaviour, safety policy, compatibility and operations, verification. Mark each input and decision `confirmed`, `derived`, `observed`, `assumed`, `conflict`, `open` or `tunable`.
-2. **Derive first.** Look for the answer in the goals, constraints, code and the repository's register of decisions in force before you ask.
-3. **Grill-style elicit.** Ask only open, high-cost decisions, with options, a recommendation and the reason; never what is already answered or what the code shows. Ask the owner about domain and policy; propose technical choices; default tuning values and mark them `tunable`. In remote channels use numbered text lists. For a vague goal, name what would show that the result is right, other than the owner's or the agent's opinion. When the owner describes something that has an established name, give the name once and use it from then on. For an interview that the owner starts, or a consequential one, use [frontier rounds](references/frontier-interview.md).
-4. **Authority separation.** Code shows what is, not what was intended. A proposed solution is material too: name a simpler path when one serves the intent; the user's explicit trade-off is binding. Memory and earlier decisions are context and do not override the current request. The specification governs over the plan; surface every conflict.
-5. **Freeze.** Before a design or spec is frozen, no load-bearing decision stays `assumed`. An authorized independent reader can compare the dispositions with the dialogue once; agreement of a reader is no answer of the owner.
-6. **Hand-over.** A delegated brief cites the command or file behind each factual premise and labels the rest as assumptions to verify. Handoffs record authority limits and intent that the code cannot show. Record questions and corrections with the [improvement loop](../repo-maintenance/references/improvement-loop.md).
+2. **Derive, then ask.** Look for the answer in the goals, constraints, code and the repository's register of decisions in force. What
+   stays open and costly goes to the owner by `mir-core:clarify-intent`; default tuning values and mark them `tunable`. For a vague goal, name
+   what would show that the result is right, other than the owner's or the agent's opinion. When the owner describes something that has an
+   established name, give the name once and use it from then on.
+3. **Authority separation.** Code shows what is, not what was intended. A proposed solution is material too: name a simpler path when one serves the intent; the user's explicit trade-off is binding. Memory and earlier decisions are context and do not override the current request. The specification governs over the plan; surface every conflict.
+4. **Freeze.** Before a design or spec is frozen, no load-bearing decision stays `assumed`. An authorized independent reader can compare the dispositions with the dialogue once; agreement of a reader is no answer of the owner.
+5. **Hand-over.** A delegated brief cites the command or file behind each factual premise and labels the rest as assumptions to verify. Handoffs record authority limits and intent that the code cannot show. Record questions and corrections with the [improvement loop](../repo-maintenance/references/improvement-loop.md).
 
 Take over existing code with a migration interview. Close each policy or behavior item as `code_confirmed` (with its
 location), `user_confirmed` (with the owner's words), `derived`, `not_applicable` with a reason, `unresolved` or

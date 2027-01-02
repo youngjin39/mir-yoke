@@ -4,7 +4,7 @@ Mir Yoke knows three cases: a new project, a project with content, and a project
 Mir Yoke set up. Ask the program first. It reads the folder and writes nothing:
 
 ```bash
-mir-init guide <target>
+mir init guide <target>
 ```
 
 It says which case the folder is in, what is there, what stops an update and what to do next, with
@@ -14,7 +14,7 @@ is the same program under the console that stands on PATH. `mir-init` itself is
 
 Three rules hold in every case:
 
-- `apply` does exactly what `mir-init plan <target>` lists. It works only at the root of a Git
+- `apply` does exactly what `mir init plan <target>` lists. It works only at the root of a Git
   repository, and it never commits.
 - Your brief, your rules and your code stay yours. `apply` writes no `CLAUDE.md` and no `AGENTS.md`.
 - Commit your work before `apply`. Git is the way back.
@@ -30,14 +30,14 @@ Three rules hold in every case:
   send [the prompt of the recipe](../../recipes/project-agent-kit/prompt.txt) with the purpose of
   your project. Do this before `apply`, because the
   [recipe](../../recipes/project-agent-kit/README.md) wants an empty folder. Then run the guide again.
-- *Only the connection*: `git init <target>`, then `mir-init apply <target>`.
+- *Only the connection*: `git init <target>`, then `mir init apply <target>`.
 
 **What is written.** `harness/project-hooks.json`, which says that the project takes its jobs from the
 account, and `.gitignore` with the line `.mir/`. A local receipt goes to `.mir/`, which Git ignores.
 
 **What stays yours.** Everything else. The connection alone gives the agent no brief and no rules.
 
-**Check.** `mir-init plan <target>` prints `conversion: converted`. Commit, and start a new session in
+**Check.** `mir init plan <target>` prints `conversion: converted`. Commit, and start a new session in
 each client.
 
 **Undo.** Delete the two files and `.mir/bootstrap-receipt.json`.
@@ -48,7 +48,7 @@ each client.
 
 **What you have.** Files of your own and no record of Mir Yoke.
 
-**What you run.** `mir-init plan <target>`, read what it lists, then `mir-init apply <target>`.
+**What you run.** `mir init plan <target>`, read what it lists, then `mir init apply <target>`.
 When the guide names something under "What stops it", solve it first, as in case 3.
 
 **What is written.** The same two files as in case 1; an existing `.gitignore` is not changed. Where
@@ -92,10 +92,10 @@ of the harness files of twelve real projects of an earlier release:
 
 1. Commit. Then change each line that a `reference` names, even a comment, so that no script calls a file
    that goes. All such lines are listed at once.
-2. `mir-init plan <target> --renew` is the preview. It writes nothing. It lists every file, says in plain
+2. `mir init plan <target> --renew` is the preview. It writes nothing. It lists every file, says in plain
    words what the project had changed, and ends with a value, `renew-plan:`.
 3. The person who decides about the project agrees to that preview.
-4. `mir-init apply <target> --renew --renew-plan <sha256>` does exactly that and nothing when anything
+4. `mir init apply <target> --renew --renew-plan <sha256>` does exactly that and nothing when anything
    changed in between.
 
 To keep a job, add `--except <job>` to each command; at least one of the nine plugin jobs must come from the
@@ -116,7 +116,7 @@ copies and their hook commands go. A renewal first copies each file that it dele
 
 **Check and undo.** As in case 2; the backup also holds the files as they were. If the project has
 `config/bootstrap-adoption.json` and takes the shared guard, delete that file after the update and run
-`mir-init apply <target>` once more; it must print `receipt: issued`.
+`mir init apply <target>` once more; it must print `receipt: issued`.
 
 **Then an agent** does the same as in case 2 and reads the backup: what a changed file did for this project
 alone goes into `harness/project-policy.json`, into a hook of the project's own, or nowhere. It also corrects

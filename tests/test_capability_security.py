@@ -2063,7 +2063,7 @@ def test_should_rehearse_ontology_distribution_and_rollback_in_fixtures(
 def test_should_bind_h1_lifecycle_plugin_to_its_package_version_and_events():
     plugin = ROOT / "plugins/mir-lifecycle-hooks"
     for runtime in (".claude-plugin", ".codex-plugin"):
-        assert json.loads((plugin / runtime / "plugin.json").read_text())["version"] == "0.19.1"
+        assert json.loads((plugin / runtime / "plugin.json").read_text())["version"] == "0.20.0"
     config = load_capability_config(ROOT / "config/capability-sources.json")
     assert config.declared_digest_acknowledgements == {}
     assert config.plugin_hooks == {

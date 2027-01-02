@@ -2,6 +2,8 @@
 
 # Mir Yoke — Harness-Managed Central Capability Supply Contract
 
+To set up a computer or a project, follow `README.md`, section "Set up".
+
 Mir Yoke is the Harness-managed central capability supply system for independently owned repositories.
 It supplies Mir Central: public, not an agent runtime, with no standing authority over consumers.
 
@@ -12,7 +14,7 @@ It supplies Mir Central: public, not an agent runtime, with no standing authorit
 
 ## Sources
 
-- ADR-92 owns delivery: one install per account, `mir-init`, and the project's `harness/project-hooks.json`. Guides: `docs/operations/new-machine-setup.md`, `docs/operations/mir-init.md`.
+- ADR-92 owns delivery: one install per account, `mir-init`, and the project's `harness/project-hooks.json`.
 - `docs/decisions/INDEX.md` names the decisions in force; ADR-86 owns purpose and management. `docs/_archive/` governs nothing.
 - `plugins/` owns common skills, hooks and `mir-mcp`; `config/capability-sources.json` pins runtime selection. `native/` and `src/mir/` own the console, which acts only on an explicit target and operation.
 - `starter/` is the way without an install. `recipes/project-agent-kit/` creates a project with its own SQLite+FTS5 memory in an empty directory; its wrapper runs the exact provider revision below ignored `.mir/`.

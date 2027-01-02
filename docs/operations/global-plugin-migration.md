@@ -178,3 +178,74 @@ and the output of the commands until the failure is understood.
 
 A rollback to the release before uses the approval that its receipt stored for those bytes. It gives no
 approval for other bytes.
+
+## Install by hand
+
+The [one command](new-machine-setup.md#one-command) does this section. The steps below are for an account that a repository of its own
+manages, on macOS, Linux or WSL. They start from a reviewed checkout of Mir Yoke at a fixed commit. On Windows use the
+one command.
+
+The capability manager pins the release, checks every program against
+[the lock](../../.mir/capability-lock.json), places it in the capability home, and registers the
+plugins at user scope in both CLIs. `<root>` is one repository that carries a capability configuration
+and is approved for this. `sync` also writes the lock and the commands into that repository. An empty folder
+is refused: `<root>` holds every path of `required_project_paths` in
+[capability-sources.json](../../config/capability-sources.json), and its derivative script runs in `sync --apply`.
+A copy of Mir Yoke can be `<root>` when its `.mir/capability-lock.json` is moved away first, because that is
+the lock of the source and not of an installation. Its script needs Rust and, once,
+`cargo fetch --locked` in `native/handoff-packet`.
+
+Write the [approval of the exact bytes](#approve-the-exact-bytes) before the first
+`sync`; without it the preview is refused, too.
+
+```bash
+uv run mir capability status --project-root '<root>' --json
+uv run mir capability sync --project-root '<root>' --json
+# after the review, the backups and the agreement:
+uv run mir capability sync --project-root '<root>' --apply --json
+```
+
+The plugins can also be registered straight from the checkout, with the commands of the two CLIs. This
+gives the skills. It gives no hook jobs and no `mir-init`, because the checkout holds no programs, and
+it makes no receipt. Do not replace a managed install with it.
+
+```bash
+claude plugin marketplace add '<checkout>' --scope user
+claude plugin install mir-core@mir-yoke --scope user
+codex plugin marketplace add '<checkout>' --json
+codex plugin add mir-core@mir-yoke --json
+```
+
+`mir-code` is for code, `mir-content` for knowledge and writing.
+[capability-sources.json](../../config/capability-sources.json) has the selections. Do not copy a
+common skill into `.claude/skills` or `.agents/skills`.
+
+The lifecycle plugin registers its hooks itself. Do not paste them into settings. A project takes the
+project jobs with its declaration. Do not register the same job locally and through the declaration.
+
+### Commands for Claude Code
+
+The one command brings them. Without it `scripts/install_user_runtime_agents.py` installs the common commands.
+Mir Yoke has no common roles: a project owns its roles. On macOS, Linux and WSL, build the installer with Rust in a
+clean checkout first and pin its bytes. The launcher ends with status 3 when the bytes differ from the pin, and
+the installer refuses a checkout with changes, such as the lock that `sync` wrote.
+
+```bash
+(cd native/handoff-packet && cargo build --locked --release --bin user-runtime-install)
+mkdir -p .mir/bin
+cp native/handoff-packet/target/release/user-runtime-install .mir/bin/user-runtime-install
+python3 - <<'PY'
+import hashlib, json
+from pathlib import Path
+binary = Path('.mir/bin/user-runtime-install')
+binary.with_suffix('.json').write_text(json.dumps({
+    'path': binary.as_posix(), 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
+}) + '\n')
+PY
+python3 scripts/install_user_runtime_agents.py \
+  --claude-home "$HOME/.claude" --codex-home "$HOME/.codex"
+```
+
+The last command writes nothing and prints JSON. Repeat it with `--apply` after the review and the
+backup. It refuses links and files that somebody else changed, removes only unchanged files that its
+own receipt names, and keeps the rest. Codex reaches the same work through the skills.

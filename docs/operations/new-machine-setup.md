@@ -136,32 +136,7 @@ curl.exe -fsSLO https://github.com/youngjin39/mir-yoke/releases/latest/download/
   Windows nobody checks that. What it names is still compared with the pinned digests before it is used.
 - The programs are not signed. Windows can ask before it starts them, and a company can forbid them.
 
-### What was tried
-
-On macOS: a release in a folder (`--from <folder>`), throwaway homes and stand-ins for both clients. On Ubuntu 24.04
-(arm64): the same, and a release built there with the real Claude Code 2.1.358 and Codex 0.180.0, without a sign-in: plan,
-installation, update and `back`, with what `plugin list` of both says after each. The programs started with the glibc of
-Ubuntu 22.04. On x86-64 the tests with stand-ins ran, on a machine of GitHub; the release build checks which glibc
-its programs need. Not tried on Linux: WSL, and a session of a signed-in client.
-
-The published release 0.19.0 was downloaded, installed for the account and taken back with the lines of the README on machines of GitHub: macOS
-on both processors, Ubuntu 22.04 (x86-64), Ubuntu 24.04 (arm64) and Windows, with the real clients, not signed in.
-
-On Windows (x64) these tests ran on a machine of GitHub, with throwaway homes, stand-ins for both clients and `--trial`,
-which leaves the PATH of the account alone and needs a USERPROFILE of its own there: plan, installation, update, `back`,
-Ctrl-C, and a program that runs meanwhile. In the run of 2026-12-30 (commit `9ae667c8`) 33 tests passed, 16 for the other systems were skipped
-and none failed. Among the 33 is the one that compares the whole home before and after. Some of the 16 have no twin for Windows, so nobody has seen
-these there: an update that is stopped (a first installation was), a stop or a full disk while the five commands are written, a failed installation
-whose way back fails, too, a `cmp` that is missing or fails, and programs that do not start. The tests for two runs at once, for what a failed installation
-leaves and for a `back` that cannot remove everything are younger than that run.
-The replacement of an earlier installation ran there on 2027-01-01 (commit `27753a65`) with the real Claude Code 2.1.358 and Codex 0.180.0. The
-manager of 0.15.0 had put its packages into both. The plan, a failure in the middle with the way back, the replacement, the hooks of both versions as the
-clients start them, and `back` passed. Of a checkout as the marketplace only the replacement and `back` were tried. It was a throwaway home
-with `--trial` and a release in a folder.
-On one real PC the published release 0.19.0 took the place of an earlier installation for the account itself on 2027-01-02, and projects of an earlier
-Mir were converted with `mir init`. The hooks of both clients ran there by hand, as the clients start them. Not seen: a session of a signed-in client, and
-what Windows says to a downloaded program without a signature when a person starts it from the desktop.
-The MCP server itself answered there in tests; a test that also installs it as a program had not run there when this was written.
+[What was tried](what-was-tried.md) says what was seen on each system and what was not.
 
 ## 1. Look at the system
 
@@ -172,8 +147,8 @@ The MCP server itself answered there in tests; a test that also installs it as a
 | WSL | As on Linux, inside WSL | [Another Linux](#in-wsl). It never uses the homes of Windows. |
 | Windows | Git for Windows, Claude Code and Codex for Windows | [The same script](#on-windows), without WSL. |
 
-Python 3.12 or newer, uv and Rust are needed only for the [commands by hand](#3-install-user-scope-capabilities-in-both-clis)
-in section 3. Those were run on macOS alone.
+Python 3.12 or newer, uv and Rust are needed only for the [steps by hand](global-plugin-migration.md#install-by-hand). Those were run
+on macOS alone.
 
 Get the tools from their official installers and sign in to each one itself. Copy no credential into
 Mir Yoke.
@@ -210,74 +185,8 @@ evidence. For global instructions and settings, `mir-init account plan` makes th
 
 ## 3. Install user-scope capabilities in both CLIs
 
-The [one command](#one-command) does this section. The steps below are for an account that a repository of its own
-manages, on macOS, Linux or WSL. They start from a reviewed checkout of Mir Yoke at a fixed commit. On Windows use the
-one command.
-
-The capability manager pins the release, checks every program against
-[the lock](../../.mir/capability-lock.json), places it in the capability home, and registers the
-plugins at user scope in both CLIs. `<root>` is one repository that carries a capability configuration
-and is approved for this. `sync` also writes the lock and the commands into that repository. An empty folder
-is refused: `<root>` holds every path of `required_project_paths` in
-[capability-sources.json](../../config/capability-sources.json), and its derivative script runs in `sync --apply`.
-A copy of Mir Yoke can be `<root>` when its `.mir/capability-lock.json` is moved away first, because that is
-the lock of the source and not of an installation. Its script needs Rust and, once,
-`cargo fetch --locked` in `native/handoff-packet`.
-
-Write the [approval of the exact bytes](global-plugin-migration.md#approve-the-exact-bytes) before the first
-`sync`; without it the preview is refused, too.
-
-```bash
-uv run mir capability status --project-root '<root>' --json
-uv run mir capability sync --project-root '<root>' --json
-# after the review, the backups and the agreement:
-uv run mir capability sync --project-root '<root>' --apply --json
-```
-
-The plugins can also be registered straight from the checkout, with the commands of the two CLIs. This
-gives the skills. It gives no hook jobs and no `mir-init`, because the checkout holds no programs, and
-it makes no receipt. Do not replace a managed install with it.
-
-```bash
-claude plugin marketplace add '<checkout>' --scope user
-claude plugin install mir-core@mir-yoke --scope user
-codex plugin marketplace add '<checkout>' --json
-codex plugin add mir-core@mir-yoke --json
-```
-
-`mir-code` is for code, `mir-content` for knowledge and writing.
-[capability-sources.json](../../config/capability-sources.json) has the selections. Do not copy a
-common skill into `.claude/skills` or `.agents/skills`.
-
-The lifecycle plugin registers its hooks itself. Do not paste them into settings. A project takes the
-project jobs with its declaration. Do not register the same job locally and through the declaration.
-
-### Commands for Claude Code
-
-The one command brings them. Without it `scripts/install_user_runtime_agents.py` installs the common commands.
-Mir Yoke has no common roles: a project owns its roles. On macOS, Linux and WSL, build the installer with Rust in a
-clean checkout first and pin its bytes. The launcher ends with status 3 when the bytes differ from the pin, and
-the installer refuses a checkout with changes, such as the lock that `sync` wrote.
-
-```bash
-(cd native/handoff-packet && cargo build --locked --release --bin user-runtime-install)
-mkdir -p .mir/bin
-cp native/handoff-packet/target/release/user-runtime-install .mir/bin/user-runtime-install
-python3 - <<'PY'
-import hashlib, json
-from pathlib import Path
-binary = Path('.mir/bin/user-runtime-install')
-binary.with_suffix('.json').write_text(json.dumps({
-    'path': binary.as_posix(), 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
-}) + '\n')
-PY
-python3 scripts/install_user_runtime_agents.py \
-  --claude-home "$HOME/.claude" --codex-home "$HOME/.codex"
-```
-
-The last command writes nothing and prints JSON. Repeat it with `--apply` after the review and the
-backup. It refuses links and files that somebody else changed, removes only unchanged files that its
-own receipt names, and keeps the rest. Codex reaches the same work through the skills.
+The [one command](#one-command) does it. An account whose packages a repository of its own manages has
+[steps by hand](global-plugin-migration.md#install-by-hand) on macOS, Linux and WSL.
 
 ## 4. Merge global rules and settings
 
@@ -343,7 +252,7 @@ claude mcp list
 codex mcp list --json
 ```
 
-After the steps by hand of section 3, record the observations, too:
+After the steps by hand, record the observations, too:
 [Restart and prove activation](global-plugin-migration.md#4-restart-and-prove-activation).
 
 ## 7. The first project
@@ -360,11 +269,3 @@ to the older way, and on Windows they only refuse. Where no `mir` is on PATH, th
 `bin\mir-init.exe`, in `active/plugins/mir-lifecycle-hooks/` below the capability home.
 
 What a project meets on Windows says the [Windows guide](windows-wsl-reference-adaptation.md).
-
-## For an agent that forms a project
-
-- Find the system and read the target's contract before you change anything.
-- Check instructions, settings, plugins, skills, hooks and MCP in both CLIs. Say what is missing.
-- When the account layer is wanted and missing, propose the steps above with their difference and
-  backups. Never install into a home folder silently.
-- When the owner declines, say so and go on with the project under its own requirements.

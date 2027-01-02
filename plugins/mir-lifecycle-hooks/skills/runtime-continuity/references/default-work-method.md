@@ -7,13 +7,13 @@ Keep repository policy, state and write authority with the repository.
 
 | Step | Method | Action |
 | --- | --- | --- |
-| 1 | Method and intent | Record the user's intent in the repository's single active cursor only when the request authorizes writes. Read-only reviews record nothing and add no approval detour. |
+| 1 | Method and intent | When the request can lead to different work, settle it with `mir-core:clarify-intent`; a clear one needs no question. Record the user's words, your reading and what is excluded in the repository's single active cursor, only when the request authorizes writes. Read-only reviews record nothing and add no approval detour. |
 | 2 | Design | Use a decision record, spec, phase, plan or architecture at the depth the task needs. Settle domain words and responsibilities where [their question](#from-words-to-tests) is open. Also produce [Behaviour scenarios](#behaviour-scenarios) for changed flows. |
 | 3 | TDD | Run a failing test or check before the change. |
 | 4 | Eval | Define judging criteria and the request matrix: each requested target × item; scenario rows are request-matrix cells. |
 | 5 | Develop | Implement with code, architecture and relation analysis as relevant. |
 | 6 | Repeat | Repeat steps 3–5 until the tests pass. |
-| 7 | Finish | Mark done only when every matrix cell has evidence that still covers the final state; otherwise report N/M cells and the open cells. Deliver owner-only decisions last, each with a recommendation. |
+| 7 | Finish | Mark done only when every matrix cell has evidence that still covers the final state; otherwise report N/M cells and the open cells. Hold the result against the user's words: a part that serves none of them goes or is named. Deliver owner-only decisions last, each with a recommendation. |
 
 At a stage or release closeout, run the repository's declared improvement measurement if it has one, as described in `mir-core:repo-maintenance`'s `references/improvement-loop.md` when available.
 

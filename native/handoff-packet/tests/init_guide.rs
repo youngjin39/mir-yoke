@@ -204,6 +204,35 @@ fn the_missing_instruction_file_is_named_for_either_client() {
     has(&text, &["keep .claude/CLAUDE.md "]);
 }
 
+#[test]
+fn a_project_without_any_instructions_is_told_so() {
+    let (tree, root) = project(true);
+    write(&root, "src/main.rs", "fn main() {}\n");
+    let missing =
+        "decide CLAUDE.md and AGENTS.md are missing, so no client finds instructions here";
+    assert!(guide(tree.path(), &["target"], 0).contains(missing));
+    write(&root, ".claude/CLAUDE.md", "words\n");
+    assert!(!guide(tree.path(), &["target"], 0).contains(missing));
+}
+
+#[test]
+fn the_check_says_what_stays_out_of_the_commit_and_who_trusts_the_hooks() {
+    let (tree, root) = project(true);
+    let empty = guide(tree.path(), &["target"], 0);
+    write(&root, "src/main.rs", "fn main() {}\n");
+    let existing = guide(tree.path(), &["target"], 0);
+    for text in [empty, existing] {
+        ordered(
+            &text,
+            &[
+                "the line `.mir/` in .gitignore",
+                "commit",
+                "read and trust the hooks",
+            ],
+        );
+    }
+}
+
 fn old_project() -> (TempDir, PathBuf) {
     let (tree, target) = project(true);
     write(&target, "HARNESS.md", "");

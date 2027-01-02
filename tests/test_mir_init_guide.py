@@ -73,9 +73,10 @@ def test_guide_and_readme_carry_the_usage() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/operations/mir-init.md" in readme
     assert "docs/operations/three-cases.md" in readme
-    assert "mir-init guide <target>" in readme
-    assert "mir-init plan <target>" in readme
-    assert "mir-init apply <target>" in readme
+    # The installation puts `mir` on PATH and not `mir-init`, so a reader gets that name.
+    assert "mir init guide <target>" in readme
+    assert "mir init plan <target>" in readme
+    assert "mir init apply <target>" in readme
     assert all(f"`{case}`" in readme for case in ("empty", "existing", "adopted", "blocked"))
     assert "the nine jobs a project can take" in readme
 

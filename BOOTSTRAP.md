@@ -1,21 +1,8 @@
 # Begin with Mir Yoke
 
-There is one way for a computer and one for a project. A computer gets one install, and a project
-gets one declaration. Nothing here grants Mir Yoke authority over a repository: each command acts on
-the target that you name.
-
-## Inspect or apply account delivery
-
-1. Install the account layer once per computer with the
-   [setup guide](docs/operations/new-machine-setup.md). Show the plan and the backups first, and wait
-   for the agreement of the owner before you write to a home folder.
-2. Run `mir-init guide <target>`. It writes nothing, names the case and prints the next commands.
-   [The three cases](docs/operations/three-cases.md) says what each case writes, what stays with the
-   project, and how to check and undo it.
-3. Start a new session in each CLI and check that the jobs run.
-
-`mir-init` is `bin/mir-init` in the installed `mir-lifecycle-hooks` plugin; a source build gives the
-same command. Its [reference](docs/operations/mir-init.md) lists every operation and refusal.
+There is one way for a computer and one for a project, and both stand in the [README](README.md#set-up): a table by situation and system,
+and what only the person does. `mir init guide <target>`, in the plugin `mir-init`, names the case of a folder and the next commands. Nothing there or here grants Mir Yoke authority over a repository: each command acts on the
+target that you name. This page holds the other ways and the recovery of a receipt.
 
 ## Existing repository: Minimal Starter
 

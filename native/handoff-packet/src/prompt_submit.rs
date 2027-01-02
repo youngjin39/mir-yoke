@@ -65,6 +65,21 @@ fn references(prompt: &str) -> Vec<&str> {
     found
 }
 
+/// The words of a message that came through a channel of Claude Code, which wraps them in
+/// `<channel source="...">`. They are words of a person; the attributes are not.
+fn channel_words(prompt: &str) -> Option<&str> {
+    let mut rest = prompt.trim().strip_prefix("<channel ")?;
+    // A value may hold a closing sign.
+    while let Some(at) = rest.find(['"', '>']) {
+        let (sign, behind) = rest[at..].split_at(1);
+        if sign == ">" {
+            return behind.strip_suffix("</channel>").map(str::trim);
+        }
+        rest = behind.split_once('"')?.1;
+    }
+    None
+}
+
 pub fn run(
     mut input: impl Read,
     policy: Result<Option<Vec<u8>>, &'static str>,
@@ -115,6 +130,7 @@ pub fn run(
     };
     let prompt = prompt.replace('\0', "");
     let prompt = prompt.trim_end_matches('\n');
+    let prompt = channel_words(prompt).unwrap_or(prompt);
     if prompt.chars().count() < 40 {
         return (String::new(), "");
     }

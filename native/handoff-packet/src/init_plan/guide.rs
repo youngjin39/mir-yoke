@@ -196,7 +196,7 @@ const REVIEW: &str =
     "Read the operations. They are all that apply will do:\n    mir-init plan <target><options>";
 const APPLY: &str = "Apply them:\n    mir-init apply <target><options>";
 const APPLY_EMPTY: &str = "Connect the folder. This writes harness/project-hooks.json and .gitignore:\n    mir-init apply <target><options>";
-const CHECK: &str = "Check the result. The plan must now say `conversion: converted`:\n    mir-init plan <target>\nCommit the change, and start a new session in each client.";
+const CHECK: &str = "Check the result. The plan must now say `conversion: converted`:\n    mir-init plan <target>\nLook for the line `.mir/` in .gitignore and add it when it is not there, because what lies there belongs to this computer. Then commit the change. Start a new session in each client, where a person has to read and trust the hooks once for this computer.";
 const RETIRE: &str = "config/bootstrap-adoption.json belongs to the earlier release, and the account writes no receipt beside it. When the plan says `conversion: converted`, delete the file, commit, and run apply once more:\n    mir-init apply <target>";
 const RECONCILE: &str = "Give an agent what apply leaves alone: rules that CLAUDE.md, AGENTS.md and the shared skills repeat, the `decide` lines above, and hooks of your own that repeat a job of the account (`note:` lines of the plan name some). If work lies on several branches or work trees, bring it together first: docs/operations/preservation-first-reconciliation.md.";
 const DONE: &str =
@@ -430,6 +430,10 @@ impl InitPlan {
                 let text = format!("{name} is missing, so {client} finds no instructions here");
                 lines.push(("decide", text));
             }
+        }
+        if present == [false, false] {
+            let text = "CLAUDE.md and AGENTS.md are missing, so no client finds instructions here";
+            lines.push(("decide", text.to_owned()));
         }
         add_plain(&mut lines, target, STARTER);
         for (path, read) in DOCUMENTS {

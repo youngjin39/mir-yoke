@@ -50,10 +50,8 @@ not seen by the clients of the other. Use the one in which your clients run; bot
 
 ## What was seen
 
-Tests on a machine of GitHub, with events and clients made by the tests:
-[the list](new-machine-setup.md#what-was-tried). Nobody has seen a hook, the guard or a converted project in a session of
-Claude Code or Codex on Windows. Check each part in a fresh session before you rely on it, and report it as evidence of your
-project, never as readiness of Mir Yoke on Windows.
+[The list](what-was-tried.md) says what ran on Windows and where. Check each part in a fresh session before you rely on it, and report it
+as evidence of your project, never as readiness of Mir Yoke on Windows.
 
 ## Older scripts of a project
 

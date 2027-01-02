@@ -182,16 +182,16 @@ lattice_l1:
 
 Record every `tbd` cell in `gaps.yaml` by id.
 
-### Questions follow the design skill's protocol
+### Questions follow the clarify-intent skill
 
-**This skill does not define its own questioning protocol.** How to ask is owned by the `design`
-skill's Intent Extraction section. Apply its grill-style elicit, derive-first
-ordering, remote-channel rules, and authority separation as written there.
+**This skill does not define its own questioning protocol.** How to ask is owned by the
+`clarify-intent` skill: look first, ask only what changes the work, and its rules for a remote channel. What counts as settled
+stands in the `design` skill, section Intent Extraction.
 
 Only two things are specific to the lattice:
 
 1. **Batch them.** Finish traversing the lattice, then present the `tbd` cells together by frontier,
-   as in the design skill's frontier interview: a cell whose answer depends on another open cell
+   as in the interview in rounds of that skill: a cell whose answer depends on another open cell
    waits for a later round. Do not ask cell by cell.
 2. **Order by impact.** Structural changes first, then behavioural, then value-only. Separate
    blocking (`blocking: true`) from non-blocking when presenting.

@@ -4,6 +4,14 @@ What a new release asks of a computer, of a project and of a maintainer. The
 [changelog](CHANGELOG.md) lists every change. Sections for versions before 0.15.0 are in the
 [archived guide](docs/_archive/front/MIGRATION-2026-12-25-historical.md).
 
+## 0.19.1 to 0.20.0 the owner's intent and one setup section
+
+| Change | What to do |
+|---|---|
+| Each session gets a second line at its start: how to treat a request that can lead to different work. | Nothing. A project that says the same in its own instructions can drop it there. |
+| `mir-core:clarify-intent` holds the interview that `mir-core:design` had. | A project that names `design` for an interview names the new skill. |
+| The commands of the hooks are the same as in 0.19.1; only the programs behind them changed. | Update the computer, then open a new session in each client. |
+
 ## 0.19.0 to 0.19.1 own hooks in Codex on Windows
 
 | Change | What to do |

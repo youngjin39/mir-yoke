@@ -5,7 +5,8 @@ use super::convert::{GENERATED, MAX_BYTES, SCANNED, directory, display_path, rea
 use super::registrations::GUARD;
 use super::wrapper::published;
 use super::{
-    Conversion, ConversionNote, ConversionOperation, GUARD_SCRIPT, LOCAL_SETTINGS, Refusal,
+    Conversion, ConversionNote, ConversionOperation, GUARD_SCRIPT, KIT_DIGESTS, LOCAL_SETTINGS,
+    Refusal,
 };
 use crate::digest::sha256;
 use std::collections::BTreeSet;
@@ -218,7 +219,12 @@ fn plan_helpers(
     for (helper, bytes) in helpers {
         match bytes {
             Some(bytes)
-                if indexed(extra, helper, &published(&bytes)) || result.renews_copy(helper) =>
+                // The index of the kit has versions of a helper that the guard's own lacks. A renewal
+                // deletes either, and calls only a version in none of them changed.
+                if indexed(extra, helper, &published(&bytes))
+                    || result.renewal.is_some()
+                        && indexed(KIT_DIGESTS, helper, &published(&bytes))
+                    || result.renews_copy(helper) =>
             {
                 deletes.push(operation("delete", helper, Some(sha256(&bytes))))
             }

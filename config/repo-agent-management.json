@@ -117,6 +117,13 @@
         "status": "active",
         "source_path": "plugins/mir-code/skills/bluebricks/"
       },
+      "clarify-intent": {
+        "category": "design",
+        "absorbs": [],
+        "scope": "universal",
+        "status": "active",
+        "source_path": "plugins/mir-core/skills/clarify-intent/"
+      },
       "commit": {
         "category": "commit",
         "absorbs": [

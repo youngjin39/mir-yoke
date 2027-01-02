@@ -1373,12 +1373,16 @@ fn calls_at_the_same_time_lose_no_line_when_a_log_starts_anew() {
 }
 
 #[test]
-fn the_first_line_of_a_session_says_how_to_report() {
+fn a_session_starts_with_the_intent_and_says_how_to_report() {
     let output = Command::new(env!("CARGO_BIN_EXE_runtime-continuity"))
         .output()
         .unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(text.lines().count(), 1);
+    assert_eq!(text.lines().count(), 2);
+    assert!(
+        text.starts_with("Work from what the owner means."),
+        "{text}"
+    );
     let end = " Handoffs: see ontology Handoff. A Mir tool, hook or instruction that fails or misleads: mir problem --about <tool> \"<one sentence>\".\n";
     assert!(text.ends_with(end), "{text}");
 }
@@ -1396,7 +1400,7 @@ fn a_session_names_the_problems_that_its_project_reported_twice() {
         String::from_utf8(output.stdout).unwrap()
     };
     let plain = session();
-    assert_eq!(plain.lines().count(), 1);
+    assert_eq!(plain.lines().count(), 2);
     assert!(!project.root.join(LOG).exists(), "a session writes no log");
     for class in ["Mir-Memory", "once", "mir-memory", "zz", "zz", "zz"] {
         let output = project.problem(&["--about", class, "a secret sentence"]);

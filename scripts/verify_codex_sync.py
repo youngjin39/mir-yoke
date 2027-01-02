@@ -18,6 +18,7 @@ PLUGIN_SKILLS = {
     "mir-core": {
         "app-investigation",
         "automation",
+        "clarify-intent",
         "commit",
         "design",
         "governance",

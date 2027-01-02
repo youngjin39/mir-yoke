@@ -178,8 +178,10 @@ impl Cases {
     }
 
     /// A captured stream as the programs write it today: the session line got two more sentences
-    /// and no longer asks for a check again whose evidence still holds.
+    /// and no longer asks for a check again whose evidence still holds, and a line on the intent of
+    /// the user stands before it.
     fn today(&self, stream: &Value, root: &str) -> Vec<u8> {
+        const FIRST: &[u8] = b"Work from what the owner means. When a request can lead to different work, say how you read it and ask only what changes the work; do a clear request without a question. Keep the owner's words in the cursor document when you may write, add nothing unasked without saying so, and hold the result against the words before you report it. After \"that is not what I meant\" start from the purpose again, not from your last version. Method: mir-core:clarify-intent.\n";
         const LAST: &[u8] = b" Handoffs: see ontology Handoff.\n";
         const REPORT: &[u8] = b" A Mir tool, hook or instruction that fails or misleads: mir problem --about <tool> \"<one sentence>\".\n";
         let bytes = self.expand(stream, Kind::Json, root);
@@ -196,7 +198,7 @@ impl Cases {
             "and the open cells. This is for work that changes files or state, not for a conversation. Method",
             1,
         );
-        [line.as_bytes(), LAST.trim_ascii_end(), REPORT].concat()
+        [FIRST, line.as_bytes(), LAST.trim_ascii_end(), REPORT].concat()
     }
 
     fn install(&self, at: &Path, name: &str, entry: &Value, root: &str) -> std::io::Result<()> {

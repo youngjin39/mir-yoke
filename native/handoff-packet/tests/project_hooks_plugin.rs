@@ -1250,6 +1250,45 @@ fn plugin_prompt_rejects_reference_lookalikes() {
 }
 
 #[test]
+fn plugin_prompt_reads_the_words_of_a_channel_message() {
+    let fixture = prompt_fixture();
+    let channel = |tag: &str, words: &str| {
+        format!("<channel source=\"chat:7.md\" user=\"D-123\"{tag}>\n{words}\n</channel>")
+    };
+    for (prompt, query) in [
+        (channel("", &format!("{PLAIN_PROMPT} ADR-91")), "ADR-91"),
+        // The attributes are no words of the person, also those with a closing sign in them.
+        (
+            channel(
+                " note=\"a > b ADR-5\"",
+                &format!("{PLAIN_PROMPT} tasks/plan.md"),
+            ),
+            "tasks/plan.md",
+        ),
+    ] {
+        let output = plugin_prompt(&fixture, &prompt);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(
+            prompt_advisory(&output.stdout),
+            format!("[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{query}\""),
+            "{prompt}"
+        );
+    }
+    for prompt in [
+        channel("", PLAIN_PROMPT),
+        // As short as a typed prompt that is left alone, and a command of a client.
+        channel("", "see ADR-91"),
+        channel("", &format!("/review {PLAIN_PROMPT} ADR-91")),
+        // Other elements of a client, and a channel that does not end.
+        format!("<task-notification>{PLAIN_PROMPT} ADR-91</task-notification>"),
+        format!("<channels>{PLAIN_PROMPT} ADR-91</channels>"),
+        format!("<channel source=\"chat\" {PLAIN_PROMPT} ADR-91"),
+    ] {
+        assert_silent_success(&plugin_prompt(&fixture, &prompt), &prompt);
+    }
+}
+
+#[test]
 fn kit_prompt_still_advises_without_a_reference() {
     let fixture = Fixture::with_project(prepare_empty_project);
     let output = invoke(

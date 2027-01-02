@@ -1,6 +1,6 @@
 # The same global settings on every computer
 
-`mir-init account` brings the global settings of Claude Code and Codex to another computer:
+`mir init account` brings the global settings of Claude Code and Codex to another computer:
 instructions, policies, settings, plugins, commands, own hooks, permission rules and models. The values
 live in a **profile folder**, which its owner keeps in a private repository. Mir Yoke holds only the
 program, the format and an example with neutral values,
@@ -17,10 +17,10 @@ applied a profile to a real account on Linux, WSL or Windows.
 ## Use it
 
 ```bash
-mir-init account plan '<profile>'                       # writes nothing, ends with a digest
-mir-init account apply '<profile>' --plan '<digest>'    # writes exactly that plan
-mir-init account restore                                # lists the way back of the last apply
-mir-init account restore --apply                        # goes that way
+mir init account plan '<profile>'                       # writes nothing, ends with a digest
+mir init account apply '<profile>' --plan '<digest>'    # writes exactly that plan
+mir init account restore                                # lists the way back of the last apply
+mir init account restore --apply                        # goes that way
 ```
 
 The console has the same command as `mir init account`. `bash install.sh profile '<profile>'` of the
@@ -206,8 +206,8 @@ A text file with CRLF counts as equal to one with LF and keeps CRLF when it is r
 6. Plan it for an empty folder, then for the first computer:
 
    ```bash
-   mir-init account plan '<profile>' --home '<an empty folder>'
-   mir-init account plan '<profile>' --host '<name>'
+   mir init account plan '<profile>' --home '<an empty folder>'
+   mir init account plan '<profile>' --host '<name>'
    ```
 
    On the first computer nearly everything should be `same`. Each `yours` is a difference between your profile
@@ -221,7 +221,7 @@ A text file with CRLF counts as equal to one with LF and keeps CRLF when it is r
 Settings change on the first computer, and the profile does not notice. Run this there from time to time:
 
 ```bash
-mir-init account plan '<profile>' --host '<name>' --unlisted
+mir init account plan '<profile>' --host '<name>' --unlisted
 ```
 
 `yours` shows what differs from the profile. `unlisted` shows what stands on the computer and in no unit for it:

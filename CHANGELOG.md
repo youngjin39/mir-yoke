@@ -8,6 +8,34 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.20.0] - 2027-01-02 - What the owner means, and one way to set up three systems
+
+[What a release asks of you](MIGRATION.md#0191-to-0200-the-owners-intent-and-one-setup-section).
+
+### Added
+
+- `mir-core:clarify-intent`, a skill for a request whose meaning is open: say how you read it, ask only what changes the work, name what you
+  add, keep the owner's words, and hold the result against them. After a correction it starts from the purpose again. The interview of
+  `mir-core:design` moved there.
+- The rule behind it applies without the skill being chosen: each session of both clients gets it at its start and after a compaction, step 1 and the finish step of the
+  work method name it, and so does the starter for projects without the packages. A clear request still gets no question.
+
+### Changed
+
+- The README has one section for the setup: a table by situation and system, what only the person does, the check, and what to do when it
+  stops. The [list of what was tried](docs/operations/what-was-tried.md) is a page of its own, and the steps by hand stand in the
+  [guide of the account plugins](docs/operations/global-plugin-migration.md#install-by-hand).
+- `CLAUDE.md` and `AGENTS.md` of this repository send somebody who came to set up something to that section first.
+
+### Fixed
+
+- `mir init guide` says when a project has neither `CLAUDE.md` nor `AGENTS.md`, where it said "Nothing" before. Its check names the line
+  `.mir/` in `.gitignore` before the commit, and that a person trusts the hooks.
+- The hint on `context pull` reads the words of a message that came through a channel of Claude Code, such as a chat. It skipped each of
+  them, because they begin with `<`.
+- A renewal no longer says that the project changed `.claude/hooks/_lib/run-python.sh` when the file is as Mir Yoke published it. What it
+  deletes is the same.
+
 ## [v0.19.1] - 2027-01-02 - A project's own hooks in Codex on Windows
 
 Repairs of `mir init` for Kit projects, found on the first real Windows PC.
@@ -503,7 +531,7 @@ real PC. [What a release asks of you](MIGRATION.md#0180-to-0190-one-command-for-
   install delivers has changed.
 - The guides tell one way for macOS, Linux, WSL and Windows: one command for the computer, `mir init guide` for a project.
   They sent Windows to the Python package, to a checkout, or to an agent that adapts parts by hand, and asked for Python and
-  uv where nothing needs them. [What was tried](docs/operations/new-machine-setup.md#what-was-tried) says for each system what
+  uv where nothing needs them. [What was tried](docs/operations/what-was-tried.md) says for each system what
   was seen and what was not. The guide of `mir init` names that command, too, when an account has no `mir`.
 - The capability manager has one way to apply. The Python route behind an explicit host approval
   client, which nothing started, is in `docs/_archive/before-mir-central/` with its tests.

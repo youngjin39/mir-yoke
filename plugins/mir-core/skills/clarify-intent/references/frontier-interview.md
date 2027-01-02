@@ -2,9 +2,9 @@
 
 Inspired by mattpocock/skills at 5beb35b.
 
-For an interview that the owner starts, or a consequential one. **Derive first** still holds.
+For an interview that the owner starts, or more open decisions than three questions hold. Look first, as the skill says.
 
-1. Map the Decision Surface as a tree: for each decision its prerequisites and its disposition. The frontier
+1. Map the decisions that carry the work as a tree: for each its prerequisites and its state (`confirmed`, `derived`, `assumed`, `conflict`, `open`). The frontier
    is every open human decision whose prerequisites are settled.
 2. Ask the whole frontier in one numbered round. Give each question a recommended answer with a short reason,
    phrased so that "yes" accepts it. Example: "Should exports include archived rows? Recommended answer: yes,

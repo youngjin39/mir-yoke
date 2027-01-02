@@ -67,7 +67,7 @@ step's gate.
 
 ```
 A0 INTAKE   Collect input; determine mode, domain, size; state the system boundary in one sentence
-F0 INTENT   If intent is unsettled, run the design skill's Intent Extraction.
+F0 INTENT   If intent is unsettled, settle it with the clarify-intent skill.
             If the input is settled (an approved design document, an existing spec, an explicit
             instruction), skip it and record that it was skipped.
 
@@ -191,7 +191,7 @@ This stop does not veto implementation the owner has already authorized.
 - X-13 Never copy the same fact into two files. Reference by id. Relations go only in `graph.yaml`.
 - X-15 Never reuse or renumber an id that has already been assigned.
 - X-16 Never edit a projection directly (`STATE.md`, `views/*`, derived Markdown); fix the graph and regenerate.
-- X-17 The `design` skill owns intent extraction and the questioning protocol.
+- X-17 The `clarify-intent` skill owns the questions to the owner, the `design` skill the state of each decision.
 - Send no output to another repository, a remote channel or a service without approval. Code changes only by a
   separate, user-approved request for `@spec` anchors.
 

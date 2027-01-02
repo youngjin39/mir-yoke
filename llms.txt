@@ -6,9 +6,10 @@
 > repository that uses it.
 
 ## Start here
-- `README.md#if-you-are-the-agent` — somebody gave you this address and wants it applied to a folder: the four steps
+- `README.md#set-up` — somebody gave you this address and wants a computer or a folder set up: the table by situation and system, and what only the person does
 - `README.md` — what it is and how to begin
 - `docs/operations/new-machine-setup.md` — the account install; show the plan and get agreement before a home folder is written
+- `docs/operations/what-was-tried.md` — what was seen on macOS, Linux, WSL and Windows
 - `docs/operations/three-cases.md` — new project, project with content, project from an earlier release: what to run
 - `docs/operations/mir-init.md` — plan and apply for a project, kinds, policy, refusals
 - `docs/operations/account-profile.md` — the owner's global settings from a private profile on every computer

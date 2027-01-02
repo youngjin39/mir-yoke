@@ -359,6 +359,25 @@ fn a_changed_project_without_a_kit_record_is_renewed() {
     assert_eq!(listing(&target), after);
 }
 
+/// The index of the guard lacks some published versions of a helper that the index of the kit has.
+#[test]
+fn a_helper_as_mir_published_it_is_not_called_changed() {
+    let (tree, target) = old_project();
+    let shipped =
+        include_bytes!("../../../templates/common-harness/.claude/hooks/_lib/run-python.sh");
+    write(&target, HELPER, shipped);
+    let text = stdout(&run(&tree, &["plan", "target", "--renew"]));
+    assert!(
+        text.contains(&format!("operation: delete {HELPER}\n")),
+        "{text}"
+    );
+    assert!(!text.contains(&format!("{HELPER} is no version")), "{text}");
+    let folder = renewed(&tree, &[]);
+    let manifest: Value = serde_json::from_slice(&read(&folder, "manifest.json")).unwrap();
+    let file = (manifest["files"].as_array().unwrap().iter()).find(|file| file["path"] == HELPER);
+    assert_eq!(file.unwrap()["changed_by_project"], false);
+}
+
 #[test]
 fn an_own_command_beside_a_mir_one_stays() {
     let (tree, target) = project();
