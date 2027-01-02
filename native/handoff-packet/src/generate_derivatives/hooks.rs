@@ -7,9 +7,21 @@ use std::path::Path;
 
 const RENDERER: &str = "templates/common-harness/scripts/render-hook-configs.py";
 pub(super) const DEFINITION: &str = "config/project-hooks.json";
-// This identifies the shipped renderer whose behavior is ported below.
+// These identify the shipped renderers whose behavior is ported below.
 // A project can replace the script with arbitrary code; its output is then unknown.
-const RENDERER_SHA256: &str = "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905";
+const RENDERER_SHA256: &str = "15542d82746257196148fc5fa1a36af92e5e680443ae084738e91eb71c0a778e";
+/// The one before, which a project keeps until it updates its copy: it writes no `commandWindows`.
+const EARLIER_RENDERER_SHA256: &str =
+    "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905";
+/// What stands before and behind the script in a `commandWindows`, the text that Codex on Windows
+/// starts as `%COMSPEC% /C "<text>"` in place of `command`.
+const WINDOWS_COMMAND: [&str; 2] = [
+    concat!(
+        r#""%ProgramFiles%\Git\bin\bash.exe" -c "r=$(git rev-parse --show-toplevel); "#,
+        "export CLAUDE_PROJECT_DIR=$r; IFS=; set -f; exec bash $r/",
+    ),
+    "\"",
+];
 const RUNTIMES: [&str; 2] = ["claude", "codex"];
 
 pub(super) fn registrations(
@@ -27,9 +39,11 @@ pub(super) fn registrations(
     let source = std::str::from_utf8(&bytes).unwrap_or_default();
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
-    if crate::digest::sha256(normalized.as_bytes()) != RENDERER_SHA256 {
-        return Err(failure(3, renderer, "unrecognized project hook renderer"));
-    }
+    let windows = match crate::digest::sha256(normalized.as_bytes()).as_str() {
+        RENDERER_SHA256 => true,
+        EARLIER_RENDERER_SHA256 => false,
+        _ => return Err(failure(3, renderer, "unrecognized project hook renderer")),
+    };
     let text = inputs
         .text(definition)?
         .replace("\r\n", "\n")
@@ -67,7 +81,7 @@ pub(super) fn registrations(
             let groups = groups
                 .iter()
                 .filter_map(|group| {
-                    render_group(group, runtime, event, version, profile).transpose()
+                    render_group(group, runtime, event, version, profile, windows).transpose()
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             if !groups.is_empty() {
@@ -101,6 +115,13 @@ fn hook_error(detail: impl std::fmt::Display) -> Failure {
     )
 }
 
+/// The script that a `commandWindows` of the renderer starts, from the root of the project.
+pub(crate) fn windows_script(command: &str) -> Option<&str> {
+    command
+        .strip_prefix(WINDOWS_COMMAND[0])?
+        .strip_suffix(WINDOWS_COMMAND[1])
+}
+
 #[derive(Serialize)]
 struct Registration<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -132,6 +153,8 @@ struct Hook<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
     command: String,
+    #[serde(rename = "commandWindows", skip_serializing_if = "Option::is_none")]
+    command_windows: Option<String>,
     timeout: Box<RawValue>,
     #[serde(rename = "statusMessage")]
     status: &'a str,
@@ -151,6 +174,7 @@ fn render_group<'a>(
     event: &str,
     version: &str,
     profile: Profile,
+    windows: bool,
 ) -> Result<Option<Group<'a>>, Failure> {
     let runtimes = group
         .get("runtimes")
@@ -174,7 +198,17 @@ fn render_group<'a>(
     let matcher_value = group.get("matcher").filter(|value| !value.is_null());
     let rendered = hooks
         .iter()
-        .map(|hook| render_hook(hook, runtime, event, version, matcher_value, profile))
+        .map(|hook| {
+            render_hook(
+                hook,
+                runtime,
+                event,
+                version,
+                matcher_value,
+                profile,
+                windows,
+            )
+        })
         .collect::<Result<_, _>>()?;
     let matcher = matcher_value
         .map(|matcher| {
@@ -208,6 +242,7 @@ fn render_hook<'a>(
     version: &str,
     matcher: Option<&Value>,
     profile: Profile,
+    windows: bool,
 ) -> Result<Hook<'a>, Failure> {
     let shape_error = || hook_error("hook must declare exactly one of script or native");
     let fields = hook.as_object().ok_or_else(shape_error)?;
@@ -277,10 +312,14 @@ fn render_hook<'a>(
         ),
         _ => return Err(shape_error()),
     };
+    let command_windows = script
+        .filter(|_| windows && runtime == "codex")
+        .map(|script| WINDOWS_COMMAND.join(script));
     let timeout = RawValue::from_string(timeout.into()).map_err(hook_error)?;
     Ok(Hook {
         kind: "command",
         command,
+        command_windows,
         timeout,
         status,
     })

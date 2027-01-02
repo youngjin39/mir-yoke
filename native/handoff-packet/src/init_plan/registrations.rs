@@ -2,6 +2,7 @@
 
 use super::convert::MAX_BYTES;
 use super::simple_call;
+use crate::generate_derivatives::hooks::windows_script;
 use serde_json::{Value, value::RawValue};
 use std::collections::HashSet;
 use std::ops::Range;
@@ -106,6 +107,12 @@ impl Job {
                 && (exact("bash .claude/hooks/", "") || exact(".claude/hooks/", "")))
             || (self.legacy == Legacy::RelativeAndUnbraced
                 && exact(r#"bash "$CLAUDE_PROJECT_DIR/.claude/hooks/"#, "\""))
+    }
+
+    /// Whether a `commandWindows` is the one that the renderer writes for this job.
+    fn windows(&self, command: &str) -> bool {
+        windows_script(command).and_then(|path| path.strip_prefix(".claude/hooks/"))
+            == Some(self.script)
     }
 
     /// The guard runs on both tool events; every other job runs on its own event only.
@@ -499,9 +506,11 @@ impl Scan<'_> {
             } else if self.reader.field(&fields, "type").as_deref() != Some("command") {
                 UnprovedReason::ActionType
             } else if let Some(command) = command
-                && commands.iter().all(|(_, candidate)| {
+                && commands.iter().all(|(key, candidate)| {
                     candidate.as_deref().is_some_and(|c| {
-                        if self.renews {
+                        if *key == Some("commandWindows") && job.windows(c) {
+                            true
+                        } else if self.renews {
                             simple_call::script(c).as_deref() == Some(job.script)
                         } else {
                             job.allows(c)
@@ -1135,6 +1144,59 @@ mod tests {
                 &["stop-audit"],
                 &[("stop-audit", "Stop", 0, 0, UnprovedReason::CommandForm)],
             );
+        }
+    }
+
+    fn windows(script: &str) -> String {
+        format!(
+            concat!(
+                r#""%ProgramFiles%\Git\bin\bash.exe" -c "r=$(git rev-parse --show-toplevel); "#,
+                r#"export CLAUDE_PROJECT_DIR=$r; IFS=; set -f; exec bash $r/.claude/hooks/{}""#,
+            ),
+            script
+        )
+    }
+
+    #[test]
+    fn the_windows_text_of_the_renderer_belongs_to_its_job() {
+        let hook = |command: &str, windows: &str| {
+            format!(
+                r#"{{"type":"command","command":{},"commandWindows":{}}}"#,
+                json!(command),
+                json!(windows)
+            )
+        };
+        let guard = (GUARD.name, "PreToolUse", GUARD.script);
+        for (job, event, script) in JOBS.into_iter().chain([guard]) {
+            if event == "StopFailure" {
+                continue;
+            }
+            let command = rendered(script, true);
+            let input = document(event, &group(event, &hook(&command, &windows(script))));
+            assert_edit(
+                &input,
+                &[job],
+                r#"{"hooks":{}}"#,
+                &[(job, event, 0, 0, &command)],
+            );
+            assert!(matches!(
+                renew_many(input.as_bytes(), &[job]),
+                Edit::Removed { .. }
+            ));
+            // Another script, more than the text, and the text where no system reads it.
+            for (command, windows) in [
+                (command.clone(), windows("other.sh")),
+                (command.clone(), format!("{} & echo x", windows(script))),
+                (windows(script), windows(script)),
+            ] {
+                let input = document(event, &group(event, &hook(&command, &windows)));
+                let position = (job, event, 0, 0, UnprovedReason::CommandForm);
+                assert_unproved(&input, &[job], &[position]);
+                assert!(matches!(
+                    renew_many(input.as_bytes(), &[job]),
+                    Edit::Unproved(_)
+                ));
+            }
         }
     }
 

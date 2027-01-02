@@ -402,6 +402,23 @@ fn refusals_are_aggregated_in_table_order() {
 }
 
 #[test]
+fn the_registrations_of_the_earlier_renderer_are_still_known() {
+    let (tree, target) = stock();
+    let path = GENERATED[1];
+    let present = fs::read_to_string(target.join(path)).unwrap();
+    let earlier: String = (present.split_inclusive('\n'))
+        .filter(|line| !line.contains("\"commandWindows\": "))
+        .collect();
+    assert_eq!(present.lines().count(), earlier.lines().count() + 3);
+    for codex in [&present, &earlier] {
+        write(&target, path, codex);
+        let (plan, _) = inspect(&tree, &target);
+        assert_eq!(plan["conversion"]["refusals"], json!([]));
+        assert_eq!(plan["conversion"]["operations"], json!(operations(&target)));
+    }
+}
+
+#[test]
 fn settings_that_register_no_hook_are_the_projects_own() {
     let settings = GENERATED[0];
     for own in [

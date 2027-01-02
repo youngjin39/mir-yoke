@@ -124,6 +124,14 @@ fn profile_trees_match_frozen() {
                 .output()
                 .unwrap(),
         );
+        // The records are older than `commandWindows`, which only the one script hook has.
+        let hooks = output.join(".codex/hooks.json");
+        let written = fs::read_to_string(&hooks).unwrap();
+        let (windows, rest): (Vec<_>, Vec<_>) = written
+            .split_inclusive('\n')
+            .partition(|line| line.contains("\"commandWindows\": "));
+        assert_eq!(windows.len(), 1, "{shell}");
+        fs::write(&hooks, rest.concat()).unwrap();
         let expected = Path::new(FIXTURES).join(format!("profile-{shell}/expected"));
         assert_tree(&output, &expected, shell);
     }

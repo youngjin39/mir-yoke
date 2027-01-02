@@ -2,7 +2,7 @@
 mod composition;
 mod documents;
 mod facts;
-mod hooks;
+pub(crate) mod hooks;
 mod in_place;
 mod paths;
 mod publish;

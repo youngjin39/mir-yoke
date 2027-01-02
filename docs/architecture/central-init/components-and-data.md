@@ -140,6 +140,15 @@ starts `command` in Git Bash. The text does what the POSIX one does, with `bin\<
 `handoff-packet` on `PreToolUse` and `Stop` and for `session-start`. It does not tell a link from a file. It sets
 `MIR_HOOK_CLIENT=codex`, by which the guard knows that the tool `Bash` holds PowerShell (`src/hook_shell.rs`).
 [built] hooks.json; `manager.py` `_windows_hook_command`; `tests/plugin_hook_commands.rs`
+
+The hooks that a project renders itself have another text, because they start a script:
+`"%ProgramFiles%\Git\bin\bash.exe" -c "r=$(git rev-parse --show-toplevel); export CLAUDE_PROJECT_DIR=$r; IFS=; set -f; exec bash $r/<script>"`.
+It holds no `&&` and no inner double quote, because `cmd` would read them. `IFS=` keeps a root with a space in one
+piece, and `set -f` takes one with brackets for no pattern. Only the Codex registration of a `script` has it, not one of a `native` hook. `mir generate-derivatives` writes
+it for the present renderer and leaves it out for the one before, which it also knows. Removing a registration
+accepts it only as the `commandWindows` of the same job.
+[built] `render-hook-configs.py` `_codex_command_windows`; `src/generate_derivatives/hooks.rs`;
+`src/init_plan/registrations.rs` `Job::windows`
 `every_registered_command_has_the_one_form`, and on a Windows machine of GitHub `mod windows_clients`
 
 The adopter payload and the capability lock, with a

@@ -147,7 +147,8 @@ digest index for scripts belonging to served jobs.
 
 On Windows a text with CR LF counts as the same text with LF, in every one of these comparisons, for the
 record of a Kit and for a generated registration. Git for Windows gives a clone such line ends, and so does
-the Python of a Kit when it writes `.claude/settings.json` and `.codex/hooks.json` there. Any other
+an earlier renderer of a Kit when it writes `.claude/settings.json` and `.codex/hooks.json` there; the present one
+writes LF on every system. Any other
 difference makes the file `changed`. On macOS and Linux CR LF is a change, too.
 
 The planner lists one entry per present path it checks, in ascending path order. Missing paths are omitted.
@@ -366,6 +367,18 @@ scripts, which may differ from the shipped copies, and the generated compact reg
 
 If apply stops, the plan with the three options lists exactly the remaining writes, and apply
 finishes with the same files as an uninterrupted run.
+
+**Codex on Windows.** Codex starts a hook there with `cmd`, which cannot read the `command` of these
+registrations. The renderer therefore writes a `commandWindows` beside each `command` for Codex; it starts the
+script in the Bash of Git for Windows, which must stand in `%ProgramFiles%\Git`. An earlier renderer writes none,
+and the conversion keeps it, because it is a shipped version. To get the present one:
+
+1. `mir-init plan "/path/to/target" --renew`, then `apply` with the digest of that preview. It replaces
+   `scripts/render-hook-configs.py` and leaves `.codex/hooks.json` alone, so `hook_parity` fails until step 2.
+2. In the project, the `hook_render` of its record:
+   `scripts/mir.sh run-python --project-root . -- scripts/render-hook-configs.py --definition harness/local-hooks.json`.
+   `.claude/settings.json` stays the same.
+3. Commit both files. Codex may ask for a new approval, because the text of the hooks changed.
 
 A project whose `scripts/mir.sh` is its own, not a Kit wrapper, adds `--keep-wrapper` to both
 commands on every run until the record is written. The plan then neither writes the wrapper nor
@@ -1512,7 +1525,7 @@ run `apply` without `--renew` for that.
 
 | With `--renew` | Rule |
 |---|---|
-| A changed lifecycle copy, guard script, guard helper, Kit script or wrapper, or an own `scripts/render-hook-configs.py` | Deleted or replaced as if it were the shipped file. A missing wrapper is written. A helper that a file still names stays, with the note `guard-helper-kept`. |
+| A changed lifecycle copy, guard script, guard helper, Kit script or wrapper, or an own `scripts/render-hook-configs.py` | Deleted or replaced as if it were the shipped file. A renderer that the project keeps is replaced in an earlier shipped version, too; run `hook_render` afterwards, as [described above](#a-kit-project-that-keeps-its-compact-scripts). A missing wrapper is written. A helper that a file still names stays, with the note `guard-helper-kept`. |
 | `scripts/mir.sh` as the whole template of 0.9 to 0.18 had it, without a Kit record | Replaced by the wrapper of the account when the account console resolves. The old one starts a program that only the receipt of `setup.sh` names, and the receipt of a converted project names none. |
 | `.claude/hooks/session-start.sh` and `.claude/hooks/pre-merge-gate.sh` | Deleted with their registrations when no Kit record exists and the declaration serves the side job. No list of their versions exists, so the preview names both as possible changes of the project. |
 | A hook command that does nothing but call one Mir script of a served job | Removed under any matcher, on the event of the job; the guard also on `PermissionRequest`, because the shared guard runs on `PreToolUse` only. |
@@ -1531,6 +1544,8 @@ it stays and is refused as `registration-unproved <file> <job> on <event>`.
 4. The path `.claude/hooks/<script>`, alone or below `./`, `$CLAUDE_PROJECT_DIR`, `$PWD`, the variable of part
    1 or the Git command itself, without an argument.
 5. Optional: `|| true`.
+
+A `commandWindows` beside it must be simple, too, or exactly the one that the renderer writes for the same script.
 
 **The backup.** Before the first change, `apply` copies every file that it deletes or rewrites, with its mode, to
 `.mir/renewed/<UTC time>/<same path>`. The folder has its own `.gitignore` with `*`, so Git never sees it. Its

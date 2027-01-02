@@ -713,7 +713,12 @@ fn plan_partial_kit(
     // The tool never runs a project's generator, so the retained renderer needs an indexed digest.
     let renderer = Path::new(COPIES[0]);
     match read_file(root, renderer) {
-        Ok(Some(bytes)) if indexed(KIT_DIGESTS, COPIES[0], &published(&bytes)) => {}
+        Ok(Some(bytes)) if indexed(KIT_DIGESTS, COPIES[0], &published(&bytes)) => {
+            // An earlier version is no change of the project, and only a renewal replaces it.
+            if result.renewal.is_some() && published(&bytes) != sha256(RENDERER) {
+                result.add_write(COPIES[0], RENDERER.to_vec(), Some(sha256(&bytes)));
+            }
+        }
         Ok(bytes) if result.renews_copy(COPIES[0]) => {
             let preimage = bytes.as_deref().map(sha256);
             result.add_write(COPIES[0], RENDERER.to_vec(), preimage);

@@ -221,6 +221,7 @@ def test_profile_native_parity(tmp_path):
 
     Only the command of a native hook reads the platform, so one project with native hooks
     walks the shells and one project without them shows that the platform changes nothing.
+    The records are older than `commandWindows`, which only the one script hook has.
     """
     tmp_path = tmp_path.resolve()
     project = tmp_path / "project"
@@ -246,10 +247,40 @@ def test_profile_native_parity(tmp_path):
     for name, (source, arguments, required) in rows.items():
         output = tmp_path / f"output-{name}"
         result = generate(source, output, *arguments)
+        if name in WINDOWS_FIXTURES and not result.returncode:
+            hooks = output / ".codex/hooks.json"
+            lines = hooks.read_bytes().splitlines(keepends=True)
+            rest = [line for line in lines if b'"commandWindows": ' not in line]
+            assert len(rest) == len(lines) - 1, name
+            hooks.write_bytes(b"".join(rest))
         found = result.stderr if result.returncode else difference(tree(output), required)
         if found:
             wrong[name] = found
     assert not wrong
+
+
+def test_shipped_renderer_native_parity(binary, tmp_path):
+    """The frozen projects hold an earlier renderer; the shipped one adds `commandWindows`."""
+    tmp_path = tmp_path.resolve()
+    project = tmp_path / "project"
+    copy_project(FIXTURES / "profile-git-bash", project)
+    (project / RENDERER).parent.mkdir(parents=True)
+    shutil.copy2(ROOT / RENDERER, project / RENDERER)
+    for name, arguments in {
+        "posix": [], "cmd": ["--platform", "windows", "--shell", "cmd"],
+    }.items():
+        python_out, native_out = tmp_path / f"python-{name}", tmp_path / f"native-{name}"
+        reference = generate(project, python_out, *arguments)
+        assert reference.returncode == 0, reference.stderr
+        native = subprocess.run(
+            [binary, "generate-derivatives", "--project-root", project,
+             "--output-root", native_out, *arguments],
+            cwd=tmp_path, capture_output=True, timeout=15, umask=0o022,
+        )
+        assert native.returncode == 0, native.stderr
+        assert not difference(tree(native_out), tree(python_out)), name
+        assert b'"commandWindows": ' in (native_out / ".codex/hooks.json").read_bytes()
+        assert b"commandWindows" not in (native_out / ".claude/settings.json").read_bytes()
 
 
 def test_portable_generator_removes_obsolete_mirrors(tmp_path):

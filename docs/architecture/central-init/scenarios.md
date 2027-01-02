@@ -50,8 +50,8 @@ Reading order: `domain-model.md` (terms), `components-and-data.md` (binaries, fi
 
 ### SC-06 Kit that keeps its compact scripts
 - Given: a form 3 Kit with project variants of the compact scripts and a wrapper rendered with the record's revision. When: `apply` with `--except` for exactly the three compact jobs.
-- Then: four writes in order: `harness/local-hooks.json` (the legacy definition bytes), the wrapper, the partial record, the declaration excepting the three jobs; only these paths change; later plans read converted with or without the options. At a resumed run another exception set is refused `declaration-jobs`. [built]
-- Tests: `init_apply.rs`: kit_partial_apply_changes_planned_paths_only_and_rerun_reads_converted, kit_partial_resume_requires_the_compact_exceptions; `init_side_except.rs`: partial_kit_writes_compact_and_side_exceptions. Carries: INV-06, INV-14, SEAM-26, SEAM-28.
+- Then: four writes in order: `harness/local-hooks.json` (the legacy definition bytes), the wrapper, the partial record, the declaration excepting the three jobs; only these paths change; later plans read converted with or without the options. At a resumed run another exception set is refused `declaration-jobs`. An earlier shipped renderer stays; a plan with `--renew` replaces it with the present one and leaves the registrations to the project's `hook_render`. [built]
+- Tests: `init_renew.rs`: an_earlier_renderer_that_a_kit_project_keeps_is_replaced_only_by_a_renewal; `init_apply.rs`: kit_partial_apply_changes_planned_paths_only_and_rerun_reads_converted, kit_partial_resume_requires_the_compact_exceptions; `init_side_except.rs`: partial_kit_writes_compact_and_side_exceptions. Carries: INV-06, INV-14, SEAM-26, SEAM-28.
 
 ### SC-07 Kit whose own guard is registered, guard not excepted
 - Given: a Kit on either route (stock, or keeping its compact scripts) whose `.claude/hooks/pre-tool-use.sh`, in neither guard index (a published copy is the SC-48 Kit line), is registered in `.claude/settings.json`, `.claude/settings.local.json` or `.codex/hooks.json`. When: `plan` without `--except pre-tool-use`.

@@ -816,6 +816,41 @@ fn a_kit_project_can_keep_its_changed_compact_scripts() {
 }
 
 #[test]
+fn an_earlier_renderer_that_a_kit_project_keeps_is_replaced_only_by_a_renewal() {
+    // The renderer before `commandWindows`, as a release shipped it.
+    const EARLIER: &[u8] = include_bytes!(
+        "fixtures/derivatives/hook-v1/project/templates/common-harness/scripts/render-hook-configs.py"
+    );
+    let compact = ["pre-compact", "post-compact", "compact-resume"];
+    let compact: Vec<_> = compact.iter().flat_map(|job| ["--except", job]).collect();
+    let (tree, target) = kit_project();
+    let template = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/common-harness");
+    write(&target, HELPER, fs::read(template.join(HELPER)).unwrap());
+    write(&target, WRAPPER, ACCOUNT_WRAPPER);
+    write(&target, RENDERER, EARLIER);
+
+    // It is a shipped version, so the plain conversion takes it as it is.
+    let plain = plan(&tree, &compact);
+    assert!(refusals(&plain).is_empty());
+    let options = [&["apply", "target"], compact.as_slice()].concat();
+    let output = run(&tree, &options);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(read(&target, RENDERER), EARLIER);
+    assert_eq!(state(&plan(&tree, &[])), "converted");
+
+    // The converted project gets the present one, and its registrations stay for its own command.
+    let before = listing(&target);
+    let planned = plan(&tree, &["--renew"]);
+    assert_eq!(planned["renew"]["saves"], json!([RENDERER]));
+    assert_eq!(planned["renew"]["changed"], json!([]));
+    let files = manifest(&renewed(&tree, &[]), &before);
+    assert_saved(&before, &target, &files);
+    assert_eq!(files[RENDERER], ("rewritten".into(), json!(false)));
+    assert_eq!(read(&target, RENDERER), RENDERER_BYTES);
+    assert_eq!(state(&plan(&tree, &["--renew"])), "converted");
+}
+
+#[test]
 fn the_source_of_mir_yoke_is_never_renewed() {
     let (tree, target) = old_project();
     let git = |args: &[&str]| {

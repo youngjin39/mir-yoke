@@ -13,6 +13,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir init` converts a Kit project whose `.claude/settings.json` registers no hook. Only a file with nothing but `enabledPlugins`
   counted as the project's own; one with `permissions` or `env` was refused with `generated-changed`, and the project got no bootstrap
   receipt. The file stays as it is, and a script of the project may name it. A file with the key `hooks` is treated as before.
+- The own hooks of a Kit project start in Codex on Windows. `scripts/render-hook-configs.py` wrote only a `command` for a POSIX shell,
+  and `cmd` answered `'project_root' is not recognized`. It now writes a `commandWindows` beside it, for Codex only, and its
+  files have LF on Windows, too. Every earlier renderer and its registrations stay accepted; `mir init plan --renew` replaces a shipped
+  earlier one that the project keeps, and the project then runs its `hook_render`. The steps are in the [guide](docs/operations/mir-init.md#a-kit-project-that-keeps-its-compact-scripts).
 
 ## [v0.19.0] - 2027-01-02 - One command for a computer, on macOS, Linux and Windows
 

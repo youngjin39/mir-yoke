@@ -449,7 +449,23 @@ fn shipped_renderer_is_the_recognized_one() {
     fs::copy(shipped, &renderer).unwrap();
     let output = scratch.path().join("output");
     success(invoke(&project, &output));
-    assert!(output.join(".codex/hooks.json").is_file());
+    // Codex also gets the text for Windows; the rest is what the earlier renderer wrote.
+    let written = fs::read_to_string(output.join(".codex/hooks.json")).unwrap();
+    let earlier =
+        fs::read_to_string(Path::new(FIXTURES).join("hook-v1/expected/.codex/hooks.json")).unwrap();
+    let (windows, rest): (Vec<_>, Vec<_>) = written
+        .split_inclusive('\n')
+        .partition(|line| line.contains("\"commandWindows\": "));
+    assert_eq!(rest.concat(), earlier);
+    assert_eq!(windows.len(), 1);
+    let written: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        written["hooks"]["Stop"][0]["hooks"][0]["commandWindows"],
+        concat!(
+            r#""%ProgramFiles%\Git\bin\bash.exe" -c "r=$(git rev-parse --show-toplevel); "#,
+            r#"export CLAUDE_PROJECT_DIR=$r; IFS=; set -f; exec bash $r/.claude/hooks/example.sh""#,
+        )
+    );
 }
 
 #[test]

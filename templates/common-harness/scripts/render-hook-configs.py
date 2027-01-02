@@ -41,6 +41,18 @@ def _command(script: str, runtime: str) -> str:
     )
 
 
+def _codex_command_windows(script: str) -> str:
+    """The text that Codex on Windows starts as `%COMSPEC% /C "<text>"` in place of `command`.
+
+    cmd reads it first, so it holds no `&&` and no inner double quote. Without these, `IFS=` keeps
+    a root with a space in one piece and `set -f` takes one with brackets for no pattern.
+    """
+    return (
+        '"%ProgramFiles%\\Git\\bin\\bash.exe" -c "r=$(git rev-parse --show-toplevel); '
+        f'export CLAUDE_PROJECT_DIR=$r; IFS=; set -f; exec bash $r/{script}"'
+    )
+
+
 def _windows_command(runtime: str, shell: str, subcommand: str) -> str:
     """Build a selected Windows shell guard; Windows execution is unverified."""
     if shell in {"powershell", "pwsh"}:
@@ -221,11 +233,17 @@ def _render_group(
             if "native" in hook
             else _command(script, runtime)
         )
+        windows = (
+            {"commandWindows": _codex_command_windows(script)}
+            if runtime == "codex" and "script" in hook
+            else {}
+        )
         runtime_timeout = timeout_overrides.get(runtime, timeout)
         rendered_hooks.append(
             {
                 "type": "command",
                 "command": command,
+                **windows,
                 "timeout": runtime_timeout,
                 "statusMessage": status,
             }
@@ -289,7 +307,8 @@ def _atomic_write(path: Path, body: str) -> None:
     try:
         os.close(descriptor)
         temp_path = Path(temp_name)
-        temp_path.write_text(body, encoding="utf-8")
+        # Bytes, because a text file gets CR LF from Python on Windows.
+        temp_path.write_bytes(body.encode("utf-8"))
         os.replace(temp_path, path)
     finally:
         Path(temp_name).unlink(missing_ok=True)

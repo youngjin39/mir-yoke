@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -263,8 +265,13 @@ def _expected_hooks(runtime: str) -> dict:
             'project_root="$(git rev-parse --show-toplevel)" && '
             f'CLAUDE_PROJECT_DIR="$project_root" bash "$project_root/.claude/hooks/{script}.sh"'
         )
+        windows = {} if runtime == "claude" else {"commandWindows": (
+            r'''"%ProgramFiles%\Git\bin\bash.exe" -c "r=$(git rev-parse --show-toplevel); '''
+            f'export CLAUDE_PROJECT_DIR=$r; IFS=; set -f; exec bash $r/.claude/hooks/{script}.sh"'
+        )}
         return {"hooks": [{
-            "type": "command", "command": command, "timeout": timeout, "statusMessage": status,
+            "type": "command", "command": command, **windows,
+            "timeout": timeout, "statusMessage": status,
         }]}
 
     payload = {"hooks": {
@@ -312,6 +319,8 @@ def test_should_render_exact_claude_and_codex_hooks_from_one_definition(
     codex = json.loads((tmp_path / ".codex" / "hooks.json").read_text())
     assert claude == _expected_hooks("claude")
     assert codex == _expected_hooks("codex")
+    for groups in codex["hooks"].values():
+        assert list(groups[0]["hooks"][0])[1:3] == ["command", "commandWindows"]
     assert set(codex) <= {"description", "hooks"}
     assert isinstance(codex.get("description"), str)
     for runtime in (claude, codex):
@@ -328,6 +337,29 @@ def test_should_render_exact_claude_and_codex_hooks_from_one_definition(
         ]
     assert claude["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] == 60
     assert codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] == 3
+
+
+def test_rendered_files_end_their_lines_with_lf_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python on Windows writes CR LF for each newline of a text file that names no line end."""
+    renderer = ROOT / "templates" / "common-harness" / "scripts" / "render-hook-configs.py"
+    opened = io.open
+
+    def windows(file, mode="r", buffering=-1, encoding=None, errors=None, newline=None, **more):
+        if "b" not in mode and "r" not in mode and newline is None:
+            newline = "\r\n"
+        return opened(file, mode, buffering, encoding, errors, newline, **more)
+
+    monkeypatch.setattr(io, "open", windows)
+    (tmp_path / "probe").write_text("\n", encoding="utf-8")
+    assert (tmp_path / "probe").read_bytes() == b"\r\n"
+    definition = ROOT / "templates/common-harness/harness/project-hooks.json"
+    main = runpy.run_path(str(renderer))["main"]
+    assert main(["--definition", str(definition), "--output-root", str(tmp_path)]) == 0
+    stock = ROOT / "native/handoff-packet/tests/fixtures/kit-stock"
+    for path in (".claude/settings.json", ".codex/hooks.json"):
+        assert (tmp_path / path).read_bytes() == (stock / path).read_bytes(), path
 
 
 def test_should_reject_boolean_hook_timeouts(tmp_path: Path) -> None:
@@ -414,13 +446,19 @@ def test_should_execute_rendered_compact_commands_from_nested_git_directory(
     )
     claude = json.loads((project / ".claude/settings.json").read_text())
     codex = json.loads((project / ".codex/hooks.json").read_text())
+    own = codex["hooks"]["PreCompact"][0]["hooks"][0]
+    # What the Bash of Git on Windows gets, run by the Bash of this system. Nothing here runs cmd.
+    program, windows = own["commandWindows"].split(" -c ")
+    assert program == r'"%ProgramFiles%\Git\bin\bash.exe"'
+    assert (windows[0], windows[-1]) == ('"', '"')
     commands = (
         claude["hooks"]["PreCompact"][0]["hooks"][0]["command"],
-        codex["hooks"]["PreCompact"][0]["hooks"][0]["command"],
+        own["command"],
+        windows[1:-1],
     )
     log = project / "hook-invocations.txt"
 
-    for runtime, command in zip(("claude", "codex"), commands, strict=True):
+    for runtime, command in zip(("claude", "codex", "codex"), commands, strict=True):
         env = {**os.environ, "MIR_TEST_LOG": str(log)}
         if runtime == "claude":
             env["CLAUDE_PROJECT_DIR"] = str(project)
@@ -436,4 +474,24 @@ def test_should_execute_rendered_compact_commands_from_nested_git_directory(
         )
         assert completed.returncode == 0, (command, completed.stdout, completed.stderr)
 
-    assert log.read_text(encoding="utf-8").splitlines() == [str(project), str(project)]
+    assert log.read_text(encoding="utf-8").splitlines() == [str(project)] * 3
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell entrypoint")
+def test_windows_text_takes_the_root_for_no_pattern(tmp_path: Path) -> None:
+    """`a b [x]` is a pattern that also names its neighbour `a b x`."""
+    codex = json.loads(
+        (ROOT / "native/handoff-packet/tests/fixtures/kit-stock/.codex/hooks.json").read_text()
+    )
+    text = codex["hooks"]["PreCompact"][0]["hooks"][0]["commandWindows"].split(" -c ")[1][1:-1]
+    for name in ("a b [x]", "a b x"):
+        hook = tmp_path / name / ".claude/hooks/pre-compact.sh"
+        hook.parent.mkdir(parents=True)
+        hook.write_text(f"echo 'script of {name}'\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path / name, check=True)
+    nested = tmp_path / "a b [x]" / "src"
+    nested.mkdir()
+    completed = subprocess.run(
+        ["/bin/bash", "-c", text], cwd=nested, capture_output=True, text=True, check=False
+    )
+    assert (completed.returncode, completed.stdout) == (0, "script of a b [x]\n")
