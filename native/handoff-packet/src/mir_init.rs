@@ -423,6 +423,9 @@ fn apply(
     if let Some(text) = result.carry_over().filter(|_| backup.is_some()) {
         writeln!(stdout, "renew: {text}")?;
     }
+    if let Some(text) = result.render_due().filter(|_| backup.is_some()) {
+        writeln!(stdout, "renew: {text}")?;
+    }
     writeln!(
         stdout,
         "host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2"

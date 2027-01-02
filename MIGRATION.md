@@ -8,8 +8,8 @@ What a new release asks of a computer, of a project and of a maintainer. The
 
 | Change | What to do |
 |---|---|
-| The renderer of a Kit writes `commandWindows` for the scripts of a project. | Only for a project that kept its compact scripts and is used with Codex on Windows: run `mir init plan . --renew`, then `mir init apply` with the line that it prints, then the `hook_render` command of the project's Kit record, and approve the hooks in Codex. See [the guide](docs/operations/mir-init.md#a-kit-project-that-keeps-its-compact-scripts). Every other project changes nothing. |
-| A Kit project whose `.claude/settings.json` registers no hook was refused with `generated-changed`. | Run `mir init plan` there again. |
+| The renderer of a Kit writes `commandWindows` for the scripts of a project. | Only for a project that kept its compact scripts and is used with Codex on Windows. Update every computer that uses the project first. Then follow [the steps of the guide](docs/operations/mir-init.md#a-kit-project-that-keeps-its-compact-scripts) in their order: `hook_parity`, `mir init plan . --renew` and `apply` with its digest, `hook_render`. The last one writes `.claude/settings.json` and `.codex/hooks.json` whole: what `hook_parity` names there holds entries of the project, which you save first and merge back. Every other project changes nothing. |
+| A Kit project whose `.claude/settings.json` registers no hook was refused with `generated-changed`. | Run `mir init plan` there again. A `note: reference .claude/settings.json:<line>` names a line that calls a script which the conversion deletes; correct it. |
 
 ## 0.18.0 to 0.19.0 one command for a computer
 

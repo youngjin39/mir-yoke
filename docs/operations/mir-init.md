@@ -210,7 +210,7 @@ runs a project's generator.
 | `linked` | The indicated component is the first link or wrong file type on an operation path. |
 | `too-large` | An operation path contains more than 1,048,576 bytes. |
 | `unreadable` | The planner could not verify an operation path, or could not read a candidate executable reference location. |
-| `reference` | A retained regular file directly in `.githooks/` or `scripts/` refers to the removed tooling. Opt-in also checks regular files directly in `.claude/hooks/` and `.claude/hooks/_lib/`, and `.claude/settings.local.json`, for the names of scripts being removed. The first matching line is reported. The Kit renderer itself is excluded, and so is the name of a `.claude/settings.json` that stays as the project's own. |
+| `reference` | A retained regular file directly in `.githooks/` or `scripts/` refers to the removed tooling. Opt-in also checks regular files directly in `.claude/hooks/` and `.claude/hooks/_lib/`, and `.claude/settings.local.json`, for the names of scripts being removed. The first matching line is reported. The Kit renderer itself is excluded, and so is the name of a `.claude/settings.json` that stays as the project's own. A line of that file that names a deleted script gets a note instead, described below. |
 | `double-pre-tool-guard` | The declaration, or the central declaration a project without one would receive, selects the `pre-tool-use` job while `.claude/hooks/pre-tool-use.sh` is present and `.claude/settings.json`, `.claude/settings.local.json` or `.codex/hooks.json` registers it under `PreToolUse` or `PermissionRequest` as a `command` action, with any matcher and command spelling. A settings file the conversion deletes is not checked. The plan names each registration path and the declaration path and has no operation. A declaration that excepts `pre-tool-use` keeps the local guard: the conversion then deletes and prunes nothing under `.claude/hooks/`, and refuses with `reference` when an operation would change the file the guard resolves to. `--except pre-tool-use` keeps the guard in the same way. Either way, a registration kept for the guard that would deliver a job the declaration serves, the one the plan writes or else the existing one, is refused `duplicate-delivery`. On every route, a guard script whose bytes a guard index holds is deleted with its registrations instead; see [Guard copies](#guard-copies). On a Kit route this refusal comes before anything is written, for a project that registers its own guard beside the Kit. |
 
 Opt-in reports the following path notes when applicable.
@@ -256,7 +256,11 @@ subdirectories of `docs/`, `SKILL.md` within two subdirectories of `.claude/skil
 `.agents/skills/`, or Markdown directly in `.claude/agents/`. It lists up to 20 lines per file.
 Notes leave the operation list eligible to run. The Kit search matches literal strings in these
 locations and skips links, oversized files and files that are not UTF-8. It does not resolve
-indirect references or cover files outside these locations. Opt-in matches the deleted script's
+indirect references or cover files outside these locations. In a stock Kit conversion a
+`.claude/settings.json` that stays as the project's own gets the same note, in the plan and in the
+result of `apply`, for each line that names a script the conversion deletes, such as a status line
+that calls `.claude/hooks/_lib/run-python.sh`; correct such a command, because it fails once the
+script is gone. `.claude/settings.local.json` is not searched for this. Opt-in matches the deleted script's
 basename at filename boundaries. The `scan-limit` note marks the
 2,000-file search limit.
 
@@ -369,16 +373,31 @@ If apply stops, the plan with the three options lists exactly the remaining writ
 finishes with the same files as an uninterrupted run.
 
 **Codex on Windows.** Codex starts a hook there with `cmd`, which cannot read the `command` of these
-registrations. The renderer therefore writes a `commandWindows` beside each `command` for Codex; it starts the
-script in the Bash of Git for Windows, which must stand in `%ProgramFiles%\Git`. An earlier renderer writes none,
-and the conversion keeps it, because it is a shipped version. To get the present one:
+registrations. The renderer therefore writes a `commandWindows` beside the `command` of each `script` for Codex; it
+starts the script in the Bash of Git for Windows, which must stand in `%ProgramFiles%\Git`. Two kinds of hook still
+do not start there: a `native` hook, which gets no `commandWindows`, and a script whose name has a space or a shell
+sign such as `&`, `;`, `(` or `'`; give such a script another name.
 
-1. `mir-init plan "/path/to/target" --renew`, then `apply` with the digest of that preview. It replaces
-   `scripts/render-hook-configs.py` and leaves `.codex/hooks.json` alone, so `hook_parity` fails until step 2.
-2. In the project, the `hook_render` of its record:
+An earlier renderer writes no `commandWindows`, and the conversion keeps it, because it is a shipped version. To get
+the present one in a project that is converted as above:
+
+1. Update Mir Yoke on every computer that uses the project. An earlier one does not know the present renderer: it
+   refuses the project with `renderer-changed`, and its `apply --renew` puts the earlier renderer back.
+2. In the project, run the `hook_parity` of its Kit record:
+   `scripts/mir.sh run-python --project-root . -- scripts/render-hook-configs.py --check --definition harness/local-hooks.json`.
+   When it names `.claude/settings.json` or `.codex/hooks.json`, that file holds something that the renderer does not
+   write, such as `permissions`, `env` or a hook of the project. Save a copy of it outside the project: step 4 writes
+   both files whole, and the backup of step 3 does not hold them.
+3. `mir-init plan "/path/to/target" --renew`, then `apply` with the digest of that preview. It replaces
+   `scripts/render-hook-configs.py` and leaves both files alone, so `hook_parity` fails until step 4. A `renew:` line
+   of the preview and of the result says that step 4 is due.
+4. In the project, run its `hook_render`:
    `scripts/mir.sh run-python --project-root . -- scripts/render-hook-configs.py --definition harness/local-hooks.json`.
-   `.claude/settings.json` stays the same.
-3. Commit both files. Codex may ask for a new approval, because the text of the hooks changed.
+   Then merge what you saved back into the file; `hook_parity` names that file again, as it did before. A
+   `.claude/settings.json` that step 2 did not name stays the same, except that CR LF, which an earlier renderer wrote
+   on Windows, becomes LF.
+5. Commit every file that changed: the renderer, `.codex/hooks.json` and, when it changed, `.claude/settings.json`.
+   Codex may ask for a new approval, because the text of the hooks changed.
 
 A project whose `scripts/mir.sh` is its own, not a Kit wrapper, adds `--keep-wrapper` to both
 commands on every run until the record is written. The plan then neither writes the wrapper nor
@@ -1514,7 +1533,10 @@ settings, and each job that it keeps with `--except` or with its declaration.
 
 **The preview.** `plan --renew` prints the plan as it would be with the renewal and then `renew:` lines
 in plain words: how many files are saved, which files are no version that Mir Yoke published, which have no
-list of versions, and where a guard registration on `PermissionRequest` goes. The line
+list of versions, and where a guard registration on `PermissionRequest` goes. When the plan replaces a renderer that
+the project keeps, one more line says that the project's `hook_render` is due after apply and that own entries must be
+saved first. It ends with "`.claude/settings.json` holds entries of the project" when that file has another key than
+`hooks`; own hooks below `hooks` are found by `hook_parity` only. The line
 `renew-plan: <sha256>` closes the preview. The digest covers the target, the options (with
 `--tests` also the test declaration), every operation with its result, and the present content and
 mode of each file that an operation names. A plan that is `refused` or `converted` has no digest.
@@ -1525,7 +1547,7 @@ run `apply` without `--renew` for that.
 
 | With `--renew` | Rule |
 |---|---|
-| A changed lifecycle copy, guard script, guard helper, Kit script or wrapper, or an own `scripts/render-hook-configs.py` | Deleted or replaced as if it were the shipped file. A renderer that the project keeps is replaced in an earlier shipped version, too; run `hook_render` afterwards, as [described above](#a-kit-project-that-keeps-its-compact-scripts). A missing wrapper is written. A helper that a file still names stays, with the note `guard-helper-kept`. |
+| A changed lifecycle copy, guard script, guard helper, Kit script or wrapper, or an own `scripts/render-hook-configs.py` | Deleted or replaced as if it were the shipped file. A renderer that the project keeps is replaced in an earlier shipped version, too. The project's `hook_render` is then due. It writes `.claude/settings.json` and `.codex/hooks.json` whole, so save own entries there first: [the steps](#a-kit-project-that-keeps-its-compact-scripts). A missing wrapper is written. A helper that a file still names stays, with the note `guard-helper-kept`. |
 | `scripts/mir.sh` as the whole template of 0.9 to 0.18 had it, without a Kit record | Replaced by the wrapper of the account when the account console resolves. The old one starts a program that only the receipt of `setup.sh` names, and the receipt of a converted project names none. |
 | `.claude/hooks/session-start.sh` and `.claude/hooks/pre-merge-gate.sh` | Deleted with their registrations when no Kit record exists and the declaration serves the side job. No list of their versions exists, so the preview names both as possible changes of the project. |
 | A hook command that does nothing but call one Mir script of a served job | Removed under any matcher, on the event of the job; the guard also on `PermissionRequest`, because the shared guard runs on `PreToolUse` only. |
@@ -1555,8 +1577,9 @@ completely, or a file differs from the plan, `apply` removes the unfinished fold
 When a later step fails, the `failed:` and `remaining:` lines apply and the message names the backup; make a new
 preview to go on.
 
-At the end `apply` prints `backup: <folder>` and one `renew:` line with the files that the project had changed. An agent
-reads them there and carries over what still matters: into `harness/project-policy.json`, into a hook of the
+At the end `apply` prints `backup: <folder>` and a `renew:` line with the files that the project had changed, and repeats
+the line on `hook_render` when that is due. An agent
+reads the changed files there and carries over what still matters: into `harness/project-policy.json`, into a hook of the
 project's own, or nowhere.
 
 `plan --renew --json` adds the key `renew` with `digest` (`null` without one), `saves`, `changed`, `unlisted` and

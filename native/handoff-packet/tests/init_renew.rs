@@ -851,6 +851,64 @@ fn an_earlier_renderer_that_a_kit_project_keeps_is_replaced_only_by_a_renewal() 
 }
 
 #[test]
+fn a_renewal_that_replaces_the_renderer_says_that_hook_render_is_due() {
+    const DUE: &str = "renew: after apply, run the hook_render command of harness/project-agent-kit.json, because scripts/render-hook-configs.py is replaced; it writes .claude/settings.json and .codex/hooks.json whole, so save entries of the project there first and merge them back";
+    const SEEN: &str = "; .claude/settings.json holds entries of the project";
+    let compact = ["pre-compact", "post-compact", "compact-resume"];
+    let compact: Vec<_> = compact.iter().flat_map(|job| ["--except", job]).collect();
+    let rendered = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/kit-stock/.claude/settings.json"),
+    )
+    .unwrap();
+    let merged = rendered.replacen(
+        '{',
+        "{\n  \"permissions\": {\"deny\": [\"Read(./.env)\"]},",
+        1,
+    );
+    for (own, rest) in [
+        (Some(&*rendered), ""),
+        (None, ""),
+        (Some("{\"hooks\": "), ""),
+        (Some(&merged), SEEN),
+        (Some("{\"env\": {\"MODE\": \"sample\"}}\n"), SEEN),
+    ] {
+        let (tree, target) = kit_project();
+        match own {
+            Some(own) => write(&target, CLAUDE, own),
+            None => fs::remove_file(target.join(CLAUDE)).unwrap(),
+        }
+        let options = [&["plan", "target", "--renew"], compact.as_slice()].concat();
+        let text = stdout(&run(&tree, &options));
+        let line = format!("{DUE}{rest}\n");
+        assert_eq!(text.matches("hook_render").count(), 1, "{own:?} {text}");
+        assert!(
+            text.contains(&format!("\n{line}renew-plan: ")),
+            "{own:?} {text}"
+        );
+        let output = renew(&tree, &preview(&tree, &compact), &compact);
+        assert!(output.status.success(), "{output:?}");
+        let text = stdout(&output);
+        assert!(text.contains(&format!("\n{line}host: ")), "{own:?} {text}");
+        assert_eq!(text.matches("hook_render").count(), 1, "{own:?} {text}");
+        assert_eq!(fs::read_to_string(target.join(CLAUDE)).ok().as_deref(), own);
+    }
+
+    // A renewal that leaves the renderer alone, or deletes it, says nothing of it.
+    for options in [&compact[..], &[]] {
+        let (tree, target) = kit_project();
+        if !options.is_empty() {
+            write(&target, RENDERER, RENDERER_BYTES);
+        }
+        let plan = [&["plan", "target", "--renew"], options].concat();
+        assert!(!stdout(&run(&tree, &plan)).contains("is replaced"));
+        let text = stdout(&renew(&tree, &preview(&tree, options), options));
+        assert!(text.contains("\nconversion: converted\n"), "{text}");
+        assert!(!text.contains("is replaced"), "{text}");
+    }
+}
+
+#[test]
 fn the_source_of_mir_yoke_is_never_renewed() {
     let (tree, target) = old_project();
     let git = |args: &[&str]| {

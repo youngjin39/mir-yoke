@@ -140,16 +140,17 @@ starts `command` in Git Bash. The text does what the POSIX one does, with `bin\<
 `handoff-packet` on `PreToolUse` and `Stop` and for `session-start`. It does not tell a link from a file. It sets
 `MIR_HOOK_CLIENT=codex`, by which the guard knows that the tool `Bash` holds PowerShell (`src/hook_shell.rs`).
 [built] hooks.json; `manager.py` `_windows_hook_command`; `tests/plugin_hook_commands.rs`
+`every_registered_command_has_the_one_form`, and on a Windows machine of GitHub `mod windows_clients`
 
 The hooks that a project renders itself have another text, because they start a script:
 `"%ProgramFiles%\Git\bin\bash.exe" -c "r=$(git rev-parse --show-toplevel); export CLAUDE_PROJECT_DIR=$r; IFS=; set -f; exec bash $r/<script>"`.
 It holds no `&&` and no inner double quote, because `cmd` would read them. `IFS=` keeps a root with a space in one
-piece, and `set -f` takes one with brackets for no pattern. Only the Codex registration of a `script` has it, not one of a `native` hook. `mir generate-derivatives` writes
+piece, and `set -f` takes one with brackets for no pattern. The script itself is not quoted, so a name with a space or
+a shell sign does not start. Only the Codex registration of a `script` has it, not one of a `native` hook. `mir generate-derivatives` writes
 it for the present renderer and leaves it out for the one before, which it also knows. Removing a registration
 accepts it only as the `commandWindows` of the same job.
 [built] `render-hook-configs.py` `_codex_command_windows`; `src/generate_derivatives/hooks.rs`;
 `src/init_plan/registrations.rs` `Job::windows`
-`every_registered_command_has_the_one_form`, and on a Windows machine of GitHub `mod windows_clients`
 
 The adopter payload and the capability lock, with a
 `guard-launcher` pin, are regenerated when the change lands. [planned] Windows behaviour in a session of a client is to be verified on Windows.
@@ -515,7 +516,7 @@ are in `flows-and-invariants.md`. [built] `src/init_plan.rs` `struct InitPlan`, 
 | `kind` | object | `id` (left out when none), `state` (`to-write`, `recorded`, `unreadable`), `defaults[]` of `{path, detail}`, `skipped[]`, `regenerate[]` of paths (lists left out when empty) | [built] `src/init_plan/kind.rs` `struct KindPlan` |
 | `attention[]` | objects | `kind` (`duplicate-delivery`), `path`, `event` | [built] `struct Attention`, `fn duplicate_delivery` |
 | `conversion` | object or null | `state` (`convertible`, `converted`, `refused`), `operations[]` of `{op, path, sha256}` (`op` `mkdir`, `write`, `delete`, `prune`; `sha256` left out for `mkdir` and `prune`), `refusals[]` of `{code, path, detail}` and `notes[]` of `{kind, path, line, detail}` (each optional member left out when absent); null when blocked | [built] `struct Conversion`, `struct ConversionOperation`, `struct Refusal`, `struct ConversionNote` |
-| `renew` | object | only with `--renew`, never for the source repository: `digest` (64 lowercase hex, null unless `convertible`), and paths in `saves[]`, `changed[]`, `unlisted[]`, `unserved[]` | [built] `src/init_plan/renew.rs` `struct RenewReport` |
+| `renew` | object | only with `--renew`, never for the source repository: `digest` (64 lowercase hex, null unless `convertible`), and paths in `saves[]`, `changed[]`, `unlisted[]`, `unserved[]`. That `hook_render` is due stands in the text only | [built] `src/init_plan/renew.rs` `struct RenewReport`, `fn render_due` |
 
 ### 4.15 Guard failure record `pre-tool-guard/<host id>.json`
 

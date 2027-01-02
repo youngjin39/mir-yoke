@@ -3,7 +3,7 @@ mod digest;
 
 use handoff_packet::init_plan::{
     Conversion, InitPlan, PlanOptions, plan_conversion, plan_conversion_for_host, plan_for_host,
-    plan_with, plan_with_options,
+    plan_with, plan_with_guard_index, plan_with_options,
 };
 use handoff_packet::supply;
 use serde_json::{Value, json};
@@ -457,6 +457,83 @@ fn settings_that_register_no_hook_are_the_projects_own() {
         let reference = json!({"code": "reference", "path": "scripts/check.sh", "detail": "2"});
         assert_refused(&tree, &target, &[reference]);
     }
+}
+
+#[test]
+fn own_settings_that_name_a_deleted_script_get_a_note() {
+    const GUARD: &str = ".claude/hooks/pre-tool-use.sh";
+    let settings = GENERATED[0];
+    for (own, lines) in [
+        (
+            "{\"statusLine\": {\"type\": \"command\", \"command\": \"bash .claude/hooks/_lib/run-python.sh status.py\"}}",
+            &[1][..],
+        ),
+        (
+            "{\n  \"apiKeyHelper\": \"scripts/render-hook-configs.py\",\r\n  \"env\": {\"A\": \".claude/hooks/pre-compact.sh\"}\n}\n",
+            &[2, 3],
+        ),
+        // Neither a hook of the project nor the name of a registration is a deleted script.
+        (
+            "{\"permissions\": {\"deny\": [\"Read(./.env)\", \"Edit(.codex/hooks.json)\"]},\n \"statusLine\": {\"type\": \"command\", \"command\": \"bash .claude/hooks/status.sh\"}}\n",
+            &[],
+        ),
+    ] {
+        let (tree, target) = stock();
+        write(&target, settings, own);
+        let notes: Vec<_> = (lines.iter())
+            .map(|line| json!({"kind": "reference", "path": settings, "line": line}))
+            .collect();
+        let printed: String = (lines.iter())
+            .map(|line| format!("note: reference {settings}:{line}\n"))
+            .collect();
+        // The note stays after the conversion, as long as the line names the script.
+        for state in ["convertible", "converted"] {
+            let (plan, text) = inspect(&tree, &target);
+            let conversion = &plan["conversion"];
+            assert_eq!(conversion["state"], state, "{own}");
+            assert_eq!(conversion["refusals"], json!([]), "{own}");
+            let found: Vec<_> = (conversion["notes"].as_array().unwrap().iter())
+                .filter(|note| note["path"] == settings)
+                .cloned()
+                .collect();
+            assert_eq!(found, notes, "{own}");
+            let found: String = (text.split_inclusive('\n'))
+                .filter(|line| line.starts_with("note: ") && line.contains(settings))
+                .collect();
+            assert_eq!(found, printed, "{own}");
+            let conversion = library_conversion(&tree, &target);
+            execute(&target, &conversion, conversion.operations.len());
+        }
+        assert_eq!(fs::read(target.join(settings)).unwrap(), own.as_bytes());
+    }
+
+    // A copy of the shared guard goes, too, and only the plan that deletes it says so.
+    let (_tree, target) = stock();
+    let guard = b"#!/bin/sh\nexit 0\n";
+    write(&target, GUARD, guard);
+    write(&target, settings, json!({"env": {"G": GUARD}}).to_string());
+    let index = format!("{GUARD}\t{}\n", digest::sha256(guard));
+    let plan = plan_with_guard_index(&target, None, &[], true, index.as_bytes());
+    let conversion = plan.conversion().unwrap();
+    assert!((conversion.operations.iter()).any(|o| (o.op, o.path) == ("delete", GUARD)));
+    assert!(
+        (conversion.notes.iter()).any(|note| note.path.as_deref() == Some(settings)),
+        "{:?}",
+        conversion.notes
+    );
+
+    // A helper that a guard of the project still names stays, so its name is no finding.
+    let (tree, target) = stock();
+    let helper = ".claude/hooks/_lib/run-python.sh";
+    write(&target, GUARD, format!("#!/bin/sh\n. {helper}\n"));
+    write(&target, settings, json!({"env": {"H": helper}}).to_string());
+    let conversion = library_conversion(&tree, &target);
+    assert!((conversion.operations.iter()).all(|o| o.path != helper));
+    let notes: Vec<_> = (conversion.notes.iter())
+        .filter(|note| [Some(helper), Some(settings)].contains(&note.path.as_deref()))
+        .map(|note| note.kind)
+        .collect();
+    assert_eq!(notes, ["guard-helper-kept"]);
 }
 
 #[test]

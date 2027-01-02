@@ -618,6 +618,7 @@ fn plan_kit_conversion(
     let copies = if provider { &COPIES[..1] } else { COPIES };
     // What a caller of the project may no longer name.
     let mut removed = [&copies[1..], GENERATED].concat();
+    let mut own_settings = false;
     for (paths, index, code) in [
         (copies, KIT_DIGESTS, "copy-changed"),
         (GENERATED, RENDERINGS, "generated-changed"),
@@ -630,6 +631,7 @@ fn plan_kit_conversion(
                     result.add_operation("delete", path, Some(sha256(&bytes)));
                 } else if path == GENERATED[0] && registers_nothing(&bytes) {
                     // The project's own file stays in place.
+                    own_settings = true;
                     removed.retain(|&name| name != path);
                 } else {
                     result.refusals.push(Refusal::at(code, Path::new(path)));
@@ -665,6 +667,28 @@ fn plan_kit_conversion(
         result.refuse(Refusal::at("declaration-jobs", Path::new(DECLARATION)));
     }
     result.refuse_duplicate_delivery(root, &[LOCAL_SETTINGS], declared);
+    if own_settings {
+        // Only a note, because a permission rule may name such a script, too.
+        let kept = |path| {
+            let mut notes = result.notes.iter();
+            notes.any(|note| note.kind == "guard-helper-kept" && note.path.as_deref() == Some(path))
+        };
+        let deleted = (result.operations.iter())
+            .filter(|operation| operation.op == "delete" && !GENERATED.contains(&operation.path))
+            .map(|operation| operation.path);
+        // A rerun finds no delete any more, so the copies count unless a guard keeps them.
+        let copies = copies[1..].iter().copied().filter(|&path| !kept(path));
+        let scripts: Vec<_> = copies.chain(deleted).collect();
+        ReferenceScan {
+            root,
+            result,
+            opened: 0,
+            deleted_jobs: &[],
+            legacy: false,
+            removed: &scripts,
+        }
+        .read(Path::new(GENERATED[0]), false);
+    }
     scan_references(root, result, &[], false, &removed);
     replaces_legacy
 }

@@ -17,11 +17,15 @@ Repairs of `mir init` for Kit projects, found on the first real Windows PC.
 
 - `mir init` converts a Kit project whose `.claude/settings.json` registers no hook. Only a file with nothing but `enabledPlugins`
   counted as the project's own; one with `permissions` or `env` was refused with `generated-changed`, and the project got no bootstrap
-  receipt. The file stays as it is, and a script of the project may name it. A file with the key `hooks` is treated as before.
-- The own hooks of a Kit project start in Codex on Windows. `scripts/render-hook-configs.py` wrote only a `command` for a POSIX shell,
-  and `cmd` answered `'project_root' is not recognized`. It now writes a `commandWindows` beside it, for Codex only, and its
-  files have LF on Windows, too. Every earlier renderer and its registrations stay accepted; `mir init plan --renew` replaces a shipped
-  earlier one that the project keeps, and the project then runs its `hook_render`. The steps are in the [guide](docs/operations/mir-init.md#a-kit-project-that-keeps-its-compact-scripts).
+  receipt. The file stays as it is, and a script of the project may name it. A line of it that names a script which the conversion
+  deletes, such as a status line, gets a `reference` note. A file with the key `hooks` is treated as before.
+- The own scripts that a Kit project registers as hooks start in Codex on Windows. `scripts/render-hook-configs.py` wrote only a
+  `command` for a POSIX shell, and `cmd` answered `'project_root' is not recognized`. It now writes a `commandWindows` beside it, for
+  Codex only, and its files have LF on Windows, too. A `native` hook gets none, and a script whose name has a space or a shell sign
+  still does not start there. Every earlier renderer and its registrations stay accepted.
+- `mir init apply --renew --renew-plan <sha256>` replaces a shipped earlier renderer that the project keeps, and the preview of
+  `mir init plan --renew` and the result say that the project's `hook_render` is due. That command writes `.claude/settings.json` and
+  `.codex/hooks.json` whole, so own entries there must be saved first. The steps are in the [guide](docs/operations/mir-init.md#a-kit-project-that-keeps-its-compact-scripts).
 - The Kit schema accepts the two records that `mir init` writes for a project that keeps its compact scripts: with the console of the
   account, and with a `scripts/mir.sh` of its own. It knew only the records of the other routes.
 

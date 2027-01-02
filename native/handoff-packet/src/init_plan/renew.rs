@@ -2,9 +2,9 @@
 //! one preview, and the copy of every file that apply deletes or rewrites.
 
 use super::apply::{read_bytes, verify_file};
-use super::convert::read_file;
+use super::convert::{COPIES, GENERATED, read_file};
 use super::{
-    Conversion, ConversionOperation, DECLARATION, GUARD_SCRIPT, InitPlan, PlanOptions, Refusal,
+    Conversion, ConversionOperation, DECLARATION, GUARD_SCRIPT, InitPlan, KIT, PlanOptions, Refusal,
 };
 use crate::adoption_fs::{self, StagedFile};
 use crate::digest::sha256;
@@ -47,6 +47,9 @@ pub(super) struct RenewReport {
     changed: Vec<&'static str>,
     unlisted: Vec<&'static str>,
     unserved: Vec<&'static str>,
+    /// What the project has to run itself after apply.
+    #[serde(skip)]
+    due: Option<String>,
     #[serde(skip)]
     state: &'static str,
 }
@@ -87,6 +90,25 @@ fn original(operation: &ConversionOperation) -> Option<&String> {
     }
 }
 
+/// The sentence on the project's own renderer, when the plan replaces it: Mir never runs it, and
+/// what it writes holds nothing that the project added by hand.
+fn render_due(target: &Path, conversion: &Conversion) -> Option<String> {
+    let (renderer, settings) = (COPIES[0], GENERATED[0]);
+    (conversion.operations.iter()).find(|o| (o.op, o.path) == ("write", renderer))?;
+    // A rendering has the one key `hooks`. Own hooks below it are not seen here.
+    let own = matches!(read_file(target, Path::new(settings)), Ok(Some(bytes))
+        if serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes)
+            .is_ok_and(|root| root.keys().any(|key| key != "hooks")));
+    let mut text = format!(
+        "after apply, run the hook_render command of {KIT}, because {renderer} is replaced; it writes {settings} and {} whole, so save entries of the project there first and merge them back",
+        GENERATED[1]
+    );
+    if own {
+        text.push_str(&format!("; {settings} holds entries of the project"));
+    }
+    Some(text)
+}
+
 impl RenewReport {
     pub(super) fn new(target: &Path, options: &PlanOptions, conversion: &Conversion) -> Self {
         let saves: Vec<_> = saved(conversion).iter().map(|(_, o)| o.path).collect();
@@ -101,6 +123,7 @@ impl RenewReport {
             changed: kept(renewal.map(|renewal| &renewal.changed)),
             unlisted: kept(renewal.map(|renewal| &renewal.unlisted)),
             unserved: kept(renewal.map(|renewal| &renewal.unserved)),
+            due: render_due(target, conversion),
             state: conversion.state,
             saves,
         }
@@ -159,6 +182,9 @@ impl RenewReport {
             line(format!(
                 "{path} also runs the project's guard on PermissionRequest; apply removes that hook, and the shared guard runs on PreToolUse only"
             ));
+        }
+        if let Some(due) = &self.due {
+            line(due.clone());
         }
         if let Some(digest) = &self.digest {
             text.push_str(&format!("renew-plan: {digest}\n"));
@@ -295,6 +321,11 @@ impl InitPlan {
             .filter(|c| !matches!(c, '-' | ':'))
             .collect();
         save(target, conversion, &format!("{stamp}Z"))
+    }
+
+    /// The command that the project has to run after this renewal.
+    pub fn render_due(&self) -> Option<&str> {
+        self.renew.as_ref()?.due.as_deref()
     }
 
     /// What is left for a person or an agent after a renewal.
