@@ -4,6 +4,13 @@ What a new release asks of a computer, of a project and of a maintainer. The
 [changelog](CHANGELOG.md) lists every change. Sections for versions before 0.15.0 are in the
 [archived guide](docs/_archive/front/MIGRATION-2026-12-25-historical.md).
 
+## 0.19.0 to 0.19.1 own hooks in Codex on Windows
+
+| Change | What to do |
+|---|---|
+| The renderer of a Kit writes `commandWindows` for the scripts of a project. | Only for a project that kept its compact scripts and is used with Codex on Windows: run `mir init plan . --renew`, then `mir init apply` with the line that it prints, then the `hook_render` command of the project's Kit record, and approve the hooks in Codex. See [the guide](docs/operations/mir-init.md#a-kit-project-that-keeps-its-compact-scripts). Every other project changes nothing. |
+| A Kit project whose `.claude/settings.json` registers no hook was refused with `generated-changed`. | Run `mir init plan` there again. |
+
 ## 0.18.0 to 0.19.0 one command for a computer
 
 | Change | What to do |

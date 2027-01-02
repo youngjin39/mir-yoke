@@ -8,6 +8,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.19.1] - 2027-01-02 - A project's own hooks in Codex on Windows
+
+Repairs of `mir init` for Kit projects, found on the first real Windows PC.
+[What a release asks of you](MIGRATION.md#0190-to-0191-own-hooks-in-codex-on-windows).
+
 ### Fixed
 
 - `mir init` converts a Kit project whose `.claude/settings.json` registers no hook. Only a file with nothing but `enabledPlugins`

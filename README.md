@@ -152,7 +152,7 @@ evidence.
 | macOS | It comes first: releases are built, installed and proven here. |
 | Linux | Ubuntu 24.04 (arm64) with both real clients, not signed in. On x86-64 only the tests ran. |
 | WSL | Nothing. What the guide says about it follows from the code. |
-| Windows | **Not yet confirmed on a real PC.** Tests on machines of GitHub with throwaway homes, among them the real clients, not signed in. |
+| Windows | One real PC: the published release 0.19.0 took the place of an earlier one, and the hooks of both clients ran there by hand. No session of a signed-in client was looked at. Beside it tests on machines of GitHub. |
 
 The setup guide has [the exact list](docs/operations/new-machine-setup.md#what-was-tried), the
 [Windows and WSL guide](docs/operations/windows-wsl-reference-adaptation.md) what is different there.
